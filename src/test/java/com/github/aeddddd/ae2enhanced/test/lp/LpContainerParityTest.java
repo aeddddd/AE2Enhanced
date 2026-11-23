@@ -58,7 +58,7 @@ public class LpContainerParityTest {
 
     private static void assertParity(SimulationEnv env, IAEItemStack request) {
         CraftingJob nativeJob = env.runNative(request);
-        CraftingJob lpJob = env.runLp(request);
+        CraftingJob lpJob = env.runIm(request);
         PlanView nativePlan = PlanView.of(nativeJob);
         PlanView lpPlan = PlanView.of(lpJob);
         assertThat(primaryMap(lpPlan)).as("patternTimes").isEqualTo(primaryMap(nativePlan));
@@ -111,7 +111,13 @@ public class LpContainerParityTest {
         env.addStoredItem(mult(milkBucket, 8));
         env.addStoredItem(mult(milk, 64));
 
-        assertParity(env, mult(cake, 10));
+        PlanView plan = PlanView.of(env.runIm(mult(cake, 10)));
+        assertThat(plan.simulation()).isFalse();
+        assertThat(plan.missingItems()).isEmpty();
+        assertThat(plan.usedItems().getOrDefault(RecursiveCraftingHelper.canon(bucket), 0L)).isZero();
+        assertThat(plan.usedItems().getOrDefault(RecursiveCraftingHelper.canon(milkBucket), 0L))
+                .isEqualTo(8L);
+        assertThat(plan.usedItems().getOrDefault(RecursiveCraftingHelper.canon(milk), 0L)).isEqualTo(2L);
     }
 
     /** C3:深层容器——容器样板嵌在更大订单中间层,不回落、与原生一致. */
@@ -149,7 +155,7 @@ public class LpContainerParityTest {
         env.addStoredItem(mult(low, 64));
         env.addStoredItem(catalyst); // 种子 1
 
-        PlanView lpPlan = PlanView.of(env.runLp(mult(high, 8)));
+        PlanView lpPlan = PlanView.of(env.runIm(mult(high, 8)));
 
         assertThat(lpPlan.simulation()).as("LP 计划可提交").isFalse();
         assertThat(lpPlan.missingItems()).as("LP 无缺料").isEmpty();
@@ -177,7 +183,7 @@ public class LpContainerParityTest {
         env.addStoredItem(mult(waterBucket, 4));
 
         PlanView nativePlan = PlanView.of(env.runNative(mult(block, 8)));
-        PlanView lpPlan = PlanView.of(env.runLp(mult(block, 8)));
+        PlanView lpPlan = PlanView.of(env.runIm(mult(block, 8)));
 
         assertThat(lpPlan.simulation()).as("LP 判为不可提交").isTrue();
         assertThat(nativePlan.simulation()).as("原生判为不可提交").isTrue();

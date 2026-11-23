@@ -61,7 +61,7 @@ public class AE2Enhanced {
     public void preInit(FMLPreInitializationEvent event) {
         ConfigManager.sync(MOD_ID, net.minecraftforge.common.config.Config.Type.INSTANCE);
         RuntimeScopes.startProcess(new ModProcessScope(MOD_ID, VERSION, event.getSide().isServer(),
-                com.github.aeddddd.ae2enhanced.config.BootConfig.capture()));
+                com.github.aeddddd.ae2enhanced.config.BootConfig.freeze()));
         ClientPreferences.publish();
         com.github.aeddddd.ae2enhanced.integration.RuntimeIntegrationRegistry.preInit();
         PersonalDimensionManager.registerDimensionType();
@@ -111,7 +111,13 @@ public class AE2Enhanced {
 
     @Mod.EventHandler
     public void serverStarting(FMLServerStartingEvent event) {
-        RuntimeScopes.startServer();
+        com.github.aeddddd.ae2enhanced.runtime.ServerScope scope = RuntimeScopes.startServer();
+        com.github.aeddddd.ae2enhanced.storage.EmcStoragePort.Registration registration =
+                com.github.aeddddd.ae2enhanced.integration.StorageIntegration.serverStarting();
+        if (registration != null) {
+            scope.service(com.github.aeddddd.ae2enhanced.storage.EmcStoragePort.Registration.class,
+                    () -> registration);
+        }
         event.registerServerCommand(new com.github.aeddddd.ae2enhanced.command.CommandAE2Enhanced());
     }
 

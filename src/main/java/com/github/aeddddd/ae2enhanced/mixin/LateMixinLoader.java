@@ -8,11 +8,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-/**
- * Late Mixin 加载器.
- * 从 AssemblyMixinPlugin 拆分出来, 避免 IFMLLoadingPlugin 过早触发 JEI 内部类加载,
- * 导致 CleanroomMC ActualClassLoader 标记 invalid. ae2fc 采用相同的架构.
- */
+/** Late Mixin 加载器；通用兜底与可选联动配置严格分离。 */
 public class LateMixinLoader implements ILateMixinLoader {
 
     private static boolean isMekCeuV10() {
@@ -21,25 +17,27 @@ public class LateMixinLoader implements ILateMixinLoader {
 
     @Override
     public List<String> getMixinConfigs() {
+        net.minecraftforge.common.config.ConfigManager.sync("ae2enhanced",
+                net.minecraftforge.common.config.Config.Type.INSTANCE);
+        return selectConfigs(com.github.aeddddd.ae2enhanced.config.BootConfig.capture());
+    }
+
+    List<String> selectConfigs(com.github.aeddddd.ae2enhanced.config.BootConfig boot) {
         List<String> configs = new ArrayList<>(Arrays.asList(
                 "mixins.ae2enhanced.late.json",
                 "mixins.ae2enhanced.late.access.json",
                 "mixins.ae2enhanced.late.storage-access.json",
                 "mixins.ae2enhanced.late.client-access.json",
-                "mixins.ae2enhanced.late.tii.json",
-                "mixins.ae2enhanced.late.tii-compat.json",
-                "mixins.ae2enhanced.late.thaumic.json",
-                "mixins.ae2enhanced.late.gas.json"
-                // mixins.ae2enhanced.late.ring.json 目标全为 MC/Forge 原生类, 已移至
-                // AssemblyMixinPlugin 的 early 注册, Cleanroom 下 late 注册原生类会因 loaded too early 被静默拒绝
-        ));
+                "mixins.ae2enhanced.late.tii.json"));
+        if (boot.integrationEnabled("tii")) {
+            configs.add("mixins.ae2enhanced.late.tii-compat.json");
+        }
+        if (boot.integrationEnabled("thaumcraft") && boot.channelEnabled("essentia")) {
+            configs.add("mixins.ae2enhanced.late.thaumic.json");
+        }
         if (!Ae2fcCompat.AE2FC_LOADED) {
-            configs.add("mixins.ae2enhanced.late.fluid.json");
-            // ae2fc 缺失时接口热路径走原版 InventoryAdaptor.getAdaptor, 启用其结果缓存
             configs.add("mixins.ae2enhanced.late.vanillaadaptor.json");
         } else if (Ae2fcCompat.AE2FC_WRAP_CACHE_SUPPORTED) {
-            // 该配置内的 FluidAdaptorCache 硬引用 2.7.x 的 FCDualityInterface 等接口,
-            // 旧版 ae2fc (官方 2.6.6-r) 加载后首次 wrap 会 NoClassDefFoundError, 跳过
             configs.add("mixins.ae2enhanced.late.ae2fc.json");
         }
         if (Loader.isModLoaded("storagedrawers")) {
@@ -48,18 +46,13 @@ public class LateMixinLoader implements ILateMixinLoader {
         if (Loader.isModLoaded("cells")) {
             configs.add("mixins.ae2enhanced.late.cells.json");
         }
-        if (Loader.isModLoaded("cellterminal")) {
-            configs.add("mixins.ae2enhanced.late.cellterminal.json");
-        }
         if (Loader.isModLoaded("thermalexpansion")) {
             configs.add("mixins.ae2enhanced.late.thermal.json");
         }
-        if (Loader.isModLoaded("mekanism")) {
-            if (isMekCeuV10()) {
-                configs.add("mixins.ae2enhanced.late.mekceuv10.json");
-            } else {
-                configs.add("mixins.ae2enhanced.late.mekanism.json");
-            }
+        if (Loader.isModLoaded("mekanism") && boot.integrationEnabled("mekanism")) {
+            configs.add(isMekCeuV10()
+                    ? "mixins.ae2enhanced.late.mekceuv10.json"
+                    : "mixins.ae2enhanced.late.mekanism.json");
         }
         if (Loader.isModLoaded("techreborn")) {
             configs.add("mixins.ae2enhanced.late.techreborn.json");
@@ -73,13 +66,10 @@ public class LateMixinLoader implements ILateMixinLoader {
         if (Loader.isModLoaded("nuclearcraft")) {
             configs.add("mixins.ae2enhanced.late.nuclearcraft.json");
         }
-        if (Loader.isModLoaded("thaumcraft")) {
+        if (Loader.isModLoaded("thaumcraft") && boot.integrationEnabled("thaumcraft")) {
             configs.add("mixins.ae2enhanced.late.thaumcraft.json");
         }
-        if (Loader.isModLoaded("projecte")) {
-            configs.add("mixins.ae2enhanced.late.projecte.json");
-        }
-        if (Loader.isModLoaded("botania")) {
+        if (Loader.isModLoaded("botania") && boot.integrationEnabled("botania")) {
             configs.add("mixins.ae2enhanced.late.botania.json");
         }
         if (Loader.isModLoaded("modularmachinery")) {

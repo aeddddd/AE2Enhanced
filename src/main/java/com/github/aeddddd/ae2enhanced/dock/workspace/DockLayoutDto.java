@@ -19,9 +19,9 @@ public final class DockLayoutDto {
      * v4 tightened the network-tool panel's placement; v5 tightened it by another 2px; v6 dropped
      * the stretch and compact splice modes, so every window is an outer shell; v7 made floating
      * and pinned a property of the window instead of its modules; v8 added combined-module slots;
-     * v9 refits every saved shell window to its current content size.
+     * v9 refits every saved shell window to its current content size; v10 stores the fixed five-region profile.
      */
-    public static final int CURRENT_VERSION = 9;
+    public static final int CURRENT_VERSION = 11;
     /** Oldest version this codec still decodes. */
     public static final int MIN_SUPPORTED_VERSION = 2;
 

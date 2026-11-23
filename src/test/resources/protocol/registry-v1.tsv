@@ -29,6 +29,7 @@ block	ae2enhanced:advanced_me_collector	BlockRegistry.ADVANCED_ME_COLLECTOR	alwa
 block	ae2enhanced:me_network_recycler	BlockRegistry.ME_NETWORK_RECYCLER	always
 block	ae2enhanced:emc_interface	BlockRegistry.EMC_INTERFACE	projecte+config:emcInterface.enabled
 block	ae2enhanced:yellow_stripes_block_b	BlockRegistry.YELLOW_STRIPES_BLOCK_B	always
+block	ae2enhanced:personal_dimension_manager	BlockRegistry.PERSONAL_DIMENSION_MANAGER	always
 block	ae2enhanced:display_panel	BlockRegistry.DISPLAY_PANEL	always
 block	ae2enhanced:display_frame_dark	BlockRegistry.DISPLAY_FRAME_DARK	always
 block	ae2enhanced:display_frame_light	BlockRegistry.DISPLAY_FRAME_LIGHT	always

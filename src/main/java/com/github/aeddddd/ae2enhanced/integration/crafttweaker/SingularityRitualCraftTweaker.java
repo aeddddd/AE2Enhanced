@@ -1,7 +1,6 @@
 package com.github.aeddddd.ae2enhanced.integration.crafttweaker;
 
 import com.github.aeddddd.ae2enhanced.crafting.SingularityRecipe;
-import crafttweaker.CraftTweakerAPI;
 import crafttweaker.IAction;
 import crafttweaker.annotations.ZenRegister;
 import crafttweaker.api.item.IItemStack;
@@ -23,12 +22,12 @@ public class SingularityRitualCraftTweaker {
 
     @ZenMethod
     public static void addRecipe(String id, IItemStack[] droppedInputs, IItemStack heldItem, IItemStack targetBlock, int lifetimeTicks) {
-        CraftTweakerAPI.apply(new AddRecipeAction(id, droppedInputs, heldItem, targetBlock, lifetimeTicks));
+        CraftTweakerGate.apply(new AddRecipeAction(id, droppedInputs, heldItem, targetBlock, lifetimeTicks));
     }
 
     @ZenMethod
     public static void removeRecipe(String id) {
-        CraftTweakerAPI.apply(new RemoveRecipeAction(id));
+        CraftTweakerGate.apply(new RemoveRecipeAction(id));
     }
 
     private static boolean validStack(IItemStack stack) {

@@ -18,7 +18,6 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 
 import javax.annotation.Nonnull;
-import java.math.BigInteger;
 import java.util.*;
 
 /**
@@ -43,7 +42,7 @@ public class EMCInventoryHandler implements IMEInventoryHandler<IAEItemStack>, I
     // 有效标志与 TTL 分离: 空列表同样缓存(避免合法空结果时每次调用全量重建);
     // 创造模式列表为静态内容,命中后不做 TTL 过期,仅由 invalidateAvailableCache 事件驱动重建
     private boolean availableCacheValid = false;
-    private BigInteger emcBalanceCache = BigInteger.ZERO;
+    private long emcBalanceCache = 0L;
     private long emcBalanceCacheTick = -100;
     // 已学知识集合缓存: null 表示待重建,由 invalidateAvailableCache 在
     // 知识变更/换绑/EMC remap 时置空(全量反序列化知识列表开销大,不能按 5-tick TTL 重建)
@@ -51,7 +50,7 @@ public class EMCInventoryHandler implements IMEInventoryHandler<IAEItemStack>, I
 
     // 待冲刷的离线 EMC 扣减累计: 离线玩家扣减需要读写并压缩整个 playerdata 文件,
     // 改为在此累计,由 TileEMCInterface.update() 按节流间隔一次性落盘
-    private BigInteger pendingOfflineEmc = BigInteger.ZERO;
+    private long pendingOfflineEmc = 0L;
 
     public EMCInventoryHandler(TileEMCInterface tile) {
         this.tile = tile;
@@ -84,12 +83,11 @@ public class EMCInventoryHandler implements IMEInventoryHandler<IAEItemStack>, I
 
         // MODULATE 强制刷新余额保证不超提;SIMULATE 走 20-tick 缓存,
         // 避免总线高频探测时每轮都做反射读取(缓存会被 MODULATE 后的 refreshEmcCache 同步)
-        BigInteger balance = getEmcBalance(provider, type != Actionable.SIMULATE);
-        BigInteger itemEmcBI = BigInteger.valueOf(itemEmc);
-        BigInteger maxAffordable = balance.divide(itemEmcBI);
-        if (maxAffordable.signum() <= 0) return null;
+        long balance = getEmcBalance(provider, type != Actionable.SIMULATE);
+        long maxAffordable = balance / itemEmc;
+        if (maxAffordable <= 0) return null;
 
-        long extractCount = Math.min(request.getStackSize(), maxAffordable.min(BigInteger.valueOf(MAX_TERMINAL_STACK)).longValue());
+        long extractCount = Math.min(request.getStackSize(), Math.min(maxAffordable, MAX_TERMINAL_STACK));
         if (extractCount <= 0) return null;
 
         if (type == Actionable.SIMULATE) {
@@ -98,20 +96,16 @@ public class EMCInventoryHandler implements IMEInventoryHandler<IAEItemStack>, I
             return result;
         }
 
-        // MODULATE: 扣减 EMC（使用 BigInteger 避免 extractCount * itemEmc 溢出）
-        BigInteger cost = BigInteger.valueOf(extractCount).multiply(itemEmcBI);
-        BigInteger newBalance = balance.subtract(cost);
+        // maxAffordable 已证明 cost 不超过原生 long 余额，checked 乘法仅作防御。
+        long cost = Math.multiplyExact(extractCount, itemEmc);
+        long newBalance = balance - cost;
         if (tile.isOwnerOnline()) {
-            EmcStoragePort.subtractEmcBig(provider, cost);
+            EmcStoragePort.subtractEmc(provider, cost);
             refreshEmcCache(newBalance);
-            // 标记待同步,由 TileEMCInterface.update() 按配置间隔节流冲刷,
-            // 避免每次提取都全量序列化知识列表并发包
             tile.markSyncDirty();
         } else {
-            // 离线玩家: provider 为只读快照. 扣减先累计到 pendingOfflineEmc,
-            // 由 TileEMCInterface.update() 节流批量落盘;余额核算在 getEmcBalance
-            // 刷新时扣除待冲刷量,保证不超提
-            pendingOfflineEmc = pendingOfflineEmc.add(cost);
+            // 离线玩家使用只读快照；债务落盘前先从可用余额中扣除，防止超提。
+            pendingOfflineEmc = Math.addExact(pendingOfflineEmc, cost);
             tile.markDirty();
             refreshEmcCache(newBalance);
         }
@@ -160,7 +154,7 @@ public class EMCInventoryHandler implements IMEInventoryHandler<IAEItemStack>, I
         Object provider = tile.getKnowledgeProvider();
         if (provider == null) return out;
 
-        BigInteger balance = tile.isCreativeMode() ? null : getEmcBalance(provider, false);
+        long balance = tile.isCreativeMode() ? 0L : getEmcBalance(provider, false);
         List<IAEItemStack> cached = getAvailableCache(provider, balance);
         for (IAEItemStack stack : cached) {
             out.add(stack.copy());
@@ -229,14 +223,13 @@ public class EMCInventoryHandler implements IMEInventoryHandler<IAEItemStack>, I
         emcValueCache.clear();
     }
 
-    private BigInteger getEmcBalance(Object provider, boolean forceRefresh) {
+    private long getEmcBalance(Object provider, boolean forceRefresh) {
         long now = tile.getWorld().getTotalWorldTime();
         if (forceRefresh || now - emcBalanceCacheTick >= 20) {
-            BigInteger fresh = EmcStoragePort.getEmcBig(provider);
+            long fresh = EmcStoragePort.getEmc(provider);
             // 离线扣减尚未落盘时,provider 快照余额偏高,需扣除待冲刷量防止超提
-            if (pendingOfflineEmc.signum() > 0) {
-                fresh = fresh.subtract(pendingOfflineEmc);
-                if (fresh.signum() < 0) fresh = BigInteger.ZERO;
+            if (pendingOfflineEmc > 0) {
+                fresh = fresh <= pendingOfflineEmc ? 0L : fresh - pendingOfflineEmc;
             }
             emcBalanceCache = fresh;
             emcBalanceCacheTick = now;
@@ -245,29 +238,29 @@ public class EMCInventoryHandler implements IMEInventoryHandler<IAEItemStack>, I
     }
 
     public boolean hasPendingOfflineEmc() {
-        return pendingOfflineEmc.signum() > 0;
+        return pendingOfflineEmc > 0;
     }
 
-    public BigInteger getPendingOfflineEmc() {
+    public long getPendingOfflineEmc() {
         return pendingOfflineEmc;
     }
 
     public void readPendingOfflineEmc(NBTTagCompound compound) {
         String value = compound.getString("PendingOfflineEmc");
         if (value.isEmpty()) {
-            pendingOfflineEmc = BigInteger.ZERO;
+            pendingOfflineEmc = 0L;
             return;
         }
         try {
-            pendingOfflineEmc = new BigInteger(value).max(BigInteger.ZERO);
+            pendingOfflineEmc = Math.max(0L, Long.parseLong(value));
         } catch (NumberFormatException e) {
             throw new IllegalArgumentException("Invalid pending offline EMC debt; original Tile NBT must be preserved", e);
         }
     }
 
     public void writePendingOfflineEmc(NBTTagCompound compound) {
-        if (pendingOfflineEmc.signum() > 0) {
-            compound.setString("PendingOfflineEmc", pendingOfflineEmc.toString());
+        if (pendingOfflineEmc > 0) {
+            compound.setString("PendingOfflineEmc", Long.toString(pendingOfflineEmc));
         } else {
             compound.removeTag("PendingOfflineEmc");
         }
@@ -279,15 +272,15 @@ public class EMCInventoryHandler implements IMEInventoryHandler<IAEItemStack>, I
      * 由 TileEMCInterface 在节流 tick / 换绑 / 卸载时调用.
      */
     public void flushPendingOfflineEmc() {
-        if (pendingOfflineEmc.signum() <= 0) return;
+        if (pendingOfflineEmc <= 0) return;
         UUID owner = tile.getOwnerUUID();
         if (owner == null) return;
-        BigInteger pending = pendingOfflineEmc;
+        long pending = pendingOfflineEmc;
         boolean flushed;
         if (tile.isOwnerOnline()) {
             Object provider = tile.getKnowledgeProvider();
             if (provider == null) return;
-            EmcStoragePort.subtractEmcBig(provider, pending);
+            EmcStoragePort.subtractEmc(provider, pending);
             tile.markSyncDirty();
             flushed = true;
         } else {
@@ -297,17 +290,18 @@ public class EMCInventoryHandler implements IMEInventoryHandler<IAEItemStack>, I
             }
         }
         if (flushed) {
-            pendingOfflineEmc = BigInteger.ZERO;
+            pendingOfflineEmc = 0L;
             tile.markDirty();
             tile.markEmcBalanceDirty();
-            // 强制下次访问按落盘后的真实余额重建缓存
+            // ProjectE 全局缓存和接口保存的不可变快照都必须失效。
+            tile.invalidateKnowledgeProvider();
             emcBalanceCacheTick = -100;
             availableCacheValid = false;
             availableCacheTick = -100;
         }
     }
 
-    private void refreshEmcCache(BigInteger balance) {
+    private void refreshEmcCache(long balance) {
         emcBalanceCache = balance;
         emcBalanceCacheTick = tile.getWorld().getTotalWorldTime();
         availableCacheValid = false;
@@ -315,7 +309,7 @@ public class EMCInventoryHandler implements IMEInventoryHandler<IAEItemStack>, I
     }
 
     @Nonnull
-    private List<IAEItemStack> getAvailableCache(Object provider, BigInteger balance) {
+    private List<IAEItemStack> getAvailableCache(Object provider, long balance) {
         boolean creative = tile.isCreativeMode();
         if (availableCacheValid) {
             // 创造模式列表内容只随白名单/知识/remap/模式切换变化(均有事件驱动失效),不做周期重建
@@ -363,13 +357,12 @@ public class EMCInventoryHandler implements IMEInventoryHandler<IAEItemStack>, I
 
                 long itemEmc = getCachedEmcValue(desc, whitelistItem);
                 if (itemEmc <= 0) continue;
-                BigInteger itemEmcBI = BigInteger.valueOf(itemEmc);
-                BigInteger maxCount = balance.divide(itemEmcBI);
-                if (maxCount.signum() <= 0) continue;
+                long maxCount = balance / itemEmc;
+                if (maxCount <= 0) continue;
 
                 IAEItemStack ae = AEItemStack.fromItemStack(whitelistItem);
                 if (ae == null) continue;
-                ae.setStackSize(maxCount.min(BigInteger.valueOf(MAX_TERMINAL_STACK)).longValue());
+                ae.setStackSize(Math.min(maxCount, MAX_TERMINAL_STACK));
                 list.add(ae);
             }
         }

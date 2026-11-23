@@ -1,14 +1,11 @@
 package com.github.aeddddd.ae2enhanced.client.gui.widget;
 
+import appeng.client.gui.widgets.GuiTabButton;
+import com.github.aeddddd.ae2enhanced.client.gui.dock.Ae2ModernArt;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GlStateManager;
-import net.minecraft.client.renderer.RenderHelper;
 import net.minecraft.client.renderer.RenderItem;
 import net.minecraft.item.ItemStack;
-
-import appeng.client.gui.widgets.GuiTabButton;
-
-import com.github.aeddddd.ae2enhanced.client.gui.dock.Ae2ModernArt;
 
 /**
  * AE2 19.x（1.21.1）风格的页签按钮：底图用 {@code states.png} 的 {@code TAB_BUTTON_BACKGROUND}
@@ -22,6 +19,9 @@ public class ModernTabButton extends GuiTabButton {
     private final Ae2ModernArt.Icon icon;
     private final ItemStack item;
     private float paintZ;
+    private boolean selected;
+    private int tabWidth = 20;
+    private int tabHeight = 20;
 
     public ModernTabButton(int x, int y, Ae2ModernArt.Icon icon, String message, RenderItem itemRenderer) {
         super(x, y, 0, message, itemRenderer);
@@ -48,6 +48,29 @@ public class ModernTabButton extends GuiTabButton {
         return paintZ;
     }
 
+    public ModernTabButton setSelected(boolean selected) {
+        this.selected = selected;
+        return this;
+    }
+
+    /**
+     * 与 {@link ModernImgButton} 相同：关闭 {@code GuiTabButton} 的 {@code ITooltip}
+     * 原生通道，tooltip 只由可拼接终端的统一漏斗绘制一次。
+     */
+    @Override
+    public boolean isVisible() {
+        return false;
+    }
+
+    /** 19.x 模式页签是 22×22；标题栏的 compatibility tab 是 20×20。 */
+    public ModernTabButton setTabSize(int width, int height) {
+        this.tabWidth = Math.max(16, width);
+        this.tabHeight = Math.max(16, height);
+        this.width = this.tabWidth;
+        this.height = this.tabHeight;
+        return this;
+    }
+
     @Override
     public void drawButton(Minecraft mc, int mouseX, int mouseY, float partialTicks) {
         if (!this.visible) {
@@ -58,7 +81,17 @@ public class ModernTabButton extends GuiTabButton {
         GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
         boolean pushed = com.github.aeddddd.ae2enhanced.client.gui.dock.NinePatch.pushZLevel(this.paintZ);
         try {
-            Ae2ModernArt.drawIcon(Ae2ModernArt.Icon.TAB_BUTTON_BACKGROUND, this.x, this.y, 0.0F);
+            Ae2ModernArt.Icon background;
+            if (this.tabWidth >= 22) {
+                background = this.selected
+                        ? (this.hovered ? Ae2ModernArt.Icon.HORIZONTAL_TAB_FOCUS : Ae2ModernArt.Icon.HORIZONTAL_TAB_SELECTED)
+                        : (this.hovered ? Ae2ModernArt.Icon.HORIZONTAL_TAB_FOCUS : Ae2ModernArt.Icon.HORIZONTAL_TAB);
+            } else {
+                background = this.selected || this.hovered
+                        ? Ae2ModernArt.Icon.TAB_BUTTON_BACKGROUND_FOCUS
+                        : Ae2ModernArt.Icon.TAB_BUTTON_BACKGROUND;
+            }
+            Ae2ModernArt.drawIcon(background, this.x, this.y, 0.0F);
             if (this.icon != null) {
                 Ae2ModernArt.drawIcon(this.icon, this.x + 2, this.y + 1, 0.0F);
             } else if (this.item != null && !this.item.isEmpty()) {
@@ -68,9 +101,10 @@ public class ModernTabButton extends GuiTabButton {
                 this.zLevel = 0.0F;
                 renderItem.zLevel = 0.0F;
                 GlStateManager.enableDepth();
-                RenderHelper.enableGUIStandardItemLighting();
-                renderItem.renderItemAndEffectIntoGUI(this.item, this.x + 2, this.y + (this.height - 16) / 2);
-                RenderHelper.disableStandardItemLighting();
+                com.github.aeddddd.ae2enhanced.client.gui.dock.Ae2ModernArt.prepareItemLighting();
+                renderItem.renderItemAndEffectIntoGUI(this.item, this.x + 2,
+                        this.y + (this.height - 16) / 2);
+                com.github.aeddddd.ae2enhanced.client.gui.dock.Ae2ModernArt.finishItemLighting();
                 // 终端后续按钮仍依赖深度测试表达各自窗口层级。
                 GlStateManager.enableDepth();
                 renderItem.zLevel = previousItemZ;

@@ -32,27 +32,35 @@ public final class ChannelRegistrationManager {
      * 外部通道已存在时,本方法不再重复注册对应类型.
      */
     public static void registerChannels() {
-        // RF: 若 Flux_Applied 已提供能量通道,则交由外部管理
-        if (!ExternalStorageChannels.isAvailable(ExternalStorageChannels.Kind.ENERGY)) {
+        com.github.aeddddd.ae2enhanced.config.BootConfig boot =
+                com.github.aeddddd.ae2enhanced.config.BootConfig.current();
+        if (boot.channelEnabled("energy") && boot.internalChannelAllowed("energy")
+                && !ExternalStorageChannels.isAvailable(ExternalStorageChannels.Kind.ENERGY)) {
             EnergyStorageChannel channel = new EnergyStorageChannel();
             AEApi.instance().storage().registerStorageChannel(IEnergyStorageChannel.class, channel);
             registeredEnergyChannel = channel;
+        } else {
+            registeredEnergyChannel = null;
         }
 
-        // Mana: 若 Botania_Applie 已提供 Mana 通道,则交由外部管理;否则仅在 Botania 存在时注册 AE2E 通道
-        if (ExternalStorageChannels.isAvailable(ExternalStorageChannels.Kind.MANA)) {
+        if (!boot.channelEnabled("mana") || !boot.internalChannelAllowed("mana")
+                || ExternalStorageChannels.isAvailable(ExternalStorageChannels.Kind.MANA)) {
             registeredManaChannel = null;
-        } else if (Loader.isModLoaded("botania")) {
+        } else if (Loader.isModLoaded("botania") && boot.integrationEnabled("botania")) {
             ManaStorageChannel channel = new ManaStorageChannel();
             AEApi.instance().storage().registerStorageChannel(IManaStorageChannel.class, channel);
             registeredManaChannel = channel;
+        } else {
+            registeredManaChannel = null;
         }
 
-        // Starlight: 当前无外部专用通道,仅根据 Astral Sorcery 是否存在进行注册
-        if (Loader.isModLoaded("astralsorcery")) {
+        if (boot.channelEnabled("starlight") && boot.integrationEnabled("astralsorcery")
+                && Loader.isModLoaded("astralsorcery")) {
             StarlightStorageChannel channel = new StarlightStorageChannel();
             AEApi.instance().storage().registerStorageChannel(IStarlightStorageChannel.class, channel);
             registeredStarlightChannel = channel;
+        } else {
+            registeredStarlightChannel = null;
         }
     }
 
@@ -60,7 +68,7 @@ public final class ChannelRegistrationManager {
      * 判断给定通道是否为当前生效的能量通道(外部或 AE2E 自有).
      */
     public static boolean isEnergyChannel(IStorageChannel<?> channel) {
-        if (channel == null) {
+        if (channel == null || !com.github.aeddddd.ae2enhanced.config.BootConfig.current().channelEnabled("energy")) {
             return false;
         }
         if (ExternalStorageChannels.isAvailable(ExternalStorageChannels.Kind.ENERGY)) {
@@ -73,7 +81,7 @@ public final class ChannelRegistrationManager {
      * 判断给定通道是否为当前生效的 Mana 通道(外部或 AE2E 自有).
      */
     public static boolean isManaChannel(IStorageChannel<?> channel) {
-        if (channel == null) {
+        if (channel == null || !com.github.aeddddd.ae2enhanced.config.BootConfig.current().channelEnabled("mana")) {
             return false;
         }
         if (ExternalStorageChannels.isAvailable(ExternalStorageChannels.Kind.MANA)) {

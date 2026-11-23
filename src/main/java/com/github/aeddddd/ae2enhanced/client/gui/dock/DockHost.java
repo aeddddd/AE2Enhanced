@@ -2,6 +2,7 @@ package com.github.aeddddd.ae2enhanced.client.gui.dock;
 
 import com.github.aeddddd.ae2enhanced.client.gui.dock.workspace.DockLayoutPersistence;
 import com.github.aeddddd.ae2enhanced.dock.model.DockWorkspace;
+import com.github.aeddddd.ae2enhanced.dock.model.FixedTerminalOptions;
 import com.github.aeddddd.ae2enhanced.dock.model.ModuleCatalog;
 import com.github.aeddddd.ae2enhanced.dock.workspace.DockLayoutCodec;
 import com.github.aeddddd.ae2enhanced.dock.workspace.DockWorkspaceDefaults;
@@ -71,6 +72,15 @@ public interface DockHost {
      */
     default java.nio.file.Path configDir() {
         return null;
+    }
+
+    /** 固定五区宿主不开放 root 拖动、拆分、缩放手势或 MEST 编辑器。 */
+    default boolean fixedLayout() {
+        return false;
+    }
+
+    default FixedTerminalOptions fixedOptions() {
+        return FixedTerminalOptions.defaults();
     }
 
     /** 布局发生变化时请求宿主重绘；宿主可忽略（每帧都会重绘）。 */

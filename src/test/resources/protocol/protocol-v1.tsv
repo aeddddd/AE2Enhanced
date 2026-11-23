@@ -1,5 +1,5 @@
 # AE2Enhanced protocol v1; ids are append-only and holes must never be reused.
-# next=68
+# next=71
 id	direction	class	schema
 0	C2S	PacketRequestAssembly	pos:long(blockpos)
 1	C2S	PacketPatternPage	pos:long(blockpos),targetPage:byte
@@ -66,3 +66,6 @@ id	direction	class	schema
 # reserved holes: 12,13,14,47
 66	S2C	PacketPersonalDimensionFloorSync	floorStyleId:utf8,colorScheme:[ubyte;16],repaintPending:int
 67	C2S	PacketPersonalDimensionFloorAction	floorStyleId:utf8,colorScheme:[ubyte;16],repaint:boolean
+68	S2C	PacketPersonalDimensionLayoutSync	floorCount:ubyte,roadEnabled:boolean,roadChunks:ubyte
+69	C2S	PacketPersonalDimensionLayoutAction	floorCount:ubyte,roadEnabled:boolean,roadChunks:ubyte,repaint:boolean
+70	S2C	PacketCraftingResourceSync	containerSession:long,revision:long,count:ushort,entries:[{length:varint5,item:itemstack,available:huge,infinite:boolean,cpuStored:huge,active:huge,planned:huge,pendingDispatch:huge,missing:huge,blockReason?:{code:ubyte,sinceTick:long,revision:long,tasks:varint5,mediumId:utf8,remainingTicks:long}};count]

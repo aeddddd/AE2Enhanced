@@ -1,20 +1,18 @@
 package com.github.aeddddd.ae2enhanced.storage;
 
-import static org.assertj.core.api.Assertions.assertThat;
-
-import java.util.concurrent.atomic.AtomicInteger;
-
-import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-
+import com.github.aeddddd.ae2enhanced.test.util.AE2TestBootstrap;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 import net.minecraftforge.common.util.Constants;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
-import com.github.aeddddd.ae2enhanced.test.util.AE2TestBootstrap;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * {@link OmniTerminalInventory} 大堆叠物品栏测试。
@@ -54,6 +52,22 @@ public class OmniTerminalInventoryTest {
     public void testSlotLimitIsMaxValue() {
         assertThat(inv.getSlotLimit(0)).isEqualTo(Integer.MAX_VALUE);
         assertThat(inv.getSlotLimit(8)).isEqualTo(Integer.MAX_VALUE);
+    }
+
+    /** 额外存储栏的真实槽位上限是 32768，insertItem 必须按它截断并返回余量。 */
+    @Test
+    public void rightStorageSlotLimitIs32768() {
+        OmniTerminalStorage storage = new OmniTerminalStorage();
+        OmniTerminalInventory right = storage.getRightStorageInventory();
+        assertThat(right.getSlotLimit(0)).isEqualTo(32768);
+        ItemStack big = new ItemStack(Items.IRON_INGOT, 40000);
+        ItemStack remainder = right.insertItem(0, big, false);
+        assertThat(right.getStackInSlot(0).getCount()).isEqualTo(32768);
+        assertThat(remainder.getCount()).isEqualTo(7232);
+        ItemStack overflow = right.insertItem(0, new ItemStack(Items.IRON_INGOT, 1), false);
+        assertThat(overflow.getCount()).isEqualTo(1);
+        // 其他库存仍保持 int 上限（样板/合成栏不受存储栏上限影响）
+        assertThat(storage.getCraftingInventory().getSlotLimit(0)).isEqualTo(Integer.MAX_VALUE);
     }
 
     /** insertItem 合并时忽略 getMaxStackSize：同种物品可堆叠超过 64。 */

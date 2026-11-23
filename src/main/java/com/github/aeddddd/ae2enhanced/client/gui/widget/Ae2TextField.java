@@ -8,11 +8,18 @@ import net.minecraft.client.gui.GuiTextField;
 
 public final class Ae2TextField extends GuiTextField {
     private boolean enabled = true;
+    private final FontRenderer font;
+    private String placeholder = "";
 
     public Ae2TextField(int id, FontRenderer font, int x, int y, int width) {
         super(id, font, x, y, width, Ae2Theme.FIELD_HEIGHT);
+        this.font = font;
         setEnableBackgroundDrawing(false);
         setTextColor(Ae2Theme.TEXT);
+    }
+
+    public void setPlaceholder(String placeholder) {
+        this.placeholder = placeholder == null ? "" : placeholder;
     }
 
     public boolean isMouseIn(int mouseX, int mouseY) {
@@ -43,5 +50,8 @@ public final class Ae2TextField extends GuiTextField {
         Ae2ModernArt.drawTextField(this.x, this.y, this.width, this.height,
                 this.isFocused(), this.enabled, 0.0F);
         super.drawTextBox();
+        if (!this.isFocused() && this.getText().isEmpty() && !this.placeholder.isEmpty()) {
+            this.font.drawString(this.placeholder, this.x + 4, this.y + 3, Ae2Theme.MUTED);
+        }
     }
 }

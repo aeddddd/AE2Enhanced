@@ -1,12 +1,12 @@
 package com.github.aeddddd.ae2enhanced.container.omni;
 
-import java.util.Collection;
-import java.util.function.Consumer;
-import java.util.function.Function;
-
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.ItemHandlerHelper;
+
+import java.util.Collection;
+import java.util.function.Consumer;
+import java.util.function.Function;
 
 public final class ProcessingStorageTransfer {
     private final IItemHandler storage;

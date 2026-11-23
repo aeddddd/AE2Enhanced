@@ -186,111 +186,13 @@ public final class DockManager {
         return dockSession.workspace();
     }
 
-    /**
-     * 注册模块面板、按宿主尺寸构建布局并载入持久化布局。
-     *
-     * <p>加载语义与 MEST 一致：损坏文档被隔离/标记时（{@code lastLoadWasCorrupt}）或加载抛异常时，
-     * 进入"禁止回写"状态（{@code DockSession} 的写保护状态），直到用户做出一次真实布局
-     * 编辑才解除——这样恢复出来的默认布局不会覆写用户那份待人工检查的原文件。</p>
-     */
-    public void init(List<ModulePanel> initialPanels) {
-        if (initialPanels == null || initialPanels.isEmpty()) {
-            throw new IllegalArgumentException("at least one module panel is required");
-        }
-        this.screenWidth = positiveViewport(host.screenWidth());
-        this.screenHeight = positiveViewport(host.screenHeight());
-
-        panels.clear();
-        panelsByModuleId.clear();
-        for (ModulePanel panel : initialPanels) {
-            if (panel == null) {
-                throw new NullPointerException("module panel");
-            }
-            if (panelsByModuleId.putIfAbsent(panel.id(), panel) != null) {
-                throw new IllegalArgumentException("duplicate module panel id: " + panel.id());
-            }
-            panel.hosted = false;
-            panels.add(panel);
-        }
-        panelsView = Collections.unmodifiableList(new ArrayList<ModulePanel>(panels));
-
-        migrationContext = LegacyMigrationContext.currentDockDefaults(screenWidth, screenHeight);
-        catalog = createCatalog(panels, DockInsets.NONE);
-        persistenceCatalog = createCatalog(panels, migrationContext.rootInsets());
-        editor = new DockWorkspaceEditor(catalog);
-        layoutEngine = new LayoutEngine(catalog, LAYOUT_STYLE);
-        // codec 用真实 catalog（不含 legacy v1 内边距）：persistenceCatalog 的每个模块尺寸都比面板真实
-        // 尺寸小 rootInsets（7,25,7,7），拿它做"多叶窗口按内容尺寸重算"会把窗口缩掉 14/32px，
-        // 与默认布局构造（真实尺寸）不一致 → 读回后叶子溢出 root（实机表现为面板背景/按钮跑到窗口框外）。
-        // v1 文档的坐标迁移由 migrationContext 负责，与这里的 catalog 口径无关。
-        DockLayoutCodec codec = new DockLayoutCodec(catalog, migrationContext, this::fitCompositeRootsToShell);
-        layoutCodec = codec;
-        configDir = host.configDir();
-        DockLayoutPersistence persistence = host.createPersistence(codec);
-        dockSession.attach(persistence);
-
-        boolean loadedCurrentLayout = false;
-        boolean rewriteMigratedLayout = false;
-        dockSession.setPersistenceBlocked(false);
-        if (persistence != null) {
-            try {
-                Optional<DockLayoutCodec.DecodedLayout> loaded = persistence.load();
-                if (persistence.lastLoadWasCorrupt()) {
-                    dockSession.setPersistenceBlocked(!loaded.isPresent());
-                    LOGGER.warn("Dock layout source is corrupt; recovered={}: {}", loaded.isPresent(),
-                            persistence.lastQuarantinedPath().<Object>map(Object::toString)
-                                    .orElse("terminal item NBT (omni_layout)"));
-                }
-                if (loaded.isPresent()) {
-                    DockLayoutCodec.DecodedLayout decoded = loaded.get();
-                    dockSession.replace(decoded.workspace());
-                    rewriteMigratedLayout = decoded.needsRewrite() || persistence.lastLoadNeedsRepair();
-                    loadedCurrentLayout = !decoded.needsRewrite();
-                } else {
-                    dockSession.replace(host.createDefaultWorkspace(persistenceCatalog, migrationContext,
-                            this::fitCompositeRootsToShell));
-                }
-            } catch (IOException | RuntimeException e) {
-                LOGGER.warn("Failed to load dock layout v{}, using defaults", DockLayoutDto.CURRENT_VERSION, e);
-                // This also covers a failed quarantine move. In that case the original file may still
-                // exist, so it is especially important that a later close hook cannot overwrite it.
-                dockSession.setPersistenceBlocked(true);
-                dockSession.replace(host.createDefaultWorkspace(persistenceCatalog, migrationContext,
-                        this::fitCompositeRootsToShell));
-            }
-        } else {
-            dockSession.replace(host.createDefaultWorkspace(persistenceCatalog, migrationContext,
-                    this::fitCompositeRootsToShell));
-        }
-
-        loadPresetBank(workspace());
-        if (presetStore.data() != null) {
-            if (loadedCurrentLayout && !dockSession.isPersistenceBlocked()) {
-                // 布局文件/物品 NBT 每次都先写，永远不会比活动预设槽更旧：让槽位跟上它
-                presetStore.replace(presetStore.data().withWorkspace(presetStore.data().active(), workspace()));
-            } else {
-                dockSession.replace(presetStore.data().workspaces()[presetStore.data().active()]);
-            }
-        }
-
-        viewportWorkspace = fitRootsToViewport(clampWorkspaceToViewport(workspace()));
-        dockSession.initializeRevision(1L, loadedCurrentLayout);
-        undoHistory.clear();
-        gestureStartWorkspace = null;
-        pendingFocusWorkspace = null;
-        mode = Mode.NONE;
-        activeRootId = null;
-        activeLeafNodeId = null;
-        activeSplitId = null;
-        dropCandidate = null;
-        projectionDirty = true;
-        structureVersion++;
-        ensureProjection();
-        if (ensureAnchoredVisible()) {
-            save();
-        } else if (rewriteMigratedLayout && !dockSession.isPersistenceBlocked()) {
-            save();
-        }
+    private static String fixedAttachmentRootId(String moduleId) {
+        if ("upgrade".equals(moduleId)) return "fixed-upgrade";
+        if ("crafting_management".equals(moduleId)) return "fixed-status";
+        if ("viewcell".equals(moduleId)) return "fixed-viewcell";
+        if ("storage".equals(moduleId)) return "fixed-storage";
+        if ("network_toolkit".equals(moduleId)) return "fixed-toolbox";
+        return null;
     }
 
     /**
@@ -718,6 +620,128 @@ public final class DockManager {
         presetStore.saveQuietly();
     }
 
+    /**
+     * 注册模块面板、按宿主尺寸构建布局并载入持久化布局。
+     *
+     * <p>加载语义与 MEST 一致：损坏文档被隔离/标记时（{@code lastLoadWasCorrupt}）或加载抛异常时，
+     * 进入"禁止回写"状态（{@code DockSession} 的写保护状态），直到用户做出一次真实布局
+     * 编辑才解除——这样恢复出来的默认布局不会覆写用户那份待人工检查的原文件。</p>
+     */
+    public void init(List<ModulePanel> initialPanels) {
+        if (initialPanels == null || initialPanels.isEmpty()) {
+            throw new IllegalArgumentException("at least one module panel is required");
+        }
+        this.screenWidth = positiveViewport(host.screenWidth());
+        this.screenHeight = positiveViewport(host.screenHeight());
+
+        panels.clear();
+        panelsByModuleId.clear();
+        for (ModulePanel panel : initialPanels) {
+            if (panel == null) {
+                throw new NullPointerException("module panel");
+            }
+            if (panelsByModuleId.putIfAbsent(panel.id(), panel) != null) {
+                throw new IllegalArgumentException("duplicate module panel id: " + panel.id());
+            }
+            panel.hosted = false;
+            panels.add(panel);
+        }
+        panelsView = Collections.unmodifiableList(new ArrayList<ModulePanel>(panels));
+
+        migrationContext = LegacyMigrationContext.currentDockDefaults(screenWidth, screenHeight);
+        catalog = createCatalog(panels, DockInsets.NONE);
+        persistenceCatalog = createCatalog(panels, migrationContext.rootInsets());
+        editor = new DockWorkspaceEditor(catalog);
+        layoutEngine = new LayoutEngine(catalog, LAYOUT_STYLE);
+        // codec 用真实 catalog（不含 legacy v1 内边距）：persistenceCatalog 的每个模块尺寸都比面板真实
+        // 尺寸小 rootInsets（7,25,7,7），拿它做"多叶窗口按内容尺寸重算"会把窗口缩掉 14/32px，
+        // 与默认布局构造（真实尺寸）不一致 → 读回后叶子溢出 root（实机表现为面板背景/按钮跑到窗口框外）。
+        // v1 文档的坐标迁移由 migrationContext 负责，与这里的 catalog 口径无关。
+        DockLayoutCodec codec = new DockLayoutCodec(catalog, migrationContext, this::fitCompositeRootsToShell);
+        layoutCodec = codec;
+        configDir = host.configDir();
+        DockLayoutPersistence persistence = host.createPersistence(codec);
+        dockSession.attach(persistence);
+
+        boolean loadedCurrentLayout = false;
+        boolean rewriteMigratedLayout = false;
+        dockSession.setPersistenceBlocked(false);
+        if (persistence != null) {
+            try {
+                Optional<DockLayoutCodec.DecodedLayout> loaded = persistence.load();
+                if (persistence.lastLoadWasCorrupt()) {
+                    dockSession.setPersistenceBlocked(!loaded.isPresent());
+                    LOGGER.warn("Dock layout source is corrupt; recovered={}: {}", loaded.isPresent(),
+                            persistence.lastQuarantinedPath().<Object>map(Object::toString)
+                                    .orElse("terminal item NBT (omni_layout)"));
+                }
+                if (loaded.isPresent()) {
+                    DockLayoutCodec.DecodedLayout decoded = loaded.get();
+                    if (host.fixedLayout() && (decoded.sourceVersion() < 11
+                            || decoded.workspace().fixedOptions() == null)) {
+                        dockSession.replace(host.createDefaultWorkspace(persistenceCatalog, migrationContext,
+                                this::fitCompositeRootsToShell));
+                        rewriteMigratedLayout = true;
+                        loadedCurrentLayout = false;
+                    } else {
+                        dockSession.replace(decoded.workspace());
+                        rewriteMigratedLayout = decoded.needsRewrite() || persistence.lastLoadNeedsRepair();
+                        loadedCurrentLayout = !decoded.needsRewrite();
+                    }
+                } else {
+                    dockSession.replace(host.createDefaultWorkspace(persistenceCatalog, migrationContext,
+                            this::fitCompositeRootsToShell));
+                }
+            } catch (IOException | RuntimeException e) {
+                LOGGER.warn("Failed to load dock layout v{}, using defaults", DockLayoutDto.CURRENT_VERSION, e);
+                // This also covers a failed quarantine move. In that case the original file may still
+                // exist, so it is especially important that a later close hook cannot overwrite it.
+                dockSession.setPersistenceBlocked(true);
+                dockSession.replace(host.createDefaultWorkspace(persistenceCatalog, migrationContext,
+                        this::fitCompositeRootsToShell));
+            }
+        } else {
+            dockSession.replace(host.createDefaultWorkspace(persistenceCatalog, migrationContext,
+                    this::fitCompositeRootsToShell));
+        }
+
+        loadPresetBank(workspace());
+        if (presetStore.data() != null) {
+            if (loadedCurrentLayout && !dockSession.isPersistenceBlocked()) {
+                // 布局文件/物品 NBT 每次都先写，永远不会比活动预设槽更旧：让槽位跟上它
+                presetStore.replace(presetStore.data().withWorkspace(presetStore.data().active(), workspace()));
+            } else {
+                dockSession.replace(presetStore.data().workspaces()[presetStore.data().active()]);
+            }
+        }
+
+        viewportWorkspace = fitRootsToViewport(clampWorkspaceToViewport(workspace()));
+        dockSession.initializeRevision(1L, loadedCurrentLayout);
+        undoHistory.clear();
+        gestureStartWorkspace = null;
+        pendingFocusWorkspace = null;
+        mode = Mode.NONE;
+        activeRootId = null;
+        activeLeafNodeId = null;
+        activeSplitId = null;
+        dropCandidate = null;
+        projectionDirty = true;
+        structureVersion++;
+        ensureProjection();
+        if (ensureAnchoredVisible()) {
+            save();
+        } else if (rewriteMigratedLayout && !dockSession.isPersistenceBlocked()) {
+            save();
+        }
+    }
+
+    /**
+     * 固定五区的视口重建：屏幕尺寸变化后按当前 options 重新摆放 main/footer/附件。
+     *
+     * <p>只写 transient {@code viewportWorkspace}，不动 canonical、不 save；可见性策略沿用
+     * canonical（服务端 panelMask 可能已经改过），所以重建不会把用户关掉的附件又打开。</p>
+     */
+
     /** 视口变化（窗口缩放）时调用：只重算 transient 投影，不动持久化几何。 */
     public void updateViewport(int newScreenWidth, int newScreenHeight) {
         int newWidth = positiveViewport(newScreenWidth);
@@ -727,6 +751,12 @@ public final class DockManager {
         }
         this.screenWidth = newWidth;
         this.screenHeight = newHeight;
+        if (migrationContext != null) {
+            migrationContext = new LegacyMigrationContext(
+                    migrationContext.rootInsets(), migrationContext.dividerThickness(),
+                    migrationContext.tileStartX(), migrationContext.tileStartY(), migrationContext.tileStep(),
+                    newWidth, newHeight);
+        }
         if (workspace() == null) {
             return;
         }
@@ -736,8 +766,77 @@ public final class DockManager {
         // 但只夹位置不够：窗口比视口还大时会被夹成原样（既超出屏幕又拖不动，因为拖动也是"夹进视口"），
         // 所以这里再把**视口副本**里放不下的 root 缩进视口内。用户一旦真的拖动窗口，
         // 那次编辑写回 canonical 的就是他看到的尺寸，符合预期。
-        viewportWorkspace = fitRootsToViewport(clampWorkspaceToViewport(workspace()));
+        if (host.fixedLayout()) {
+            relayoutFixedViewport();
+        } else {
+            viewportWorkspace = fitRootsToViewport(clampWorkspaceToViewport(workspace()));
+            projectionDirty = true;
+        }
+    }
+
+    /**
+     * 固定五区的单附件拖动预览：只平移指定附件 root，主面/其他附件不动。
+     * 松手时宿主把该附件的最终偏移写入 FixedTerminalOptions 并 save。
+     */
+    public void translateFixedSideRoot(String moduleId, int dx, int dy) {
+        if (!host.fixedLayout() || moduleId == null || (dx == 0 && dy == 0)
+                || viewportWorkspace == null) {
+            return;
+        }
+        String rootId = fixedAttachmentRootId(moduleId);
+        if (rootId == null) {
+            return;
+        }
+        DockWorkspace base = viewportWorkspace != null ? viewportWorkspace : workspace();
+        List<FloatingRoot> roots = new ArrayList<FloatingRoot>();
+        for (FloatingRoot root : base.roots()) {
+            if (!rootId.equals(root.rootId())) {
+                roots.add(root);
+                continue;
+            }
+            DockRect b = root.bounds();
+            int x = Math.max(0, Math.min(screenWidth - b.width(), b.x() + dx));
+            int y = Math.max(0, Math.min(screenHeight - b.height(), b.y() + dy));
+            roots.add(root.withBounds(new DockRect(x, y, b.width(), b.height())));
+        }
+        viewportWorkspace = base.withRoots(roots);
         projectionDirty = true;
+        ensureProjection();
+    }
+
+    public void refreshFixedViewport() {
+        if (!host.fixedLayout()) {
+            return;
+        }
+        relayoutFixedViewport();
+        flushPanelLayouts();
+    }
+
+    private void relayoutFixedViewport() {
+        if (persistenceCatalog == null || migrationContext == null || workspace() == null) {
+            return;
+        }
+        LegacyMigrationContext geometry = new LegacyMigrationContext(
+                migrationContext.rootInsets(), migrationContext.dividerThickness(),
+                migrationContext.tileStartX(), migrationContext.tileStartY(), migrationContext.tileStep(),
+                screenWidth, screenHeight);
+        DockWorkspace defaults = host.createDefaultWorkspace(
+                persistenceCatalog, geometry, this::fitCompositeRootsToShell);
+        // 固定五区的可见性权威是 FixedTerminalOptions（defaults 已由宿主按 options 生成）。
+        // 不能再拿旧 canonical workspace 的 policy 覆盖：用户刚在设置里打开 viewcell 时，
+        // 旧 policy 仍是 false，会在 relayout 时把刚打开的附件又关掉。
+        Map<String, ModuleLayoutPolicy> policies =
+                new LinkedHashMap<String, ModuleLayoutPolicy>(defaults.policies());
+        viewportWorkspace = fitRootsToViewport(
+                clampWorkspaceToViewport(defaults.withPolicies(policies)));
+        projectionDirty = true;
+        ensureProjection();
+    }
+
+    /** dev harness：transient viewport workspace 快照。 */
+    public DockWorkspace viewportSnapshot() {
+        ensureProjection();
+        return viewportWorkspace;
     }
 
     public int structureVersion() {
@@ -823,7 +922,17 @@ public final class DockManager {
                     panel.height = bounds.height();
                 }
                 panel.visible = visible;
-                panel.hosted = false;
+                panel.hosted = host.fixedLayout();
+                panel.fixedContentOffsetY = 0;
+                if (host.fixedLayout()) {
+                    if ("repo".equals(panel.id()) || "interface_terminal".equals(panel.id())) {
+                        panel.fixedContentOffsetY = 10;
+                    } else if ("crafting".equals(panel.id()) || "pattern".equals(panel.id())) {
+                        panel.fixedContentOffsetY = 8;
+                    } else if ("playerinv".equals(panel.id())) {
+                        panel.fixedContentOffsetY = 7;
+                    }
+                }
                 panel.spliced = composite;
                 panel.splicedWindow = window;
                 // The pin belongs to the window, not to each section of a spliced window.
@@ -1000,6 +1109,12 @@ public final class DockManager {
      * compact modes sized those windows for that mode; a single panel keeps the size it was given.
      */
     private DockWorkspace fitCompositeRootsToShell(DockWorkspace source) {
+        // 固定五区的 root 尺寸由 SplicedTermDefaultLayout 精确决定（195+extra / 195 footer / 附件
+        // extra_panels 尺寸）。再按 preferredSize 拟合会把 main 缩回 190、把附件拉成内容宽，
+        // 正是“扩展列纹理错位 / 附件横向拉长”的来源。
+        if (host.fixedLayout()) {
+            return source;
+        }
         DockWorkspace next = source;
         for (FloatingRoot root : source.roots()) {
             int visibleLeaves = 0;
@@ -1350,6 +1465,12 @@ public final class DockManager {
      */
     public void beginPanelInteraction(double mouseX, double mouseY) {
         ensureProjection();
+        // 固定五区没有窗口抬升/拖拽：附件是精确矩形，点一下不该改写 root 顺序、
+        // 触发 save/revision 或改变 z 带。旧代码在 fixedLayout 下仍执行 raiseRoot，
+        // 实机表现为“点其他区域后状态异常 / 画面变暗”。
+        if (host.fixedLayout()) {
+            return;
+        }
         if (mode != Mode.NONE || pendingFocusWorkspace != null) {
             return;
         }
@@ -1382,6 +1503,16 @@ public final class DockManager {
             return false;
         }
         ModulePanel leaf = leafAt(root, mouseX, mouseY);
+        if (host.fixedLayout()) {
+            if (leaf == null || !leaf.containsContent(mouseX, mouseY)) {
+                return false;
+            }
+            if (leaf.scrollbarPressed(mouseX, mouseY)) {
+                scrollbarDragPanel = leaf;
+                return true;
+            }
+            return leaf.mouseClicked(mouseX, mouseY, button);
+        }
         if (button != 0) {
             // 非左键：只做内容路由。面板自持控件的右键语义（SlotFake 的清空/减半）靠这里进入，
             // 而窗口拖动/缩放/分隔条这些 dock 手势只认左键。
@@ -2242,7 +2373,8 @@ public final class DockManager {
     /** 光标下最上层叶子的标题栏 tooltip（宿主用 {@code drawHoveringText} 画出来）。 */
     public String titleBarTooltipAt(double mouseX, double mouseY) {
         ModulePanel leaf = topLeafAt(mouseX, mouseY);
-        return leaf == null ? null : leaf.titleBarTooltip(mouseX, mouseY);
+        // 固定五区的叶子没有自己的标题栏/关闭按钮；这里返回 null 避免与按钮 tooltip 重复。
+        return leaf == null || leaf.hosted ? null : leaf.titleBarTooltip(mouseX, mouseY);
     }
 
     /** Pose-stack Z for the vanilla slot highlight overlay in the same root as the slot. */
@@ -2379,7 +2511,18 @@ public final class DockManager {
             // 单叶窗口也要画整窗 chrome：它的叶子只画标题条（走 renderSectionHeader）。
             // 之前单叶窗口依赖 ModulePanel.renderFrame，而该入口对 hosted 叶子会早退，
             // 于是"只有一个面板的窗口"（例如默认布局里的编码窗口）没有背景，只剩标题文字。
-            ModulePanel.renderRootChrome(contentChromeBounds(root), false, rootZ);
+            if (host.fixedLayout()) {
+                if ("fixed-main".equals(root.rootId())) {
+                    com.github.aeddddd.ae2enhanced.client.gui.terminal.FixedTerminalChrome.drawMain(
+                            root.bounds(), host.fixedOptions(), rootZ);
+                } else if ("fixed-footer".equals(root.rootId())) {
+                    com.github.aeddddd.ae2enhanced.client.gui.terminal.FixedTerminalChrome.drawFooter(
+                            root.bounds(), host.fixedOptions(), rootZ);
+                }
+                // fixed-right 附件由每个面板按 extra_panels 独立绘制，不填 union 背景。
+            } else {
+                ModulePanel.renderRootChrome(contentChromeBounds(root), false, rootZ);
+            }
             for (LeafNode leaf : paintLeaves(root)) {
                 if (!projection.visibleLeaf(leaf.nodeId()).isPresent()) {
                     continue;
@@ -2397,17 +2540,25 @@ public final class DockManager {
                 panel.renderBackgroundContent(routedX, routedY, partialTicks, rootZ);
             }
             if (slotRenderer != null) {
-                for (LeafNode leaf : leavesOf(root)) {
-                    if (!projection.visibleLeaf(leaf.nodeId()).isPresent()) {
-                        continue;
+                // 物品通道与 chrome 严格分离：只有这里开 GUI 物品光照，画完立即关掉。
+                Ae2ModernArt.prepareItemLighting();
+                try {
+                    for (LeafNode leaf : leavesOf(root)) {
+                        if (!projection.visibleLeaf(leaf.nodeId()).isPresent()) {
+                            continue;
+                        }
+                        ModulePanel panel = panelsByModuleId.get(leaf.moduleId());
+                        if (panel != null) {
+                            panel.renderSlots(mouseX, mouseY, partialTicks, slotRenderer, rootZ + SLOT_CONTENT_Z);
+                        }
                     }
-                    ModulePanel panel = panelsByModuleId.get(leaf.moduleId());
-                    if (panel != null) {
-                        panel.renderSlots(mouseX, mouseY, partialTicks, slotRenderer, rootZ + SLOT_CONTENT_Z);
-                    }
+                } finally {
+                    Ae2ModernArt.finishItemLighting();
                 }
             }
-            ModulePanel.renderResizeGrip(root.bounds(), rootZ);
+            if (!host.fixedLayout()) {
+                ModulePanel.renderResizeGrip(root.bounds(), rootZ);
+            }
         }
         renderDropHighlight(mouseX, mouseY, dropHighlightZ + ROOT_LAYER_Z);
     }

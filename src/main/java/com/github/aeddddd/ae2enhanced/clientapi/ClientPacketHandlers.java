@@ -15,6 +15,8 @@ public final class ClientPacketHandlers {
     public static final String GUIDE_SYNC = "guideSync";
     public static final String DIMENSION_INFO = "dimensionInfo";
     public static final String DIMENSION_FLOOR = "dimensionFloor";
+    public static final String DIMENSION_LAYOUT = "dimensionLayout";
+    public static final String CRAFTING_RESOURCES = "craftingResources";
 
     private static final Map<String, Consumer<Object>> HANDLERS = new ConcurrentHashMap<>();
 

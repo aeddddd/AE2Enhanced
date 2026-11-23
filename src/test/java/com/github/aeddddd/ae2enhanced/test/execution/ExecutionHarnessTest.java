@@ -76,7 +76,7 @@ public class ExecutionHarnessTest {
                 new ProcessingPatternBuilder(mult(stone, 2)).addPreciseInput(1, stone).build());
         env.addStoredItem(stone);
 
-        assertExecutesCleanly(PlanView.of(env.runLp(mult(stone, 10))),
+        assertExecutesCleanly(PlanView.of(env.runIm(mult(stone, 10))),
                 stock(stone), java.util.Collections.singletonList(dup), 10, stock(stone));
     }
 
@@ -100,7 +100,7 @@ public class ExecutionHarnessTest {
         env.addStoredItem(mult(stone, 2)); // 每轮种子
         env.addStoredItem(sand);
 
-        assertExecutesCleanly(PlanView.of(env.runLp(mult(stone, 100))),
+        assertExecutesCleanly(PlanView.of(env.runIm(mult(stone, 100))),
                 stock(mult(stone, 2), sand), java.util.Arrays.asList(crush, charge, back), 100,
                 stock(mult(stone, 3), mult(sand, 0))); // 期末:2 - 99 + 200 - 100 = 3,砂 1 + 49 - 50 = 0
     }
@@ -128,7 +128,7 @@ public class ExecutionHarnessTest {
         env.addStoredItem(mult(stone, 32));
         env.addStoredItem(mult(dirt, 100));
 
-        assertExecutesCleanly(PlanView.of(env.runLp(mult(stone, 64))),
+        assertExecutesCleanly(PlanView.of(env.runIm(mult(stone, 64))),
                 stock(mult(stone, 32), mult(dirt, 100)), java.util.Arrays.asList(p1, p2, p3), 64,
                 stock(mult(stone, 32), mult(dirt, 96))); // 种子期末返还,W 净消耗 4(2 轮 × 2)
     }
@@ -143,7 +143,7 @@ public class ExecutionHarnessTest {
                 new ProcessingPatternBuilder(stick, dirt).addPreciseInput(1, dirt).build());
         env.addStoredItem(dirt);
 
-        assertExecutesCleanly(PlanView.of(env.runLp(mult(stick, 10))),
+        assertExecutesCleanly(PlanView.of(env.runIm(mult(stick, 10))),
                 stock(dirt), java.util.Collections.singletonList(p), 10, stock(dirt));
     }
 
@@ -166,7 +166,7 @@ public class ExecutionHarnessTest {
         env.addStoredItem(stone);
         env.addStoredItem(mult(dirt, 10));
 
-        assertExecutesCleanly(PlanView.of(env.runLp(mult(stone, 4))),
+        assertExecutesCleanly(PlanView.of(env.runIm(mult(stone, 4))),
                 stock(stone, mult(dirt, 10)), java.util.Arrays.asList(p0, p1, p2), 4,
                 stock(stone, mult(dirt, 8))); // 种子返还,W 净消耗 2
     }
@@ -182,7 +182,7 @@ public class ExecutionHarnessTest {
                 .build());
         env.addStoredItem(stone);
 
-        assertExecutesCleanly(PlanView.of(env.runLp(mult(stone, 4))),
+        assertExecutesCleanly(PlanView.of(env.runIm(mult(stone, 4))),
                 stock(stone), java.util.Collections.singletonList(p), 4, stock(stone, mult(stick, 4)));
     }
 
@@ -204,7 +204,7 @@ public class ExecutionHarnessTest {
         env.addStoredItem(mult(stone, 2));
         env.addStoredItem(sand);
 
-        PlanView plan = PlanView.of(env.runLp(mult(stone, 100)));
+        PlanView plan = PlanView.of(env.runIm(mult(stone, 100)));
         assertThat(plan.simulation()).isFalse();
         // 人为不提取石种子(计划要求 2,只给砂),任何推送顺序都无法启动
         ExecutionHarness.Result result = ExecutionHarness.execute(plan, stock(mult(stone, 2), sand),
@@ -232,7 +232,7 @@ public class ExecutionHarnessTest {
         env.addStoredItem(mult(stone, 2));
         env.addStoredItem(sand);
 
-        PlanView plan = PlanView.of(env.runLp(mult(stone, 1000)));
+        PlanView plan = PlanView.of(env.runIm(mult(stone, 1000)));
         assertThat(plan.simulation()).isFalse();
         Map<IAEItemStack, Long> network = stock(mult(stone, 2), sand);
 

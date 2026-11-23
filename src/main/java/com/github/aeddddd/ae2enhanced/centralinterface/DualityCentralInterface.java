@@ -435,8 +435,7 @@ public class DualityCentralInterface implements appeng.util.inv.IAEAppEngInvento
 
     /**
      * 逐条注入 AE 网络并返回实际余量；单条异常只保留该条，不重放此前成功项。
-     * 流体假物品走物品通道,由 ae2fc 的 FakeMonitor 体系接管(若 ae2fc 未安装,
-     * 则由本 mod 的 MixinNetworkMonitorFluid 转注入流体通道).
+     * 流体假物品仅在安装 ae2fc 时走其 FakeMonitor 体系；未安装时不提供旧监视器回退。
      */
     List<ItemStack> injectItemsToNetwork(IGridConnection grid, World world, List<ItemStack> items) {
         List<ItemStack> overflow = new ArrayList<>();

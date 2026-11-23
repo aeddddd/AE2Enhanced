@@ -7,7 +7,6 @@ import net.minecraft.block.state.IBlockState;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
 import net.minecraft.network.play.server.SPacketChunkData;
-import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.management.PlayerChunkMapEntry;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.WorldServer;
@@ -19,12 +18,7 @@ import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.common.gameevent.TickEvent;
 
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.Iterator;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -214,8 +208,10 @@ public final class FloorRepaintManager implements AutoCloseable {
     }
 
     private static void repaintChunk(WorldServer world, DimensionOwner owner, int chunkX, int chunkZ) {
-        FloorPreset preset = FloorStyleRegistry.resolve(owner.floor);
+        FloorPreset preset = FloorStyleRegistry.resolve(owner.floor, owner.floorLayout);
         int floorY = ServerConfig.current().personalDimension.floorY;
+        int floors = owner.floorLayout.clampedFloorCount(floorY);
+        int repaintFloors = PersonalDimFloorLayout.maxFloorCount(floorY);
         int baseX = chunkX << 4;
         int baseZ = chunkZ << 4;
         Chunk chunk = world.getChunk(chunkX, chunkZ);
@@ -224,13 +220,19 @@ public final class FloorRepaintManager implements AutoCloseable {
                 int x = baseX + lx;
                 int z = baseZ + lz;
                 IBlockState target = preset.getState(x, z);
-                BlockPos floorPos = new BlockPos(x, floorY, z);
-                if (target != null && world.getBlockState(floorPos) != target) {
-                    world.setBlockState(floorPos, target, 1);
-                    world.checkLight(floorPos);
+                for (int layer = 0; layer < repaintFloors; layer++) {
+                    BlockPos floorPos = new BlockPos(x, PersonalDimFloorLayout.layerY(floorY, layer), z);
+                    IBlockState previous = world.getBlockState(floorPos);
+                    if (layer < floors && target != null && previous != target) {
+                        world.setBlockState(floorPos, target, 1);
+                        world.checkLight(floorPos);
+                    } else if (layer >= floors && previous == target) {
+                        world.setBlockState(floorPos, Blocks.AIR.getDefaultState(), 1);
+                        world.checkLight(floorPos);
+                    }
                 }
                 for (int depth = 1; depth <= 2 && floorY - depth >= 0; depth++) {
-                    BlockPos below = floorPos.down(depth);
+                    BlockPos below = new BlockPos(x, floorY - depth, z);
                     if (world.getBlockState(below).getBlock() == Blocks.BEDROCK) {
                         world.setBlockState(below, Blocks.AIR.getDefaultState(), 1);
                         world.checkLight(below);
@@ -343,8 +345,9 @@ public final class FloorRepaintManager implements AutoCloseable {
             try {
                 state.task.addScannedChunks(request.future.join());
             } catch (Exception exception) {
-                AE2Enhanced.LOGGER.warn("[AE2E] Floor region scan failed for dimension {} revision {}; region skipped",
+                AE2Enhanced.LOGGER.warn("[AE2E] Floor region scan failed for dimension {} revision {}; region will be retried",
                         request.dimensionId, request.revision, exception);
+                continue;
             }
             state.task.advanceRegion();
             state.task.updateWaitingStatus();

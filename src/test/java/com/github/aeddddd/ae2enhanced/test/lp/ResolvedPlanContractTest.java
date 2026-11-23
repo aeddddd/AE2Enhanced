@@ -29,7 +29,7 @@ public class ResolvedPlanContractTest {
         IAEItemStack output = block(Blocks.DIRT);
         env.addPattern(new ProcessingPatternBuilder(output).addPreciseInput(1, input).build());
         env.addStoredItem(mult(input, 20));
-        LpCraftingJob job = (LpCraftingJob) env.runLp(mult(output, 10));
+        ImCraftingJob job = (ImCraftingJob) env.runIm(mult(output, 10));
         ResolvedPlan plan = job.resolvedPlan();
 
         assertThat(plan).isNotNull();
@@ -53,20 +53,20 @@ public class ResolvedPlanContractTest {
         IAEItemStack output = block(Blocks.DIRT);
         env.addPattern(new ProcessingPatternBuilder(output).addPreciseInput(1, input).build());
         env.addStoredItem(mult(input, 20));
-        LpCraftingJob missing = (LpCraftingJob) env.runLp(mult(output, 10));
-        LpPlanMaterializer.Report report = missing.materializationReport();
+        ImCraftingJob missing = (ImCraftingJob) env.runIm(mult(output, 10));
+        IntegerPlanMaterializer.Report report = missing.materializationReport();
         assertThat(report.committable()).isTrue();
         Ae2CraftingReflect.getNodeProcesses(missing.getTree()).clear();
         assertThat(report.revalidate(missing.getTree()).reasons())
                 .anyMatch(reason -> reason.contains("活跃执行未物化"));
 
-        LpCraftingJob duplicate = (LpCraftingJob) env.runLp(mult(output, 10));
+        ImCraftingJob duplicate = (ImCraftingJob) env.runIm(mult(output, 10));
         CraftingTreeProcess process = Ae2CraftingReflect.getNodeProcesses(duplicate.getTree()).get(0);
         Ae2CraftingReflect.getNodeProcesses(duplicate.getTree()).add(process);
         assertThat(duplicate.materializationReport().revalidate(duplicate.getTree()).reasons())
                 .anyMatch(reason -> reason.contains("重复"));
 
-        LpCraftingJob extraction = (LpCraftingJob) env.runLp(mult(output, 10));
+        ImCraftingJob extraction = (ImCraftingJob) env.runIm(mult(output, 10));
         Ae2CraftingReflect.getNodeUsed(extraction.getTree()).resetStatus();
         assertThat(extraction.materializationReport().revalidate(extraction.getTree()).reasons())
                 .anyMatch(reason -> reason.contains("初始提取不一致"));
@@ -79,7 +79,7 @@ public class ResolvedPlanContractTest {
         IAEItemStack output = block(Blocks.DIRT);
         env.addPattern(new ProcessingPatternBuilder(output).addPreciseInput(1, input).build());
         env.addStoredItem(mult(input, 20));
-        LpCraftingJob job = (LpCraftingJob) env.runLp(mult(output, 10));
+        ImCraftingJob job = (ImCraftingJob) env.runIm(mult(output, 10));
         Ae2CraftingReflect.getNodeProcesses(job.getTree()).clear();
         long before = MetricsRegistry.counter("plan.verify.violation").get();
         PlanObservationFactory.onJobComputed(job, 0L);
@@ -94,7 +94,7 @@ public class ResolvedPlanContractTest {
         emitterEnv.addPattern(new ProcessingPatternBuilder(emitterOutput).addPreciseInput(2, emitted).build());
         emitterEnv.addEmitable(emitted);
         emitterEnv.addStoredItem(mult(emitted, 3));
-        LpCraftingJob emitter = (LpCraftingJob) emitterEnv.runLp(mult(emitterOutput, 5));
+        ImCraftingJob emitter = (ImCraftingJob) emitterEnv.runIm(mult(emitterOutput, 5));
         assertThat(emitter.materializationReport().committable()).isTrue();
         assertThat(emitter.resolvedPlan().emissionObligations().values()).containsExactly(7L);
         Ae2CraftingReflect.setNodeEmitted(
@@ -110,7 +110,7 @@ public class ResolvedPlanContractTest {
                 .nativeStyleSubstituteList().substituteAlternatives(encoded, alternate)
                 .canSubstitute(true).build());
         variantEnv.addStoredItem(mult(alternate, 10));
-        LpCraftingJob variant = (LpCraftingJob) variantEnv.runLp(mult(variantOutput, 5));
+        ImCraftingJob variant = (ImCraftingJob) variantEnv.runIm(mult(variantOutput, 5));
         assertThat(variant.materializationReport().committable()).isTrue();
         assertThat(variant.resolvedPlan().executions().get(0).variantInputs()).isNotEmpty();
         assertThat(PlanView.of(variant).usedItems().get(alternate)).isEqualTo(5L);
@@ -122,7 +122,7 @@ public class ResolvedPlanContractTest {
         sharedEnv.addPattern(new ProcessingPatternBuilder(x, b).addPreciseInput(1, a).build());
         sharedEnv.addPattern(new ProcessingPatternBuilder(a).addPreciseInput(1, b).build());
         sharedEnv.addStoredItem(a);
-        LpCraftingJob shared = (LpCraftingJob) sharedEnv.runLp(mult(x, 10));
+        ImCraftingJob shared = (ImCraftingJob) sharedEnv.runIm(mult(x, 10));
         assertThat(shared.materializationReport().committable()).isTrue();
         assertThat(shared.resolvedPlan().executions()).hasSize(2);
         assertThat(shared.resolvedPlan().hasCycleBoundary()).isTrue();
@@ -135,9 +135,9 @@ public class ResolvedPlanContractTest {
         IAEItemStack output = block(Blocks.DIRT);
         env.addPattern(new ProcessingPatternBuilder(output).addPreciseInput(1, input).build());
         env.addStoredItem(mult(input, 20));
-        LpCraftingJob job = new LpCraftingJob(env.world(), env.grid(), env.actionSource(), mult(output, 10), null) {
+        ImCraftingJob job = new ImCraftingJob(env.world(), env.grid(), env.actionSource(), mult(output, 10), null) {
             @Override
-            protected CraftingTreeNode computeLpPlan(
+            protected CraftingTreeNode computeImPlan(
                     com.github.aeddddd.ae2enhanced.specialcrafting.RequestConfigSnapshot config)
                     throws InterruptedException {
                 throw new InterruptedException("test cancel");
@@ -150,15 +150,15 @@ public class ResolvedPlanContractTest {
     }
 
     @Test
-    public void exceptionFallbackDiscardsPartialTree() {
+    public void exceptionIsUnresolvedAndDiscardsPartialTree() {
         SimulationEnv env = new SimulationEnv();
         IAEItemStack input = block(Blocks.STONE);
         IAEItemStack output = block(Blocks.DIRT);
         env.addPattern(new ProcessingPatternBuilder(output).addPreciseInput(1, input).build());
         env.addStoredItem(mult(input, 20));
-        LpCraftingJob job = new LpCraftingJob(env.world(), env.grid(), env.actionSource(), mult(output, 10), null) {
+        ImCraftingJob job = new ImCraftingJob(env.world(), env.grid(), env.actionSource(), mult(output, 10), null) {
             @Override
-            protected CraftingTreeNode computeLpPlan(
+            protected CraftingTreeNode computeImPlan(
                     com.github.aeddddd.ae2enhanced.specialcrafting.RequestConfigSnapshot config) {
                 CraftingTreeNode partial = new CraftingTreeNode(Ae2CraftingReflect.getCc(this), this,
                         this.getOutput().copy(), null, -1, 0);
@@ -171,9 +171,11 @@ public class ResolvedPlanContractTest {
         };
         env.runJobTimed(job, 10, TimeUnit.SECONDS);
         PlanView view = PlanView.of(job);
-        assertThat(view.simulation()).isFalse();
-        assertThat(view.patternTimes().values()).containsExactly(10L);
-        assertThat(view.usedItems().values()).containsExactly(10L);
+        assertThat(view.simulation()).isTrue();
+        assertThat(view.patternTimes()).isEmpty();
+        assertThat(view.usedItems()).isEmpty();
         assertThat(job.resolvedPlan()).isNull();
+        assertThat(job.unresolvedUnits()).isGreaterThan(0);
+        assertThat(job.unresolvedReason()).isEqualTo("exception");
     }
 }

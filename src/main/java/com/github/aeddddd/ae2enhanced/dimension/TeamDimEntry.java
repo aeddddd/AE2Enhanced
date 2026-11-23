@@ -11,6 +11,7 @@ public final class TeamDimEntry {
     public PersonalDimensionRules rules = new PersonalDimensionRules();
     public BlockPos entryPoint = new BlockPos(0, 65, 0);
     public FloorDefinition floor = new FloorDefinition();
+    public PersonalDimFloorLayout floorLayout = new PersonalDimFloorLayout();
     public boolean frozen;
     public NBTTagCompound floorTask = new NBTTagCompound();
 
@@ -27,6 +28,7 @@ public final class TeamDimEntry {
         tag.setTag("rules", rules.writeToNBT());
         tag.setLong("entryPoint", entryPoint.toLong());
         tag.setTag("floor", floor.writeToNBT());
+        tag.setTag("floorLayout", floorLayout.writeToNBT());
         tag.setBoolean("frozen", frozen);
         tag.setTag("floorTask", floorTask.copy());
         return tag;
@@ -44,6 +46,7 @@ public final class TeamDimEntry {
             entryPoint = BlockPos.fromLong(tag.getLong("entryPoint"));
         }
         floor.readFromNBT(tag.getCompoundTag("floor"));
+        floorLayout.readFromNBT(tag.getCompoundTag("floorLayout"));
         frozen = tag.getBoolean("frozen");
         floorTask = tag.getCompoundTag("floorTask").copy();
     }

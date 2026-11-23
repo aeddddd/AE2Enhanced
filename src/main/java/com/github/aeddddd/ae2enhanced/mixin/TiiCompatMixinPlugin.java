@@ -24,7 +24,8 @@ public class TiiCompatMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
-        return tiiLoaded;
+        return tiiLoaded
+                && com.github.aeddddd.ae2enhanced.config.BootConfig.current().integrationEnabled("tii");
     }
 
     @Override

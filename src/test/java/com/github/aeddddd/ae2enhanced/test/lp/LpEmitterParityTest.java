@@ -58,7 +58,7 @@ public class LpEmitterParityTest {
         env.addStoredItem(mult(e, 3)); // 库存 3,需求 2×5=10 → 提取 3 + 发射 7
         env.addStoredItem(mult(x, 1000));
 
-        CraftingJob job = env.runLp(mult(b, 5));
+        CraftingJob job = env.runIm(mult(b, 5));
         PlanView view = PlanView.of(job);
         assertThat(view.simulation()).as("发射覆盖剩余量,计划可提交").isFalse();
         assertThat(view.missingItems()).as("发射不计缺料").isEmpty();
@@ -85,7 +85,7 @@ public class LpEmitterParityTest {
         env.addEmitable(e);
         env.addStoredItem(mult(e, 3));
 
-        CraftingJob job = env.runLp(mult(e, 10));
+        CraftingJob job = env.runIm(mult(e, 10));
         PlanView view = PlanView.of(job);
         assertThat(view.simulation()).as("发射根计划可提交").isFalse();
         assertThat(view.missingItems()).isEmpty();
@@ -105,7 +105,7 @@ public class LpEmitterParityTest {
         IAEItemStack b = item(Items.EMERALD);
         env.addPattern(new ProcessingPatternBuilder(b).addPreciseInput(1, t).build());
 
-        CraftingJob job = env.runLp(mult(b, 5));
+        CraftingJob job = env.runIm(mult(b, 5));
         PlanView view = PlanView.of(job);
         assertThat(view.simulation()).as("缺料计划应为模拟态").isTrue();
         assertThat(view.missingItems().getOrDefault(t, 0L)).isEqualTo(5L);

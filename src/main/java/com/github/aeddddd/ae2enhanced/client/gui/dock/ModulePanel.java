@@ -72,6 +72,8 @@ public abstract class ModulePanel {
     /** Non-negative nudge of the content block inside this leaf. */
     public int contentOffsetX;
     public int contentOffsetY;
+    /** 固定五区中由 section 语义提供的额外 Y 偏移，与旧内容编辑器无关。 */
+    public int fixedContentOffsetY;
     /** True while the layout editor is nudging this leaf inside a shell section. */
     public boolean contentEditing;
     /** False when another visible leaf in the same window sits to the right. */
@@ -144,7 +146,8 @@ public abstract class ModulePanel {
     }
 
     public int contentTop() {
-        return y + (drawsTitleBar() ? TITLE_BAR_HEIGHT : CONTENT_PADDING) + contentOffsetY;
+        return y + (drawsTitleBar() ? TITLE_BAR_HEIGHT : CONTENT_PADDING)
+                + contentOffsetY + fixedContentOffsetY;
     }
 
     public int contentWidth() {
@@ -153,7 +156,7 @@ public abstract class ModulePanel {
 
     public int contentHeight() {
         int top = drawsTitleBar() ? TITLE_BAR_HEIGHT : CONTENT_PADDING;
-        return height - top - contentBottomPad();
+        return height - top - contentBottomPad() - fixedContentOffsetY;
     }
 
     /**
@@ -751,6 +754,16 @@ public abstract class ModulePanel {
      * until release). Default: no scrollbar.
      */
     public boolean scrollbarPressed(double mx, double my) {
+        return false;
+    }
+
+    /**
+     * True when the point is on this panel's active scrollbar track.
+     *
+     * <p>附件顶部 7px 是窗口拖动条；滚动条轨道贯穿全高，两者在右上角重叠。宿主用它判断
+     * 是否应把按下让给滚动条，避免拖动窗口抢走滑块。</p>
+     */
+    public boolean scrollbarHit(double mx, double my) {
         return false;
     }
 

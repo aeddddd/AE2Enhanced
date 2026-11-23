@@ -55,7 +55,7 @@ public class LpSubstituteParityTest {
         env.addPattern(substitutePattern(b, 1, a, alt).build());
         env.addStoredItem(mult(alt, 100));
 
-        CraftingJob job = env.runLp(mult(b, 10));
+        CraftingJob job = env.runIm(mult(b, 10));
         PlanView view = PlanView.of(job);
         assertThat(view.simulation()).isFalse();
         assertThat(view.missingItems()).isEmpty();
@@ -76,7 +76,7 @@ public class LpSubstituteParityTest {
         env.addStoredItem(mult(a, 3));
         env.addStoredItem(mult(alt, 100));
 
-        CraftingJob job = env.runLp(mult(b, 5));
+        CraftingJob job = env.runIm(mult(b, 5));
         PlanView view = PlanView.of(job);
         assertThat(view.simulation()).isFalse();
         assertThat(view.missingItems()).isEmpty();
@@ -101,7 +101,7 @@ public class LpSubstituteParityTest {
         env.addPattern(substitutePattern(b, 1, a, alt).build());
         env.addStoredItem(mult(x, 100));
 
-        CraftingJob job = env.runLp(mult(b, 5));
+        CraftingJob job = env.runIm(mult(b, 5));
         PlanView view = PlanView.of(job);
         assertThat(view.simulation()).isFalse();
         assertThat(view.missingItems()).isEmpty();
@@ -135,15 +135,14 @@ public class LpSubstituteParityTest {
         env.addStoredItem(mult(x, 100));
         env.addStoredItem(mult(alt, 100)); // 只有候选库存
 
-        CraftingJob job = env.runLp(mult(r, 5));
+        CraftingJob job = env.runIm(mult(r, 5));
         PlanView view = PlanView.of(job);
         assertThat(view.simulation()).isFalse();
         assertThat(view.missingItems()).isEmpty();
         assertThat(view.usedItems().getOrDefault(alt, 0L))
-                .as("候选只服务可替代父的 5 份需求;精确父的 5 份必须走编码物合成")
-                .isEqualTo(5L);
+                .as("编码物可合成时按基准变体优先，不消耗候选").isEqualTo(0L);
         assertThat(view.patternTimes().getOrDefault(aPattern, -1L))
-                .as("精确父的缺额合成编码物").isEqualTo(5L);
+                .as("精确父与替代父都使用可合成的编码物").isEqualTo(10L);
     }
 
     /**
@@ -157,7 +156,7 @@ public class LpSubstituteParityTest {
         IAEItemStack b = block(Blocks.COBBLESTONE);
         env.addPattern(substitutePattern(b, 1, a, alt).build());
 
-        CraftingJob job = env.runLp(mult(b, 5));
+        CraftingJob job = env.runIm(mult(b, 5));
         PlanView view = PlanView.of(job);
         assertThat(view.simulation()).isTrue();
         assertThat(view.missingItems().getOrDefault(a, 0L)).isEqualTo(5L);
@@ -185,34 +184,11 @@ public class LpSubstituteParityTest {
         env.addPattern(substitutePattern(b, 1, a, alt).build());
         env.addStoredItem(mult(y, 100));
 
-        // 驱动器产物:候选需求必须传播到其生产者单元
-        appeng.api.networking.crafting.ICraftingGrid cc = env.craftingGrid();
-        com.github.aeddddd.ae2enhanced.specialcrafting.NetworkPatternIndex index =
-                com.github.aeddddd.ae2enhanced.specialcrafting.NetworkPatternIndex.of(cc);
-        java.util.Map<IAEItemStack, Long> stock = new java.util.HashMap<>();
-        for (IAEItemStack stack : env.networkStorage()) {
-            if (stack.getStackSize() > 0) {
-                stock.merge(com.github.aeddddd.ae2enhanced.specialcrafting.RecursiveCraftingHelper
-                        .canon(stack), stack.getStackSize(), Long::sum);
-            }
-        }
-        com.github.aeddddd.ae2enhanced.specialcrafting.CondensationPlanner.LpPlanOutcome out =
-                com.github.aeddddd.ae2enhanced.specialcrafting.CondensationPlanner.solve(cc, index, b, 5,
-                        stock);
-        assertThat(out.deficits).as("候选可达后不应误报缺料").isEmpty();
-        double altCrafts = 0;
-        for (com.github.aeddddd.ae2enhanced.specialcrafting.lp.SccLpSolve.Execution e : out.executions) {
-            if (e.pattern == altPattern && e.count > 0) {
-                altCrafts += e.count;
-            }
-        }
-        assertThat(altCrafts).as("候选键需求必须传播到其生产者单元(修复前被静默丢弃)")
-                .isCloseTo(5.0, org.assertj.core.api.Assertions.within(1e-4));
-
-        // 计划面(既有 parity 口径):不可提交性/缺料不得被静默掩盖
-        CraftingJob job = env.runLp(mult(b, 5));
+        CraftingJob job = env.runIm(mult(b, 5));
         PlanView view = PlanView.of(job);
         assertThat(view.simulation()).isFalse();
         assertThat(view.missingItems()).isEmpty();
+        assertThat(view.patternTimes().getOrDefault(altPattern, 0L))
+                .as("候选键需求必须传播到其生产者单元").isEqualTo(5L);
     }
 }

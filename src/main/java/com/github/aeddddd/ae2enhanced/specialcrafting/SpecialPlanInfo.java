@@ -93,7 +93,7 @@ public final class SpecialPlanInfo {
      * 识别;循环链(含催化环)复用 {@link RoundQuotaScheduler#deriveQuota} 的闭包 + GCD 轮次推导.</p>
      */
     public static SpecialPlanInfo compute(appeng.crafting.CraftingJob job) {
-        int unresolved = job instanceof LpCraftingJob ? ((LpCraftingJob) job).unresolvedUnits() : 0;
+        int unresolved = job instanceof ImCraftingJob ? ((ImCraftingJob) job).unresolvedUnits() : 0;
         Map<IAEItemStack, Entry> entries = new LinkedHashMap<>();
         IAEItemStack finalWhat = RecursiveCraftingHelper.canon(job.getOutput());
         Map<appeng.api.networking.crafting.ICraftingPatternDetails, Long> patternTimes = new LinkedHashMap<>();

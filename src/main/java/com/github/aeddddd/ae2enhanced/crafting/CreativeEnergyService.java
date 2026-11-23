@@ -32,10 +32,12 @@ public final class CreativeEnergyService {
     }
 
     public static double extract(CraftingCpuExecutionContext context, World world, IGrid grid,
-            double amount, DoubleSupplier original) {
-        if (hasCreativeEnergy(context, world, grid)) {
-            return amount;
+            appeng.api.networking.crafting.ICraftingPatternDetails details, double amount, DoubleSupplier original) {
+        double delivered = hasCreativeEnergy(context, world, grid) ? amount : original.getAsDouble();
+        if (delivered < amount - 0.01D) {
+            context.resources().record(BlockReason.Code.ENERGY_SHORT, details,
+                    world == null ? 0L : world.getTotalWorldTime(), null, 0L);
         }
-        return original.getAsDouble();
+        return delivered;
     }
 }

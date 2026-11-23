@@ -32,8 +32,17 @@ public class TiiMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
-        // TII 存在时, 禁用本配置下所有 Mixin
-        return !tiiLoaded;
+        com.github.aeddddd.ae2enhanced.config.BootConfig boot =
+                com.github.aeddddd.ae2enhanced.config.BootConfig.current();
+        if (tiiLoaded && boot.integrationEnabled("tii")) return false;
+        if (mixinClassName.contains(".energy.")) return boot.channelEnabled("energy");
+        if (mixinClassName.contains(".mana.")) {
+            return boot.channelEnabled("mana") && boot.integrationEnabled("botania");
+        }
+        if (mixinClassName.contains(".starlight.")) {
+            return boot.channelEnabled("starlight") && boot.integrationEnabled("astralsorcery");
+        }
+        return true;
     }
 
     @Override

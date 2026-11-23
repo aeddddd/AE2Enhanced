@@ -270,10 +270,23 @@ public final class MixinContractMod {
                 boolean multiReturn = "RETURN".equals(contract.at) || "TAIL".equals(contract.at);
                 require(multiReturn ? handlerCalls >= 1 : handlerCalls == 1,
                         "target method handler call count mismatch for " + contract.handler + ": " + handlerCalls);
-                if ("REDIRECT".equals(contract.injectionType)) {
+                if ("REDIRECT".equals(contract.injectionType) && contract.at.startsWith("INVOKE:")) {
                     InvokeTarget invocation = contract.invokeTarget();
                     require(countCalls(target, invocation) == 0,
                             "redirect left original invocation in target method: " + invocation);
+                } else if ("REDIRECT".equals(contract.injectionType) && contract.at.startsWith("FIELD:")) {
+                    String[] parts = contract.at.split(":");
+                    require(parts.length == 3, "invalid FIELD redirect: " + contract.id());
+                    boolean found = false;
+                    for (org.objectweb.asm.tree.FieldNode field : node.fields) {
+                        if (field.name.equals(parts[1]) && field.desc.equals(parts[2])) {
+                            found = true;
+                            break;
+                        }
+                    }
+                    require(found, "redirect field is absent: " + contract.at);
+                    require(countFieldAccess(target, parts[1], parts[2], Opcodes.GETFIELD) == 0,
+                            "redirect left original field read in target method: " + parts[1]);
                 }
             }
         } catch (Throwable throwable) {
@@ -464,6 +477,21 @@ public final class MixinContractMod {
             return null;
         });
 
+        probe("ae2e$recordCreativeSource", () -> {
+            net.minecraft.item.Item cellItem = (net.minecraft.item.Item) Class
+                    .forName("appeng.items.storage.ItemCreativeStorageCell").getConstructor().newInstance();
+            Constructor<?> constructor = Class.forName("appeng.me.storage.CreativeCellInventory")
+                    .getDeclaredConstructor(ItemStack.class);
+            constructor.setAccessible(true);
+            appeng.api.storage.IMEInventoryHandler<IAEItemStack> inventory =
+                    (appeng.api.storage.IMEInventoryHandler<IAEItemStack>) constructor.newInstance(
+                            new ItemStack(cellItem));
+            appeng.api.storage.data.IItemList<IAEItemStack> output = appeng.api.AEApi.instance().storage()
+                    .getStorageChannel(appeng.api.storage.channels.IItemStorageChannel.class).createList();
+            inventory.getAvailableItems(output);
+            return null;
+        });
+
         probe("ae2e$onInject", () -> {
             Object inventory = new MECraftingInventory();
             IMeInventoryVersionAccess version = (IMeInventoryVersionAccess) inventory;
@@ -605,6 +633,20 @@ public final class MixinContractMod {
         for (AbstractInsnNode instruction = method.instructions.getFirst(); instruction != null; instruction = instruction.getNext()) {
             if (instruction instanceof MethodInsnNode && isHandlerMethod(((MethodInsnNode) instruction).name, handler)) {
                 count++;
+            }
+        }
+        return count;
+    }
+
+    private static int countFieldAccess(MethodNode method, String name, String descriptor, int opcode) {
+        int count = 0;
+        for (AbstractInsnNode instruction = method.instructions.getFirst(); instruction != null;
+                instruction = instruction.getNext()) {
+            if (instruction instanceof org.objectweb.asm.tree.FieldInsnNode) {
+                org.objectweb.asm.tree.FieldInsnNode field = (org.objectweb.asm.tree.FieldInsnNode) instruction;
+                if (field.getOpcode() == opcode && field.name.equals(name) && field.desc.equals(descriptor)) {
+                    count++;
+                }
             }
         }
         return count;

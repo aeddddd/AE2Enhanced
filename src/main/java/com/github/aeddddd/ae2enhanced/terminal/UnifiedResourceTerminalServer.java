@@ -15,10 +15,10 @@ import appeng.me.helpers.PlayerSource;
 import appeng.util.Platform;
 import appeng.util.item.AEItemStack;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
-import com.github.aeddddd.ae2enhanced.storage.ExternalStorageChannels;
 import com.github.aeddddd.ae2enhanced.item.ItemEnergyDrop;
 import com.github.aeddddd.ae2enhanced.item.ItemManaDrop;
 import com.github.aeddddd.ae2enhanced.item.ItemStarlightDrop;
+import com.github.aeddddd.ae2enhanced.storage.ExternalStorageChannels;
 import com.github.aeddddd.ae2enhanced.storage.energy.EnergyChannelResolver;
 import com.github.aeddddd.ae2enhanced.storage.external.ExternalStackFactory;
 import com.github.aeddddd.ae2enhanced.storage.mana.ManaChannelResolver;
@@ -71,15 +71,25 @@ public final class UnifiedResourceTerminalServer {
         String action = nbt.getString("Action");
         long amount = nbt.getLong("Amount");
 
+        com.github.aeddddd.ae2enhanced.config.BootConfig boot =
+                com.github.aeddddd.ae2enhanced.config.BootConfig.current();
         switch (resource) {
             case "energy":
-                handleEnergy(player, grid, source, action, amount, nbt);
+                if (boot.channelEnabled("energy")) {
+                    handleEnergy(player, grid, source, action, amount, nbt);
+                }
                 break;
             case "mana":
-                handleMana(player, grid, source, action, amount, nbt);
+                boolean externalMana = boot.externalChannelAllowed("mana")
+                        && ExternalStorageChannels.isAvailable(ExternalStorageChannels.Kind.MANA);
+                if (boot.channelEnabled("mana") && (boot.integrationEnabled("botania") || externalMana)) {
+                    handleMana(player, grid, source, action, amount, nbt);
+                }
                 break;
             case "starlight":
-                handleStarlight(player, grid, source, action, amount);
+                if (boot.channelEnabled("starlight") && boot.integrationEnabled("astralsorcery")) {
+                    handleStarlight(player, grid, source, action, amount);
+                }
                 break;
             default:
                 AE2Enhanced.LOGGER.warn("[AE2E] Unknown resource action: {} {}", resource, action);

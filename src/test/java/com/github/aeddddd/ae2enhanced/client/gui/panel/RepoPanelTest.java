@@ -1,13 +1,13 @@
 package com.github.aeddddd.ae2enhanced.client.gui.panel;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import appeng.client.gui.widgets.GuiScrollbar;
 import com.github.aeddddd.ae2enhanced.client.gui.dock.ModulePanel;
 import com.github.aeddddd.ae2enhanced.client.me.OmniItemRepo;
 import com.github.aeddddd.ae2enhanced.config.AE2EnhancedConfig;
 import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * 阶段 2b：repo 面板的可变列/行推导与滚动范围（纯几何，可在无头环境验证）。
@@ -84,10 +84,10 @@ class RepoPanelTest {
 
     @Test
     void defaultColumnsFeedTheRepoCapacity() {
-        // 默认 12 列 × 5 行 = 60 个可见格 → 缓存 180，仓库形状与初始分页容量一致
+        // 默认 9 列 × 5 行 = 45 个可见格 → 三页缓存 135
         int slotsPerPage = RepoPanel.DEFAULT_COLUMNS * RepoPanel.DEFAULT_ROWS;
         assertEquals(OmniItemRepo.DEFAULT_SLOTS_PER_PAGE, slotsPerPage);
-        assertEquals(180, OmniItemRepo.capacityFor(slotsPerPage));
+        assertEquals(135, OmniItemRepo.capacityFor(slotsPerPage));
     }
 
     @Test

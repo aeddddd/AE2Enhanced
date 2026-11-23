@@ -1,19 +1,12 @@
 package com.github.aeddddd.ae2enhanced.client.gui.widget;
 
+import appeng.api.config.*;
+import appeng.client.gui.widgets.GuiImgButton;
+import com.github.aeddddd.ae2enhanced.client.gui.dock.Ae2ModernArt;
+import com.github.aeddddd.ae2enhanced.client.gui.dock.ChromeLayout;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.renderer.GlStateManager;
-
-import appeng.api.config.ActionItems;
-import appeng.api.config.SearchBoxMode;
-import appeng.api.config.Settings;
-import appeng.api.config.SortDir;
-import appeng.api.config.SortOrder;
-import appeng.api.config.ViewItems;
-import appeng.client.gui.widgets.GuiImgButton;
-
-import com.github.aeddddd.ae2enhanced.client.gui.dock.Ae2ModernArt;
-import com.github.aeddddd.ae2enhanced.client.gui.dock.ChromeLayout;
 
 /**
  * AE2 19.x（1.21.1）风格的图标按钮：按钮底用 {@code states.png} 的
@@ -67,75 +60,6 @@ public class ModernImgButton extends GuiImgButton {
     public ModernImgButton setTooltip(String tooltip) {
         this.tooltip = tooltip;
         return this;
-    }
-
-    /** 悬停时显示的提示文本（GUI 在绘制完按钮后调用）。 */
-    public String tooltip() {
-        if (tooltip != null) {
-            return tooltip;
-        }
-        String message = getMessage();
-        return message == null || message.isEmpty() ? null : message;
-    }
-
-    @Override
-    public void drawButton(Minecraft mc, int mouseX, int mouseY, float partialTicks) {
-        if (!this.visible) {
-            return;
-        }
-        boolean hovered = this.enabled && mouseX >= this.x && mouseY >= this.y
-                && mouseX < this.x + this.width && mouseY < this.y + this.height;
-        this.hovered = hovered;
-        int hoverOffset = hovered ? 1 : 0;
-
-        boolean pushed = com.github.aeddddd.ae2enhanced.client.gui.dock.NinePatch.pushZLevel(this.paintZ);
-        // 底图（18x20，与 19.x IconButton 相同的位置）
-        Ae2ModernArt.drawToolbarButton(this.x - 1, this.y + hoverOffset, hovered, this.enabled);
-        if (this.label != null) {
-            drawLabel(mc, hoverOffset);
-        } else if (this.setting == Settings.SEARCH_MODE) {
-            drawSearchGlyph(this.x, this.y + 1 + hoverOffset, this.enabled);
-        } else {
-            Ae2ModernArt.Icon icon = iconFor(this.setting, this.value);
-            if (icon != null) {
-                if (this.enabled) {
-                    Ae2ModernArt.drawIcon(icon, this.x, this.y + 1 + hoverOffset, 0.0F);
-                } else {
-                    Ae2ModernArt.drawIconTinted(icon, this.x, this.y + 1 + hoverOffset,
-                            1.0F, 1.0F, 1.0F, 0.5F, 0.0F);
-                }
-            }
-        }
-        com.github.aeddddd.ae2enhanced.client.gui.dock.NinePatch.popZLevel(pushed);
-        GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
-    }
-
-    private void drawSearchGlyph(int x, int y, boolean enabled) {
-        int color = enabled ? ChromeLayout.CHROME_GLYPH_COLOR : ChromeLayout.COLOR_MUTED;
-        net.minecraft.client.gui.Gui.drawRect(x + 4, y + 3, x + 11, y + 4, color);
-        net.minecraft.client.gui.Gui.drawRect(x + 3, y + 4, x + 4, y + 10, color);
-        net.minecraft.client.gui.Gui.drawRect(x + 11, y + 4, x + 12, y + 10, color);
-        net.minecraft.client.gui.Gui.drawRect(x + 4, y + 10, x + 11, y + 11, color);
-        net.minecraft.client.gui.Gui.drawRect(x + 11, y + 10, x + 13, y + 12, color);
-        net.minecraft.client.gui.Gui.drawRect(x + 12, y + 11, x + 14, y + 13, color);
-    }
-
-    private void drawLabel(Minecraft mc, int hoverOffset) {
-        String text = this.label;
-        int textWidth = mc.fontRenderer.getStringWidth(text);
-        int color = this.enabled ? ChromeLayout.COLOR_TITLE_TEXT : ChromeLayout.COLOR_MUTED;
-        // 2 字符标签在 16px 按钮里宽度吃紧：>12px 时用 0.5 缩放居中
-        if (textWidth > this.width - 2) {
-            GlStateManager.pushMatrix();
-            GlStateManager.translate(this.x + this.width / 2.0F, this.y + 1 + hoverOffset
-                    + this.height / 2.0F, 0.0F);
-            GlStateManager.scale(0.5F, 0.5F, 1.0F);
-            mc.fontRenderer.drawString(text, -textWidth / 2, -4, color, false);
-            GlStateManager.popMatrix();
-        } else {
-            mc.fontRenderer.drawString(text, this.x + (this.width - textWidth) / 2,
-                    this.y + 1 + hoverOffset + (this.height - 8) / 2 + 1, color, false);
-        }
     }
 
     /**
@@ -217,14 +141,115 @@ public class ModernImgButton extends GuiImgButton {
             // 这里按名字匹配避免编译期依赖具体枚举类型。
             String name = value.name();
             if ("ENABLED".equals(name)) {
-                return Ae2ModernArt.Icon.SUBSTITUTION_ENABLED;
+                return Ae2ModernArt.Icon.S_SUBSTITUTION_ENABLED;
             }
             if ("DISABLED".equals(name)) {
-                return Ae2ModernArt.Icon.SUBSTITUTION_DISABLED;
+                return Ae2ModernArt.Icon.S_SUBSTITUTION_DISABLED;
             }
             return null;
         }
         return null;
+    }
+
+    /** 悬停时显示的提示文本（GUI 在绘制完按钮后调用）。 */
+    public String tooltip() {
+        if (tooltip != null) {
+            return tooltip;
+        }
+        String message = super.getMessage();
+        return message == null || message.isEmpty() ? null : message;
+    }
+
+    /**
+     * 关闭 {@code GuiImgButton} 自带的 {@code ITooltip} 通道。
+     *
+     * <p>{@code AEBaseGui.func_73863_a} 会在 {@code drawScreen} 末尾再次遍历
+     * {@code buttonList}，对每个 {@code ITooltip} 调 {@code drawTooltip}。可拼接终端
+     * 已经在自己唯一的 tooltip 漏斗里绘制同一按钮，若这里仍返回 true，两帧会叠在
+     * 一起（“排序”与“切换排序方向”同时出现）。</p>
+     */
+    @Override
+    public boolean isVisible() {
+        return false;
+    }
+
+    @Override
+    public void setHalfSize(boolean halfSize) {
+        super.setHalfSize(halfSize);
+        this.width = halfSize ? 8 : 16;
+        this.height = halfSize ? 8 : 16;
+    }
+
+    private void drawSearchGlyph(int x, int y, boolean enabled) {
+        int color = enabled ? ChromeLayout.CHROME_GLYPH_COLOR : ChromeLayout.COLOR_MUTED;
+        net.minecraft.client.gui.Gui.drawRect(x + 4, y + 3, x + 11, y + 4, color);
+        net.minecraft.client.gui.Gui.drawRect(x + 3, y + 4, x + 4, y + 10, color);
+        net.minecraft.client.gui.Gui.drawRect(x + 11, y + 4, x + 12, y + 10, color);
+        net.minecraft.client.gui.Gui.drawRect(x + 4, y + 10, x + 11, y + 11, color);
+        net.minecraft.client.gui.Gui.drawRect(x + 11, y + 10, x + 13, y + 12, color);
+        net.minecraft.client.gui.Gui.drawRect(x + 12, y + 11, x + 14, y + 13, color);
+    }
+
+    private void drawLabel(Minecraft mc, int hoverOffset) {
+        String text = this.label;
+        int textWidth = mc.fontRenderer.getStringWidth(text);
+        int color = this.enabled ? ChromeLayout.COLOR_TITLE_TEXT : ChromeLayout.COLOR_MUTED;
+        // 2 字符标签在 16px 按钮里宽度吃紧：>12px 时用 0.5 缩放居中
+        if (textWidth > this.width - 2) {
+            GlStateManager.pushMatrix();
+            GlStateManager.translate(this.x + this.width / 2.0F, this.y + 1 + hoverOffset
+                    + this.height / 2.0F, 0.0F);
+            GlStateManager.scale(0.5F, 0.5F, 1.0F);
+            mc.fontRenderer.drawString(text, -textWidth / 2, -4, color, false);
+            GlStateManager.popMatrix();
+        } else {
+            mc.fontRenderer.drawString(text, this.x + (this.width - textWidth) / 2,
+                    this.y + 1 + hoverOffset + (this.height - 8) / 2 + 1, color, false);
+        }
+    }
+
+    @Override
+    public void drawButton(Minecraft mc, int mouseX, int mouseY, float partialTicks) {
+        if (!this.visible) {
+            return;
+        }
+        boolean hovered = this.enabled && mouseX >= this.x && mouseY >= this.y
+                && mouseX < this.x + this.width && mouseY < this.y + this.height;
+        this.hovered = hovered;
+        int hoverOffset = hovered ? 1 : 0;
+
+        // 必须用当前设置值，不能用构造时的 final value；否则 actionPerformed 轮转后图标永远不变。
+        Enum<?> currentValue = getCurrentValue() != null ? getCurrentValue() : this.value;
+        boolean pushed = com.github.aeddddd.ae2enhanced.client.gui.dock.NinePatch.pushZLevel(this.paintZ);
+        if (isHalfSize()) {
+            Ae2ModernArt.Icon icon = iconFor(this.setting, currentValue);
+            if (icon != null) {
+                Ae2ModernArt.blitScaled(Ae2ModernArt.STATES, 256, 256,
+                        icon.x(), icon.y(), icon.width(), icon.height(), this.x, this.y, 8, 8, 0.0F);
+            }
+            com.github.aeddddd.ae2enhanced.client.gui.dock.NinePatch.popZLevel(pushed);
+            GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
+            return;
+        }
+        // 底图（18x20，与 19.x IconButton 相同的位置）
+        Ae2ModernArt.drawToolbarButton(this.x - 1, this.y + hoverOffset, hovered, this.enabled);
+        if (this.label != null) {
+            drawLabel(mc, hoverOffset);
+        } else if (this.setting == Settings.SEARCH_MODE) {
+            drawSearchGlyph(this.x, this.y + 1 + hoverOffset, this.enabled);
+        } else {
+            Ae2ModernArt.Icon icon = iconFor(this.setting, currentValue);
+            if (icon != null) {
+                if (this.enabled) {
+                    Ae2ModernArt.drawIcon(icon, this.x, this.y + 1 + hoverOffset, 0.0F);
+                } else {
+                    Ae2ModernArt.drawIconTinted(icon, this.x, this.y + 1 + hoverOffset,
+                            1.0F, 1.0F, 1.0F, 0.5F, 0.0F);
+                }
+            }
+        }
+        com.github.aeddddd.ae2enhanced.client.gui.dock.NinePatch.popZLevel(pushed);
+        GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
     }
 
     /** 供 GUI 做命中测试（与 {@link GuiButton} 的 x/y/width/height 一致）。 */

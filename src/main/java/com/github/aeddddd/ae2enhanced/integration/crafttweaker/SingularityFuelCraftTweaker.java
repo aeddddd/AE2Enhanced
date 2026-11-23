@@ -1,7 +1,6 @@
 package com.github.aeddddd.ae2enhanced.integration.crafttweaker;
 
 import com.github.aeddddd.ae2enhanced.crafting.SingularityFuelRecipe;
-import crafttweaker.CraftTweakerAPI;
 import crafttweaker.IAction;
 import crafttweaker.annotations.ZenRegister;
 import crafttweaker.api.item.IItemStack;
@@ -25,17 +24,17 @@ public class SingularityFuelCraftTweaker {
 
     @ZenMethod
     public static void addFuel(String id, IItemStack item, int ticks) {
-        CraftTweakerAPI.apply(new AddFuelAction(id, item, ticks, false));
+        CraftTweakerGate.apply(new AddFuelAction(id, item, ticks, false));
     }
 
     @ZenMethod
     public static void addPermanentFuel(String id, IItemStack item) {
-        CraftTweakerAPI.apply(new AddFuelAction(id, item, 0, true));
+        CraftTweakerGate.apply(new AddFuelAction(id, item, 0, true));
     }
 
     @ZenMethod
     public static void removeFuel(String id) {
-        CraftTweakerAPI.apply(new RemoveFuelAction(id));
+        CraftTweakerGate.apply(new RemoveFuelAction(id));
     }
 
     public static class AddFuelAction implements IAction {

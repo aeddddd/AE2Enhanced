@@ -1,0 +1,8 @@
+{
+  "parent": "block/cube_bottom_top",
+  "textures": {
+    "side": "ae2enhanced:blocks/machine_casing_stripes_b",
+    "top": "ae2enhanced:blocks/personal_dimension_manager",
+    "bottom": "ae2enhanced:blocks/machine_casing_stripes_b"
+  }
+}

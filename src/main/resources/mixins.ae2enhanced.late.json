@@ -22,19 +22,22 @@
     "ae2.MixinContainerCellWorkbench",
     "ae2.MixinContainerCraftConfirm",
     "ae2.MixinContainerCraftingCPUElapsed",
+    "ae2.MixinContainerCraftingCPUResourceSync",
     "ae2.MixinContainerCraftingCPUThrottle",
     "ae2.MixinContainerInterfaceTerminal",
     "ae2.MixinContainerMEMonitorable",
     "ae2.MixinCraftingCPUCluster",
     "ae2.MixinCraftingCPUClusterAggregate",
     "ae2.MixinCraftingCPUClusterBatch",
-    "ae2.MixinCraftingCPUClusterVirtualBatch",
-    "ae2.MixinCraftingCPUClusterRemaining",
-    "ae2.MixinCraftingCPUClusterPushCooldown",
     "ae2.MixinCraftingCPUClusterCanCraft",
     "ae2.MixinCraftingCPUClusterCreativeEnergy",
+    "ae2.MixinCraftingCPUClusterPushCooldown",
+    "ae2.MixinCraftingCPUClusterRemaining",
     "ae2.MixinCraftingCPUClusterResize",
+    "ae2.MixinCraftingCPUClusterResourceTracker",
+    "ae2.MixinCraftingCPUClusterSemantics",
     "ae2.MixinCraftingCPUClusterSpecial",
+    "ae2.MixinCraftingCPUClusterVirtualBatch",
     "ae2.MixinCraftingGridCache",
     "ae2.MixinCraftingJob",
     "ae2.MixinCraftingTreeNodeBatch",
@@ -44,6 +47,7 @@
     "ae2.MixinGridNode",
     "ae2.MixinMECraftingInventory",
     "ae2.MixinMolecularAssemblerRemaining",
+    "ae2.MixinNetworkInventoryHandlerCreativeSource",
     "ae2.MixinPacketSwitchGuis",
     "ae2.MixinPathGridCache",
     "ae2.MixinPatternEncoder",
@@ -57,8 +61,8 @@
     "upgrade.MixinUpgradeSlots"
   ],
   "client": [
-    "terminal.MixinPacketCompressedNBT",
     "terminal.MixinAEBaseGuiAccessor",
+    "terminal.MixinAEBaseGuiCraftingResourceClose",
     "terminal.MixinAEBaseGuiPlanHooks",
     "terminal.MixinGuiContainerWrapper",
     "terminal.MixinGuiCraftAmount",
@@ -69,7 +73,8 @@
     "terminal.MixinGuiMEMonitorableClick",
     "terminal.MixinGuiMEMonitorableKeyHandler",
     "terminal.MixinGuiScreenHelper",
-    "terminal.MixinItemRepo"
+    "terminal.MixinItemRepo",
+    "terminal.MixinPacketCompressedNBT"
   ],
   "server": []
 }

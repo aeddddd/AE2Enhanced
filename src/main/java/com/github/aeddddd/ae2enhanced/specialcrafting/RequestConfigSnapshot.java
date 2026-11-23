@@ -1,79 +1,70 @@
 package com.github.aeddddd.ae2enhanced.specialcrafting;
 
 import com.github.aeddddd.ae2enhanced.config.ServerConfig;
-import com.github.aeddddd.ae2enhanced.specialcrafting.lp.LpHotStart;
-import com.github.aeddddd.ae2enhanced.specialcrafting.lp.RevisedSimplex;
-import com.github.aeddddd.ae2enhanced.specialcrafting.lp.SccLpSolve;
+import com.github.aeddddd.ae2enhanced.specialcrafting.im.SearchBudget;
 
-/**
- * 单个 LP 计划请求的不可变配置快照。
- * <p>系统属性和服务端静态配置只在请求入口读取；热启动模式在此冻结，实际的可变
- * {@link LpHotStart.Chain} 仍由每个请求独立创建。客户端显示偏好不属于本快照。</p>
- */
+/** 单个 IM 请求的不可变配置快照。 */
 public final class RequestConfigSnapshot {
-
     public final long serverConfigVersion;
-    public final PruneSettings prune;
-    public final LpPlanCache.Settings cache;
-    public final LpHotStart.Mode hotStart;
     public final String solverMode;
     public final boolean specialCrafting;
     public final int nativeCalcBudgetMs;
-    public final int bootstrapIterBudget;
-    public final long bootstrapFuseNs;
-    public final boolean lpDebug;
-    public final RevisedSimplex.Settings legacy;
+    public final int imNodeBudget;
+    public final int imPivotBudget;
+    public final long imTableauCellBudget;
+    public final long imFuseMs;
+    public final boolean imDebug;
 
-    public RequestConfigSnapshot(PruneSettings prune, LpPlanCache.Settings cache,
-            LpHotStart.Mode hotStart, String solverMode, boolean specialCrafting, int nativeCalcBudgetMs,
-            int bootstrapIterBudget, long bootstrapFuseNs, boolean lpDebug,
-            RevisedSimplex.Settings legacy) {
-        this(0L, prune, cache, hotStart, solverMode, specialCrafting, nativeCalcBudgetMs,
-                bootstrapIterBudget, bootstrapFuseNs, lpDebug, legacy);
-    }
-
-    public RequestConfigSnapshot(long serverConfigVersion, PruneSettings prune, LpPlanCache.Settings cache,
-            LpHotStart.Mode hotStart, String solverMode, boolean specialCrafting, int nativeCalcBudgetMs,
-            int bootstrapIterBudget, long bootstrapFuseNs, boolean lpDebug,
-            RevisedSimplex.Settings legacy) {
+    public RequestConfigSnapshot(long serverConfigVersion, String solverMode, boolean specialCrafting,
+            int nativeCalcBudgetMs, int imNodeBudget, int imPivotBudget, long imTableauCellBudget, long imFuseMs,
+            boolean imDebug) {
         this.serverConfigVersion = serverConfigVersion;
-        this.prune = prune;
-        this.cache = cache;
-        this.hotStart = hotStart;
-        this.solverMode = solverMode;
+        this.solverMode = canonicalSolverMode(solverMode);
         this.specialCrafting = specialCrafting;
         this.nativeCalcBudgetMs = nativeCalcBudgetMs;
-        this.bootstrapIterBudget = bootstrapIterBudget;
-        this.bootstrapFuseNs = bootstrapFuseNs;
-        this.lpDebug = lpDebug;
-        this.legacy = legacy;
+        this.imNodeBudget = imNodeBudget;
+        this.imPivotBudget = imPivotBudget;
+        this.imTableauCellBudget = imTableauCellBudget;
+        this.imFuseMs = Math.max(0L, imFuseMs);
+        this.imDebug = imDebug;
     }
 
-    /** 在 LP 请求入口调用一次，之后整单只传递返回对象。 */
     public static RequestConfigSnapshot capture() {
         return capture(ServerConfig.current());
     }
 
     public static RequestConfigSnapshot capture(ServerConfig serverConfig) {
-        return new RequestConfigSnapshot(serverConfig.version, PruneSettings.fromSystemProperties(),
-                LpPlanCache.Settings.fromSystemProperties(), LpHotStart.modeFromSystemProperties(),
-                SccLpSolve.solverModeFromSystemProperties(), serverConfig.crafting.specialCrafting,
-                serverConfig.crafting.nativeCalcBudgetMs,
-                Integer.getInteger("ae2e.bootstrapIterBudget", 200_000),
-                Long.getLong("ae2e.bootstrapFuseNs", 60_000_000_000L),
-                Boolean.getBoolean("ae2e.lpDebug"), RevisedSimplex.Settings.fromSystemProperties());
+        return new RequestConfigSnapshot(serverConfig.version, System.getProperty("ae2e.lpSolver", "current"),
+                serverConfig.crafting.specialCrafting, serverConfig.crafting.nativeCalcBudgetMs,
+                Integer.getInteger("ae2e.imNodeBudget", 20000), Integer.getInteger("ae2e.imPivotBudget", 100000),
+                Long.getLong("ae2e.imTableauCellBudget", 1000000L), Long.getLong("ae2e.imFuseMs", 0L),
+                Boolean.getBoolean("ae2e.imDebug"));
     }
 
-    /** 旧显式开关 API 的适配：只覆盖调用方已经传入的求解选项。 */
-    public RequestConfigSnapshot withSolverSettings(PruneSettings prune, LpPlanCache.Settings cache,
-            LpHotStart.Mode hotStart) {
-        return new RequestConfigSnapshot(this.serverConfigVersion, prune, cache, hotStart, this.solverMode,
-                this.specialCrafting, this.nativeCalcBudgetMs, this.bootstrapIterBudget, this.bootstrapFuseNs,
-                this.lpDebug, this.legacy);
+    public static String canonicalSolverMode(String raw) {
+        String mode = raw == null ? "current" : raw.trim().toLowerCase(java.util.Locale.ROOT);
+        switch (mode) {
+            case "current":
+            case "auto":
+            case "dual":
+            case "exact":
+                return "current";
+            case "legacy":
+                throw new IllegalArgumentException("旧求解后端已移除");
+            default:
+                throw new IllegalArgumentException("未知求解后端: " + raw);
+        }
     }
 
-    /** 每次求解创建独立热启动状态，快照本身可安全跨请求共享。 */
-    public LpHotStart.Chain newHotStartChain() {
-        return LpHotStart.Chain.of(this.hotStart);
+    public SearchBudget newSearchBudget() {
+        long deadline = Long.MAX_VALUE;
+        if (this.imFuseMs > 0) {
+            try {
+                deadline = Math.addExact(System.nanoTime(), Math.multiplyExact(this.imFuseMs, 1000000L));
+            } catch (ArithmeticException e) {
+                deadline = Long.MAX_VALUE;
+            }
+        }
+        return new SearchBudget(this.imNodeBudget, this.imPivotBudget, this.imTableauCellBudget, deadline);
     }
 }

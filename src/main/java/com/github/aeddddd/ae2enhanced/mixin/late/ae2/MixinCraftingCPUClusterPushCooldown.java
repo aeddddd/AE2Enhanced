@@ -7,6 +7,7 @@ import com.github.aeddddd.ae2enhanced.crafting.CraftingCpuAdapter;
 import com.github.aeddddd.ae2enhanced.crafting.PushCooldownService;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
 import net.minecraft.inventory.InventoryCrafting;
 import net.minecraft.world.World;
 import org.spongepowered.asm.mixin.Mixin;
@@ -24,8 +25,9 @@ public abstract class MixinCraftingCPUClusterPushCooldown {
 
     @WrapOperation(method = "executeCrafting", at = @At(value = "INVOKE",
             target = "Lappeng/api/networking/crafting/ICraftingMedium;isBusy()Z"))
-    private boolean ae2e$treatCooledMediumAsBusy(ICraftingMedium medium, Operation<Boolean> original) {
-        return PushCooldownService.isBusy(CraftingCpuAdapter.of(this).context(), medium, getWorld(),
+    private boolean ae2e$treatCooledMediumAsBusy(ICraftingMedium medium, Operation<Boolean> original,
+            @Local ICraftingPatternDetails details) {
+        return PushCooldownService.isBusy(CraftingCpuAdapter.of(this).context(), medium, details, getWorld(),
                 () -> original.call(medium));
     }
 
@@ -34,6 +36,6 @@ public abstract class MixinCraftingCPUClusterPushCooldown {
     private boolean ae2e$recordPushFailure(ICraftingMedium medium, ICraftingPatternDetails details,
             InventoryCrafting table, Operation<Boolean> original) {
         boolean result = original.call(medium, details, table);
-        return PushCooldownService.pushed(CraftingCpuAdapter.of(this).context(), medium, getWorld(), result);
+        return PushCooldownService.pushed(CraftingCpuAdapter.of(this).context(), medium, details, getWorld(), result);
     }
 }

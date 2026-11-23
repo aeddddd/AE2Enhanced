@@ -1,24 +1,19 @@
 package com.github.aeddddd.ae2enhanced.client.gui.panel;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotSame;
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
-import java.util.ArrayList;
-import java.util.List;
-
 import appeng.client.gui.widgets.GuiScrollbar;
 import appeng.client.gui.widgets.ISortSource;
 import appeng.client.me.InternalSlotME;
 import appeng.client.me.SlotME;
+import com.github.aeddddd.ae2enhanced.client.me.OmniItemRepo;
+import com.github.aeddddd.ae2enhanced.network.packet.PacketOmniPageRequest;
 import net.minecraft.inventory.InventoryBasic;
 import net.minecraft.inventory.Slot;
 import org.junit.jupiter.api.Test;
 
-import com.github.aeddddd.ae2enhanced.client.me.OmniItemRepo;
-import com.github.aeddddd.ae2enhanced.network.packet.PacketOmniPageRequest;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * 阶段 2b：repo 面板与宿主 {@code inventorySlots} 的协作契约。
@@ -287,45 +282,13 @@ class RepoPanelSlotTest {
     }
 
     @Test
-    void layoutEditorEntryShrinksTheSearchField() {
+    void fixedHeaderUsesThe121SearchFieldWithoutAnEditorEntry() {
         RepoPanel panel = panel();
-        int[] before = panel.searchFieldBounds();
-        panel.setModuleSwitchHost(new RepoPanel.ModuleSwitchHost() {
-            @Override
-            public int switchCount() {
-                return 7;
-            }
-
-            @Override
-            public String switchLabel(int index) {
-                return "X";
-            }
-
-            @Override
-            public String switchTooltip(int index) {
-                return "X";
-            }
-
-            @Override
-            public boolean isSwitchOn(int index) {
-                return true;
-            }
-
-            @Override
-            public void toggleSwitch(int index) {
-            }
-
-            @Override
-            public boolean hasEditorButton() {
-                return true;
-            }
-        });
-        int[] after = panel.searchFieldBounds();
-        assertEquals(before[0], after[0]);
-        assertTrue(after[2] < before[2], "搜索框要给布局编辑入口让位");
-        assertTrue(after[2] >= 40, "让位后仍不小于下限");
-        assertTrue(panel.editorButtonX() + RepoPanel.MODULE_SWITCH_EDITOR_SIZE
-                <= panel.contentLeft() + panel.contentWidth());
+        int[] bounds = panel.searchFieldBounds();
+        assertEquals(panel.x + 80, bounds[0]);
+        assertEquals(panel.y + 4, bounds[1]);
+        assertEquals(89, bounds[2]);
+        assertEquals(12, bounds[3]);
     }
 
     @Test

@@ -112,7 +112,7 @@ public final class SplicedTermSlotPolicy {
     public static TransferRole roleFor(String moduleId) {
         if (MODULE_PLAYER.equals(moduleId) || MODULE_VIEWCELL.equals(moduleId)
                 || MODULE_STORAGE.equals(moduleId) || MODULE_UPGRADE.equals(moduleId)
-                || MODULE_PATTERN_FEED.equals(moduleId)) {
+                || MODULE_PATTERN_FEED.equals(moduleId) || "network_toolkit".equals(moduleId)) {
             return TransferRole.BOTH;
         }
         if (MODULE_CRAFTING_MATRIX.equals(moduleId)) {

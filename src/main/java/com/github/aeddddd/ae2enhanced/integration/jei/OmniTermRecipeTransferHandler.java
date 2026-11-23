@@ -2,6 +2,7 @@ package com.github.aeddddd.ae2enhanced.integration.jei;
 
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import com.github.aeddddd.ae2enhanced.container.ContainerOmniTerm;
+import com.github.aeddddd.ae2enhanced.integration.nae2.Nae2CraftIntegration;
 import com.github.aeddddd.ae2enhanced.network.packet.PacketLoadOmniRecipe;
 import com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper;
 import mezz.jei.api.gui.IGuiIngredient;
@@ -18,19 +19,14 @@ import java.util.*;
 /**
  * Omni Terminal JEI 配方快速转移 Handler.
  *
- * <p>行为: 默认同时填充左侧 3x3 合成格和右编码区, 处理配方只填充编码区;
- * Shift 只填充编码区; Alt 只填充左侧合成格, 仅 crafting 配方有效.</p>
+ * <p>普通点击填充编码区；Ctrl/Alt 按配方类型填充真实合成格或侧边存储区。
+ * Shift 仅控制最大转移数量。</p>
  */
 public class OmniTermRecipeTransferHandler implements IRecipeTransferHandler<ContainerOmniTerm> {
 
     @Override
     public Class<ContainerOmniTerm> getContainerClass() {
         return ContainerOmniTerm.class;
-    }
-
-    @Override
-    public IRecipeTransferError transferRecipe(ContainerOmniTerm container, IRecipeLayout recipeLayout, EntityPlayer player, boolean maxTransfer, boolean doTransfer) {
-        return transfer(recipeLayout, maxTransfer, doTransfer);
     }
 
     /**
@@ -41,7 +37,8 @@ public class OmniTermRecipeTransferHandler implements IRecipeTransferHandler<Con
      * 所以可拼接终端（{@code ContainerSplicedTerm extends ContainerOmniTerm}）必须单独注册一份
      * 处理器——见 {@code SplicedTermRecipeTransferHandler}。两边共用这里同一段逻辑，避免分叉。</p>
      */
-    public static IRecipeTransferError transfer(IRecipeLayout recipeLayout, boolean maxTransfer, boolean doTransfer) {
+    public static IRecipeTransferError transfer(ContainerOmniTerm container, IRecipeLayout recipeLayout,
+            boolean maxTransfer, boolean doTransfer) {
         String recipeUid = recipeLayout.getRecipeCategory().getUid();
         boolean isCrafting = recipeUid.equals("minecraft.crafting");
         int gridSize = 3; // default 3x3
@@ -85,18 +82,56 @@ public class OmniTermRecipeTransferHandler implements IRecipeTransferHandler<Con
             inputs = shifted;
         }
 
-        byte mode;
         boolean isAlt = Keyboard.isKeyDown(Keyboard.KEY_LMENU) || Keyboard.isKeyDown(Keyboard.KEY_RMENU);
-        if (isAlt) {
-            mode = 2; // Alt: crafting → 合成栏, processing → 右侧存储区(从网络提取)
-        } else if (maxTransfer) {
-            mode = 1; // Shift: 只到编码区
-        } else {
-            mode = 0; // 默认: 两边
+        Boolean ctrlOverride = com.github.aeddddd.ae2enhanced.container.dev.SplicedTermTestHarness.ctrlOverride();
+        boolean isCtrl = ctrlOverride != null ? ctrlOverride
+                : net.minecraft.client.gui.GuiScreen.isCtrlKeyDown();
+        // 固定五区同一时刻只显示一个工作区：请求的目标不可见时收敛到当前可见的那个，
+        // 否则服务端 adjustRecipeTransferMode 会整包拒绝，用户看到的就是“+ 完全没反应”。
+        boolean patternVisible = true;
+        boolean craftingVisible = true;
+        if (container instanceof com.github.aeddddd.ae2enhanced.container.ContainerSplicedTerm) {
+            int mask = ((com.github.aeddddd.ae2enhanced.container.ContainerSplicedTerm) container)
+                    .getPanelMask();
+            patternVisible = com.github.aeddddd.ae2enhanced.container.SplicedTermModules
+                    .isVisible(mask, com.github.aeddddd.ae2enhanced.container.SplicedTermModules.PATTERN);
+            craftingVisible = com.github.aeddddd.ae2enhanced.container.SplicedTermModules
+                    .isVisible(mask, com.github.aeddddd.ae2enhanced.container.SplicedTermModules.CRAFTING);
+        }
+        byte mode = resolveMode(isCtrl, isAlt, isCrafting, patternVisible, craftingVisible);
+
+        // Ctrl + 工作台配方优先走 NAE2；缺席或发送失败都回退到本终端的 mode 2。
+        if (isCtrl && isCrafting && Nae2CraftIntegration.sendCraftRequest(inputs, outputs, maxTransfer)) {
+            return null;
         }
 
         AE2Enhanced.network.sendToServer(new PacketLoadOmniRecipe(mode, isCrafting, gridSize, inputs, outputs));
         return null;
+    }
+
+    /** Ctrl/Alt 使用直接合成或侧边存储；目标不可见时收敛到可见工作区。 */
+    public static byte resolveMode(boolean ctrl, boolean alt, boolean craftingRecipe,
+            boolean patternVisible, boolean craftingVisible) {
+        if (ctrl || alt) {
+            // Ctrl 的语义是“直接合成 / 拉到侧边存储”，即 mode 2；服务端再按 isCrafting
+            // 与当前可见工作区收敛。不能因为编码区可见就把 Ctrl 降级成 mode 1，
+            // 否则处理配方会去填编码区，侧边存储永远拿不到东西。
+            if (craftingRecipe && !craftingVisible && patternVisible) {
+                // 工作台配方但合成区不可见：整包会被服务端拒掉，用户看到“+ 没反应”；
+                // 此时退化为编码，至少把配方填进可见的编码区。
+                return 1;
+            }
+            return 2;
+        }
+        if (patternVisible) {
+            return 1;
+        }
+        return (byte) (craftingVisible ? 2 : 1);
+    }
+
+    @Override
+    public IRecipeTransferError transferRecipe(ContainerOmniTerm container, IRecipeLayout recipeLayout, EntityPlayer player, boolean maxTransfer, boolean doTransfer) {
+        return transfer(container, recipeLayout, maxTransfer, doTransfer);
     }
 
     private static void collectItemIngredients(IRecipeLayout recipeLayout, Map<Integer, ItemStack> inputs, Map<Integer, ItemStack> outputs) {

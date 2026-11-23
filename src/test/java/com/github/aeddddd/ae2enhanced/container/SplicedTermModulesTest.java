@@ -1,13 +1,11 @@
 package com.github.aeddddd.ae2enhanced.container;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
 import java.util.Set;
 
-import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * 阶段 3b：{@code panelMask} 的位序、归一化与集合换算。
@@ -35,8 +33,9 @@ class SplicedTermModulesTest {
         assertEquals(6, SplicedTermModules.indexOf(SplicedTermSlotPolicy.MODULE_PATTERN));
         assertEquals(7, SplicedTermModules.indexOf(SplicedTermModules.CRAFTING_MANAGEMENT_ID));
         assertEquals(8, SplicedTermModules.indexOf(SplicedTermModules.INTERFACE_TERMINAL_ID));
-        assertEquals(9, SplicedTermModules.moduleIds().size());
-        assertEquals((1 << 9) - 1, SplicedTermModules.ALL, "ALL 是 9 位全开 = 511");
+        assertEquals("network_toolkit", SplicedTermModules.moduleIdAt(SplicedTermModules.NETWORK_TOOLKIT));
+        assertEquals(10, SplicedTermModules.moduleIds().size());
+        assertEquals((1 << 10) - 1, SplicedTermModules.ALL, "ALL 是 10 位全开 = 1023");
     }
 
     @Test

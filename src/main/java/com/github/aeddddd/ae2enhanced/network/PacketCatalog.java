@@ -21,7 +21,7 @@ import java.util.*;
 
 /** 协议 v1 的唯一注册目录。ID 只追加，12-14 与 47 永久保留。 */
 public final class PacketCatalog {
-    public static final int NEXT_DISCRIMINATOR = 68;
+    public static final int NEXT_DISCRIMINATOR = 71;
 
     private static final List<PacketDescriptor> DESCRIPTORS = createDescriptors();
 
@@ -110,6 +110,12 @@ public final class PacketCatalog {
                 PacketPersonalDimensionFloorSync.Handler.class));
         result.add(packet(67, Side.SERVER, PacketPersonalDimensionFloorAction.class,
                 PacketPersonalDimensionFloorAction.Handler.class));
+        result.add(packet(68, Side.CLIENT, PacketPersonalDimensionLayoutSync.class,
+                PacketPersonalDimensionLayoutSync.Handler.class));
+        result.add(packet(69, Side.SERVER, PacketPersonalDimensionLayoutAction.class,
+                PacketPersonalDimensionLayoutAction.Handler.class));
+        result.add(packet(70, Side.CLIENT, PacketCraftingResourceSync.class,
+                PacketCraftingResourceSync.Handler.class));
 
         Set<Integer> ids = new HashSet<Integer>();
         for (PacketDescriptor descriptor : result) {
@@ -117,8 +123,8 @@ public final class PacketCatalog {
                 throw new ExceptionInInitializerError("duplicate packet discriminator " + descriptor.discriminator());
             }
         }
-        if (result.size() != 64) {
-            throw new ExceptionInInitializerError("protocol requires 64 descriptors, got " + result.size());
+        if (result.size() != 67) {
+            throw new ExceptionInInitializerError("protocol requires 67 descriptors, got " + result.size());
         }
         return Collections.unmodifiableList(result);
     }

@@ -16,22 +16,22 @@ public class AssemblyHubCraftTweaker {
 
     @ZenMethod
     public static void registerParallelUpgrade(IItemStack card, int maxStack, long[] values) {
-        CraftTweakerAPI.apply(new RegisterUpgradeAction(card, "parallel", maxStack, values));
+        CraftTweakerGate.apply(new RegisterUpgradeAction(card, "parallel", maxStack, values));
     }
 
     @ZenMethod
     public static void registerSpeedUpgrade(IItemStack card, int maxStack, long[] values) {
-        CraftTweakerAPI.apply(new RegisterUpgradeAction(card, "speed", maxStack, values));
+        CraftTweakerGate.apply(new RegisterUpgradeAction(card, "speed", maxStack, values));
     }
 
     @ZenMethod
     public static void removeUpgrade(IItemStack card) {
-        CraftTweakerAPI.apply(new RemoveUpgradeAction(card));
+        CraftTweakerGate.apply(new RemoveUpgradeAction(card));
     }
 
     @ZenMethod
     public static void removeUpgrade(String id) {
-        CraftTweakerAPI.apply(new RemoveUpgradeByIdAction(id));
+        CraftTweakerGate.apply(new RemoveUpgradeByIdAction(id));
     }
 
     @ZenMethod

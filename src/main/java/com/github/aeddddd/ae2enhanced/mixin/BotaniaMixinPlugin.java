@@ -33,7 +33,8 @@ public class BotaniaMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
-        return botaniaLoaded;
+        return botaniaLoaded
+                && com.github.aeddddd.ae2enhanced.config.BootConfig.current().integrationEnabled("botania");
     }
 
     @Override

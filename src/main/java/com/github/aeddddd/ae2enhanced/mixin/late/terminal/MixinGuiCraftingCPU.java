@@ -17,7 +17,6 @@ import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.gui.GuiTextField;
 import net.minecraft.client.gui.inventory.GuiContainer;
-import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.resources.I18n;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -35,7 +34,7 @@ import java.util.List;
  * <li>混合排序: 进行中组置顶, 组内按指标降序; 排序模式可由玩家点击按钮切换并持久化
  * (进行中优先 / 按持续时间 / 按数量), 见 {@link PlanViewHelper}.</li>
  * <li>搜索框: 标题栏右侧, 按物品显示名过滤列表.</li>
- * <li>进行中子项持续时间: 格子左下角常显(0.5 缩放), 悬停 tooltip 追加已用时行.
+ * <li>统一资源状态、阻塞原因与子项持续时间只显示在悬停 tooltip.
  * 计时跨界面关闭/重开延续(静态共享跟踪器), 换世界/换服时重置.
  * 总已持续时间(替换原生 ETA)由 MixinContainerCraftingCPUElapsed 在服务端同步.</li>
  * </ul>
@@ -107,6 +106,7 @@ public abstract class MixinGuiCraftingCPU implements IPlanViewHost {
         // 此处异常绝不能逃出 initGui: GuiCraftingStatus.initGui 在 super 调用之后才创建
         // cpuScrollbar, 一旦中断, 屏幕会以未初始化状态留在屏幕上, 下一帧渲染即 AE2 侧 NPE.
         try {
+            com.github.aeddddd.ae2enhanced.client.crafting.CraftingResourceClientCache.open();
             GuiContainer self = (GuiContainer) (Object) this;
             int guiLeft = self.getGuiLeft();
             int guiTop = self.getGuiTop();
@@ -227,36 +227,7 @@ public abstract class MixinGuiCraftingCPU implements IPlanViewHost {
                 x, y, color);
     }
 
-    // ==================== 汇总统计行 ====================
-
-    @Inject(method = "drawFG", at = @At("TAIL"), require = 0)
-    private void ae2enhanced$drawSummary(int offsetX, int offsetY, int mouseX, int mouseY,
-            CallbackInfo ci) {
-        try {
-            if (this.ae2enhanced$stats.total <= 0) {
-                return;
-            }
-            FontRenderer fr = Minecraft.getMinecraft().fontRenderer;
-            String activeLine = I18n.format("gui.ae2enhanced.cpu.summary.active", this.ae2enhanced$stats.second);
-            String queuedLine = I18n.format("gui.ae2enhanced.cpu.summary.queued", this.ae2enhanced$stats.third);
-            if (ae2enhanced$isStatusScreen()) {
-                // CPU 选择界面: 左侧 CPU 面板下方(纹理外区域, 用亮色文字)
-                fr.drawString(activeLine, -83, 160, 0xAAAAAA);
-                fr.drawString(queuedLine, -83, 170, 0xAAAAAA);
-            } else {
-                // 方块 GUI: 底部按钮行中央空位, 0.75 缩放
-                GlStateManager.pushMatrix();
-                GlStateManager.scale(0.75, 0.75, 0.75);
-                fr.drawString(activeLine, 146, 214, 0x404040);
-                fr.drawString(queuedLine, 146, 226, 0x404040);
-                GlStateManager.popMatrix();
-            }
-        } catch (Throwable ignored) {
-            // 渲染增强失败静默
-        }
-    }
-
-    // ==================== 子项持续时间: tooltip 追加 ====================
+    // ==================== 统一资源状态与持续时间 Tooltip ====================
 
     @WrapOperation(
         method = "drawFG",
@@ -273,24 +244,15 @@ public abstract class MixinGuiCraftingCPU implements IPlanViewHost {
 
     @Unique
     private String ae2enhanced$appendElapsedLine(String message) {
-        try {
-            IAEItemStack hovered = ae2enhanced$hoveredStack();
-            if (hovered == null) {
-                return message;
-            }
-            IAEItemStack activeStack = this.active.findPrecise(hovered);
-            if (activeStack == null || activeStack.getStackSize() <= 0) {
-                return message;
-            }
-            long elapsed = this.ae2enhanced$durations.elapsedMs(hovered);
-            if (elapsed <= 0) {
-                return message;
-            }
-            return message + '\n' + "\u00a77" + I18n.format(
-                    "gui.ae2enhanced.cpu.item_elapsed", CraftingDurationTracker.format(elapsed));
-        } catch (Throwable t) {
-            return message;
-        }
+        IAEItemStack hovered = ae2enhanced$hoveredStack();
+        if (hovered == null) return message;
+        String result = com.github.aeddddd.ae2enhanced.client.crafting.CraftingResourceTooltip
+                .append(message, hovered);
+        IAEItemStack activeStack = this.active.findPrecise(hovered);
+        if (activeStack == null || activeStack.getStackSize() <= 0) return result;
+        long elapsed = this.ae2enhanced$durations.elapsedMs(hovered);
+        return elapsed <= 0 ? result : result + '\n' + "\u00a77" + I18n.format(
+                "gui.ae2enhanced.cpu.item_elapsed", CraftingDurationTracker.format(elapsed));
     }
 
     @Unique
@@ -306,43 +268,4 @@ public abstract class MixinGuiCraftingCPU implements IPlanViewHost {
         return this.visual.get(idx);
     }
 
-    // ==================== 子项持续时间: 格子左下角常显 ====================
-
-    @Inject(method = "drawFG", at = @At("TAIL"), require = 0)
-    private void ae2enhanced$drawElapsedOverlay(int offsetX, int offsetY, int mouseX, int mouseY,
-            CallbackInfo ci) {
-        try {
-            if (this.visual == null || this.visual.isEmpty()) {
-                return;
-            }
-            int viewStart = ((MixinAEBaseGuiAccessor) this).ae2enhanced$getMyScrollBar().getCurrentScroll() * 3;
-            int viewEnd = viewStart + 18; // 3 列 × 6 行
-            FontRenderer fr = Minecraft.getMinecraft().fontRenderer;
-            int x = 0;
-            int y = 0;
-            for (int z = viewStart; z < Math.min(viewEnd, this.visual.size()); z++) {
-                IAEItemStack refStack = this.visual.get(z);
-                if (refStack != null) {
-                    IAEItemStack activeStack = this.active.findPrecise(refStack);
-                    if (activeStack != null && activeStack.getStackSize() > 0) {
-                        long elapsed = this.ae2enhanced$durations.elapsedMs(refStack);
-                        if (elapsed > 0) {
-                            String str = CraftingDurationTracker.format(elapsed);
-                            GlStateManager.pushMatrix();
-                            GlStateManager.scale(0.5, 0.5, 0.5);
-                            // 格子左下角(原生计数行下方), 中青色小字
-                            fr.drawString(str, (x * 68 + 11) * 2, (y * 23 + 38) * 2, 0x2A9D8F);
-                            GlStateManager.popMatrix();
-                        }
-                    }
-                }
-                if (++x > 2) {
-                    ++y;
-                    x = 0;
-                }
-            }
-        } catch (Throwable ignored) {
-            // 渲染增强失败静默
-        }
-    }
 }

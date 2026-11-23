@@ -85,7 +85,8 @@ public final class ServerSmokeMod {
             if (Boolean.getBoolean("ae2e.smoke.holdForClient")) {
                 MinecraftServer server = FMLCommonHandler.instance().getMinecraftServerInstance();
                 LOGGER.info("SMOKE_HOLD_READY: checks passed; connect to 127.0.0.1:{}", findBoundPort(server));
-            } else if (!MMCEDispatchVerifier.awaiting() && !FTBVerifier.awaiting()) {
+            } else if (!MMCEDispatchVerifier.awaiting() && !FTBVerifier.awaiting()
+                    && !ProjectEVerifier.awaiting()) {
                 requestShutdown();
             }
         } catch (Throwable throwable) {
@@ -189,6 +190,9 @@ public final class ServerSmokeMod {
         }
         if (Boolean.getBoolean("ae2e.smoke.ftb")) {
             FTBVerifier.start(FMLCommonHandler.instance().getMinecraftServerInstance().worlds[0]);
+        }
+        if (Boolean.getBoolean("ae2e.smoke.projecte")) {
+            ProjectEVerifier.start(FMLCommonHandler.instance().getMinecraftServerInstance().worlds[0]);
         }
         String storagePhase = System.getProperty("ae2e.smoke.storagePhase", "");
         if (!storagePhase.isEmpty()) {

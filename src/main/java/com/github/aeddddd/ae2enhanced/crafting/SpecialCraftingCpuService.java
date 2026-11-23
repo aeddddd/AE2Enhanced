@@ -136,6 +136,8 @@ public final class SpecialCraftingCpuService {
                 context.vetoedThisTick(vetoed);
             }
             if (vetoed.contains(details)) {
+                context.resources().record(BlockReason.Code.QUOTA_WAIT, details,
+                        cpu.world() == null ? 0L : cpu.world().getTotalWorldTime(), null, 0L);
                 return false;
             }
         }

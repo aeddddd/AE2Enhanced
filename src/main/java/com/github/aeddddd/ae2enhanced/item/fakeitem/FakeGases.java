@@ -92,7 +92,7 @@ public final class FakeGases {
         return FakeItemRegister.packAEStackLong(stack, ItemRegistry.GAS_DROP);
     }
 
-    // 兼容方法：供 MixinNetworkMonitorGas / MixinNetworkInventoryHandlerGas 调用
+    // 保留给通用总线过滤与 ae2fc 兼容层使用的编解码入口。
     public static IAEItemStack packGas(IAEGasStack gasStack) {
         return packGas2AEDrops(gasStack);
     }

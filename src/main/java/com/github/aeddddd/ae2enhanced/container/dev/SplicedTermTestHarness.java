@@ -5,12 +5,18 @@ import appeng.api.config.Actionable;
 import appeng.api.definitions.IBlocks;
 import appeng.api.features.IWirelessTermHandler;
 import appeng.api.implementations.items.IAEItemPowerStorage;
+import appeng.api.networking.IGrid;
+import appeng.api.networking.IGridNode;
+import appeng.api.networking.crafting.ICraftingGrid;
+import appeng.api.networking.crafting.ICraftingJob;
+import appeng.api.networking.crafting.ICraftingLink;
 import appeng.api.networking.security.IActionSource;
 import appeng.api.storage.ICellInventoryHandler;
 import appeng.api.storage.IStorageChannel;
 import appeng.api.storage.channels.IItemStorageChannel;
 import appeng.api.storage.data.IAEItemStack;
 import appeng.me.helpers.PlayerSource;
+import appeng.tile.misc.TileInterface;
 import appeng.tile.misc.TileSecurityStation;
 import appeng.tile.storage.TileDrive;
 import appeng.util.item.AEItemStack;
@@ -44,7 +50,10 @@ import net.minecraftforge.fml.common.gameevent.TickEvent;
 import net.minecraftforge.fml.common.registry.ForgeRegistries;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Iterator;
 import java.util.List;
+import java.util.concurrent.Future;
 
 /**
  * 可拼接终端验收 harness 的 <b>共享 + 服务端</b>部分。
@@ -105,8 +114,20 @@ public final class SplicedTermTestHarness {
     /** 布景时的 ME 驱动器坐标（G3 追加元件用）。 */
     private static BlockPos stagedDrivePos;
     private static BlockPos stagedInterfacePos;
+    /** 真实合成任务：模拟中的 Future、提交用 grid/source 与计数。 */
+    private static final List<Future<ICraftingJob>> pendingCraftingJobs = new ArrayList<Future<ICraftingJob>>();
     private static BlockPos stagedSecurityPos;
     private static BlockPos stagedAccessPointPos;
+    /** 个人维度管理器方块（A70 用真实右键打开三页 GUI）。 */
+    public static BlockPos stagedPersonalDimensionPos;
+    private static BlockPos stagedInterfacePos2;
+    private static BlockPos stagedCpuPos;
+    private static BlockPos stagedAssemblerPos;
+    private static IGrid pendingCraftingGrid;
+    private static IActionSource pendingCraftingSource;
+    private static int craftingJobsRequested;
+    private static int craftingJobsSubmitted;
+    private static String craftingJobFailure;
     /** G3 是否已经追加过物品。 */
     private static boolean growthInjected;
     /** G3 追加的物品种类数（日志/断言用）。 */
@@ -122,6 +143,32 @@ public final class SplicedTermTestHarness {
     private static int acceptTotal;
 
     private SplicedTermTestHarness() {
+    }
+
+    private static Boolean ctrlOverride;
+
+    public static void setCtrlOverride(Boolean value) {
+        ctrlOverride = value;
+    }
+
+    public static Boolean ctrlOverride() {
+        return ctrlOverride;
+    }
+
+    /** A67：真实增删玩家背包里的网络工具（服务端权威；重开终端后容器重新判定工具栏）。 */
+    public static void setStagedNetworkToolPresent(boolean present) {
+        if (stagedPlayer == null) {
+            return;
+        }
+        ItemStack tool = present
+                ? ((appeng.api.definitions.IItemDefinition) AEApi.instance().definitions().items()
+                        .networkTool()).maybeStack(1).orElse(ItemStack.EMPTY)
+                : ItemStack.EMPTY;
+        stagedPlayer.inventory.setInventorySlotContents(11, tool);
+        stagedPlayer.inventory.markDirty();
+        if (stagedPlayer.openContainer instanceof ContainerSplicedTerm) {
+            stagedPlayer.closeScreen();
+        }
     }
 
     /** 配置门控。 */
@@ -230,6 +277,7 @@ public final class SplicedTermTestHarness {
         }
         stagedPlayer = stagedPlayers.get(stagedPlayers.size() - 1);
         serverTicks++;
+        processPendingCraftingJobs();
         if (serverTicks == 130 || serverTicks == 250) {
             logTerminalNetworkHealth();
         }
@@ -390,6 +438,50 @@ public final class SplicedTermTestHarness {
         return mask < 0 ? "未观测" : String.format("0x%X", mask);
     }
 
+    /** A70：服务端权威的 ME 网络物品总量（按注册名 + meta 汇总）。 */
+    public static long networkItemCount(String registryName, int meta) {
+        if (stagedPlayer == null || stagedSecurityPos == null) {
+            return -1;
+        }
+        try {
+            TileEntity tile = stagedPlayer.getServerWorld().getTileEntity(stagedSecurityPos);
+            if (!(tile instanceof TileSecurityStation)) {
+                return -1;
+            }
+            appeng.api.networking.IGridNode node = ((TileSecurityStation) tile).getActionableNode();
+            appeng.api.networking.IGrid grid = node == null ? null : node.getGrid();
+            if (grid == null) {
+                return -1;
+            }
+            appeng.api.networking.storage.IStorageGrid storage = grid.getCache(
+                    appeng.api.networking.storage.IStorageGrid.class);
+            if (storage == null) {
+                return -1;
+            }
+            appeng.api.storage.IMEMonitor<appeng.api.storage.data.IAEItemStack> monitor =
+                    storage.getInventory(AEApi.instance().storage().getStorageChannel(
+                            appeng.api.storage.channels.IItemStorageChannel.class));
+            if (monitor == null) {
+                return -1;
+            }
+            long total = 0;
+            for (appeng.api.storage.data.IAEItemStack stack : monitor.getStorageList()) {
+                if (stack == null || stack.getDefinition() == null) {
+                    continue;
+                }
+                net.minecraft.item.ItemStack def = stack.getDefinition();
+                if (def.getItem().getRegistryName() != null
+                        && def.getItem().getRegistryName().toString().equals(registryName)
+                        && def.getMetadata() == meta) {
+                    total += stack.getStackSize();
+                }
+            }
+            return total;
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
     private static void logTerminalNetworkHealth() {
         try {
             String security = "missing";
@@ -486,6 +578,222 @@ public final class SplicedTermTestHarness {
                 + " setting=" + setting + " pattern=" + dual.getPatterns().getStackInSlot(0);
     }
 
+    // ==================== 客户端可调度的真实服务端操作 ====================
+
+    /**
+     * 在服务端线程向第二个接口的样板库存写入一个新样板（真实 {@code IItemHandlerModifiable} 入口）。
+     *
+     * <p>保持客户端 GUI 打开不动，由 AE2 自己的 {@code ContainerInterfaceTerminal} 检测差异并同步。</p>
+     */
+    public static void updateSecondInterfacePatternAsync(int slot) {
+        net.minecraft.server.MinecraftServer server =
+                net.minecraftforge.fml.common.FMLCommonHandler.instance().getMinecraftServerInstance();
+        if (server == null) {
+            recordAccept("C2-provider-update", false, "服务端未就绪");
+            return;
+        }
+        server.addScheduledTask(() -> updateSecondInterfacePattern(slot));
+    }
+
+    private static void updateSecondInterfacePattern(int slot) {
+        if (stagedPlayer == null || stagedInterfacePos2 == null) {
+            recordAccept("C2-provider-update", false, "第二接口未布景");
+            return;
+        }
+        TileEntity tile = stagedPlayer.getServerWorld().getTileEntity(stagedInterfacePos2);
+        if (!(tile instanceof TileInterface)) {
+            recordAccept("C2-provider-update", false, "第二接口方块实体缺失: " + tile);
+            return;
+        }
+        net.minecraftforge.items.IItemHandlerModifiable patterns =
+                (net.minecraftforge.items.IItemHandlerModifiable)
+                        ((TileInterface) tile).getInterfaceDuality().getPatterns();
+        if (slot < 0 || slot >= patterns.getSlots()) {
+            recordAccept("C2-provider-update", false, "样板槽越界: " + slot);
+            return;
+        }
+        ItemStack pattern = buildEncodedPattern(new ItemStack(Items.REDSTONE),
+                new ItemStack(net.minecraft.init.Blocks.LAPIS_BLOCK), false);
+        patterns.setStackInSlot(slot, pattern);
+        tile.markDirty();
+        recordAccept("C2-provider-update", !patterns.getStackInSlot(slot).isEmpty(),
+                "服务端真实写入第二接口槽 " + slot + " → " + patterns.getStackInSlot(slot));
+    }
+
+    /** 客户端 harness 入口：恢复 B 的 3 个基准样板（A 保持空）。 */
+    public static void restoreBPatternsAsync() {
+        net.minecraft.server.MinecraftServer server =
+                net.minecraftforge.fml.common.FMLCommonHandler.instance().getMinecraftServerInstance();
+        if (server == null || stagedPlayer == null || stagedInterfacePos2 == null) {
+            return;
+        }
+        server.addScheduledTask(() -> {
+            TileEntity tile = stagedPlayer.getServerWorld().getTileEntity(stagedInterfacePos2);
+            if (!(tile instanceof TileInterface)) {
+                return;
+            }
+            net.minecraftforge.items.IItemHandlerModifiable patterns =
+                    (net.minecraftforge.items.IItemHandlerModifiable)
+                            ((TileInterface) tile).getInterfaceDuality().getPatterns();
+            patterns.setStackInSlot(0, buildEncodedPattern(new ItemStack(Items.IRON_INGOT),
+                    new ItemStack(net.minecraft.init.Blocks.GOLD_BLOCK), true));
+            patterns.setStackInSlot(1, buildEncodedPattern(new ItemStack(Items.IRON_INGOT),
+                    new ItemStack(Items.DYE, 9, 15), true));
+            patterns.setStackInSlot(2, buildEncodedPattern(new ItemStack(Items.DIAMOND),
+                    new ItemStack(net.minecraft.init.Blocks.EMERALD_BLOCK), true));
+            for (int slot = 3; slot < patterns.getSlots(); slot++) {
+                patterns.setStackInSlot(slot, ItemStack.EMPTY);
+            }
+            tile.markDirty();
+            recordAccept("C2-restore-b", true, "B 样板已恢复槽0/1/2，A 保持空");
+        });
+    }
+
+    /** 客户端 harness 入口：给玩家补一个空白样板 + 一个编码样板，用于真实点击/shift 验收。 */
+    public static void giveClickTestPatternsAsync() {
+        net.minecraft.server.MinecraftServer server =
+                net.minecraftforge.fml.common.FMLCommonHandler.instance().getMinecraftServerInstance();
+        if (server == null) {
+            return;
+        }
+        server.addScheduledTask(() -> {
+            if (stagedPlayer == null) {
+                return;
+            }
+            Item blankItem = net.minecraftforge.fml.common.registry.ForgeRegistries.ITEMS
+                    .getValue(new net.minecraft.util.ResourceLocation("appliedenergistics2:material"));
+            Item encodedItem = net.minecraftforge.fml.common.registry.ForgeRegistries.ITEMS
+                    .getValue(new net.minecraft.util.ResourceLocation("appliedenergistics2:encoded_pattern"));
+            ItemStack blank = blankItem == null ? ItemStack.EMPTY : new ItemStack(blankItem, 2, 52);
+            ItemStack encoded = encodedItem == null ? ItemStack.EMPTY
+                    : buildEncodedPattern(new ItemStack(encodedItem), new ItemStack(Items.REDSTONE),
+                            new ItemStack(net.minecraft.init.Blocks.LAPIS_BLOCK), false);
+            boolean gaveBlank = !blank.isEmpty();
+            boolean gaveEncoded = !encoded.isEmpty();
+            if (gaveBlank) {
+                stagedPlayer.inventory.addItemStackToInventory(blank);
+            }
+            if (gaveEncoded) {
+                stagedPlayer.inventory.addItemStackToInventory(encoded);
+            }
+            stagedPlayer.inventory.markDirty();
+            recordAccept("C4-give-patterns", gaveBlank && gaveEncoded,
+                    "玩家补样板 blank=" + blank + " encoded=" + encoded);
+        });
+    }
+
+    /** 客户端 harness 入口：把真实合成请求调度到服务端线程。 */
+    public static void requestCraftingJobsAsync(int jobs, int amountPerJob) {
+        net.minecraft.server.MinecraftServer server =
+                net.minecraftforge.fml.common.FMLCommonHandler.instance().getMinecraftServerInstance();
+        if (server == null) {
+            recordAccept("C3-crafting-begin", false, "服务端未就绪");
+            return;
+        }
+        server.addScheduledTask(() -> beginCraftingJobs(jobs, amountPerJob));
+    }
+
+    private static void beginCraftingJobs(int jobs, int amountPerJob) {
+        if (stagedPlayer == null || stagedInterfacePos2 == null) {
+            recordAccept("C3-crafting-begin", false, "合成布景缺失");
+            return;
+        }
+        World world = stagedPlayer.getServerWorld();
+        TileEntity tile = world.getTileEntity(stagedInterfacePos2);
+        if (!(tile instanceof TileInterface)) {
+            recordAccept("C3-crafting-begin", false, "接口方块实体缺失: " + tile);
+            return;
+        }
+        TileInterface iface = (TileInterface) tile;
+        // 装配室是布景时后放的；走公开的真实刷新入口，让样板进入 craftingList。
+        iface.getInterfaceDuality().initialize();
+        IGridNode node = iface.getActionableNode();
+        if (node == null || node.getGrid() == null) {
+            recordAccept("C3-crafting-begin", false, "接口未连接到 ME 网络");
+            return;
+        }
+        IGrid grid = node.getGrid();
+        ICraftingGrid crafting = grid.getCache(ICraftingGrid.class);
+        if (crafting == null) {
+            recordAccept("C3-crafting-begin", false, "ICraftingGrid 缺失");
+            return;
+        }
+        IActionSource source = new PlayerSource(stagedPlayer, null);
+        IAEItemStack output = AEItemStack.fromItemStack(new ItemStack(Items.IRON_NUGGET, amountPerJob));
+        craftingJobsRequested = jobs;
+        craftingJobsSubmitted = 0;
+        craftingJobFailure = null;
+        pendingCraftingGrid = grid;
+        pendingCraftingSource = source;
+        for (int index = 0; index < jobs; index++) {
+            pendingCraftingJobs.add(crafting.beginCraftingJob(
+                    world, grid, source, output.copy(), null));
+        }
+        recordAccept("C3-crafting-begin", true,
+                "提交 " + jobs + " 个真实铁粒任务，每个 " + amountPerJob
+                        + "；CPU=" + crafting.getCpus().size());
+    }
+
+    /** 每个服务端 tick 收集已完成的模拟，并交给真实 CPU 执行。 */
+    private static void processPendingCraftingJobs() {
+        if (pendingCraftingJobs.isEmpty()) {
+            return;
+        }
+        for (Iterator<Future<ICraftingJob>> iterator = pendingCraftingJobs.iterator(); iterator.hasNext(); ) {
+            Future<ICraftingJob> future = iterator.next();
+            if (!future.isDone()) {
+                continue;
+            }
+            iterator.remove();
+            try {
+                ICraftingJob job = future.get();
+                if (job == null || job.isSimulation()) {
+                    craftingJobFailure = "任务模拟无解或可直接由库存满足";
+                    continue;
+                }
+                ICraftingGrid crafting = pendingCraftingGrid.getCache(ICraftingGrid.class);
+                ICraftingLink link = crafting.submitJob(job, null, null, false, pendingCraftingSource);
+                if (link != null) {
+                    craftingJobsSubmitted++;
+                } else {
+                    craftingJobFailure = "submitJob 返回 null（CPU 忙/存储不足）";
+                }
+            } catch (Throwable throwable) {
+                craftingJobFailure = "模拟异常: " + throwable;
+                AE2Enhanced.LOGGER.error(TAG + "真实合成任务模拟失败", throwable);
+            }
+        }
+        if (pendingCraftingJobs.isEmpty() && craftingJobsRequested > 0) {
+            recordAccept("C3-crafting-submit", craftingJobsSubmitted == craftingJobsRequested,
+                    "真实 CPU 任务 " + craftingJobsSubmitted + "/" + craftingJobsRequested
+                            + (craftingJobFailure == null ? "" : "；" + craftingJobFailure));
+            craftingJobsRequested = 0;
+        }
+    }
+
+    private static ItemStack buildEncodedPattern(ItemStack input, ItemStack output, boolean crafting) {
+        return buildEncodedPattern(AEApi.instance().definitions().items().encodedPattern()
+                .maybeStack(1).orElse(ItemStack.EMPTY), input, output, crafting);
+    }
+
+    private static ItemStack buildEncodedPattern(ItemStack pattern, ItemStack input,
+            ItemStack output, boolean crafting) {
+        if (pattern.isEmpty()) {
+            return ItemStack.EMPTY;
+        }
+        NBTTagCompound data = new NBTTagCompound();
+        net.minecraft.nbt.NBTTagList inputs = new net.minecraft.nbt.NBTTagList();
+        net.minecraft.nbt.NBTTagList outputs = new net.minecraft.nbt.NBTTagList();
+        inputs.appendTag(input.writeToNBT(new NBTTagCompound()));
+        outputs.appendTag(output.writeToNBT(new NBTTagCompound()));
+        data.setTag("in", inputs);
+        data.setTag("out", outputs);
+        data.setBoolean("crafting", crafting);
+        data.setBoolean("substitute", false);
+        pattern.setTagCompound(data);
+        return pattern;
+    }
+
     /**
      * 在玩家脚边铺一条 4 格网络并准备终端。
      *
@@ -509,8 +817,12 @@ public final class SplicedTermTestHarness {
         Block securityBlock = resolveBlock(blocks.securityStation(), "security_station");
         Block accessPoint = resolveBlock(blocks.wirelessAccessPoint(), "wireless_access_point");
         Block interfaceBlock = resolveBlock(blocks.iface(), "interface");
+        Block assemblerBlock = resolveBlock(blocks.molecularAssembler(), "molecular_assembler");
+        Block cpuStorageBlock = resolveBlock(blocks.craftingStorage4k(), "crafting_storage_4k");
+        Block controllerBlock = resolveBlock(blocks.controller(), "controller");
         if (energyCell == null || driveBlock == null || securityBlock == null || accessPoint == null
-                || interfaceBlock == null) {
+                || interfaceBlock == null || assemblerBlock == null || cpuStorageBlock == null
+                || controllerBlock == null) {
             fail("AE2 方块定义缺失，布景中止");
             return;
         }
@@ -535,22 +847,71 @@ public final class SplicedTermTestHarness {
         placeBlock(world, player, interfaceBlock, interfacePos, EnumFacing.UP);
         TileEntity interfaceTile = world.getTileEntity(interfacePos);
         if (interfaceTile instanceof appeng.tile.misc.TileInterface) {
+            // A 接口保持全空：动态串内容的回归场景要求 A 没有任何样板。
+            ((appeng.tile.misc.TileInterface) interfaceTile).setCustomName("通用钢供应器");
+            interfaceTile.markDirty();
+        }
+        // 第二个真实 provider：用于动态列表/过滤不串位回归。
+        BlockPos interface2Pos = drivePos.up();
+        stagedInterfacePos2 = interface2Pos;
+        placeBlock(world, player, interfaceBlock, interface2Pos, EnumFacing.UP);
+        TileEntity interface2Tile = world.getTileEntity(interface2Pos);
+        if (interface2Tile instanceof appeng.tile.misc.TileInterface) {
             ItemStack pattern = AEApi.instance().definitions().items().encodedPattern()
                     .maybeStack(1).orElse(ItemStack.EMPTY);
             NBTTagCompound data = new NBTTagCompound();
             net.minecraft.nbt.NBTTagList inputs = new net.minecraft.nbt.NBTTagList();
             net.minecraft.nbt.NBTTagList outputs = new net.minecraft.nbt.NBTTagList();
-            inputs.appendTag(new ItemStack(Items.IRON_INGOT).writeToNBT(new NBTTagCompound()));
-            outputs.appendTag(new ItemStack(net.minecraft.init.Blocks.IRON_BLOCK)
+            inputs.appendTag(new ItemStack(Items.DIAMOND).writeToNBT(new NBTTagCompound()));
+            outputs.appendTag(new ItemStack(net.minecraft.init.Blocks.EMERALD_BLOCK)
                     .writeToNBT(new NBTTagCompound()));
             data.setTag("in", inputs);
             data.setTag("out", outputs);
             data.setBoolean("crafting", true);
             data.setBoolean("substitute", false);
             pattern.setTagCompound(data);
-            ((net.minecraftforge.items.IItemHandlerModifiable) ((appeng.tile.misc.TileInterface) interfaceTile)
+            ((net.minecraftforge.items.IItemHandlerModifiable) ((appeng.tile.misc.TileInterface) interface2Tile)
                     .getInterfaceDuality().getPatterns()).setStackInSlot(0, pattern);
+            // B 的第二个样板：铁锭 → 铁粒，供真实装配室合成任务使用。
+            ((net.minecraftforge.items.IItemHandlerModifiable) ((appeng.tile.misc.TileInterface) interface2Tile)
+                    .getInterfaceDuality().getPatterns()).setStackInSlot(1,
+                    buildEncodedPattern(new ItemStack(Items.IRON_INGOT),
+                            new ItemStack(Items.DYE, 9, 15), true));
+            // B 槽 0：铁→金块，保留原 A51 的 tie/jin 拼音覆盖（B 是有样板的 provider）。
+            ((net.minecraftforge.items.IItemHandlerModifiable) ((appeng.tile.misc.TileInterface) interface2Tile)
+                    .getInterfaceDuality().getPatterns()).setStackInSlot(0,
+                    buildEncodedPattern(new ItemStack(Items.IRON_INGOT),
+                            new ItemStack(net.minecraft.init.Blocks.GOLD_BLOCK), true));
+            ((appeng.tile.misc.TileInterface) interface2Tile).setCustomName("钻石供应器");
+            interface2Tile.markDirty();
         }
+
+        // A70：个人维度管理器放在 A 接口北侧（传送落点旁边），客户端用真实右键打开。
+        Block pdBlock = Block.getBlockFromName("ae2enhanced:personal_dimension_manager");
+        if (pdBlock != null) {
+            BlockPos pdPos = interfacePos.north();
+            placeBlock(world, player, pdBlock, pdPos, EnumFacing.UP);
+            stagedPersonalDimensionPos = pdPos;
+        }
+        // 真实合成任务布景：B 接口上方放分子装配室（pattern → 真实装配链路），
+        // 网络旁放 6 块单块 4k crafting storage；每块自身就是合法 CPU 集群。
+        BlockPos assemblerPos = interface2Pos.up();
+        stagedAssemblerPos = assemblerPos;
+        placeBlock(world, player, assemblerBlock, assemblerPos, EnumFacing.UP);
+        BlockPos[] cpuPositions = new BlockPos[] {
+                drivePos.north().up(),
+                drivePos.north().east(),
+                drivePos.north().north(),
+                drivePos.north().west(),
+                energyPos.up(),
+                energyPos.south()
+        };
+        for (BlockPos cpuPos : cpuPositions) {
+            placeBlock(world, player, cpuStorageBlock, cpuPos, EnumFacing.UP);
+        }
+        stagedCpuPos = cpuPositions[0];
+        // 真实控制器：6 个 CPU + 其它设备超过无控制器网络的 8 通道上限。
+        placeBlock(world, player, controllerBlock, drivePos.north(), EnumFacing.UP);
 
         TileEntity securityTile = world.getTileEntity(securityPos);
         if (!(securityTile instanceof TileSecurityStation)) {
@@ -571,6 +932,17 @@ public final class SplicedTermTestHarness {
             }
             injectTestItems(cell, testItems.subList(start, Math.min(testItems.size(), start + CELL_TYPE_LIMIT)), player);
             cells.add(cell);
+        }
+        // 合成验收需要足够的基础材料撑住多个真实任务：额外一块 64k 元件注入 512 铁锭。
+        // 铁锭本来就在测试物品里，网络类型总数不变（A3 的种类断言不受影响）。
+        ItemStack ingotCell = AEApi.instance().definitions().items().cell64k()
+                .maybeStack(1).orElse(ItemStack.EMPTY);
+        if (ingotCell.isEmpty()) {
+            fail("取不到第二块 64k 元件，合成验收无法准备铁锭");
+        } else {
+            injectTestItems(ingotCell, Collections.singletonList(
+                    new ItemStack(Items.IRON_INGOT, 512)), player);
+            cells.add(ingotCell);
         }
 
         stagedDrivePos = drivePos;
@@ -609,6 +981,19 @@ public final class SplicedTermTestHarness {
         //   5 = 9 铁锭（A15：放满 3x3 矩阵后编码样板）
         //   6 = 空白样板（A15：放进样板 IN 槽）
         //   7 = view cell（A17：插进 view cell 槽）
+        //   9 = AE2 原版容量卡（A68：普通点击放进升级栏 -> shift 取回）
+        //  10 = 接口传送卡（A57：真实装进升级栏后，服务端才允许传送）
+        //  11 = 网络工具（A67：背包里存在真实网络工具 -> 工具栏必须出现）
+        //  12 = 非法升级物（A68：钻石块不能放进升级栏）
+        player.inventory.setInventorySlotContents(9, AEApi.instance().definitions().materials()
+                .cardCapacity().maybeStack(1).orElse(ItemStack.EMPTY));
+        player.inventory.setInventorySlotContents(10, new ItemStack(
+                com.github.aeddddd.ae2enhanced.item.ItemRegistry.OMNI_UPGRADE_CARD, 1,
+                com.github.aeddddd.ae2enhanced.item.ItemOmniUpgradeCard.META_INTERFACE_TELEPORT));
+        player.inventory.setInventorySlotContents(11,
+                ((appeng.api.definitions.IItemDefinition) AEApi.instance().definitions().items().networkTool())
+                        .maybeStack(1).orElse(ItemStack.EMPTY));
+        player.inventory.setInventorySlotContents(12, new ItemStack(net.minecraft.init.Blocks.DIAMOND_BLOCK, 1));
         player.inventory.setInventorySlotContents(5, new ItemStack(Items.IRON_INGOT, 9));
         player.inventory.setInventorySlotContents(6, AEApi.instance().definitions().materials()
                 .blankPattern().maybeStack(1).orElse(ItemStack.EMPTY));

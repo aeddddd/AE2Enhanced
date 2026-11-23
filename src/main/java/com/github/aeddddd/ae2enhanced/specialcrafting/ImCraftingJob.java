@@ -1,0 +1,269 @@
+package com.github.aeddddd.ae2enhanced.specialcrafting;
+
+import java.math.BigInteger;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import javax.annotation.Nullable;
+
+import net.minecraft.world.World;
+
+import appeng.api.networking.IGrid;
+import appeng.api.networking.crafting.ICraftingCallback;
+import appeng.api.networking.crafting.ICraftingGrid;
+import appeng.api.networking.security.IActionSource;
+import appeng.api.storage.data.IAEItemStack;
+import appeng.api.storage.data.IItemList;
+import appeng.crafting.CraftingJob;
+import appeng.crafting.CraftingTreeNode;
+import appeng.crafting.CraftingTreeProcess;
+import appeng.crafting.MECraftingInventory;
+import appeng.hooks.TickHandler;
+
+import com.github.aeddddd.ae2enhanced.AE2Enhanced;
+import com.github.aeddddd.ae2enhanced.observation.Observations;
+import com.github.aeddddd.ae2enhanced.specialcrafting.im.IntegerCraftingPlanner;
+import com.github.aeddddd.ae2enhanced.specialcrafting.im.IntegerPlan;
+import com.github.aeddddd.ae2enhanced.specialcrafting.im.SearchBudget;
+
+/** IM 计划 Job；原生树只承载已验证结果，不是备用求解器。 */
+public class ImCraftingJob extends CraftingJob
+        implements com.github.aeddddd.ae2enhanced.craftingapi.CraftingJobBudgetAccess {
+    protected final World world;
+    protected boolean hasCycleBoundary;
+    @Nullable
+    private RequestConfigSnapshot requestConfig;
+    private int unresolvedUnits;
+    @Nullable
+    private ResolvedPlan resolvedPlan;
+    @Nullable
+    private IntegerPlanMaterializer.Report materializationReport;
+    @Nullable
+    private IntegerPlan integerPlan;
+    private long nativeCalcDeadlineNanos;
+    private boolean nativeCalcAborted;
+    @Nullable
+    private String unresolvedReason;
+
+    public ImCraftingJob(World world, IGrid grid, IActionSource source, IAEItemStack what,
+            ICraftingCallback callback) {
+        super(world, grid, source, what, callback);
+        this.world = world;
+    }
+
+    private static Map<IAEItemStack, BigInteger> fullStock(MECraftingInventory original) {
+        MECraftingInventory copy = new MECraftingInventory(original, true, false, true);
+        Map<IAEItemStack, BigInteger> stock = new HashMap<>();
+        for (IAEItemStack stack : copy.getItemList()) {
+            if (stack.getStackSize() > 0) {
+                stock.merge(RecursiveCraftingHelper.canon(stack), BigInteger.valueOf(stack.getStackSize()),
+                        BigInteger::add);
+            }
+        }
+        return stock;
+    }
+
+    private static void collectMissingNodes(CraftingTreeNode node, List<CraftingTreeNode> out) {
+        if (node == null) {
+            return;
+        }
+        if (Ae2CraftingReflect.getNodeMissing(node) > 0) {
+            out.add(node);
+        }
+        for (CraftingTreeProcess process : Ae2CraftingReflect.getNodeProcesses(node)) {
+            for (CraftingTreeNode child : Ae2CraftingReflect.sortedProcessNodes(process)) {
+                collectMissingNodes(child, out);
+            }
+        }
+    }
+
+    public int unresolvedUnits() {
+        return this.unresolvedUnits;
+    }
+
+    @Nullable
+    public ResolvedPlan resolvedPlan() {
+        return this.resolvedPlan;
+    }
+
+    @Nullable
+    public IntegerPlanMaterializer.Report materializationReport() {
+        return this.materializationReport;
+    }
+
+    @Nullable
+    public IntegerPlan integerPlan() {
+        return this.integerPlan;
+    }
+
+    @Nullable
+    public String unresolvedReason() {
+        return this.unresolvedReason;
+    }
+
+    @Override
+    public long ae2enhanced$nativeCalcDeadlineNanos() {
+        return this.nativeCalcDeadlineNanos;
+    }
+
+    @Override
+    public void ae2enhanced$armNativeCalcBudget(long deadlineNanos) {
+        this.nativeCalcDeadlineNanos = deadlineNanos;
+    }
+
+    @Override
+    public void ae2enhanced$markNativeCalcAborted() {
+        this.nativeCalcAborted = true;
+    }
+
+    @Override
+    public boolean ae2enhanced$nativeCalcAborted() {
+        return this.nativeCalcAborted;
+    }
+
+    @Override
+    public void run() {
+        long planStart = System.nanoTime();
+        RequestConfigSnapshot config = requestConfig();
+        try {
+            TickHandler.INSTANCE.registerCraftingSimulation(this.world, this);
+            Ae2CraftingReflect.handlePausing(this);
+            CraftingTreeNode root = computeImPlan(config);
+            if (root == null) {
+                markUnresolved(this.unresolvedReason, planStart);
+                return;
+            }
+            Ae2CraftingReflect.setTree(this, root);
+            Ae2CraftingReflect.nodeDive(root, this);
+            revalidateMaterialization(root);
+            if (this.hasCycleBoundary && !this.isSimulation() && config.specialCrafting) {
+                SpecialPlanMarker.mark(this);
+            }
+            SpecialPlanDisplayHook.sendPlanInfo(this);
+            Ae2CraftingReflect.finish(this);
+        } catch (InterruptedException e) {
+            SpecialLog.info("[IM计划] 计算被取消");
+            Ae2CraftingReflect.finish(this);
+        } catch (Throwable t) {
+            AE2Enhanced.LOGGER.warn("IM 计划异常，标记未解决", t);
+            markUnresolved("exception", planStart);
+        } finally {
+            PlanObservationFactory.onJobComputed(this, System.nanoTime() - planStart);
+        }
+    }
+
+    protected final void revalidateMaterialization(CraftingTreeNode root) {
+        if (this.materializationReport == null) {
+            return;
+        }
+        this.materializationReport = this.materializationReport.revalidate(root);
+        if (!this.materializationReport.committable()) {
+            Ae2CraftingReflect.setSimulate(this, true);
+            AE2Enhanced.LOGGER.warn("[IM计划] 物化契约拒绝提交: {}", this.materializationReport.reasons());
+        }
+    }
+
+    private void markUnresolved(@Nullable String reason, long planStart) {
+        this.unresolvedReason = reason == null ? "unknown" : reason;
+        this.unresolvedUnits = Math.max(1, this.unresolvedUnits);
+        this.resolvedPlan = null;
+        this.materializationReport = null;
+        this.hasCycleBoundary = false;
+        String metric = this.unresolvedReason.replaceAll("[^A-Za-z0-9_.-]", "_");
+        if (metric.length() > 80) {
+            metric = metric.substring(0, 80);
+        }
+        Observations.counter("plan.unresolved." + metric).increment();
+        Observations.timer("plan.computeMs.imPhase").record(System.nanoTime() - planStart);
+        ICraftingGrid cc = Ae2CraftingReflect.getCc(this);
+        Ae2CraftingReflect.setTree(this, new CraftingTreeNode(cc, this, this.getOutput().copy(), null, -1, 0));
+        Ae2CraftingReflect.setAvailableCheck(this, null);
+        Ae2CraftingReflect.setSimulate(this, true);
+        SpecialPlanDisplayHook.sendPlanInfo(this);
+        Ae2CraftingReflect.finish(this);
+    }
+
+    protected final RequestConfigSnapshot requestConfig() {
+        if (this.requestConfig == null) {
+            this.requestConfig = RequestConfigSnapshot.capture();
+        }
+        return this.requestConfig;
+    }
+
+    @Nullable
+    protected CraftingTreeNode computeImPlan(RequestConfigSnapshot config) throws InterruptedException {
+        this.unresolvedUnits = 0;
+        this.unresolvedReason = null;
+        SearchBudget budget = config.newSearchBudget();
+        ICraftingGrid cc = Ae2CraftingReflect.getCc(this);
+        NetworkPatternIndex index = NetworkPatternIndex.of(cc);
+        if (index == null) {
+            this.unresolvedReason = "no_pattern_index";
+            return null;
+        }
+        MECraftingInventory original = Ae2CraftingReflect.getOriginal(this);
+        Ae2CraftingReflect.setAvailableCheck(this, new MECraftingInventory(original, false, false, false));
+        Map<IAEItemStack, BigInteger> stock = fullStock(original);
+        IAEItemStack output = this.getOutput();
+        IntegerPlan plan = IntegerCraftingPlanner.solve(index, output, BigInteger.valueOf(output.getStackSize()), stock,
+                budget);
+        this.integerPlan = plan;
+        if (plan.status == IntegerPlan.Status.UNRESOLVED
+                || (plan.status == IntegerPlan.Status.FEASIBLE || plan.status == IntegerPlan.Status.OPTIMAL)
+                        && !plan.materializable()) {
+            this.unresolvedReason = plan.reason == null ? "im_incomplete" : plan.reason;
+            this.unresolvedUnits = 1;
+            return null;
+        }
+        try {
+            this.resolvedPlan = ResolvedPlan.of(output, plan, index);
+        } catch (ArithmeticException e) {
+            this.unresolvedReason = "quantity_overflow";
+            this.unresolvedUnits = 1;
+            return null;
+        }
+        CraftingTreeNode root = new CraftingTreeNode(cc, this, output.copy(), null, -1, 0);
+        for (Map.Entry<IAEItemStack, Long> entry : this.resolvedPlan.initialExtractionsView().entrySet()) {
+            IAEItemStack used = entry.getKey().copy();
+            used.setStackSize(entry.getValue());
+            Ae2CraftingReflect.getNodeUsed(root).add(used);
+        }
+        this.hasCycleBoundary = this.resolvedPlan.hasCycleBoundary();
+        this.materializationReport = IntegerPlanMaterializer.attach(cc, this, root, this.resolvedPlan);
+        if (!this.materializationReport.committable()) {
+            Ae2CraftingReflect.setSimulate(this, true);
+        }
+        SpecialLog.info("[IM计划] 状态 {}, 执行 {}, 缺料 {}, 节点 {}, 主元 {}, 耗时 {}ms", plan.status,
+                plan.executions.size(), plan.missing.size(), plan.nodes, plan.pivots, plan.wallMs);
+        return root;
+    }
+
+    @Override
+    public void populatePlan(IItemList<IAEItemStack> plan) {
+        List<CraftingTreeNode> missingNodes = new ArrayList<>();
+        collectMissingNodes(this.getTree(), missingNodes);
+        if (missingNodes.isEmpty()) {
+            super.populatePlan(plan);
+            return;
+        }
+        List<Long> saved = new ArrayList<>(missingNodes.size());
+        for (CraftingTreeNode node : missingNodes) {
+            saved.add(Ae2CraftingReflect.getNodeMissing(node));
+            Ae2CraftingReflect.setNodeMissing(node, 0L);
+        }
+        try {
+            super.populatePlan(plan);
+        } finally {
+            for (int i = 0; i < missingNodes.size(); i++) {
+                Ae2CraftingReflect.setNodeMissing(missingNodes.get(i), saved.get(i));
+            }
+        }
+        for (int i = 0; i < missingNodes.size(); i++) {
+            IAEItemStack output = Ae2CraftingReflect.getNodeWhat(missingNodes.get(i)).copy();
+            output.setStackSize(saved.get(i));
+            plan.add(output);
+        }
+    }
+}

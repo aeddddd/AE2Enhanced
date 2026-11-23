@@ -26,7 +26,7 @@ public class SingularityChamberCraftTweaker {
 
     @ZenMethod
     public static void addRecipe(String id, IItemStack output, IItemStack[] inputs, int timeTicks) {
-        CraftTweakerAPI.apply(new AddRecipeAction(id, output, inputs, timeTicks));
+        CraftTweakerGate.apply(new AddRecipeAction(id, output, inputs, timeTicks));
     }
 
     @ZenMethod
@@ -36,12 +36,12 @@ public class SingularityChamberCraftTweaker {
 
     @ZenMethod
     public static void addRecipeAlternatives(String id, IItemStack output, IIngredient[] inputs, int timeTicks) {
-        CraftTweakerAPI.apply(new AddRecipeAction(id, output, inputs, timeTicks));
+        CraftTweakerGate.apply(new AddRecipeAction(id, output, inputs, timeTicks));
     }
 
     @ZenMethod
     public static void removeRecipe(String id) {
-        CraftTweakerAPI.apply(new RemoveRecipeAction(id));
+        CraftTweakerGate.apply(new RemoveRecipeAction(id));
     }
 
     @ZenMethod

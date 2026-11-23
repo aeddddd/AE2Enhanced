@@ -1,13 +1,12 @@
 package com.github.aeddddd.ae2enhanced.container;
 
-import java.util.List;
-
-import com.github.aeddddd.ae2enhanced.AE2Enhanced;
-
 import appeng.util.Platform;
+import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.inventory.Slot;
 import net.minecraft.item.ItemStack;
+
+import java.util.List;
 
 final class SplicedShiftClickService {
     private static boolean warnedSlowShiftClick;
@@ -124,9 +123,14 @@ final class SplicedShiftClickService {
         if (policy.isPlayerSlot(slot) && isViewCell(source)) {
             remainder = mergeInto(policy, source.copy(), policy.slotsOf(SplicedTermSlotPolicy.MODULE_VIEWCELL));
         } else if (policy.isPlayerSlot(slot)) {
-            remainder = container.transferStackToNetwork(source.copy());
-            if (!remainder.isEmpty()) {
-                remainder = mergeInto(policy, remainder, targets);
+            ItemStack patternRemainder = container.transferPatternToInterface(player, source.copy());
+            if (patternRemainder.getCount() < source.getCount()) {
+                remainder = patternRemainder;
+            } else {
+                remainder = container.transferStackToNetwork(source.copy());
+                if (!remainder.isEmpty()) {
+                    remainder = mergeInto(policy, remainder, targets);
+                }
             }
         } else {
             remainder = mergeInto(policy, source.copy(), targets);

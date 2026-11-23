@@ -14,7 +14,6 @@ import appeng.tile.inventory.AppEngInternalAEInventory;
 import appeng.util.inv.IAEAppEngInventory;
 import appeng.util.inv.InvOperation;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
-import com.github.aeddddd.ae2enhanced.config.AE2EnhancedConfig;
 import com.github.aeddddd.ae2enhanced.storage.EmcStoragePort;
 import com.github.aeddddd.ae2enhanced.storage.ItemDescriptor;
 import net.minecraft.entity.player.EntityPlayer;
@@ -39,8 +38,8 @@ public class TileEMCInterface extends TileAENetworkBase implements ICellContaine
     public static final int WHITELIST_SLOTS_PER_PAGE = 102; // 17×6，与 3.png 顶部网格一致
     public static final int WHITELIST_SIZE = WHITELIST_PAGES * WHITELIST_SLOTS_PER_PAGE; // 2040
 
-    /** 创造模式解锁阈值: ProjectE long EMC 上限 (≈9.2E18) */
-    public static final java.math.BigInteger EMC_CAP = java.math.BigInteger.valueOf(Long.MAX_VALUE);
+    /** 创造模式解锁阈值：ProjectE 原生 long EMC 上限。 */
+    public static final long EMC_CAP = Long.MAX_VALUE;
 
     private final EMCInventoryHandler handler = new EMCInventoryHandler(this);
     private final AppEngInternalAEInventory config;
@@ -258,6 +257,11 @@ public class TileEMCInterface extends TileAENetworkBase implements ICellContaine
         cachedKnowledgeProvider = EmcStoragePort.getKnowledgeProvider(ownerUUID);
         cachedProviderOnline = online;
         return cachedKnowledgeProvider;
+    }
+
+    void invalidateKnowledgeProvider() {
+        cachedKnowledgeProvider = null;
+        cachedProviderOnline = false;
     }
 
     // ---- 白名单 ----

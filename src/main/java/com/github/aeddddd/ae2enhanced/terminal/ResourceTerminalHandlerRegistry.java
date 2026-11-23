@@ -13,9 +13,17 @@ public final class ResourceTerminalHandlerRegistry {
     private static final List<IResourceTerminalHandler> HANDLERS = new ArrayList<>();
 
     static {
-        register(new EnergyTerminalHandler());
-        register(new ManaTerminalHandler());
-        register(new StarlightTerminalHandler());
+        com.github.aeddddd.ae2enhanced.config.BootConfig boot =
+                com.github.aeddddd.ae2enhanced.config.BootConfig.current();
+        if (boot.channelEnabled("energy")) {
+            register(new EnergyTerminalHandler());
+        }
+        if (boot.channelEnabled("mana") && boot.integrationEnabled("botania")) {
+            register(new ManaTerminalHandler());
+        }
+        if (boot.channelEnabled("starlight") && boot.integrationEnabled("astralsorcery")) {
+            register(new StarlightTerminalHandler());
+        }
     }
 
     private ResourceTerminalHandlerRegistry() {}

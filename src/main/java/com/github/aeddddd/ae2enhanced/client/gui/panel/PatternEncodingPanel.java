@@ -52,43 +52,40 @@ import java.util.function.IntConsumer;
 public final class PatternEncodingPanel extends SlotHostPanel {
     public static final String MODULE_ID = SplicedTermSlotPolicy.MODULE_PATTERN;
 
-    // ---- 编码块（AE2 1.21 `guis/pattern_modes.png` 两块模式图各 126×68）----
-    public static final int BLOCK_WIDTH = 126;
-    public static final int BLOCK_HEIGHT = 68;
-    public static final int CONTENT_WIDTH = 186;
-    public static final int CONTENT_HEIGHT = 68;
-    /** 处理模式滚动条（1.21 屏幕 JSON：left 17 / bottom 156 / height 52 → 块内 left 8 / top 8）。 */
-    private static final int SCROLLBAR_X = 8;
-    private static final int SCROLLBAR_Y = 8;
+    // 19.2.17：BG 原点 (8,H-165)，块 124×66；以下均为块内坐标。
+    public static final int BLOCK_WIDTH = 124;
+    public static final int BLOCK_HEIGHT = 66;
+    public static final int CONTENT_WIDTH = 187;
+    public static final int CONTENT_HEIGHT = 66;
+    /** 原生 mode-tab 列相对内容原点的 x；直接合成页签也复用这一列（index 0）。 */
+    public static final int MODE_TAB_X = 165;
+    /** 原生 mode-tab 首行相对内容原点的 y；index 1/2 为编码/处理，index 0 为直接合成。 */
+    public static final int MODE_TAB_Y = -9;
     private static final int SCROLLBAR_WIDTH = 7;
     private static final int SCROLLBAR_HEIGHT = 52;
-    /** craft 模式 3×3 输入的块内物品坐标（1.21：slot left 18 / bottom 156，块原点 left 9 / bottom 164）。 */
-    private static final int CRAFT_INPUT_X = 10;
-    /** process 模式 3×3 输入的块内物品坐标（1.21：slot left 26）。 */
-    private static final int PROCESS_INPUT_X = 18;
-    private static final int INPUT_Y = 9;
-    /** 输出列 / 产出槽的块内物品坐标（1.21：slot left 110）。 */
-    private static final int OUTPUT_X = 102;
-    private static final int OUTPUT_Y = 9;
-    private static final int CRAFT_OUTPUT_Y = 27;
+    private static final int SCROLLBAR_X = 7;
+    private static final int SCROLLBAR_Y = 7;
+    private static final int CRAFT_INPUT_X = 7;
+    private static final int PROCESS_INPUT_X = 16;
+    private static final int INPUT_Y = 7;
+    private static final int PROCESS_OUTPUT_X = 101;
+    private static final int CRAFT_OUTPUT_X = 98;
     private static final int FEED_OUT_Y = 47;
-    /** 样板 in/out 槽的块内物品坐标（1.21：slot left 147 / bottom 161、118）。 */
     private static final int FEED_X = 139;
-    private static final int FEED_IN_Y = 4;
-    // ---- 控件：位置逐项取自 1.21 屏幕 JSON，不再自造按钮行 ----
-    private static final int MODE_TAB_X = 162;
-    private static final int MODE_TAB_Y = 0;
-    private static final int ENCODE_X = 138;
-    private static final int ENCODE_Y = 22;
-    private static final int CLEAR_CRAFT_X = 65;
-    private static final int CLEAR_PROCESS_X = 73;
+    private static final int OUTPUT_Y = 7;
+    private static final int CRAFT_OUTPUT_Y = 25;
+    private static final int FEED_IN_Y = 0;
+    private static final int ENCODE_X = 139;
+    private static final int ENCODE_Y = 20;
+    private static final int CLEAR_CRAFT_X = 62;
+    private static final int CLEAR_PROCESS_X = 71;
 
     private static final int SLOT_SIZE = 18;
     private static final int GRID_COLUMNS = 3;
     private static final int GRID_ROWS = 3;
     private static final int GROUP_COUNT = 9;
-    private static final int SUBSTITUTE_X = 81;
-    private static final int ACTION_Y = 1;
+    private static final int SUBSTITUTE_X = 72;
+    private static final int ACTION_Y = 6;
 
     private final GuiScrollbar scrollBar;
     /** 只在绘制滚动条时用到（{@code GuiScrollbar.draw} 需要宿主参数）。 */
@@ -163,11 +160,28 @@ public final class PatternEncodingPanel extends SlotHostPanel {
     }
 
     public static int panelWidthForContent() {
-        return CONTENT_WIDTH + 2 * CONTENT_PADDING;
+        // 19.x 样板终端恒 195 宽：内容原点 x+8，内容宽 187，正好抵到右边框。
+        return 195;
     }
 
     public static int panelHeightForContent() {
-        return TITLE_BAR_HEIGHT + CONTENT_HEIGHT + CONTENT_PADDING;
+        // 固定五区工作区高 81：内容原点 +8、块高 66、底部 7。
+        return 8 + CONTENT_HEIGHT + CONTENT_PADDING;
+    }
+
+    @Override
+    public int contentLeft() {
+        return x + 8;
+    }
+
+    @Override
+    public int contentWidth() {
+        return Math.max(0, width - 8);
+    }
+
+    @Override
+    public int contentHeight() {
+        return CONTENT_HEIGHT;
     }
 
     // ==================== 控件几何（宿主据此摆放 GuiImgButton / GuiTabButton） ====================
@@ -178,7 +192,19 @@ public final class PatternEncodingPanel extends SlotHostPanel {
     }
 
     public int modeTabY() {
-        return contentTop() + MODE_TAB_Y;
+        return modeTabY(0);
+    }
+
+    public int modeTabY(int index) {
+        return contentTop() + MODE_TAB_Y + index * 21;
+    }
+
+    public int fluidActionX() {
+        return contentLeft() + 82;
+    }
+
+    public int cycleActionX() {
+        return contentLeft() + 90;
     }
 
     /** 动作按钮（0=Substitute 1=ClearPattern 2=Encode）的位置，逐项取自 1.21 屏幕 JSON。 */
@@ -262,7 +288,7 @@ public final class PatternEncodingPanel extends SlotHostPanel {
                 slot.visible = groupVisible && !craft;
                 if (groupVisible && !craft) {
                     placeSlot(slot,
-                            contentLeft() + OUTPUT_X,
+                            contentLeft() + PROCESS_OUTPUT_X,
                             contentTop() + OUTPUT_Y + i * SLOT_SIZE);
                     visiblePatternSlots.add(slot);
                 } else {
@@ -274,7 +300,7 @@ public final class PatternEncodingPanel extends SlotHostPanel {
         Slot craftSlot = container.getPatternCraftSlot();
         if (craftSlot != null) {
             if (craft) {
-                placeSlot(craftSlot, contentLeft() + OUTPUT_X, contentTop() + CRAFT_OUTPUT_Y);
+                placeSlot(craftSlot, contentLeft() + CRAFT_OUTPUT_X, contentTop() + CRAFT_OUTPUT_Y);
                 visiblePatternSlots.add(craftSlot);
             } else {
                 hideSlot(craftSlot);

@@ -1,14 +1,13 @@
 package com.github.aeddddd.ae2enhanced.client.gui.panel;
 
-import java.util.List;
-
-import net.minecraft.client.resources.I18n;
-import net.minecraft.inventory.Slot;
-
 import com.github.aeddddd.ae2enhanced.client.gui.dock.Ae2ModernArt;
 import com.github.aeddddd.ae2enhanced.client.gui.dock.NinePatch;
 import com.github.aeddddd.ae2enhanced.container.ContainerSplicedTerm;
 import com.github.aeddddd.ae2enhanced.container.SplicedTermSlotPolicy;
+import net.minecraft.client.resources.I18n;
+import net.minecraft.inventory.Slot;
+
+import java.util.List;
 
 /**
  * View cell 侧栏模块：承接 5 个 view cell 槽位（AE2 标准终端右侧的 view cell 栏）。
@@ -40,22 +39,42 @@ public final class ViewCellPanel extends SlotHostPanel {
 
     @Override
     public int minWidth() {
-        return SLOT_SIZE + 2 * CONTENT_PADDING;
+        return ExtraPanelMetrics.COLUMN_WIDTH;
     }
 
     @Override
     public int defaultWidth() {
-        return SLOT_SIZE + 2 * CONTENT_PADDING;
+        return ExtraPanelMetrics.COLUMN_WIDTH;
     }
 
     @Override
     public int minHeight() {
-        return TITLE_BAR_HEIGHT + SLOT_COUNT * SLOT_SIZE + CONTENT_PADDING;
+        return ExtraPanelMetrics.columnHeight(SLOT_COUNT);
     }
 
     @Override
     public int defaultHeight() {
-        return TITLE_BAR_HEIGHT + SLOT_COUNT * SLOT_SIZE + CONTENT_PADDING;
+        return ExtraPanelMetrics.columnHeight(SLOT_COUNT);
+    }
+
+    @Override
+    public int contentLeft() {
+        return ExtraPanelMetrics.contentLeft(x);
+    }
+
+    @Override
+    public int contentTop() {
+        return ExtraPanelMetrics.contentTop(y);
+    }
+
+    @Override
+    public int contentWidth() {
+        return ExtraPanelMetrics.contentWidth(width);
+    }
+
+    @Override
+    public int contentHeight() {
+        return ExtraPanelMetrics.contentHeight(SLOT_COUNT);
     }
 
     @Override
@@ -66,8 +85,8 @@ public final class ViewCellPanel extends SlotHostPanel {
         List<Slot> slots = container.viewCellSlots();
         for (int index = 0; index < slots.size(); index++) {
             placeSlot(slots.get(index),
-                    contentLeft() + 1,
-                    contentTop() + index * SLOT_SIZE + 1);
+                    contentLeft(),
+                    contentTop() + index * SLOT_SIZE);
         }
     }
 
@@ -76,7 +95,8 @@ public final class ViewCellPanel extends SlotHostPanel {
         if (!visible) {
             return;
         }
-        PlayerInvPanel.drawSlotBand(contentLeft(), contentTop(), 1, SLOT_COUNT, zLevel);
+        com.github.aeddddd.ae2enhanced.client.gui.terminal.FixedTerminalChrome.drawUpgradeColumn(
+                x, y, SLOT_COUNT, zLevel);
         // 空槽提示图案：AE2 19.x 的 view cell 槽位图（有物品时被物品盖住）
         for (int index = 0; index < SLOT_COUNT; index++) {
             net.minecraft.inventory.Slot slot = index < container.viewCellSlots().size()

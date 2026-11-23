@@ -3,7 +3,6 @@ package com.github.aeddddd.ae2enhanced.integration.crafttweaker;
 import com.github.aeddddd.ae2enhanced.chamber.RecipeCatalog;
 import com.github.aeddddd.ae2enhanced.crafting.BlackHoleRecipe;
 import com.github.aeddddd.ae2enhanced.crafting.BlackHoleRecipeRegistry;
-import crafttweaker.CraftTweakerAPI;
 import crafttweaker.IAction;
 import crafttweaker.annotations.ZenRegister;
 import crafttweaker.api.item.IItemStack;
@@ -26,12 +25,12 @@ public class BlackHoleCraftTweaker {
 
     @ZenMethod
     public static void addRecipe(String id, IItemStack output, IItemStack[] inputs) {
-        CraftTweakerAPI.apply(new AddRecipeAction(id, output, inputs));
+        CraftTweakerGate.apply(new AddRecipeAction(id, output, inputs));
     }
 
     @ZenMethod
     public static void removeRecipe(String id) {
-        CraftTweakerAPI.apply(new RemoveRecipeAction(id));
+        CraftTweakerGate.apply(new RemoveRecipeAction(id));
     }
 
     @ZenMethod

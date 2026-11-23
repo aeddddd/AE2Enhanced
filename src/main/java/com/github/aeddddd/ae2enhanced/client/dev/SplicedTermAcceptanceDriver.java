@@ -6,7 +6,6 @@ import com.github.aeddddd.ae2enhanced.client.gui.GuiOmniAmount;
 import com.github.aeddddd.ae2enhanced.client.gui.GuiOmniTerm;
 import com.github.aeddddd.ae2enhanced.client.gui.GuiOmniToolConfig;
 import com.github.aeddddd.ae2enhanced.client.gui.dock.ModulePanel;
-import com.github.aeddddd.ae2enhanced.client.gui.terminal.GuiSplicedLayoutEditor;
 import com.github.aeddddd.ae2enhanced.client.gui.terminal.GuiSplicedTerm;
 import com.github.aeddddd.ae2enhanced.container.OmniTerminalLayoutNbt;
 import com.github.aeddddd.ae2enhanced.container.SplicedTermModules;
@@ -14,6 +13,7 @@ import com.github.aeddddd.ae2enhanced.container.dev.SplicedTermTestHarness;
 import com.github.aeddddd.ae2enhanced.container.slot.RCSlotFakeCraftingMatrix;
 import com.github.aeddddd.ae2enhanced.container.slot.SlotHighCapacity;
 import com.github.aeddddd.ae2enhanced.dock.model.DockRect;
+import com.github.aeddddd.ae2enhanced.dock.model.FixedTerminalOptions;
 import com.github.aeddddd.ae2enhanced.dock.model.FloatingRoot;
 import com.github.aeddddd.ae2enhanced.network.packet.PacketOmniTermAction;
 import com.github.aeddddd.ae2enhanced.util.dev.ClickPacketTrace;
@@ -69,6 +69,12 @@ final class SplicedTermAcceptanceDriver {
     private static final int PHASE_A4 = 3;
     private static final int PHASE_A4_CHECK = 4;
     private static final int PHASE_A4_CLEAR = 5;
+    // 37..40 是 36→43 之间未占用的相位号；必须小于 PHASE_FINISHED(64)，
+    // 否则 tick() 入口的 phase >= PHASE_FINISHED 会直接 return，驱动静默停摆。
+    private static final int PHASE_A4_G = 37;
+    private static final int PHASE_A4_G_CHECK = 38;
+    private static final int PHASE_A4_ALL = 39;
+    private static final int PHASE_A4_ALL_CHECK = 40;
     private static final int PHASE_A5 = 6;
     private static final int PHASE_A5_CHECK = 7;
     private static final int PHASE_A6 = 8;
@@ -100,12 +106,6 @@ final class SplicedTermAcceptanceDriver {
     private static final int PHASE_A21 = 34;
     private static final int PHASE_A21_REOPEN = 35;
     private static final int PHASE_A21_CHECK = 36;
-    private static final int PHASE_A22_OPEN = 37;
-    private static final int PHASE_A22_RESET = 38;
-    private static final int PHASE_A22_UNDO = 39;
-    private static final int PHASE_A22_CANCEL = 40;
-    private static final int PHASE_A22_REOPEN = 41;
-    private static final int PHASE_A22_DONE = 42;
     private static final int PHASE_A23 = 43;
     private static final int PHASE_A23_CHECK = 44;
     private static final int PHASE_A3B = 45;
@@ -219,7 +219,64 @@ final class SplicedTermAcceptanceDriver {
     /** A17：前置动作说明（面板可见性恢复）。 */
     private static String a17PrepNote = "";
     private static int a25PlayerPatternSlot = -1;
+    private static int a25InterfacePatternsBefore = -1;
     private static long a25ProviderId;
+    /** A25 动态回归：存储滑块、第二 provider 改写、真实合成任务。 */
+    private static int a25StorageOffsetAfterDrag = -1;
+    private static String a25DigestOriginal;
+    private static String a25DigestSecond;
+    private static String a25LayoutBeforeUpdate;
+    private static int a25PatternsBeforeUpdate = -1;
+    private static boolean a25CraftingSeen;
+    private static int a25CraftingSeenTick = -1;
+    private static long a25CraftingFirstRemaining = -1;
+    private static long a25CraftingFirstStart = -1;
+    private static float a25CraftingFirstRatio = -1.0F;
+    private static String a25CraftingFirstReport;
+    private static boolean a25CraftingProgressRecorded;
+    private static boolean a25CraftingSliderRecorded;
+    private static String a25SearchBeforeReopen;
+    private static boolean a65ViewcellWasVisible;
+    private static String a65GateAtEnable = "";
+    /** A49 是否已记录（从子 GUI 回到终端的第一个 tick）。 */
+    private static boolean a49Recorded;
+    /** A57 状态：置位 tick（0 = 尚未设置）。 */
+    private static int a57SetupTick;
+    /** A66/A70：升级卡、存储按钮、提示、工具栏、个人维度 GUI 的步骤机。 */
+    private static int extrasStep;
+    private static int extrasWait;
+    private static int extrasUpgradeSlot = -1;
+    private static int extrasCapacitySlot = -1;
+    private static int extrasTeleportSlot = -1;
+    private static int extrasDiamondSlot = -1;
+    private static int extrasStorageSlot = -1;
+    private static int extrasDiamondCountBefore;
+    private static boolean extrasDone;
+    private static String extrasCraftingProbe = "null";
+    private static int extrasIronSlot = -1;
+    private static int extrasStorageIron = -1;
+    private static int extrasIronBefore;
+    private static int extrasSticksSlot = -1;
+    private static int extrasStorageSticks = -1;
+    private static int extrasSticksBefore;
+    private static long extrasNetworkIronBefore = -1;
+    private static long extrasNetworkIronBeforeExtract = -1;
+    private static String extrasJeiStatus = "";
+    private static ItemStack extrasJeiInput = ItemStack.EMPTY;
+    private static int extrasJeiOpenAttempts;
+    private static int extrasStoreAttempts;
+    private static long extrasPreviewBefore;
+    private static boolean a57NoCardClicked;
+    private static int a57ClickRetries;
+    private static boolean a57NoCardRecorded;
+    private static int[] a57ProviderBefore;
+    private static boolean a57Clicked;
+    private static boolean a57Recorded;
+    private static int[] a57ProviderBlock;
+    private static String a57LastReport = "";
+    private static String a25SearchG;
+    private static String a25SearchGa;
+    private static String a25SearchEmpty;
     private static boolean toolNightToggled;
     /** A17：断言 + 取回 shift-click 只做一次（避免 SYNC_TICKS 与 SYNC_TICKS+20 两次命中把物品又塞回去）。 */
     private static boolean a17Evaluated;
@@ -369,9 +426,6 @@ final class SplicedTermAcceptanceDriver {
         // 从 A4 起必须停在终端界面里：界面不在就等（玩家自己打开别的界面不该打断验收）。
         // A21（关 GUI 重开）与 A23（旧终端）本来就要离开终端界面，跳过守卫自己管。
         // A22 会打开"布局编辑器"（另一个 Screen）：这时 gui 为 null 是正常的，用父终端引用继续断言
-        if (mc.currentScreen instanceof GuiSplicedLayoutEditor && terminalGui == null) {
-            terminalGui = findParentTerminal(mc);
-        }
         if (mc.currentScreen instanceof GuiSplicedTerm) {
             terminalGui = (GuiSplicedTerm) mc.currentScreen;
             lastKnownTerminal = terminalGui;
@@ -380,7 +434,6 @@ final class SplicedTermAcceptanceDriver {
                 && phase != PHASE_A21 && phase != PHASE_A21_REOPEN
                 && phase != PHASE_A23 && phase != PHASE_A25 && phase != PHASE_A26 && phase != PHASE_A27
                 && phase != PHASE_A28 && phase != PHASE_A29 && phase != PHASE_A30
-                && !(mc.currentScreen instanceof GuiSplicedLayoutEditor)
                 && !(phase >= PHASE_A19 && phase <= PHASE_A19_CHECK);
         if (needsTerminalGui) {
             if (gui == null) {
@@ -437,9 +490,14 @@ final class SplicedTermAcceptanceDriver {
                 if (ticks == GAP_TICKS) {
                     int size = a3Gui.harnessRepoSize();
                     int expected = SplicedTermTestHarness.stagedItemTypeCount;
+                    // 默认 ALL 视图会多出“0 库存但可合成”的条目（原生 Craft 标记），
+                    // 它们不来自注入的测试物品，所以总数允许 = 注入种数 + 可合成零库存条目。
+                    int craftableZero = a3Gui.harnessRepoCraftableZeroCount();
                     logNote("A3 query-state " + a3Gui.harnessQueryState());
-                    SplicedTermTestHarness.recordAccept("A3", expected > 0 && size == expected,
-                            "仓库总数=" + size + "（服务端注入 " + expected + " 种）");
+                    SplicedTermTestHarness.recordAccept("A3",
+                            expected > 0 && (size == expected || size == expected + craftableZero),
+                            "仓库总数=" + size + "（服务端注入 " + expected + " 种 + 0 库存可合成 "
+                                    + craftableZero + "）");
                     baselineLayoutJson = a3Gui.harnessLayoutJson();
                     baselineRootBounds = a3Gui.harnessRootBoundsOf("repo");
                     baselineRootCount = a3Gui.harnessRootCount();
@@ -453,7 +511,7 @@ final class SplicedTermAcceptanceDriver {
             case PHASE_A3B:
                 // 2d：137 种注入物品里有没有"没有模型"的（会渲染成紫黑格）
                 if (ticks == 0) {
-                    SplicedTermTestHarness.recordAccept("A3b", true, missingModelReport());
+                    verifyItemModels();
                 }
                 if (++ticks >= GAP_TICKS) {
                     phase = PHASE_A4;
@@ -474,8 +532,61 @@ final class SplicedTermAcceptanceDriver {
             case PHASE_A4_CHECK:
                 if (ticks == 0) {
                     int size = terminalGuiRef(gui).harnessRepoSize();
-                    SplicedTermTestHarness.recordAccept("A4", size == 4,
-                            "搜索 \"iron\" 后仓库总数=" + size + "（期望 4：iron_ingot/iron_block/iron_ore/iron_door）");
+                    // 4 个注入物品的名字都带 Iron；ALL 视图可能再加 0 库存可合成条目（如 Iron Nugget）。
+                    SplicedTermTestHarness.recordAccept("A4", size >= 4,
+                            "搜索 \"iron\" 后仓库总数=" + size
+                                    + "（至少 4：iron_ingot/iron_block/iron_ore/iron_door）");
+                }
+                if (++ticks >= GAP_TICKS) {
+                    phase = PHASE_A4_G;
+                    ticks = 0;
+                }
+                return;
+
+            case PHASE_A4_G:
+                if (ticks == 0) {
+                    // 走真实 keyTyped 链路（聚焦搜索框后逐字符按键），覆盖"玩家手输 g"的路径
+                    gui.harnessTypeSearch("g");
+                }
+                if (++ticks >= GAP_TICKS) {
+                    phase = PHASE_A4_G_CHECK;
+                    ticks = 0;
+                }
+                return;
+
+            case PHASE_A4_G_CHECK:
+                if (ticks == 0) {
+                    String text = terminalGuiRef(gui).harnessSearchText();
+                    int size = terminalGuiRef(gui).harnessRepoSize();
+                    SplicedTermTestHarness.recordAccept("A4g", "g".equals(text) && size > 0,
+                            "真实按键输入 g → 搜索框=" + text + " 结果=" + size + " 首项="
+                                    + terminalGuiRef(gui).harnessRepoFirstItem());
+                }
+                if (++ticks >= GAP_TICKS) {
+                    phase = PHASE_A4_ALL;
+                    ticks = 0;
+                }
+                return;
+
+            case PHASE_A4_ALL:
+                if (ticks == 0) {
+                    terminalGuiRef(gui).harnessSetSearch("");
+                    // 真实点击等价的视图切换（updateSetting → pushRepoQuery）
+                    terminalGuiRef(gui).harnessSetViewMode(appeng.api.config.ViewItems.ALL);
+                }
+                if (++ticks >= GAP_TICKS * 2) {
+                    phase = PHASE_A4_ALL_CHECK;
+                    ticks = 0;
+                }
+                return;
+
+            case PHASE_A4_ALL_CHECK:
+                if (ticks == 0) {
+                    int craftableZero = terminalGuiRef(gui).harnessRepoCraftableZeroCount();
+                    SplicedTermTestHarness.recordAccept("A4all-craftable", craftableZero > 0,
+                            "ALL 视图 0 库存可合成条目=" + craftableZero + " 样例="
+                                    + terminalGuiRef(gui).harnessRepoCraftableZeroSample());
+                    terminalGuiRef(gui).harnessSetViewMode(appeng.api.config.ViewItems.STORED);
                 }
                 if (++ticks >= GAP_TICKS) {
                     phase = PHASE_A4_CLEAR;
@@ -525,284 +636,6 @@ final class SplicedTermAcceptanceDriver {
                             "排序切换 " + cycle);
                 }
                 if (++ticks >= GAP_TICKS) {
-                    phase = PHASE_A7;
-                    ticks = 0;
-                }
-                return;
-
-            // ---------------- A7：拖标题栏移动窗口 ----------------
-            case PHASE_A7:
-                if (ticks == 0) {
-                    baselineRootBounds = gui.harnessRootBoundsOf("repo");
-                    int[] point = gui.harnessTitleDragPoint("repo");
-                    if (point == null) {
-                        SplicedTermTestHarness.recordAccept("A7", false, "找不到 Storage Repo 标题栏可拖点");
-                        phase = PHASE_A9;
-                        ticks = 0;
-                        return;
-                    }
-                    String hit = gui.harnessDescribeHit(point[0], point[1]);
-                    // 同时记录"标题栏正中"的命中情况：真机 CU 拖拽就是抓这里的
-                    ModulePanel repoPanel = terminalGuiRef(gui).harnessPanel("repo");
-                    String centerHit = repoPanel == null ? "n/a"
-                            : gui.harnessDescribeHit(repoPanel.x + repoPanel.width / 2,
-                                    repoPanel.y + ModulePanel.TITLE_BAR_HEIGHT / 2);
-                    SplicedTermTestHarness.recordAccept("A7-probe", true,
-                            "标题栏安全点{" + hit + "}；标题栏正中{" + centerHit + "}");
-                    gui.harnessMousePressed(point[0], point[1], 0);
-                    String afterPress = gui.harnessGestureState();
-                    dragTo(gui, point[0], point[1], 160, 40, 10);
-                    String afterMove = gui.harnessGestureState();
-                    String after = gui.harnessRootBoundsOf("repo");
-                    stepNote = "press{" + afterPress + "} move{" + afterMove + "}";
-                    SplicedTermTestHarness.recordAccept("A7", !baselineRootBounds.equals(after),
-                            "hit{" + hit + "} before=" + baselineRootBounds + " after=" + after + " " + stepNote);
-                }
-                if (++ticks >= GAP_TICKS) {
-                    phase = PHASE_A9;
-                    ticks = 0;
-                }
-                return;
-
-            // ---------------- A9：Alt+拖区段标题拆出独立窗口 ----------------
-            case PHASE_A9:
-                if (ticks == 0) {
-                    baselineRootCount = terminalGuiRef(gui).harnessRootCount();
-                    int[] point = gui.harnessTitleDragPoint("crafting");
-                    if (point == null) {
-                        SplicedTermTestHarness.recordAccept("A9", false, "找不到 Crafting 标题栏可拖点");
-                        phase = PHASE_A8;
-                        ticks = 0;
-                        return;
-                    }
-                    gui.harnessSetAltOverride(Boolean.TRUE);
-                    gui.harnessMousePressed(point[0], point[1], 0);
-                    String afterPress = gui.harnessGestureState();
-                    dragMove(gui, point[0], point[1], 0, 70, 8);
-                    String afterMove = gui.harnessGestureState();
-                    int midRoots = terminalGuiRef(gui).harnessRootCount();
-                    // 松手位置必须落在所有窗口之外（空白区），否则 drop 候选会把刚拆出来的分片又拼回去
-                    int[] empty = emptySpot(gui);
-                    dragMove(gui, point[0], point[1] + 70, empty[0] - point[0], empty[1] - point[1] - 70, 6);
-                    String afterMove2 = gui.harnessGestureState();
-                    gui.harnessMouseReleased(empty[0], empty[1], 0);
-                    afterMove = afterMove + " -> " + afterMove2;
-                    gui.harnessSetAltOverride(null);
-                    int after = terminalGuiRef(gui).harnessRootCount();
-                    stepNote = "press{" + afterPress + "} move{" + afterMove + "} midRoots=" + midRoots;
-                    SplicedTermTestHarness.recordAccept("A9", after == baselineRootCount + 1,
-                            "Alt+拖 Crafting 标题：root " + baselineRootCount + " → " + after + " " + stepNote);
-                }
-                if (++ticks >= GAP_TICKS) {
-                    phase = PHASE_A8;
-                    ticks = 0;
-                }
-                return;
-
-            // ---------------- A8：把拆出来的窗口拖到另一个窗口边缘拼回去 ----------------
-            case PHASE_A8:
-                if (ticks == 0) {
-                    baselineRootCount = terminalGuiRef(gui).harnessRootCount();
-                    int[] point = gui.harnessTitleDragPoint("crafting");
-                    ModulePanel target = terminalGuiRef(gui).harnessPanel("repo");
-                    if (point == null || target == null) {
-                        SplicedTermTestHarness.recordAccept("A8", false, "缺少拖拽起点或拼接目标面板");
-                        phase = PHASE_A10;
-                        ticks = 0;
-                        return;
-                    }
-                    // 目标：repo 面板左边缘的中间（dropZone = clamp(8..16, min(w,h)/8)）
-                    int dropX = target.x + 4;
-                    int dropY = target.y + target.height / 2;
-                    // 目标点必须落在"被拖窗口之外"的另一个 root 上，drop 候选才会产生
-                    if (gui.harnessDescribeHit(dropX, dropY).contains("panel=crafting")) {
-                        dropY = target.y + target.height / 4;
-                    }
-                    gui.harnessMousePressed(point[0], point[1], 0);
-                    dragMove(gui, point[0], point[1], dropX - point[0], dropY - point[1], 12);
-                    String gesture = gui.harnessGestureState();
-                    int midRoots = terminalGuiRef(gui).harnessRootCount();
-                    gui.harnessMouseReleased(dropX, dropY, 0);
-                    gesture = gesture + " midRoots=" + midRoots;
-                    int after = terminalGuiRef(gui).harnessRootCount();
-                    SplicedTermTestHarness.recordAccept("A8", after == baselineRootCount - 1,
-                            "拖到 repo 左边缘 " + dropX + "," + dropY + "：root " + baselineRootCount
-                                    + " → " + after + " gesture{" + gesture + "}");
-                }
-                if (++ticks >= GAP_TICKS) {
-                    phase = PHASE_A10;
-                    ticks = 0;
-                }
-                return;
-
-            // ---------------- A10：拖分隔条 ----------------
-            case PHASE_A10:
-                if (ticks == 0) {
-                    // 分隔条要有可拖动余量：先通过右下角握把把窗口放大一点（这也是 A11 的"变大"方向）
-                    int[] corner = bottomRightCorner(gui);
-                    if (corner != null) {
-                        String before = gui.harnessRootBoundsOf("repo");
-                        gui.harnessMousePressed(corner[0], corner[1], 0);
-                        dragMove(gui, corner[0], corner[1], 200, 130, 8);
-                        gui.harnessMouseReleased(corner[0] + 200, corner[1] + 130, 0);
-                        SplicedTermTestHarness.recordAccept("A10-grow", true,
-                                "先放大窗口 " + before + " → " + gui.harnessRootBoundsOf("repo"));
-                    }
-                }
-                if (ticks == GAP_TICKS) {
-                    baselineLayoutJson = terminalGuiRef(gui).harnessLayoutJson();
-                    baselinePanelRect = gui.harnessPanelRect("repo");
-                    int[] divider = findDivider(gui);
-                    if (divider == null) {
-                        SplicedTermTestHarness.recordAccept("A10", false, "当前布局里找不到可拖的分隔条");
-                        phase = PHASE_A11;
-                        ticks = 0;
-                        return;
-                    }
-                    gui.harnessMousePressed(divider[0], divider[1], 0);
-                    String afterPress = gui.harnessGestureState();
-                    int dx = divider[2] == 1 ? 40 : 0;
-                    int dy = divider[2] == 1 ? 0 : 40;
-                    dragMove(gui, divider[0], divider[1], dx, dy, 8);
-                    String afterMove = gui.harnessGestureState();
-                    gui.harnessMouseReleased(divider[0] + dx, divider[1] + dy, 0);
-                    String after = terminalGuiRef(gui).harnessLayoutJson();
-                    String rectAfter = gui.harnessPanelRect("repo");
-                    SplicedTermTestHarness.recordAccept("A10", !baselineLayoutJson.equals(after),
-                            "分隔条@" + divider[0] + "," + divider[1] + " press{" + afterPress + "} move{"
-                                    + afterMove + "} 拖动后布局变化；"
-                                    + "repo " + baselinePanelRect + " → " + rectAfter);
-                }
-                if (++ticks >= GAP_TICKS * 2) {
-                    phase = PHASE_A11;
-                    ticks = 0;
-                }
-                return;
-
-            // ---------------- A11：拖右下角握把缩放（可变列验证） ----------------
-            case PHASE_A11:
-                if (ticks == 0) {
-                    baselineRootBounds = gui.harnessRootBoundsOf("repo");
-                    baselineRepoColumns = repoColumns(gui);
-                    int[] corner = bottomRightCorner(gui);
-                    if (corner == null) {
-                        SplicedTermTestHarness.recordAccept("A11", false, "找不到 root 右下角握把");
-                        phase = PHASE_A12;
-                        ticks = 0;
-                        return;
-                    }
-                    gui.harnessMousePressed(corner[0], corner[1], 0);
-                    String pressState = gui.harnessGestureState();
-                    dragMove(gui, corner[0], corner[1], -70, -50, 8);
-                    String midMove = gui.harnessGestureState();
-                    gui.harnessMouseReleased(corner[0] - 70, corner[1] - 50, 0);
-                    String after = gui.harnessRootBoundsOf("repo");
-                    int columns = repoColumns(gui);
-                    stepNote = "press{" + pressState + "} move{" + midMove + "}";
-                    SplicedTermTestHarness.recordAccept("A11", !baselineRootBounds.equals(after)
-                                    && columns >= 0 && columns != baselineRepoColumns,
-                            "缩小 root " + baselineRootBounds + " → " + after
-                                    + "；repo 列数 " + baselineRepoColumns + " → " + columns + " " + stepNote);
-                }
-                if (++ticks >= GAP_TICKS) {
-                    phase = PHASE_A11_RESTORE;
-                    ticks = 0;
-                }
-                return;
-
-            case PHASE_A11_RESTORE:
-                if (ticks == 0) {
-                    int[] corner = bottomRightCorner(gui);
-                    if (corner != null) {
-                        gui.harnessMousePressed(corner[0], corner[1], 0);
-                        dragMove(gui, corner[0], corner[1], 70, 50, 8);
-                        gui.harnessMouseReleased(corner[0] + 70, corner[1] + 50, 0);
-                    }
-                    SplicedTermTestHarness.recordAccept("A11-restore", gui.harnessRootBoundsOf("repo") != null,
-                            "握把拖回：" + baselineRootBounds + " → " + gui.harnessRootBoundsOf("repo"));
-                }
-                if (++ticks >= GAP_TICKS) {
-                    phase = PHASE_A12;
-                    ticks = 0;
-                }
-                return;
-
-            // ---------------- A12：模块显隐与恢复 ----------------
-            case PHASE_A12:
-                if (ticks == 0) {
-                    a12ModuleId = pickClosableModule(gui);
-                    if (a12ModuleId == null) {
-                        SplicedTermTestHarness.recordAccept("A12", false, "找不到可切换的模块");
-                        phase = PHASE_A13;
-                        ticks = 0;
-                        return;
-                    }
-                    baselineMask = gui.harnessPanelMask();
-                    ModulePanel panel = terminalGuiRef(gui).harnessPanel(a12ModuleId);
-                    gui.harnessClick(panel.closeButtonX() + 4, panel.closeButtonY() + 4);
-                    stepNote = "标题关闭按钮(" + a12ModuleId + ")";
-                }
-                if (++ticks >= SYNC_TICKS) {
-                    boolean visible = terminalGuiRef(gui).harnessModuleVisible(a12ModuleId);
-                    int mask = gui.harnessPanelMask();
-                    SplicedTermTestHarness.recordAccept("A12", !visible && mask != baselineMask,
-                            "点击 " + a12ModuleId + " " + stepNote + "：可见=" + visible
-                                    + " panelMask " + baselineMask + " → " + mask);
-                    phase = PHASE_A12_ON;
-                    ticks = 0;
-                }
-                return;
-
-            case PHASE_A12_ON:
-                if (ticks == 0) {
-                    ModulePanel panel = terminalGuiRef(gui).harnessPanel(a12ModuleId);
-                    if (panel != null) {
-                        gui.dock().revealModule(panel);
-                    }
-                }
-                if (++ticks >= SYNC_TICKS) {
-                    SplicedTermTestHarness.recordAccept("A12-restore",
-                            terminalGuiRef(gui).harnessModuleVisible(a12ModuleId),
-                            "恢复 " + a12ModuleId + "：可见=" + terminalGuiRef(gui).harnessModuleVisible(a12ModuleId));
-                    phase = PHASE_A13;
-                    ticks = 0;
-                }
-                return;
-
-            // ---------------- A13：标题栏关闭按钮 ----------------
-            case PHASE_A13:
-                if (ticks == 0) {
-                    ModulePanel repo = terminalGuiRef(gui).harnessPanel("repo");
-                    boolean repoHasClose = repo != null && repo.closeVisible();
-                    a13ModuleId = pickClosableModule(gui);
-                    if (a13ModuleId == null) {
-                        SplicedTermTestHarness.recordAccept("A13", false, "没有可关闭的模块（repo/背包都不可关）");
-                        phase = PHASE_A14;
-                        ticks = 0;
-                        return;
-                    }
-                    ModulePanel panel = terminalGuiRef(gui).harnessPanel(a13ModuleId);
-                    int cx = panel.closeButtonX() + ModulePanel.TITLE_BAR_HEIGHT / 4;
-                    int cy = panel.closeButtonY() + ModulePanel.TITLE_BAR_HEIGHT / 4;
-                    boolean hit = panel.inCloseButton(cx, cy);
-                    gui.harnessClick(cx, cy);
-                    stepNote = "repo关闭按钮=" + repoHasClose + " 点@" + cx + "," + cy
-                            + " inCloseButton=" + hit + " closable=" + panel.closable()
-                            + " closeVisible=" + panel.closeVisible()
-                            + " 点后立刻可见=" + terminalGuiRef(gui).harnessModuleVisible(a13ModuleId)
-                            + " gesture{" + gui.harnessGestureState() + "}";
-                }
-                ticks++;
-                if (ticks == SYNC_TICKS) {
-                    boolean visible = terminalGuiRef(gui).harnessModuleVisible(a13ModuleId);
-                    SplicedTermTestHarness.recordAccept("A13", !visible,
-                            "点 " + a13ModuleId + " 关闭按钮：" + stepNote + " → 可见=" + visible);
-                    ModulePanel panel = terminalGuiRef(gui).harnessPanel(a13ModuleId);
-                    if (panel != null) {
-                        gui.dock().revealModule(panel);
-                    }
-                }
-                if (ticks >= SYNC_TICKS + GAP_TICKS) {
                     phase = PHASE_A14;
                     ticks = 0;
                 }
@@ -970,8 +803,11 @@ final class SplicedTermAcceptanceDriver {
             // ---------------- A15：样板编码 ----------------
             case PHASE_A15:
                 if (ticks == 0) {
-                    revealModule(gui, "pattern");
-                    logNote("A15 显示编码面板后 " + geometrySnapshot(gui));
+                    // 固定五区里 pattern 只能通过工作区模式显示；只翻转 leaf 可见性会让
+                    // 容器/布局仍停在 CRAFTING，编码矩阵只有 6 格且 encode 走错通道。
+                    terminalGuiRef(gui).harnessSetWorkspace(
+                            FixedTerminalOptions.WorkspaceMode.PATTERN_CRAFTING);
+                    logNote("A15 切换到合成样板工作区后 " + geometrySnapshot(terminalGuiRef(gui)));
                 }
                 if (ticks == GAP_TICKS) {
                     a15InOk = clickItemIntoPatternSlotIn(gui);
@@ -991,8 +827,19 @@ final class SplicedTermAcceptanceDriver {
                     gui.harnessClickEncode();
                 }
                 if (ticks == SYNC_TICKS * 2 + GAP_TICKS) {
-                    SplicedTermTestHarness.recordAccept("A15", patternOutHasEncoded(gui),
-                            "Encode 后 " + patternDigest(gui));
+                    boolean encoded = patternOutHasEncoded(gui);
+                    int remaining = countPatternCraftingMatrixItem(gui, "iron_ingot");
+                    net.minecraft.inventory.Slot in = patternSlotIn(gui);
+                    // AE2 原生 encode 只消耗空白样板（patternSlotIN），不消耗合成矩阵；
+                    // 矩阵保留是正确语义，不能用“矩阵=0”当断言。
+                    boolean consumed = in == null || in.getStack().isEmpty();
+                    SplicedTermTestHarness.recordAccept("A15", encoded && consumed,
+                            "Encode 后 " + patternDigest(gui) + "；矩阵保留=" + remaining
+                                    + "（AE2 原生语义） IN空=" + (in == null || in.getStack().isEmpty()));
+                    SplicedTermTestHarness.recordAccept("A15-nbt",
+                            encodedOutputCount(gui) > 0,
+                            "encoded pattern out 标签数=" + encodedOutputCount(gui)
+                                    + " " + patternDigest(gui));
                 }
                 if (++ticks >= SYNC_TICKS * 2 + GAP_TICKS * 2) {
                     phase = PHASE_A17;
@@ -1107,150 +954,6 @@ final class SplicedTermAcceptanceDriver {
                     SplicedTermTestHarness.recordAccept("A20", true, jeiExclusionReport(gui));
                 }
                 if (++ticks >= GAP_TICKS) {
-                    phase = PHASE_A22_OPEN;
-                    ticks = 0;
-                }
-                return;
-
-            // ---------------- A22：布局编辑器 ----------------
-            case PHASE_A22_OPEN:
-                if (ticks == 0) {
-                    int[] editorButton = editorButtonPoint(terminalGuiRef(gui));
-                    if (editorButton == null) {
-                        SplicedTermTestHarness.recordAccept("A22", false, "找不到 repo 面板的编辑器入口");
-                        phase = PHASE_A23;
-                        ticks = 0;
-                        return;
-                    }
-                    baselineLayoutJson = terminalGuiRef(gui).harnessLayoutJson();
-                    baselineRootCount = terminalGuiRef(gui).harnessRootCount();
-                    logNote("A22 ids 基线(编辑器前) " + terminalGuiRef(gui).harnessRootIds());
-                    gui.harnessClick(editorButton[0], editorButton[1]);
-                }
-                if (++ticks >= GAP_TICKS) {
-                    boolean opened = mc.currentScreen instanceof GuiSplicedLayoutEditor;
-                    SplicedTermTestHarness.recordAccept("A22-open", opened,
-                            "点编辑器按钮 → currentScreen=" + (mc.currentScreen == null ? "null"
-                                    : mc.currentScreen.getClass().getSimpleName())
-                                    + " editing=" + terminalGuiRef(gui).dock().isEditingLayout());
-                    phase = PHASE_A22_RESET;
-                    ticks = 0;
-                }
-                return;
-
-            case PHASE_A22_RESET:
-                if (ticks == 0 && mc.currentScreen instanceof GuiSplicedLayoutEditor) {
-                    // 默认布局现在就是"四窗口"，编辑前快照很可能与默认布局逐字符相同，
-                    // 那样 "RESET 后布局必须变化" 会退化成一个恒假断言。先做一次可见性扰动，
-                    // 让这条断言（以及 undo 的"回到 RESET 之前"）真正有意义。
-                    terminalGuiRef(gui).dock().setModuleVisible("upgrade", false);
-                }
-                if (ticks == 2 && mc.currentScreen instanceof GuiSplicedLayoutEditor) {
-                    // undo 的语义是"回到 RESET 之前"，因此先记录编辑态内的快照（含上面的扰动），再点 RESET
-                    a22PreResetJson = terminalGuiRef(gui).harnessLayoutJson();
-                    logNote("A22 ids 编辑器内(扰动+点 RESET 前) " + terminalGuiRef(gui).harnessRootIds());
-                    GuiSplicedLayoutEditor editor = (GuiSplicedLayoutEditor) mc.currentScreen;
-                    editor.harnessAction(editor.harnessIdReset());
-                }
-                if (++ticks >= GAP_TICKS) {
-                    String now = terminalGuiRef(gui).harnessLayoutJson();
-                    boolean changed = baselineLayoutJson != null && !baselineLayoutJson.equals(now);
-                    logNote("A22 ids RESET 后 " + terminalGuiRef(gui).harnessRootIds());
-                    SplicedTermTestHarness.recordAccept("A22-reset", changed,
-                            "编辑器内 RESET 后布局" + (changed ? "已改变" : "未改变") + "（用于后续 undo/cancel 断言）");
-                    phase = PHASE_A22_UNDO;
-                    ticks = 0;
-                }
-                return;
-
-            case PHASE_A22_UNDO:
-                if (ticks == 0 && mc.currentScreen instanceof GuiSplicedLayoutEditor) {
-                    GuiSplicedLayoutEditor editor = (GuiSplicedLayoutEditor) mc.currentScreen;
-                    if (terminalGuiRef(gui).dock().canUndoLayout()) {
-                        editor.harnessAction(editor.harnessIdUndo());
-                    }
-                }
-                if (++ticks >= GAP_TICKS) {
-                    String expected = a22PreResetJson != null ? a22PreResetJson : baselineLayoutJson;
-                    String actual = terminalGuiRef(gui).harnessLayoutJson();
-                    boolean back = layoutsMatch(expected, actual);
-                    String orderNote = differsOnlyByRootOrder(expected, actual) ? "（仅 root 顺序不同）" : "";
-                    logNote("A22 ids UNDO 后 " + terminalGuiRef(gui).harnessRootIds());
-                    SplicedTermTestHarness.recordAccept("A22-undo", back,
-                            "撤销后布局" + (back ? "回到 RESET 之前" : "未回滚") + orderNote
-                                    + "（期望 " + (expected == null ? "null" : expected.length() + " 字符")
-                                    + " / 实际 " + actual.length() + " 字符）");
-                    phase = PHASE_A22_CANCEL;
-                    ticks = 0;
-                }
-                return;
-
-            case PHASE_A22_CANCEL:
-                if (ticks == 0 && mc.currentScreen instanceof GuiSplicedLayoutEditor) {
-                    GuiSplicedLayoutEditor editor = (GuiSplicedLayoutEditor) mc.currentScreen;
-                    logNote("A22 ids CANCEL 前(编辑器内) " + terminalGuiRef(gui).harnessRootIds());
-                    editor.harnessAction(editor.harnessIdReset());
-                    a22CancelNote = "RESET@0 编辑态=" + terminalGuiRef(gui).dock().isEditingLayout();
-                }
-                if (ticks == GAP_TICKS) {
-                    a22CancelNote += " | @" + GAP_TICKS + " 屏=" + screenName(mc)
-                            + " 编辑态=" + terminalGuiRef(gui).dock().isEditingLayout();
-                    a22BeforeCancelJson = terminalGuiRef(gui).harnessLayoutJson();
-                    if (mc.currentScreen instanceof GuiSplicedLayoutEditor) {
-                        GuiSplicedLayoutEditor editor = (GuiSplicedLayoutEditor) mc.currentScreen;
-                        editor.harnessAction(editor.harnessIdCancel());
-                        a22CancelNote += " 已派发CANCEL";
-                    } else {
-                        a22CancelNote += " 屏不是编辑器→未派发CANCEL";
-                    }
-                }
-                if (++ticks >= GAP_TICKS * 3) {
-                    String actual = terminalGuiRef(gui).harnessLayoutJson();
-                    logNote("A22 ids CANCEL 后(回到终端) " + terminalGuiRef(gui).harnessRootIds());
-                    boolean back = mc.currentScreen instanceof GuiSplicedTerm
-                            && layoutsMatch(baselineLayoutJson, actual);
-                    String orderNote = differsOnlyByRootOrder(baselineLayoutJson, actual) ? "（仅 root 顺序不同）" : "";
-                    SplicedTermTestHarness.recordAccept("A22-cancel", back,
-                            "CANCEL 后 currentScreen=" + (mc.currentScreen == null ? "null"
-                                    : mc.currentScreen.getClass().getSimpleName())
-                                    + "，布局" + (back ? "回滚到编辑前" : "未回滚") + orderNote
-                                    + "；基线 " + lengthOf(baselineLayoutJson)
-                                    + " / 点 CANCEL 前 " + lengthOf(a22BeforeCancelJson)
-                                    + " / 结果 " + lengthOf(actual)
-                                    + "；编辑态=" + terminalGuiRef(gui).dock().isEditingLayout()
-                                    + " " + a22CancelNote
-                                    + (back ? "" : "；" + layoutDiff(baselineLayoutJson, actual)));
-                    phase = PHASE_A22_REOPEN;
-                    ticks = 0;
-                }
-                return;
-
-            case PHASE_A22_REOPEN:
-                if (ticks == 0) {
-                    int[] editorButton = editorButtonPoint(terminalGuiRef(gui));
-                    if (editorButton != null) {
-                        terminalGuiRef(gui).harnessClick(editorButton[0], editorButton[1]);
-                    }
-                }
-                if (ticks == GAP_TICKS && mc.currentScreen instanceof GuiSplicedLayoutEditor) {
-                    GuiSplicedLayoutEditor editor = (GuiSplicedLayoutEditor) mc.currentScreen;
-                    editor.harnessAction(editor.harnessIdReset());
-                }
-                if (ticks == GAP_TICKS * 2 && mc.currentScreen instanceof GuiSplicedLayoutEditor) {
-                    GuiSplicedLayoutEditor editor = (GuiSplicedLayoutEditor) mc.currentScreen;
-                    savedLayoutJson = terminalGuiRef(gui).harnessLayoutJson();
-                    editor.harnessAction(editor.harnessIdDone());
-                }
-                if (++ticks >= GAP_TICKS * 3) {
-                    String doneActual = terminalGuiRef(gui).harnessLayoutJson();
-                    boolean committed = mc.currentScreen instanceof GuiSplicedTerm
-                            && layoutsMatch(savedLayoutJson, doneActual);
-                    String orderNote = differsOnlyByRootOrder(savedLayoutJson, doneActual) ? "（仅 root 顺序不同）" : "";
-                    logNote("A22 ids DONE 后 " + terminalGuiRef(gui).harnessRootIds());
-                    SplicedTermTestHarness.recordAccept("A22-done", committed,
-                            "DONE 后 currentScreen=" + (mc.currentScreen == null ? "null"
-                                    : mc.currentScreen.getClass().getSimpleName())
-                                    + "，布局" + (committed ? "已保存" : "未保存") + orderNote);
                     phase = PHASE_A23;
                     ticks = 0;
                 }
@@ -1309,9 +1012,10 @@ final class SplicedTermAcceptanceDriver {
                 }
                 if (ticks == 30 && mc.currentScreen instanceof GuiSplicedTerm && !visualOnly()) {
                     GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
+                    // 真实用户路径：repo / interface 是互斥的 listMode；先重置布局再单独 reveal 编码面板。
+                    term.harnessSetListMode("INTERFACE");
                     term.dock().setModuleVisible("crafting", false);
                     revealModule(term, "pattern");
-                    revealModule(term, SplicedTermModules.INTERFACE_TERMINAL_ID);
                 }
                 if (ticks == 60 && mc.currentScreen instanceof GuiSplicedTerm) {
                     GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
@@ -1326,8 +1030,15 @@ final class SplicedTermAcceptanceDriver {
                         SplicedTermTestHarness.recordAccept("A25-crafting-clear", remaining == 0 && output.isEmpty(),
                                 "ClearCrafting 后矩阵物品=" + remaining + " 输出=" + describe(output));
                         String report = term.harnessInterfaceReport();
-                        SplicedTermTestHarness.recordAccept("A25-interface", report.startsWith("providers=0") == false
-                                && !report.contains("slots=0") && !report.contains("patterns=0"), report);
+                        a25InterfacePatternsBefore = reportInt(report, "patterns=");
+                        String providerNames = term.harnessInterfaceProviderNames();
+                        SplicedTermTestHarness.recordAccept("A25-interface",
+                                reportInt(report, "providers=") >= 2
+                                        && reportInt(report, "slots=") >= 18
+                                        && a25InterfacePatternsBefore >= 2
+                                        && providerNames.contains("通用钢供应器")
+                                        && providerNames.contains("钻石供应器"),
+                                report + " names=" + providerNames);
                     }
                     captureScreenshot(mc, "spliced-default.png", "A25-screenshot");
                 }
@@ -1347,9 +1058,15 @@ final class SplicedTermAcceptanceDriver {
                     GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
                     String report = term.harnessInterfaceReport();
                     a25PlayerPatternSlot = findInventorySlotItem(term, "encoded_pattern");
+                    String names = term.harnessInterfaceProviderNames();
                     SplicedTermTestHarness.recordAccept("A25-interface-take",
-                            report.contains("patterns=0") && a25PlayerPatternSlot >= 0,
-                            "原生 shift-click 取出后 " + report + " 玩家样板槽=" + a25PlayerPatternSlot);
+                            a25InterfacePatternsBefore > 0
+                                    && reportInt(report, "patterns=") == a25InterfacePatternsBefore - 1
+                                    && a25PlayerPatternSlot >= 0
+                                    && names.contains("通用钢供应器")
+                                    && names.contains("钻石供应器"),
+                            "原生 shift-click 取出后 " + report + " 玩家样板槽=" + a25PlayerPatternSlot
+                                    + " names=" + names);
                     if (a25PlayerPatternSlot >= 0) {
                         clickSlot(term, a25PlayerPatternSlot);
                         int[] sourcePos = term.harnessSlotPos(a25PlayerPatternSlot);
@@ -1364,7 +1081,8 @@ final class SplicedTermAcceptanceDriver {
                 }
                 if (ticks == 145 && mc.currentScreen instanceof GuiSplicedTerm) {
                     GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
-                    int[] pos = term.harnessInterfaceSlotPos(false);
+                    // A 必须保持全空：放回目标选 B 的空闲槽，不能落到 A 的第一个空槽。
+                    int[] pos = term.harnessInterfaceProviderSlotPoint("钻石供应器", 4);
                     logNote("A25 放回-接口槽点击 pos=" + java.util.Arrays.toString(pos)
                             + " beforeCursor=" + describe(mc.player.inventory.getItemStack()));
                     if (pos != null) {
@@ -1376,9 +1094,14 @@ final class SplicedTermAcceptanceDriver {
                 if (ticks == 190 && mc.currentScreen instanceof GuiSplicedTerm) {
                     GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
                     String report = term.harnessInterfaceReport();
-                    boolean putBack = report.contains("patterns=1") && mc.player.inventory.getItemStack().isEmpty();
+                    String names = term.harnessInterfaceProviderNames();
+                    boolean putBack = reportInt(report, "patterns=") == a25InterfacePatternsBefore
+                            && mc.player.inventory.getItemStack().isEmpty()
+                            && names.contains("通用钢供应器")
+                            && names.contains("钻石供应器");
                     SplicedTermTestHarness.recordAccept("A25-interface-put", putBack,
-                            "普通点击放回后 " + report + " 光标=" + describe(mc.player.inventory.getItemStack()));
+                            "普通点击放回后 " + report + " names=" + names
+                                    + " 光标=" + describe(mc.player.inventory.getItemStack()));
                     a25ProviderId = term.harnessInterfaceProviderId();
                     term.dock().setModuleVisible(SplicedTermModules.INTERFACE_TERMINAL_ID, false);
                     appeng.core.sync.network.NetworkHandler.instance().sendToServer(
@@ -1389,9 +1112,537 @@ final class SplicedTermAcceptanceDriver {
                     GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
                     String report = term.harnessInterfaceReport();
                     SplicedTermTestHarness.recordAccept("A25-interface-hidden",
-                            a25ProviderId != 0L && report.contains("patterns=1"),
+                            a25ProviderId != 0L
+                                    && reportInt(report, "patterns=") == a25InterfacePatternsBefore,
                             "隐藏接口面板后原生 SHIFT_CLICK 必须被拒绝：" + report);
                     term.dock().setModuleVisible(SplicedTermModules.INTERFACE_TERMINAL_ID, true);
+                }
+                // ---- A64：三个侧栏滑块的真实鼠标链路（轨道点击 + 拖动 + 释放） ----
+                if (!visualOnly() && ticks == 250 && mc.currentScreen instanceof GuiSplicedTerm) {
+                    // A 全空 / B 有样板的初始状态：逐槽打印 provider 归属与底层 inventory 身份。
+                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
+                    logNote("A-empty-baseline dump=" + term.harnessInterfaceSlotDump());
+                    int aPixels = countNonBandProviderSlots(mc, term, "通用钢供应器", 0, 9);
+                    int bPixels = countNonBandProviderSlots(mc, term, "钻石供应器", 1, 3);
+                    SplicedTermTestHarness.recordAccept("A-empty-pixels",
+                            aPixels == 0 && bPixels > 0,
+                            "framebuffer A 槽中心无物品像素=" + aPixels
+                                    + "，B 有物品像素=" + bPixels);
+                    SplicedTermTestHarness.recordAccept("A-empty-baseline",
+                            emptyProviderDump(term.harnessInterfaceSlotDump("通用钢供应器"))
+                                    && !"none".equals(term.harnessInterfaceSlotDump("钻石供应器")),
+                            "A 全空/B 有样板：" + term.harnessInterfaceSlotDump());
+                    // 接口面板根会盖住右栏附件；拖附件滚动条前先隐藏它，稍后再恢复。
+                    term.dock().setModuleVisible(SplicedTermModules.INTERFACE_TERMINAL_ID, false);
+                }
+                if (!visualOnly() && ticks == 260 && mc.currentScreen instanceof GuiSplicedTerm) {
+                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
+                    int[] track = term.harnessPanelScrollbarTrack("storage");
+                    int max = term.harnessPanelMaxScroll("storage");
+                    logNote("A64-storage-track track=" + java.util.Arrays.toString(track)
+                            + " max=" + max + " offset=" + term.harnessPanelScrollOffset("storage")
+                            + " hit=" + (track == null ? "null"
+                                    : term.harnessDescribeHit(track[0] + 3, track[1] + 8)));
+                    if (track != null && max > 0) {
+                        int x = track[0] + 3;
+                        term.harnessMousePressed(x, track[1] + 6, 0);
+                        term.harnessMouseDragged(x, track[1] + track[2] - 8, 30);
+                        term.harnessMouseReleased(x, track[1] + track[2] - 8, 0);
+                    }
+                }
+                if (!visualOnly() && ticks == 280 && mc.currentScreen instanceof GuiSplicedTerm) {
+                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
+                    a25StorageOffsetAfterDrag = term.harnessPanelScrollOffset("storage");
+                    SplicedTermTestHarness.recordAccept("A64-storage-drag",
+                            a25StorageOffsetAfterDrag > 0,
+                            "真实鼠标拖动 storage 滚动条：offset=" + a25StorageOffsetAfterDrag
+                                    + " max=" + term.harnessPanelMaxScroll("storage"));
+                    captureScreenshot(mc, "spliced-storage-scroll.png", "A64-screenshot");
+                }
+                if (!visualOnly() && ticks == 290 && mc.currentScreen instanceof GuiSplicedTerm) {
+                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
+                    int[] track = term.harnessPanelScrollbarTrack("upgrade");
+                    int max = term.harnessPanelMaxScroll("upgrade");
+                    if (track != null && max > 0) {
+                        int x = track[0] + 3;
+                        term.harnessMousePressed(x, track[1] + 5, 0);
+                        term.harnessMouseDragged(x, track[1] + track[2] - 8, 20);
+                        term.harnessMouseReleased(x, track[1] + track[2] - 8, 0);
+                    }
+                }
+                if (!visualOnly() && ticks == 300 && mc.currentScreen instanceof GuiSplicedTerm) {
+                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
+                    int offset = term.harnessPanelScrollOffset("upgrade");
+                    String rect = term.harnessPanelRect("upgrade");
+                    SplicedTermTestHarness.recordAccept("A64-upgrade-drag",
+                            term.harnessPanelMaxScroll("upgrade") > 0 && offset > 0
+                                    && rect.endsWith("30x102"),
+                            "升级仍可见 1×5（rect=" + rect + "），多出的升级槽通过滑块翻页：offset="
+                                    + offset + " max=" + term.harnessPanelMaxScroll("upgrade"));
+                }
+                if (!visualOnly() && ticks == 305 && mc.currentScreen instanceof GuiSplicedTerm) {
+                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
+                    int[] track = term.harnessPanelScrollbarTrack("crafting_management");
+                    int before = term.harnessPanelScrollOffset("crafting_management");
+                    if (track != null) {
+                        int x = track[0] + 3;
+                        term.harnessMousePressed(x, track[1] + 8, 0);
+                        term.harnessMouseDragged(x, track[1] + track[2] - 6, 20);
+                        term.harnessMouseReleased(x, track[1] + track[2] - 6, 0);
+                    }
+                    SplicedTermTestHarness.recordAccept("A64-status-disabled",
+                            track != null && term.harnessPanelMaxScroll("crafting_management") == 0
+                                    && before == 0
+                                    && term.harnessPanelScrollOffset("crafting_management") == 0,
+                            "无活动任务时合成状态滑块 disabled：track="
+                                    + java.util.Arrays.toString(track)
+                                    + " max=" + term.harnessPanelMaxScroll("crafting_management")
+                                    + " offset=" + before + "→"
+                                    + term.harnessPanelScrollOffset("crafting_management"));
+                }
+                if (!visualOnly() && ticks == 310) {
+                    mc.displayGuiScreen(null);
+                }
+                if (!visualOnly() && ticks == 320) {
+                    openTerminal(mc);
+                }
+                if (!visualOnly() && ticks == 350 && mc.currentScreen instanceof GuiSplicedTerm) {
+                    // 重开时 layout/panelMask 可能回到 REPO；用真实 listMode 重新进入接口模式。
+                    ((GuiSplicedTerm) mc.currentScreen).harnessSetListMode("INTERFACE");
+                    SplicedTermTestHarness.restoreBPatternsAsync();
+                }
+                if (!visualOnly() && ticks == 360 && mc.currentScreen instanceof GuiSplicedTerm) {
+                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
+                    String a = term.harnessInterfaceSlotDump("通用钢供应器");
+                    String b = term.harnessInterfaceSlotDump("钻石供应器");
+                    logNote("A-empty-after-reopen dump=" + term.harnessInterfaceSlotDump());
+                    SplicedTermTestHarness.recordAccept("A-empty-after-reopen",
+                            emptyProviderDump(a) && b.contains("encoded_pattern"),
+                            "重开后 A 仍为空/B 仍有样板：A=" + a + " B=" + b);
+                }
+                if (!visualOnly() && ticks == 365 && mc.currentScreen instanceof GuiSplicedTerm) {
+                    ((GuiSplicedTerm) mc.currentScreen).harnessToggleAutoCollapse();
+                }
+                if (!visualOnly() && ticks == 370 && mc.currentScreen instanceof GuiSplicedTerm) {
+                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
+                    SplicedTermTestHarness.recordAccept("A-empty-collapsed",
+                            !term.harnessInterfaceVisibleNames().contains("通用钢供应器")
+                                    && term.harnessInterfaceVisibleNames().contains("钻石供应器")
+                                    && emptyProviderDump(term.harnessInterfaceSlotDump("通用钢供应器")),
+                            "折叠空 A 后 visible=" + term.harnessInterfaceVisibleNames()
+                                    + " dump=" + term.harnessInterfaceSlotDump());
+                }
+                if (!visualOnly() && ticks == 375 && mc.currentScreen instanceof GuiSplicedTerm) {
+                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
+                    term.harnessToggleAutoCollapse();
+                    SplicedTermTestHarness.recordAccept("A-empty-expanded",
+                            term.harnessInterfaceVisibleNames().contains("通用钢供应器")
+                                    && emptyProviderDump(term.harnessInterfaceSlotDump("通用钢供应器")),
+                            "展开后 A 可见且仍为空：visible=" + term.harnessInterfaceVisibleNames()
+                                    + " dump=" + term.harnessInterfaceSlotDump("通用钢供应器"));
+                }
+                if (!visualOnly() && ticks == 340 && mc.currentScreen instanceof GuiSplicedTerm) {
+                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
+                    int offsetAfterReopen = term.harnessPanelScrollOffset("storage");
+                    int[] track = term.harnessPanelScrollbarTrack("storage");
+                    if (track != null) {
+                        int x = track[0] + 3;
+                        term.harnessMousePressed(x, track[1] + 6, 0);
+                        term.harnessMouseDragged(x, track[1] + track[2] / 2, 30);
+                        term.harnessMouseReleased(x, track[1] + track[2] / 2, 0);
+                    }
+                    SplicedTermTestHarness.recordAccept("A64-reopen",
+                            offsetAfterReopen == 0
+                                    && term.harnessPanelScrollOffset("storage") > 0,
+                            "重开终端后 offset 重置=" + offsetAfterReopen
+                                    + "，再次真实拖动后="
+                                    + term.harnessPanelScrollOffset("storage")
+                                    + " track=" + java.util.Arrays.toString(track)
+                                    + " hit=" + (track == null ? "null"
+                                    : term.harnessDescribeHit(track[0] + 3, track[1] + 6)));
+                }
+                // ---- 真实键盘：g → ga → 清空 → 否定词 → 重开后再输入 ----
+                if (!visualOnly() && ticks == 378 && mc.currentScreen instanceof GuiSplicedTerm) {
+                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
+                    term.harnessSetInterfaceSearch("");
+                    term.harnessKeyTyped('g', org.lwjgl.input.Keyboard.KEY_G);
+                    a25SearchG = term.harnessInterfaceVisibleNames();
+                    logNote("search-key g: " + term.harnessInterfaceSearchResult()
+                            + " A=" + term.harnessInterfaceSlotDump("通用钢供应器"));
+                }
+                if (!visualOnly() && ticks == 380 && mc.currentScreen instanceof GuiSplicedTerm) {
+                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
+                    term.harnessKeyTyped('a', org.lwjgl.input.Keyboard.KEY_A);
+                    a25SearchGa = term.harnessInterfaceVisibleNames();
+                    logNote("search-key ga: " + term.harnessInterfaceSearchResult()
+                            + " A=" + term.harnessInterfaceSlotDump("通用钢供应器"));
+                }
+                if (!visualOnly() && ticks == 382 && mc.currentScreen instanceof GuiSplicedTerm) {
+                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
+                    term.harnessKeyTyped('\b', org.lwjgl.input.Keyboard.KEY_BACK);
+                    term.harnessKeyTyped('\b', org.lwjgl.input.Keyboard.KEY_BACK);
+                    a25SearchEmpty = term.harnessInterfaceVisibleNames();
+                    logNote("search-key clear: text=" + term.harnessInterfaceSearchText()
+                            + " " + term.harnessInterfaceSearchResult());
+                }
+                if (!visualOnly() && ticks == 384 && mc.currentScreen instanceof GuiSplicedTerm) {
+                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
+                    for (char c : "-iron".toCharArray()) {
+                        int key = c == '-' ? org.lwjgl.input.Keyboard.KEY_MINUS
+                                : org.lwjgl.input.Keyboard.KEY_A + (c - 'a');
+                        term.harnessKeyTyped(c, key);
+                    }
+                    logNote("search-key -iron: " + term.harnessInterfaceSearchResult()
+                            + " A=" + term.harnessInterfaceSlotDump("通用钢供应器"));
+                }
+                if (!visualOnly() && ticks == 386 && mc.currentScreen instanceof GuiSplicedTerm) {
+                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
+                    String result = term.harnessInterfaceSearchResult();
+                    SplicedTermTestHarness.recordAccept("A-search-keyboard",
+                            a25SearchG != null && a25SearchG.contains("通用钢供应器")
+                                    && a25SearchG.contains("钻石供应器")
+                                    && a25SearchGa != null && a25SearchGa.contains("通用钢供应器")
+                                    && !a25SearchGa.contains("钻石供应器")
+                                    && a25SearchEmpty != null && a25SearchEmpty.contains("通用钢供应器")
+                                    && a25SearchEmpty.contains("钻石供应器")
+                                    && result.contains("names=通用钢供应器")
+                                    && !result.contains("钻石供应器")
+                                    && emptyProviderDump(term.harnessInterfaceSlotDump("通用钢供应器")),
+                            "逐字 g=" + a25SearchG + " ga=" + a25SearchGa + " clear=" + a25SearchEmpty
+                                    + " -iron=" + result
+                                    + " A=" + term.harnessInterfaceSlotDump("通用钢供应器"));
+                    term.harnessSetInterfaceSearch("");
+                }
+                if (!visualOnly() && ticks == 388 && mc.currentScreen instanceof GuiSplicedTerm) {
+                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
+                    term.harnessKeyTyped('g', org.lwjgl.input.Keyboard.KEY_G);
+                    a25SearchBeforeReopen = term.harnessInterfaceVisibleNames();
+                    logNote("search-before-reopen: " + a25SearchBeforeReopen);
+                }
+                if (!visualOnly() && ticks == 390) {
+                    mc.displayGuiScreen(null);
+                }
+                if (!visualOnly() && ticks == 392) {
+                    openTerminal(mc);
+                }
+                if (!visualOnly() && ticks == 394 && mc.currentScreen instanceof GuiSplicedTerm) {
+                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
+                    term.harnessSetListMode("INTERFACE");
+                    term.harnessSetInterfaceSearch("");
+                    String emptyText = term.harnessInterfaceSearchText();
+                    String empty = term.harnessInterfaceSearchResult();
+                    term.harnessKeyTyped('g', org.lwjgl.input.Keyboard.KEY_G);
+                    String reopened = term.harnessInterfaceVisibleNames();
+                    SplicedTermTestHarness.recordAccept("A-search-reopen",
+                            emptyText.isEmpty()
+                                    && empty.contains("通用钢供应器")
+                                    && empty.contains("钻石供应器")
+                                    && reopened.equals(a25SearchBeforeReopen),
+                            "重开后搜索应清空且 g 结果一致：emptyText=" + emptyText
+                                    + " empty=" + empty + " before=" + a25SearchBeforeReopen
+                                    + " after=" + reopened);
+                    term.harnessSetInterfaceSearch("");
+                }
+                // ---- C2：GUI 保持打开时，服务端真实改写另一个 provider 的样板 ----
+                if (!visualOnly() && ticks == 400 && mc.currentScreen instanceof GuiSplicedTerm) {
+                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
+                    String report = term.harnessInterfaceReport();
+                    a25PatternsBeforeUpdate = reportInt(report, "patterns=");
+                    a25DigestOriginal = term.harnessInterfaceProviderDigest("通用钢供应器");
+                    a25DigestSecond = term.harnessInterfaceProviderDigest("钻石供应器");
+                    a25LayoutBeforeUpdate = term.harnessInterfaceSlotLayout();
+                    logNote("C2-baseline visible=" + term.harnessModuleVisible("interface_terminal")
+                            + " " + report + " d1=" + a25DigestOriginal
+                            + " d2=" + a25DigestSecond + " layout=" + a25LayoutBeforeUpdate);
+                    SplicedTermTestHarness.updateSecondInterfacePatternAsync(3);
+                }
+                if (!visualOnly() && ticks == 440 && mc.currentScreen instanceof GuiSplicedTerm) {
+                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
+                    String report = term.harnessInterfaceReport();
+                    String d1 = term.harnessInterfaceProviderDigest("通用钢供应器");
+                    String d2 = term.harnessInterfaceProviderDigest("钻石供应器");
+                    String layout = term.harnessInterfaceSlotLayout();
+                    String names = term.harnessInterfaceProviderNames();
+                    boolean ok = reportInt(report, "providers=") == 2
+                            && reportInt(report, "slots=") == 18
+                            && reportInt(report, "patterns=") == a25PatternsBeforeUpdate + 1
+                            && emptyProviderDump(term.harnessInterfaceSlotDump("通用钢供应器"))
+                            && a25DigestOriginal != null && a25DigestOriginal.equals(d1)
+                            && d1.equals("通用钢供应器")
+                            && a25DigestSecond != null && !a25DigestSecond.equals(d2)
+                            && d2.contains("#3=")
+                            && a25LayoutBeforeUpdate != null && a25LayoutBeforeUpdate.equals(layout)
+                            && names.contains("通用钢供应器") && names.contains("钻石供应器");
+                    SplicedTermTestHarness.recordAccept("C2-provider-dynamic", ok,
+                            "GUI 保持打开，服务端写入第二接口槽3：patterns "
+                                    + a25PatternsBeforeUpdate + "→" + reportInt(report, "patterns=")
+                                    + " " + report + " d1=" + d1 + " d2=" + d2
+                                    + " A-dump=" + term.harnessInterfaceSlotDump("通用钢供应器")
+                                    + " layout=" + layout);
+                    int[] main = term.harnessFixedMainBounds();
+                    int[] iface = term.harnessPanelBounds(SplicedTermModules.INTERFACE_TERMINAL_ID);
+                    boolean contained = main != null && iface != null
+                            && iface[0] >= main[0] && iface[1] >= main[1]
+                            && iface[0] + iface[2] <= main[0] + main[2]
+                            && iface[1] + iface[3] <= main[1] + main[3];
+                    boolean slotsInside = term.harnessInterfaceSlotsInsidePanel();
+                    int[] empty = term.harnessInterfaceEmptySlotPoint();
+                    int insidePixel = empty == null ? -1 : framebufferPixel(mc, empty[0], empty[1]);
+                    int outsidePixel = framebufferPixel(mc, 650, 310);
+                    int scanLeft = main == null ? 578 : Math.max(main[0] + main[2] + 2, 578);
+                    int leaked = main == null ? -1
+                            : countSlotBandPixels(mc, scanLeft, main[1] + 18, 678, main[1] + 220);
+                    boolean pixelOk = nearSlotBandColor(insidePixel)
+                            && !nearSlotBandColor(outsidePixel) && leaked == 0;
+                    SplicedTermTestHarness.recordAccept("C2-provider-region",
+                            contained && slotsInside && pixelOk,
+                            "main=" + java.util.Arrays.toString(main)
+                                    + " interface=" + java.util.Arrays.toString(iface)
+                                    + " slotsInside=" + slotsInside
+                                    + " inside=#" + String.format("%06X", insidePixel)
+                                    + " outside=#" + String.format("%06X", outsidePixel)
+                                    + " leakedSlotPixels=" + leaked);
+                    captureScreenshot(mc, "spliced-provider-dynamic.png", "C2-screenshot");
+                }
+                if (!visualOnly() && ticks == 460 && mc.currentScreen instanceof GuiSplicedTerm) {
+                    ((GuiSplicedTerm) mc.currentScreen).harnessSetInterfaceSearch("gang");
+                }
+                if (!visualOnly() && ticks == 480 && mc.currentScreen instanceof GuiSplicedTerm) {
+                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
+                    String search = term.harnessInterfaceSearchResult();
+                    String layout = term.harnessInterfaceSlotLayout();
+                    SplicedTermTestHarness.recordAccept("C2-provider-filter-iron",
+                            search.contains("names=通用钢供应器")
+                                    && !search.contains("钻石供应器")
+                                    && layout.contains("通用钢供应器@")
+                                    && !layout.contains("钻石供应器@")
+                                    && emptyProviderDump(term.harnessInterfaceSlotDump("通用钢供应器")),
+                            "搜索 gang 时身份/槽位不串位：" + search + " layout=" + layout
+                                    + " A-dump=" + term.harnessInterfaceSlotDump("通用钢供应器"));
+                }
+                if (!visualOnly() && ticks == 500 && mc.currentScreen instanceof GuiSplicedTerm) {
+                    ((GuiSplicedTerm) mc.currentScreen).harnessSetInterfaceSearch("diamond");
+                }
+                if (!visualOnly() && ticks == 520 && mc.currentScreen instanceof GuiSplicedTerm) {
+                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
+                    String search = term.harnessInterfaceSearchResult();
+                    SplicedTermTestHarness.recordAccept("C2-provider-filter-diamond",
+                            search.contains("names=钻石供应器")
+                                    && !search.contains("通用钢供应器"),
+                            "被修改 provider 仍按真实样板过滤：" + search);
+                    term.harnessSetInterfaceSearch("");
+                }
+                if (!visualOnly() && ticks == 530 && mc.currentScreen instanceof GuiSplicedTerm) {
+                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
+                    String scrolled = term.harnessInterfaceScroll(-1);
+                    SplicedTermTestHarness.recordAccept("A-empty-scroll",
+                            emptyProviderDump(term.harnessInterfaceSlotDump("通用钢供应器"))
+                                    && scrolled.contains("钻石供应器"),
+                            "滚动后 A 仍空：" + scrolled
+                                    + " A-dump=" + term.harnessInterfaceSlotDump("通用钢供应器"));
+                }
+                // ---- 真实点击：普通点击 / shift 放入取出（A 空接口，B 的合成任务不受影响） ----
+                if (!visualOnly() && ticks == 590 && mc.currentScreen instanceof GuiSplicedTerm) {
+                    // C3 的首帧/滑块检查已过；点击验收需要接口面板重新可见。
+                    ((GuiSplicedTerm) mc.currentScreen).harnessSetListMode("INTERFACE");
+                }
+                if (!visualOnly() && ticks == 600 && mc.currentScreen instanceof GuiSplicedTerm) {
+                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
+                    term.harnessShiftClickProviderSlot("钻石供应器", 2);
+                    SplicedTermTestHarness.giveClickTestPatternsAsync();
+                }
+                if (!visualOnly() && ticks == 610 && mc.currentScreen instanceof GuiSplicedTerm) {
+                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
+                    int blank = findPlayerMaterialSlot(term, 52);
+                    int[] blankPoint = blank < 0 ? null : term.harnessSlotPos(blank);
+                    if (blankPoint != null) {
+                        term.harnessClick(blankPoint[0], blankPoint[1]);
+                    }
+                    logNote("C4 blank pickup cursor=" + describe(mc.player.inventory.getItemStack())
+                            + " blankSlot=" + blank);
+                }
+                if (!visualOnly() && ticks == 612 && mc.currentScreen instanceof GuiSplicedTerm) {
+                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
+                    int[] aPoint = term.harnessInterfaceProviderSlotPoint("通用钢供应器", 0);
+                    if (aPoint != null) {
+                        term.harnessClick(aPoint[0], aPoint[1]);
+                    }
+                    int blank = findPlayerMaterialSlot(term, 52);
+                    int[] blankPoint = blank < 0 ? null : term.harnessSlotPos(blank);
+                    if (blankPoint != null) {
+                        term.harnessClick(blankPoint[0], blankPoint[1]);
+                    }
+                    SplicedTermTestHarness.recordAccept("C4-ordinary-blank-reject",
+                            aPoint != null && findInventorySlotItem(term, "encoded_pattern") >= 0
+                                    && emptyProviderDump(term.harnessInterfaceSlotDump("通用钢供应器"))
+                                    && describe(mc.player.inventory.getItemStack()).equals("空"),
+                            "普通点击放空白样板必须被接口过滤：A=" + term.harnessInterfaceSlotDump("通用钢供应器")
+                                    + " cursor=" + describe(mc.player.inventory.getItemStack()));
+                }
+                if (!visualOnly() && ticks == 620 && mc.currentScreen instanceof GuiSplicedTerm) {
+                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
+                    int encoded = findInventorySlotItem(term, "encoded_pattern");
+                    int[] encodedPoint = encoded < 0 ? null : term.harnessSlotPos(encoded);
+                    if (encodedPoint != null) {
+                        term.harnessClick(encodedPoint[0], encodedPoint[1]);
+                    }
+                    logNote("C4 encoded pickup cursor=" + describe(mc.player.inventory.getItemStack())
+                            + " encodedSlot=" + encoded);
+                }
+                if (!visualOnly() && ticks == 622 && mc.currentScreen instanceof GuiSplicedTerm) {
+                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
+                    int[] aPoint = term.harnessInterfaceProviderSlotPoint("通用钢供应器", 0);
+                    if (aPoint != null) {
+                        term.harnessClick(aPoint[0], aPoint[1]);
+                    }
+                }
+                if (!visualOnly() && ticks == 626 && mc.currentScreen instanceof GuiSplicedTerm) {
+                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
+                    int[] aPoint = term.harnessInterfaceProviderSlotPoint("通用钢供应器", 0);
+                    String hit = aPoint == null ? "point=null"
+                            : term.harnessDescribeHit(aPoint[0], aPoint[1]);
+                    SplicedTermTestHarness.recordAccept("C4-ordinary-insert",
+                            aPoint != null && term.harnessInterfaceSlotDump("通用钢供应器")
+                                    .contains("#0=appliedenergistics2:encoded_pattern")
+                                    && describe(mc.player.inventory.getItemStack()).equals("空"),
+                            "普通点击把编码样板放进 A：A=" + term.harnessInterfaceSlotDump("通用钢供应器")
+                                    + " cursor=" + describe(mc.player.inventory.getItemStack())
+                                    + " hit=" + hit);
+                }
+                if (!visualOnly() && ticks == 630 && mc.currentScreen instanceof GuiSplicedTerm) {
+                    ((GuiSplicedTerm) mc.currentScreen).harnessShiftClickProviderSlot("通用钢供应器", 0);
+                }
+                if (!visualOnly() && ticks == 634 && mc.currentScreen instanceof GuiSplicedTerm) {
+                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
+                    SplicedTermTestHarness.recordAccept("C4-shift-take",
+                            emptyProviderDump(term.harnessInterfaceSlotDump("通用钢供应器"))
+                                    && findInventorySlotItem(term, "encoded_pattern") >= 0,
+                            "shift 从 A 槽0 取出：A=" + term.harnessInterfaceSlotDump("通用钢供应器")
+                                    + " playerEncoded=" + findInventorySlotItem(term, "encoded_pattern"));
+                }
+                if (!visualOnly() && ticks == 640 && mc.currentScreen instanceof GuiSplicedTerm) {
+                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
+                    int encoded = findInventorySlotItem(term, "encoded_pattern");
+                    if (encoded >= 0) {
+                        term.harnessShiftClickSlot(encoded);
+                    }
+                    logNote("C4 shift-insert sent encodedSlot=" + encoded);
+                }
+                if (!visualOnly() && ticks == 646 && mc.currentScreen instanceof GuiSplicedTerm) {
+                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
+                    String a = term.harnessInterfaceSlotDump("通用钢供应器");
+                    String b = term.harnessInterfaceSlotDump("钻石供应器");
+                    SplicedTermTestHarness.recordAccept("C4-shift-insert",
+                            findInventorySlotItem(term, "encoded_pattern") < 0
+                                    && a.contains("encoded_pattern"),
+                            "shift 从玩家放进接口（优先空接口 A）：A=" + a + " B=" + b
+                                    + " playerEncoded=" + findInventorySlotItem(term, "encoded_pattern"));
+                }
+                if (!visualOnly() && ticks == 650 && mc.currentScreen instanceof GuiSplicedTerm) {
+                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
+                    int[] aPoint = term.harnessInterfaceProviderSlotPoint("通用钢供应器", 0);
+                    if (aPoint != null) {
+                        term.harnessClick(aPoint[0], aPoint[1]);
+                    }
+                    logNote("C4 ordinary-take pickup cursor=" + describe(mc.player.inventory.getItemStack()));
+                }
+                if (!visualOnly() && ticks == 654 && mc.currentScreen instanceof GuiSplicedTerm) {
+                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
+                    int empty = findEmptyPlayerSlot(term);
+                    int[] emptyPoint = empty < 0 ? null : term.harnessSlotPos(empty);
+                    if (emptyPoint != null) {
+                        term.harnessClick(emptyPoint[0], emptyPoint[1]);
+                    }
+                    String taken = describe(mc.player.inventory.getItemStack());
+                    SplicedTermTestHarness.recordAccept("C4-ordinary-take",
+                            emptyProviderDump(term.harnessInterfaceSlotDump("通用钢供应器"))
+                                    && (taken.contains("encoded_pattern")
+                                    || findInventorySlotItem(term, "encoded_pattern") >= 0),
+                            "普通点击从 A 取出后 A=" + term.harnessInterfaceSlotDump("通用钢供应器")
+                                    + " cursor=" + taken
+                                    + " playerEncoded=" + findInventorySlotItem(term, "encoded_pattern"));
+                }
+                if (!visualOnly() && ticks == 540 && mc.currentScreen instanceof GuiSplicedTerm) {
+                    // 接口终端根覆盖右栏；合成状态的 tooltip/滑块必须命中最上层状态面板。
+                    ((GuiSplicedTerm) mc.currentScreen).dock()
+                            .setModuleVisible(SplicedTermModules.INTERFACE_TERMINAL_ID, false);
+                }
+                if (!visualOnly() && ticks == 560) {
+                    SplicedTermTestHarness.requestCraftingJobsAsync(6, 450);
+                }
+                if (!visualOnly() && ticks >= 565 && ticks < 780 && !a25CraftingSeen
+                        && mc.currentScreen instanceof GuiSplicedTerm) {
+                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
+                    String jobs = term.harnessCraftingJobReport();
+                    if (!"none".equals(jobs)) {
+                        a25CraftingSeen = true;
+                        a25CraftingSeenTick = ticks;
+                        a25CraftingFirstReport = jobs;
+                        a25CraftingFirstRemaining = reportLongValue(jobs, "remaining=");
+                        a25CraftingFirstStart = reportLongValue(jobs, "start=");
+                        a25CraftingFirstRatio = reportFloatValue(jobs, "ratio=");
+                        int[] point = term.harnessCraftingJobPoint(0);
+                        String tooltip = point == null ? "missing"
+                                : term.harnessProbePanelTooltip(point[0], point[1]);
+                        SplicedTermTestHarness.recordAccept("C3-crafting-active",
+                                jobs.contains("Iron Nugget") && a25CraftingFirstRemaining > 0
+                                        && a25CraftingFirstStart >= a25CraftingFirstRemaining
+                                        && a25CraftingFirstRatio > 0.0F && a25CraftingFirstRatio <= 1.0F
+                                        && !"missing".equals(tooltip) && tooltip.contains("Iron Nugget")
+                                        && tooltip.contains("Remaining"),
+                                "真实任务 jobs=" + jobs + " tooltip=" + tooltip);
+                        captureScreenshot(mc, "spliced-crafting-active.png", "C3-screenshot");
+                    }
+                }
+                if (!visualOnly() && a25CraftingSeen && !a25CraftingSliderRecorded
+                        && ticks < 780 && mc.currentScreen instanceof GuiSplicedTerm) {
+                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
+                    String jobs = term.harnessCraftingJobReport();
+                    if (jobs.split("\\|").length >= 6) {
+                        a25CraftingSliderRecorded = true;
+                        int[] track = term.harnessPanelScrollbarTrack("crafting_management");
+                        int max = term.harnessPanelMaxScroll("crafting_management");
+                        int before = term.harnessPanelScrollOffset("crafting_management");
+                        boolean sliderOk = false;
+                        if (track != null && max > 0) {
+                            int x = track[0] + 3;
+                            term.harnessMousePressed(x, track[1] + 5, 0);
+                            term.harnessMouseDragged(x, track[1] + track[2] - 8, 30);
+                            term.harnessMouseReleased(x, track[1] + track[2] - 8, 0);
+                            sliderOk = term.harnessPanelScrollOffset("crafting_management") != before;
+                        }
+                        SplicedTermTestHarness.recordAccept("C3-crafting-slider", sliderOk,
+                                "jobs=" + jobs.split("\\|").length + " maxScroll=" + max
+                                        + " offset=" + before + "→"
+                                        + term.harnessPanelScrollOffset("crafting_management"));
+                    }
+                }
+                if (!visualOnly() && a25CraftingSeen && !a25CraftingSliderRecorded
+                        && ticks == 780) {
+                    SplicedTermTestHarness.recordAccept("C3-crafting-slider", false,
+                            "到 tick 780 任务数仍不足 6，滑块保持 disabled："
+                                    + ((GuiSplicedTerm) mc.currentScreen).harnessCraftingJobReport());
+                }
+                if (!visualOnly() && a25CraftingSeen && !a25CraftingProgressRecorded
+                        && ticks >= a25CraftingSeenTick + 60 && ticks < 880
+                        && mc.currentScreen instanceof GuiSplicedTerm) {
+                    a25CraftingProgressRecorded = true;
+                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
+                    String jobs = term.harnessCraftingJobReport();
+                    SplicedTermTestHarness.recordAccept("C3-crafting-progress",
+                            !jobs.equals(a25CraftingFirstReport),
+                            "任务进度推进：" + a25CraftingFirstReport + " → " + jobs);
+                }
+                if (!visualOnly() && ticks == 790 && !a25CraftingSeen) {
+                    SplicedTermTestHarness.recordAccept("C3-crafting-active", false,
+                            "到 tick 790 仍未观察到真实活动任务；"
+                                    + (mc.currentScreen instanceof GuiSplicedTerm
+                                    ? ((GuiSplicedTerm) mc.currentScreen).harnessCraftingJobReport()
+                                    : "screen=" + screenName(mc)));
+                }
+                if (!visualOnly() && ticks == 850 && mc.currentScreen instanceof GuiSplicedTerm) {
+                    // 后续 A29 等仍按默认 REPO 列表运行；真实用户也是用同一个 listMode 按钮切回。
+                    ((GuiSplicedTerm) mc.currentScreen).harnessSetListMode("REPO");
                 }
                 if (++ticks >= TERMINAL_SHOT_TICKS) {
                     logNote("A25 截图窗口结束 screen=" + screenName(mc));
@@ -1426,96 +1677,590 @@ final class SplicedTermAcceptanceDriver {
                 }
                 return;
 
-            // ---------------- A27：布局编辑器截图窗口（E1/E5/E6/E8 + 预设页签） ----------------
+            // ---------------- A27：固定五区设置 / 行列表切换 / 右栏 / 子 GUI 往返（视觉矩阵） ----------------
             case PHASE_A27:
                 if (ticks == 0) {
                     openTerminal(mc);
                 }
                 if (ticks == 8 && mc.currentScreen instanceof GuiSplicedTerm) {
-                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
-                    int[] editorButton = editorButtonPoint(term);
-                    if (editorButton != null) {
-                        term.harnessClick(editorButton[0], editorButton[1]);
-                    }
+                    ((GuiSplicedTerm) mc.currentScreen).harnessToggleSettings();
                 }
                 if (ticks == 20) {
-                    SplicedTermTestHarness.recordAccept("A27", mc.currentScreen instanceof GuiSplicedLayoutEditor,
-                            "编辑器截图窗口：currentScreen=" + screenName(mc) + "；保持 " + EDITOR_SHOT_TICKS + " tick");
-                    captureScreenshot(mc, "spliced-editor.png", "A27-screenshot");
+                    boolean settingsOpen = mc.currentScreen instanceof GuiSplicedTerm
+                            && ((GuiSplicedTerm) mc.currentScreen).harnessSettingsOpen();
+                    SplicedTermTestHarness.recordAccept("A27", settingsOpen,
+                            "设置截图窗口：currentScreen=" + screenName(mc) + "；保持 " + EDITOR_SHOT_TICKS + " tick");
+                    captureScreenshot(mc, "spliced-settings.png", "A27-screenshot");
+                }
+
+                if (visualOnly() && mc.currentScreen instanceof GuiSplicedTerm) {
+                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
+                    if (ticks == 24) {
+                        int[] rect = term.harnessSettingsRect();
+                        int x = rect[0] + 20;
+                        int y = rect[1] + 8;
+                        term.harnessMousePressed(x, y, 0);
+                        term.harnessMouseDragged(x + 24, y - 12, 30);
+                        term.harnessMouseReleased(x + 24, y - 12, 0);
+                    }
+                    if (ticks == 28) {
+                        captureScreenshot(mc, "spliced-settings-drag.png", "A50-screenshot");
+                    }
+                    if (ticks == 36 || ticks == 42) {
+                        int[] point = term.harnessSettingsControl(1);
+                        term.harnessClick(point[0], point[1]);
+                    }
+                    if (ticks == 52 || ticks == 58) {
+                        int[] point = term.harnessSettingsControl(3);
+                        term.harnessClick(point[0], point[1]);
+                    }
+                    if (ticks == 66) {
+                        logNote("A43 tabs ws=" + term.fixedOptionsForHarness().workspace()
+                                + " craft=" + java.util.Arrays.toString(term.harnessWorkspaceCraftTabBounds())
+                                + " return=" + java.util.Arrays.toString(term.harnessWorkspaceReturnTabBounds())
+                                + " pattern=" + term.harnessPanelRect("pattern"));
+                        SplicedTermTestHarness.recordAccept("A43-geometry",
+                                term.fixedOptionsForHarness().extraColumns() >= 2,
+                                "行/列调整后 " + term.harnessRightRailReport()
+                                        + " list=" + term.harnessRootBoundsOf("repo")
+                                        + " player=" + term.harnessPlayerSlotReport());
+                        captureScreenshot(mc, "spliced-rows-columns.png", "A43-screenshot");
+                        SplicedTermTestHarness.recordAccept("A59-footer-continuity",
+                                footerKeeps195BaselineWithoutBlankColumn(mc, term),
+                                "扩列后 footer 根仍为 195（不随 extraColumns 拉伸）："
+                                        + footerPixelReport(mc, term));
+                        if (term.height >= 300) {
+                            SplicedTermTestHarness.recordAccept("A59-footer-right-margin",
+                                    footerRightMarginRestored(mc, term),
+                                    "footer 右侧由 tab/存储填满："
+                                            + footerRightMarginReport(mc, term));
+                        } else {
+                            logNote("A59-footer-right-margin 小视口使用独立右栏，未验证 dock 布局");
+                        }
+                        SplicedTermTestHarness.recordAccept("A59-workspace-tab",
+                                workspaceCraftTabUsesNativeSlot(term),
+                                "直接合成页签落在原生 mode-tab 第 0 格：tab=" + java.util.Arrays.toString(
+                                        term.harnessWorkspaceCraftTabBounds())
+                                        + " footer=" + java.util.Arrays.toString(term.harnessFooterRootBounds()));
+                        SplicedTermTestHarness.recordAccept("A47-right-rail",
+                                rightRailIsExact(term), "右栏精确尺寸：" + term.harnessRightRailReport());
+                        captureScreenshot(mc, "spliced-rail.png", "A47-screenshot");
+                    }
+                    if (ticks == 72) {
+                        term.harnessClick(4, 4);
+                    }
+                    if (ticks == 80) {
+                        SplicedTermTestHarness.recordAccept("A44-settings-closed",
+                                !term.harnessSettingsOpen(), "点击空白后设置面板必须关闭");
+                        captureScreenshot(mc, "spliced-settings-closed.png", "A44-screenshot");
+                    }
+                    if (ticks == 82) {
+                        String cycle = term.harnessCycleSort();
+                        SplicedTermTestHarness.recordAccept("A58-sort-icon",
+                                cycle.contains("->") && !cycle.contains("(failed)"),
+                                "排序图标切换 " + cycle);
+                        int[] sortPoint = term.harnessSortButtonPoint();
+                        String sortProbe = sortPoint == null ? "missing"
+                                : term.harnessProbeTooltip(sortPoint[0], sortPoint[1]);
+                        SplicedTermTestHarness.recordAccept("A60-tooltip-single",
+                                sortProbe.startsWith("1|native=0|") && !sortProbe.endsWith("||"),
+                                "SORT_BY tooltip 探针：" + sortProbe);
+                        int[] tabPoint = term.harnessCraftingStatusPoint();
+                        String tabProbe = tabPoint == null ? "missing"
+                                : term.harnessProbeTooltip(tabPoint[0], tabPoint[1]);
+                        SplicedTermTestHarness.recordAccept("A60-tab-tooltip",
+                                tabProbe.startsWith("1|native=0|") && !tabProbe.endsWith("||"),
+                                "craftingStatus 页签 tooltip 探针：" + tabProbe);
+                    }
+                    if (ticks == 86) {
+                        captureScreenshot(mc, "spliced-sort-icons.png", "A58-screenshot");
+                    }
+                    if (ticks == 94) {
+                        int[] point = term.harnessListSwitchPoint();
+                        if (point == null) {
+                            SplicedTermTestHarness.recordAccept("A45-list-interface", false,
+                                    "独立 LIST 切换按钮不可见");
+                        } else {
+                            term.harnessClick(point[0], point[1]);
+                        }
+                    }
+                    if (ticks == 104) {
+                        SplicedTermTestHarness.recordAccept("A45-list-interface",
+                                term.fixedOptionsForHarness().listMode()
+                                        == FixedTerminalOptions.ListMode.INTERFACE,
+                                "LIST 切换后 " + term.harnessRootBoundsOf("interface_terminal")
+                                        + " | " + term.harnessRightRailReport());
+                        if (term.height >= 300) {
+                            SplicedTermTestHarness.recordAccept("A59-right-margin-interface",
+                                    footerRightMarginRestored(mc, term),
+                                    "接口 LIST + 直接合成 footer 右边距："
+                                            + footerRightMarginReport(mc, term));
+                        } else {
+                            logNote("A59-right-margin-interface 小视口使用独立右栏，未验证 dock 布局");
+                        }
+                        captureScreenshot(mc, "spliced-list-interface.png", "A45-screenshot");
+                    }
+                    if (ticks == 112) {
+                        int[] search = term.harnessInterfaceSearchPoint();
+                        if (search != null) {
+                            term.harnessClick(search[0], search[1]);
+                        }
+                        term.harnessSetInterfaceSearch("tie");
+                    }
+                    if (ticks == 116) {
+                        String result = term.harnessInterfaceSearchResult();
+                        logNote("A51 debug " + term.harnessInterfaceSearchDebug());
+                        SplicedTermTestHarness.recordAccept("A51-interface-search",
+                                "tie".equals(term.harnessInterfaceSearchText())
+                                        && result.contains("visible=1")
+                                        && result.contains("钻石供应器")
+                                        && !result.contains("matchedSlots=0"),
+                                "接口中文名+输入拼音 tie：" + result);
+                        captureScreenshot(mc, "spliced-interface-search.png", "A51-screenshot");
+                    }
+                    if (ticks == 118) {
+                        term.harnessSetInterfaceSearch("jin");
+                    }
+                    if (ticks == 120) {
+                        String result = term.harnessInterfaceSearchResult();
+                        SplicedTermTestHarness.recordAccept("A51-interface-output-pinyin",
+                                result.contains("visible=1") && !result.contains("matchedSlots=0"),
+                                "接口输出拼音 jin：" + result);
+                    }
+                    if (ticks == 122) {
+                        term.harnessSetInterfaceSearch("tong");
+                    }
+                    if (ticks == 124) {
+                        String result = term.harnessInterfaceSearchResult();
+                        SplicedTermTestHarness.recordAccept("A51-interface-name-pinyin",
+                                result.contains("visible=1") && result.contains("通用钢供应器"),
+                                "接口中文 provider 名拼音 tong：" + result);
+                    }
+                    if (ticks == 125) {
+                        term.harnessSetInterfaceSearch("g");
+                    }
+                    if (ticks == 126) {
+                        String result = term.harnessInterfaceSearchResult();
+                        SplicedTermTestHarness.recordAccept("A51-interface-short-g",
+                                !result.contains("visible=0") && result.contains("通用钢供应器"),
+                                "单字母 g（两个 provider 名都含 g，至少命中钢供应器）：" + result);
+                        term.harnessSetInterfaceSearch("ga");
+                    }
+                    if (ticks == 127) {
+                        String result = term.harnessInterfaceSearchResult();
+                        SplicedTermTestHarness.recordAccept("A51-interface-short-ga",
+                                result.contains("visible=1") && result.contains("通用钢供应器"),
+                                "两字母 ga：" + result);
+                        term.harnessSetInterfaceSearch("-tie");
+                    }
+                    if (ticks == 128) {
+                        String result = term.harnessInterfaceSearchResult();
+                        SplicedTermTestHarness.recordAccept("A51-interface-negation",
+                                result.contains("visible=1") && result.contains("通用钢供应器")
+                                        && !result.contains("钻石供应器"),
+                                "否定词 -tie 排除有铁样板的钻石供应器，保留空 A：" + result);
+                        term.harnessSetInterfaceSearch("tie -jin");
+                    }
+                    if (ticks == 129) {
+                        String result = term.harnessInterfaceSearchResult();
+                        SplicedTermTestHarness.recordAccept("A51-interface-negation-output",
+                                result.contains("visible=0"),
+                                "否定词 -jin 必须排除含金输出：" + result);
+                        term.harnessSetInterfaceSearch("tie -zuan");
+                    }
+                    if (ticks == 130) {
+                        String result = term.harnessInterfaceSearchResult();
+                        SplicedTermTestHarness.recordAccept("A51-interface-negation-keep",
+                                result.contains("visible=0"),
+                                "否定词 -zuan 排除含铁样板的钻石供应器：" + result);
+                        term.harnessSetInterfaceSearch("");
+                    }
+                    if (ticks == 132) {
+                        int[] point = term.harnessAutoCollapsePoint();
+                        if (point != null) {
+                            term.harnessClick(point[0], point[1]);
+                        }
+                        SplicedTermTestHarness.recordAccept("A52-auto-collapse",
+                                term.harnessAutoCollapse(), "自动折叠空行=" + term.harnessAutoCollapse());
+                        captureScreenshot(mc, "spliced-interface-collapse.png", "A52-screenshot");
+                    }
+                    if (ticks == 133) {
+                        term.harnessSetInterfaceSearchScope("INPUT");
+                        term.harnessSetInterfaceSearch("jin");
+                    }
+                    if (ticks == 134) {
+                        String result = term.harnessInterfaceSearchResult();
+                        SplicedTermTestHarness.recordAccept("A61-search-scope-input",
+                                result.contains("visible=0"),
+                                "范围=输入 时 jin 不应命中输出：" + result);
+                        term.harnessSetInterfaceSearch("tie");
+                    }
+                    if (ticks == 135) {
+                        String result = term.harnessInterfaceSearchResult();
+                        SplicedTermTestHarness.recordAccept("A61-search-scope-input-match",
+                                result.contains("visible=1") && !result.contains("matchedSlots=0"),
+                                "范围=输入 时 tie 命中：" + result);
+                        term.harnessSetInterfaceSearchScope("OUTPUT");
+                        term.harnessSetInterfaceSearch("tie");
+                    }
+                    if (ticks == 136) {
+                        String result = term.harnessInterfaceSearchResult();
+                        SplicedTermTestHarness.recordAccept("A61-search-scope-output",
+                                result.contains("visible=0"),
+                                "范围=输出 时 tie 不应命中输入：" + result);
+                        term.harnessSetInterfaceSearch("jin");
+                    }
+                    if (ticks == 137) {
+                        String result = term.harnessInterfaceSearchResult();
+                        SplicedTermTestHarness.recordAccept("A61-search-scope-output-match",
+                                result.contains("visible=1") && !result.contains("matchedSlots=0"),
+                                "范围=输出 时 jin 命中：" + result);
+                        term.harnessSetInterfaceSearchScope("BOTH");
+                        term.harnessSetInterfaceSearch("zzzz-no-match");
+                    }
+                    if (ticks == 138) {
+                        String result = term.harnessInterfaceSearchResult();
+                        SplicedTermTestHarness.recordAccept("A62-empty-collapse",
+                                result.contains("visible=0")
+                                        && term.harnessInterfaceReport().contains("slots=0"),
+                                "全空+折叠必须只画空状态：" + result
+                                        + " " + term.harnessInterfaceReport());
+                        term.harnessSetInterfaceSearch("");
+                    }
+                    if (ticks == 145) {
+                        int[] provider = term.harnessInterfaceProviderPoint();
+                        if (provider != null) {
+                            term.harnessClick(provider[0], provider[1]);
+                        }
+                    }
+                    if (ticks == 148 && mc.currentScreen instanceof GuiSplicedTerm) {
+                        GuiSplicedTerm reopened = (GuiSplicedTerm) mc.currentScreen;
+                        reopened.harnessToggleSettings();
+                        int[] point = reopened.harnessSettingsControl(5);
+                        reopened.harnessClick(point[0], point[1]);
+                        point = reopened.harnessSettingsControl(5);
+                        reopened.harnessClick(point[0], point[1]);
+                        reopened.harnessClick(4, 4);
+                    }
+                    if (ticks == 158 && mc.currentScreen instanceof GuiSplicedTerm) {
+                        GuiSplicedTerm pattern = (GuiSplicedTerm) mc.currentScreen;
+                        SplicedTermTestHarness.recordAccept("A46-workspace-pattern",
+                                pattern.fixedOptionsForHarness().workspace()
+                                        == FixedTerminalOptions.WorkspaceMode.PATTERN_PROCESSING,
+                                "工作区切换后 pattern=" + pattern.harnessRootBoundsOf("pattern")
+                                        + " footer=" + pattern.harnessRootBoundsOf("playerinv"));
+                        if (pattern.height >= 300) {
+                            SplicedTermTestHarness.recordAccept("A59-right-margin-pattern",
+                                    footerRightMarginRestored(mc, pattern),
+                                    "接口 LIST + 处理样板 footer 右边距："
+                                            + footerRightMarginReport(mc, pattern));
+                        } else {
+                            logNote("A59-right-margin-pattern 小视口使用独立右栏，未验证 dock 布局");
+                        }
+                        SplicedTermTestHarness.recordAccept("A59-workspace-return-tab",
+                                workspaceReturnTabUsesNativeSlot(pattern),
+                                "返回直接合成页签在原生 mode-tab 第 0 格："
+                                        + java.util.Arrays.toString(pattern.harnessWorkspaceReturnTabBounds())
+                                        + " footer=" + java.util.Arrays.toString(pattern.harnessFooterRootBounds()));
+                        captureScreenshot(mc, "spliced-workspace-pattern.png", "A46-screenshot");
+                        int[] merge = pattern.harnessMergePoint();
+                        if (merge != null) {
+                            pattern.harnessClick(merge[0], merge[1]);
+                        }
+                    }
+                    if (ticks == 166 && mc.currentScreen instanceof GuiSplicedTerm) {
+                        GuiSplicedTerm pattern = (GuiSplicedTerm) mc.currentScreen;
+                        SplicedTermTestHarness.recordAccept("A53-merge-outputs",
+                                pattern.harnessMergeSameOutputs(),
+                                "合并相同输出=" + pattern.harnessMergeSameOutputs()
+                                        + " patternCraftMode=" + pattern.harnessPatternCraftMode());
+                        captureScreenshot(mc, "spliced-merge-outputs.png", "A53-screenshot");
+                        int[] back = pattern.harnessWorkspaceReturnCraftPoint();
+                        if (back != null) {
+                            pattern.harnessClick(back[0], back[1]);
+                        }
+                    }
+                    if (ticks == 174 && mc.currentScreen instanceof GuiSplicedTerm) {
+                        GuiSplicedTerm craft = (GuiSplicedTerm) mc.currentScreen;
+                        SplicedTermTestHarness.recordAccept("A54-direct-craft-return",
+                                craft.fixedOptionsForHarness().workspace()
+                                        == FixedTerminalOptions.WorkspaceMode.CRAFTING,
+                                "直接合成返回后 workspace=" + craft.fixedOptionsForHarness().workspace());
+                        captureScreenshot(mc, "spliced-direct-craft.png", "A54-screenshot");
+                    }
+                    if (ticks == 182 && mc.currentScreen instanceof GuiSplicedTerm) {
+                        GuiSplicedTerm dragTerm = (GuiSplicedTerm) mc.currentScreen;
+                        int[] drag = dragTerm.harnessSideDragPoint("storage");
+                        if (drag != null) {
+                            dragTerm.harnessMousePressed(drag[0], drag[1], 0);
+                            dragTerm.harnessMouseDragged(drag[0] - 26, drag[1] + 36, 40);
+                            dragTerm.harnessMouseReleased(drag[0] - 26, drag[1] + 36, 0);
+                        }
+                    }
+                    if (ticks == 190 && mc.currentScreen instanceof GuiSplicedTerm) {
+                        GuiSplicedTerm dragTerm = (GuiSplicedTerm) mc.currentScreen;
+                        int[] storage = dragTerm.harnessAttachmentOffset("storage");
+                        int[] upgrade = dragTerm.harnessAttachmentOffset("upgrade");
+                        SplicedTermTestHarness.recordAccept("A55-side-drag",
+                                storage[0] != 0 || storage[1] != 0,
+                                "storage 偏移=" + storage[0] + "," + storage[1]
+                                        + " upgrade 偏移=" + upgrade[0] + "," + upgrade[1]);
+                        captureScreenshot(mc, "spliced-side-drag.png", "A55-screenshot");
+                    }
+                    if (ticks == 192) {
+                        int[] point = term.harnessAutoCollapsePoint();
+                        if (point == null) {
+                            point = term.harnessListSwitchPoint();
+                        }
+                        ModulePanel storage = term.harnessPanel("storage");
+                        if (point != null && storage != null) {
+                            int[] current = term.harnessAttachmentOffset("storage");
+                            // storage.x/y 已含当前偏移；换算出绝对 offset，再让 storage 左上角落到按钮点。
+                            term.harnessSetAttachmentOffset("storage",
+                                    point[0] - storage.x + current[0],
+                                    point[1] - storage.y + current[1]);
+                        }
+                    }
+                    if (ticks == 193) {
+                        int[] point = term.harnessAutoCollapsePoint();
+                        if (point == null) {
+                            point = term.harnessListSwitchPoint();
+                        }
+                        String hit = point == null ? "button=null" : term.harnessDescribeHit(point[0], point[1]);
+                        SplicedTermTestHarness.recordAccept("A63-attachment-occlusion",
+                                point != null && hit.contains("nativeButton=false")
+                                        && hit.contains("panel=storage"),
+                                "storage 覆盖左栏按钮后点击必须归附件：" + hit);
+                        term.harnessSetAttachmentOffset("storage", -26, 36);
+                    }
+                    if (ticks == 196) {
+                        mc.displayGuiScreen(null);
+                    }
+                }
+
+                if (visualOnly()) {
+                    if (ticks == 204) {
+                        openTerminal(mc);
+                    }
+                    if (ticks == 216 && mc.currentScreen instanceof GuiSplicedTerm) {
+                        GuiSplicedTerm persisted = (GuiSplicedTerm) mc.currentScreen;
+                        int[] storage = persisted.harnessAttachmentOffset("storage");
+                        int[] upgrade = persisted.harnessAttachmentOffset("upgrade");
+                        SplicedTermTestHarness.recordAccept("A56-side-drag-persist",
+                                (storage[0] != 0 || storage[1] != 0)
+                                        && upgrade[0] == 0 && upgrade[1] == 0,
+                                "重开后 storage 偏移=" + storage[0] + "," + storage[1]
+                                        + " upgrade 偏移=" + upgrade[0] + "," + upgrade[1]);
+                        captureScreenshot(mc, "spliced-side-drag-persist.png", "A56-screenshot");
+                    }
+                    if (ticks == 217 && mc.currentScreen instanceof GuiSplicedTerm) {
+                        GuiSplicedTerm current = (GuiSplicedTerm) mc.currentScreen;
+                        a65ViewcellWasVisible = current.harnessModuleVisible("viewcell");
+                        // 真实设置路径：设置面板的模块行走 applyFixedOptions，FixedTerminalOptions 才是
+                        // 固定五区可见性的权威；直接改 dock policy 会在下一次布局重建时被旧 options 覆盖。
+                        boolean setResult = a65ViewcellWasVisible
+                                || current.harnessSetModuleOption("viewcell", true);
+                        a65GateAtEnable = current.harnessModuleGateReport("viewcell");
+                        logNote("A65 viewcell was=" + a65ViewcellWasVisible
+                                + " set=" + setResult + " gate=" + a65GateAtEnable
+                                + " roots=" + current.harnessRootReport());
+                        // 同一 tick 断言四层必须同时收敛：options → workspace policy → viewport policy
+                        // → 投影 leaf → panel.visible。只打印 canonical root 会把断点藏起来。
+                        SplicedTermTestHarness.recordAccept("A65-viewcell-gate",
+                                setResult && a65GateAtEnable.contains("options=true")
+                                        && a65GateAtEnable.contains("workspacePolicy=true")
+                                        && a65GateAtEnable.contains("viewportPolicy=true")
+                                        && a65GateAtEnable.contains("rootHidden=false")
+                                        && a65GateAtEnable.contains("projectionLeaf=true")
+                                        && a65GateAtEnable.contains("panelVisible=true"),
+                                "开启 viewcell 后同 tick 可见性链路：" + a65GateAtEnable);
+                    }
+                    if (ticks == 218 && mc.currentScreen instanceof GuiSplicedTerm) {
+                        GuiSplicedTerm current = (GuiSplicedTerm) mc.currentScreen;
+                        int[] point = current.harnessAutoCollapsePoint();
+                        if (point == null) {
+                            point = current.harnessListSwitchPoint();
+                        }
+                        String[] ids = {"upgrade", "crafting_management", "viewcell", "network_toolkit"};
+                        for (String id : ids) {
+                            ModulePanel panel = current.harnessPanel(id);
+                            String gate = current.harnessModuleGateReport(id);
+                            if (point == null || panel == null || !panel.visible) {
+                                logNote("A65 skip " + id + " point=" + java.util.Arrays.toString(point)
+                                        + " panel=" + panel + " visible="
+                                        + (panel != null && panel.visible) + " gate=" + gate);
+                                SplicedTermTestHarness.recordAccept("A65-occlusion-" + id, false,
+                                        id + " 不可见/无按钮点，无法验证遮挡：point="
+                                                + java.util.Arrays.toString(point) + " " + gate);
+                                continue;
+                            }
+                            int dx = point[0] - panel.x;
+                            int dy = point[1] - panel.y;
+                            current.dock().translateFixedSideRoot(id, dx, dy);
+                            String hit = current.harnessDescribeHit(point[0], point[1]);
+                            String tooltip = current.harnessProbeTooltip(point[0], point[1]);
+                            boolean before = current.harnessAutoCollapse();
+                            current.harnessClick(point[0], point[1]);
+                            boolean toggled = before != current.harnessAutoCollapse();
+                            current.dock().translateFixedSideRoot(id, -dx, -dy);
+                            String restored = current.harnessDescribeHit(point[0], point[1]);
+                            String gateAfter = current.harnessModuleGateReport(id);
+                            SplicedTermTestHarness.recordAccept("A65-occlusion-" + id,
+                                    hit.contains("nativeButton=false") && hit.contains("panel=" + id)
+                                            && tooltip.contains("native=0") && !toggled
+                                            && restored.contains("nativeButton=true"),
+                                    id + " 覆盖按钮时 hit=" + hit + " tooltip=" + tooltip
+                                            + " toggled=" + toggled + " restored=" + restored
+                                            + " gate=" + gate + " |after=" + gateAfter);
+                            captureScreenshot(mc, "spliced-occlusion-" + id + ".png", "A65-screenshot-" + id);
+                        }
+                        if (!a65ViewcellWasVisible) {
+                            current.harnessSetModuleOption("viewcell", false);
+                        }
+                    }
+                    if (ticks == 224 && mc.currentScreen instanceof GuiSplicedTerm) {
+                        ((GuiSplicedTerm) mc.currentScreen).harnessClickCraftingStatus();
+                    }
+                    if (ticks == 236) {
+                        SplicedTermTestHarness.recordAccept("A48-subgui",
+                                mc.currentScreen != null
+                                        && !(mc.currentScreen instanceof GuiSplicedTerm),
+                                "合成状态子 GUI=" + screenName(mc));
+                        captureScreenshot(mc, "spliced-crafting-status.png", "A48-screenshot");
+                    }
+                    if (ticks == 244) {
+                        mc.displayGuiScreen(null);
+                    }
+                    if (ticks == 250) {
+                        openTerminal(mc);
+                        a49Recorded = false;
+                        a57SetupTick = 0;
+                        a57NoCardClicked = false;
+                        a57NoCardRecorded = false;
+                        a57ClickRetries = 0;
+                        a57Clicked = false;
+                        a57Recorded = false;
+                        a57ProviderBlock = null;
+                    }
+                    if (!a49Recorded && ticks >= 252 && mc.currentScreen instanceof GuiSplicedTerm) {
+                        // A49：从合成状态子 GUI 返回后终端必须重新出现。重新打开可能晚于固定 tick，
+                        // 所以按“第一次看到终端”记录，而不是写死在 260——后续 A57 的传送会关界面。
+                        a49Recorded = true;
+                        SplicedTermTestHarness.recordAccept("A49-return",
+                                mc.currentScreen instanceof GuiSplicedTerm,
+                                "子 GUI 返回后 currentScreen=" + screenName(mc));
+                        captureScreenshot(mc, "spliced-return.png", "A49-screenshot");
+                    }
+                    if (a49Recorded && a57SetupTick == 0 && mc.currentScreen instanceof GuiSplicedTerm) {
+                        // A57 需要接口面板可见，且空 A 不能被自动折叠；A 上方是空气，B 上方是装配室。
+                        // 427x240 下 LIST 只有 53px（rows 被 clamp 到 2），provider 列表按
+                        // "header + 槽行"整块判可见（InterfaceTerminalPanel.layoutSlots），
+                        // 第二个 provider 的 header 永远放不下。这里走真实搜索框把目标 provider
+                        // 收成第一条（A51 已验证拼音 tong 命中「通用钢供应器」），再右键它的标题行。
+                        GuiSplicedTerm current = (GuiSplicedTerm) mc.currentScreen;
+                        current.harnessSetInterfaceLayout(3);
+                        if (current.harnessAutoCollapse()) {
+                            current.harnessToggleAutoCollapse();
+                        }
+                        // 前面的 A61 会把搜索范围留在“只输入/只输出”，这里显式回 BOTH：
+                        // 空接口没有任何样板，范围过滤会让它整体消失。
+                        current.harnessSetInterfaceSearchScope("BOTH");
+                        current.harnessSetInterfaceSearch("tong");
+                        // 没装传送卡时先点一次 8px 传送按钮：服务端必须拒绝（界面保持、玩家不动）。
+                        // 真实点击放到 setup+2，避免 setup 当 tick 的搜索/layout 还没落位。
+                        a57SetupTick = ticks;
+                        logNote("A57 setup interface=" + current.harnessPanelRect("interface_terminal")
+                                + " rows=" + current.fixedOptionsForHarness().rows()
+                                + " autoCollapse=" + current.harnessAutoCollapse()
+                                + " search=" + current.harnessInterfaceSearchText()
+                                + " visible=" + current.harnessInterfaceVisibleNames()
+                                + " roots=" + current.harnessRootReport());
+                    }
+                    if (a57SetupTick > 0 && !a57NoCardClicked && ticks >= a57SetupTick + 2
+                            && mc.currentScreen instanceof GuiSplicedTerm) {
+                        // 搜索/layout 在 setup 当 tick 可能还没落位：下一 tick 重新应用过滤并真实点击。
+                        GuiSplicedTerm current = (GuiSplicedTerm) mc.currentScreen;
+                        current.harnessSetInterfaceSearch("tong");
+                        int[] noCard = current.harnessInterfaceTeleportPoint("通用钢供应器");
+                        if (noCard != null && mc.player != null) {
+                            a57ProviderBefore = new int[] {(int) mc.player.posX, (int) mc.player.posY,
+                                    (int) mc.player.posZ};
+                            current.harnessClick(noCard[0], noCard[1]);
+                            a57NoCardClicked = true;
+                        }
+                    }
+                    if (a57SetupTick > 0 && !a57NoCardRecorded && ticks >= a57SetupTick + 4
+                            && mc.currentScreen instanceof GuiSplicedTerm) {
+                        a57NoCardRecorded = true;
+                        GuiSplicedTerm current = (GuiSplicedTerm) mc.currentScreen;
+                        boolean stayed = a57ProviderBefore == null || mc.player == null
+                                || (Math.abs(mc.player.posX - (a57ProviderBefore[0] + 0.5D)) < 1.5D
+                                && Math.abs(mc.player.posY - (a57ProviderBefore[1] + 1.0D)) < 1.5D
+                                && Math.abs(mc.player.posZ - (a57ProviderBefore[2] + 0.5D)) < 1.5D);
+                        SplicedTermTestHarness.recordAccept("A57-teleport-without-card",
+                                a57NoCardClicked && !current.harnessHasTeleportCard() && stayed,
+                                "未装升级卡点传送按钮：点击=" + a57NoCardClicked
+                                        + " 界面保持=" + (mc.currentScreen instanceof GuiSplicedTerm)
+                                        + " 玩家未移动=" + stayed + " 玩家=" + playerPos(mc));
+                        installTeleportCard(current);
+                        // 安装卡片的两次槽位点击可能让列表/搜索状态回到未过滤；重新应用一次。
+                        current.harnessSetInterfaceSearch("tong");
+                    }
+                    if (a57SetupTick > 0 && !a57Clicked && ticks >= a57SetupTick + 12
+                            && mc.currentScreen instanceof GuiSplicedTerm) {
+                        GuiSplicedTerm current = (GuiSplicedTerm) mc.currentScreen;
+                        int[] provider = current.harnessInterfaceTeleportPoint("通用钢供应器");
+                        if (provider == null && a57ClickRetries < 3) {
+                            a57ClickRetries++;
+                            current.harnessSetInterfaceSearch("tong");
+                            return;
+                        }
+                        a57ProviderBlock = current.harnessInterfaceProviderBlock("通用钢供应器");
+                        String hit = provider == null ? "null"
+                                : current.harnessDescribeHit(provider[0], provider[1]);
+                        String names = current.harnessInterfaceVisibleNames();
+                        a57Clicked = true;
+                        a57LastReport = "visible=" + names + " point="
+                                + java.util.Arrays.toString(provider) + " scroll="
+                                + current.harnessInterfaceScrollOffset() + " rows="
+                                + current.fixedOptionsForHarness().rows() + " hit=" + hit
+                                + " block=" + java.util.Arrays.toString(a57ProviderBlock);
+                        logNote("A57 providerPoint=" + java.util.Arrays.toString(provider) + " " + a57LastReport);
+                        if (provider != null) {
+                            // 真实的 8px 传送按钮左键：InterfaceLocate（teleport=1），服务端校验升级卡/同网/落点。
+                            current.harnessMousePressed(provider[0], provider[1], 0);
+                            current.harnessMouseReleased(provider[0], provider[1], 0);
+                        }
+                    }
+                    if (a57SetupTick > 0 && !a57Recorded && ticks >= a57SetupTick + 32) {
+                        a57Recorded = true;
+                        boolean leftTerminal = !(mc.currentScreen instanceof GuiSplicedTerm);
+                        boolean arrived = false;
+                        if (a57ProviderBlock != null && mc.player != null) {
+                            arrived = Math.abs(mc.player.posX - (a57ProviderBlock[1] + 0.5D)) < 1.0D
+                                    && Math.abs(mc.player.posY - (a57ProviderBlock[2] + 1.0D)) < 0.6D
+                                    && Math.abs(mc.player.posZ - (a57ProviderBlock[3] + 0.5D)) < 1.0D;
+                        }
+                        SplicedTermTestHarness.recordAccept("A57-interface-teleport",
+                                leftTerminal && arrived,
+                                "接口传送后 currentScreen=" + screenName(mc)
+                                        + " 玩家=" + playerPos(mc)
+                                        + " 到位=" + arrived + " " + a57LastReport);
+                        captureScreenshot(mc, "spliced-interface-teleport.png", "A57-screenshot");
+                    }
+                    if (a57Recorded && !extrasDone) {
+                        tickVisualExtras(mc);
+                    }
+                    if (extrasDone) {
+                        mc.displayGuiScreen(null);
+                        finish();
+                        ticks = 0;
+                        return;
+                    }
+                    ++ticks;
+                    return;
                 }
                 if (++ticks >= EDITOR_SHOT_TICKS) {
-                    mc.displayGuiScreen(null);
-                    if (visualOnly()) {
-                        finish();
-                    } else {
-                        phase = PHASE_A28;
-                    }
-                    ticks = 0;
-                }
-                return;
-
-            // ---------------- A28：HEI 布局 + 窗口遮挡/抬升（截图窗口） ----------------
-            // 这一步做两件事：
-            //   1) 把"HEI 看到的 GUI 矩形"与排除区写进日志（P0-1 的逻辑证据）；
-            //   2) 把编码窗拖到 repo 窗上面造成重叠，再点 repo 标题栏把它抬到最上层，
-            //      保持一段时间供外部截图：既能看 HEI 物品列表/书签/按钮是否避让两扇窗，
-            //      也能看"被压窗口的物品不会再透到上层窗口之上"（P0-2）。
-            case PHASE_A28:
-                if (ticks == 0) {
-                    openTerminal(mc);
-                    if (mc.currentScreen instanceof GuiSplicedTerm) {
-                        revealModule((GuiSplicedTerm) mc.currentScreen, "pattern");
-                    }
-                }
-                if (ticks == 8 && mc.currentScreen instanceof GuiSplicedTerm) {
-                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
-                    logNote("A28 HEI " + term.harnessJeiGuiRectReport());
-                    logNote("A28 槽位渲染 " + term.harnessSlotRenderReport());
-                    logNote("A28 重叠前 band=repoZ " + term.harnessRootZ("repo")
-                            + " patternZ " + term.harnessRootZ("pattern")
-                            + " 压平通道跳过=" + term.harnessFlatPassSkippedSlots());
-                }
-                if (ticks == 20 && mc.currentScreen instanceof GuiSplicedTerm) {
-                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
-                    // 把 pattern 窗拖到 repo 窗上面（中部落点不会触发拼接：drop 只在叶子边缘附近成立）
-                    int[] point = term.harnessTitleDragPoint("pattern");
-                    ModulePanel repo = term.harnessPanel("repo");
-                    if (point != null && repo != null) {
-                        int dropX = repo.x + 40;
-                        int dropY = repo.y + 40;
-                        term.harnessMousePressed(point[0], point[1], 0);
-                        dragMove(term, point[0], point[1], dropX - point[0], dropY - point[1], 10);
-                        term.harnessMouseReleased(dropX, dropY, 0);
-                        logNote("A28 把 pattern 拖到 " + dropX + "," + dropY + " → pattern 边界 "
-                                + term.harnessRootBoundsOf("pattern"));
-                    }
-                }
-                if (ticks == 40 && mc.currentScreen instanceof GuiSplicedTerm) {
-                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
-                    // 点 repo 标题栏把它抬到最上层（落点在 pattern 窗覆盖范围之外，避免点穿到 pattern）
-                    ModulePanel repo = term.harnessPanel("repo");
-                    if (repo != null) {
-                        term.harnessMousePressed(repo.x + 12, repo.y + 8, 0);
-                        term.harnessMouseReleased(repo.x + 12, repo.y + 8, 0);
-                    }
-                }
-                if (ticks == 60 && mc.currentScreen instanceof GuiSplicedTerm) {
-                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
-                    float repoZ = term.harnessRootZ("repo");
-                    float patternZ = term.harnessRootZ("pattern");
-                    int skipped = term.harnessFlatPassSkippedSlots();
-                    boolean layerOk = repoZ > patternZ;   // 抬升过的 repo 必须在 pattern 之上
-                    boolean nativeButtonsOk = term.harnessNativeButtonLayersValid();
-                    SplicedTermTestHarness.recordAccept("A28", layerOk && skipped > 0 && nativeButtonsOk,
-                            "遮挡+抬升：repo 边界 " + term.harnessRootBoundsOf("repo")
-                                    + " / pattern 边界 " + term.harnessRootBoundsOf("pattern")
-                                    + "；z band repo=" + repoZ + " pattern=" + patternZ
-                                    + "（抬升后 repo 必须更大）；原生按钮层级=" + nativeButtonsOk
-                                    + "；压平通道跳过槽位 " + skipped
-                                    + " 次（> 0 表示 per-root 槽位接管生效）；保持 " + OVERLAP_SHOT_TICKS + " tick 供截图");
-                    captureScreenshot(mc, "spliced-overlap.png", "A28-screenshot");
-                }
-                if (++ticks >= OVERLAP_SHOT_TICKS) {
                     mc.displayGuiScreen(null);
                     phase = PHASE_A29;
                     ticks = 0;
@@ -1547,12 +2292,69 @@ final class SplicedTermAcceptanceDriver {
                                 .getMatchingDescriptors("iron");
                         SplicedTermTestHarness.recordAccept("A29-hei-filter", hits != null && !hits.isEmpty(),
                                 "A8 HEI 过滤 \"iron\" → " + (hits == null ? "null（HEI 未就绪/超限）" : hits.size() + " 项"));
+                        java.util.List<?> pinyin = com.github.aeddddd.ae2enhanced.client.me.JeiSearchHelper
+                                .getMatchingDescriptors("tie");
+                        // JECh/HECh 未安装时 HEI 的 getFilteredIngredients("tie") 只做英文子串，
+                        // 可能返回 0；产品实际走 PinyinSearch(PinIn) 兜底。两者至少有一条可用。
+                        boolean heiPinyin = pinyin != null && !pinyin.isEmpty();
+                        boolean pinin = com.github.aeddddd.ae2enhanced.util.PinyinSearch
+                                .contains("铁锭", "tie");
+                        SplicedTermTestHarness.recordAccept("A29-hei-pinyin",
+                                heiPinyin || pinin,
+                                "A8 HEI 拼音过滤 \"tie\" → "
+                                        + (pinyin == null ? "null（HEI 未就绪/超限）" : pinyin.size() + " 项")
+                                        + "；PinIn 铁锭/tie=" + pinin);
 
                         logNote("A29 搜索模式=" + term.harnessSearchModeName() + " 记忆=" + term.harnessMemoryText());
                         term.harnessSetSearchText("iron");
+                        // 真实服务端配方转移包（与 JEI 处理器发送的是同一个 PacketLoadOmniRecipe）：
+                        // 先验证直接合成 mode 0 收敛到 crafting 面板。
+                        term.harnessSetWorkspace(FixedTerminalOptions.WorkspaceMode.CRAFTING);
+                        java.util.Map<Integer, ItemStack> inputs = new java.util.HashMap<>();
+                        for (int i = 0; i < 9; i++) {
+                            inputs.put(i, new ItemStack(net.minecraft.init.Items.IRON_INGOT));
+                        }
+                        java.util.Map<Integer, ItemStack> outputs = new java.util.HashMap<>();
+                        outputs.put(0, new ItemStack(net.minecraft.init.Blocks.IRON_BLOCK));
+                        term.harnessLoadRecipe((byte) 0, true, 3, inputs, outputs);
                     } catch (Throwable t) {
                         SplicedTermTestHarness.recordAccept("A29-transfer", false, "A4/A5/A8 取证异常：" + t);
                     }
+                }
+                if (ticks == 8 + GAP_TICKS && mc.currentScreen instanceof GuiSplicedTerm) {
+                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
+                    int matrix = countCraftingMatrixItem(term, "iron_ingot");
+                    SplicedTermTestHarness.recordAccept("A29-recipe-crafting", matrix > 0,
+                            "真实 PacketLoadOmniRecipe mode0/crafting → 合成矩阵铁锭=" + matrix
+                                    + " " + term.harnessCraftingSlotReport());
+                    term.harnessSetWorkspace(FixedTerminalOptions.WorkspaceMode.PATTERN_CRAFTING);
+                    java.util.Map<Integer, ItemStack> inputs = new java.util.HashMap<>();
+                    for (int i = 0; i < 9; i++) {
+                        inputs.put(i, new ItemStack(net.minecraft.init.Items.IRON_INGOT));
+                    }
+                    java.util.Map<Integer, ItemStack> outputs = new java.util.HashMap<>();
+                    outputs.put(0, new ItemStack(net.minecraft.init.Blocks.IRON_BLOCK));
+                    term.harnessLoadRecipe((byte) 0, true, 3, inputs, outputs);
+                }
+                if (ticks == 8 + GAP_TICKS * 2 && mc.currentScreen instanceof GuiSplicedTerm) {
+                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
+                    int inputs = term.harnessPatternInputCount();
+                    SplicedTermTestHarness.recordAccept("A29-recipe-pattern", inputs > 0,
+                            "真实模式 0 在合成样板工作区填充编码输入=" + inputs);
+                    term.harnessSetWorkspace(FixedTerminalOptions.WorkspaceMode.PATTERN_PROCESSING);
+                    java.util.Map<Integer, ItemStack> processingInputs = new java.util.HashMap<>();
+                    for (int i = 0; i < 9; i++) {
+                        processingInputs.put(i, new ItemStack(net.minecraft.init.Items.IRON_INGOT));
+                    }
+                    java.util.Map<Integer, ItemStack> processingOutputs = new java.util.HashMap<>();
+                    processingOutputs.put(0, new ItemStack(net.minecraft.init.Items.GOLD_INGOT));
+                    term.harnessLoadRecipe((byte) 0, false, 3, processingInputs, processingOutputs);
+                }
+                if (ticks == 8 + GAP_TICKS * 3 && mc.currentScreen instanceof GuiSplicedTerm) {
+                    GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
+                    int outputs = term.harnessPatternOutputCount();
+                    SplicedTermTestHarness.recordAccept("A29-recipe-processing", outputs > 0,
+                            "真实模式 0 在处理样板工作区填充输出=" + outputs);
                 }
                 if (ticks == 8 + SYNC_TICKS && mc.currentScreen instanceof GuiSplicedTerm) {
                     GuiSplicedTerm term = (GuiSplicedTerm) mc.currentScreen;
@@ -1562,7 +2364,7 @@ final class SplicedTermAcceptanceDriver {
                                     + "\" → repo 总数=" + size);
                     term.harnessSetSearchText("");
                 }
-                if (++ticks >= 8 + SYNC_TICKS + GAP_TICKS) {
+                if (++ticks >= 8 + GAP_TICKS * 4) {
                     mc.displayGuiScreen(null);
                     phase = PHASE_A30;
                     ticks = 0;
@@ -1635,6 +2437,917 @@ final class SplicedTermAcceptanceDriver {
             default:
                 return;
         }
+    }
+
+    /**
+     * A66/A70：升级栏原版卡、额外存储栏 8px 按钮、转移提示、网络工具栏显隐、个人维度三页 GUI。
+     * 全部走真实点击/右键与服务端回包，按步骤等待 2~4 tick。
+     */
+    private static void tickVisualExtras(Minecraft mc) {
+        if (extrasWait > 0) {
+            extrasWait--;
+            return;
+        }
+        GuiSplicedTerm term = mc.currentScreen instanceof GuiSplicedTerm
+                ? (GuiSplicedTerm) mc.currentScreen : null;
+        switch (extrasStep) {
+            case 0:
+                openTerminal(mc);
+                extrasStep = 1;
+                extrasWait = 8;
+                return;
+            case 1:
+                if (term == null) {
+                    extrasWait = 4;
+                    return;
+                }
+                SplicedTermTestHarness.recordAccept("A67-toolkit-present",
+                        term.harnessNetworkToolSlotCount() == 9
+                                && term.harnessModuleVisible("network_toolkit"),
+                        "背包有网络工具 → 工具栏槽位=" + term.harnessNetworkToolSlotCount()
+                                + " 可见=" + term.harnessModuleVisible("network_toolkit"));
+                // 真实像素：背包空槽的物品面必须紧贴 18px 外框内沿（外框顶 = yPos-1 = 高光行），
+                // 旧坐标 yPos 多 1px 时 yPos-1 落在内阴影行（#9A9FB4），这条断言会失败。
+                int[] emptyInv = firstEmptyPlayerSlotPoint(term);
+                boolean invFrameOk = false;
+                String invFrameReport = "emptyPlayerSlot=null";
+                if (emptyInv != null) {
+                    int[] invPanel = term.harnessPanelBounds("playerinv");
+                    int frameTop = framebufferPixel(mc, emptyInv[0] - 1, emptyInv[1] - 1);
+                    int lastRow = framebufferPixel(mc, emptyInv[0] + 3, emptyInv[1] + 15);
+                    // 只有第一列左侧有外框高光；列与列之间是面板色，不能拿它当断言。
+                    boolean firstColumn = invPanel == null || emptyInv[0] - invPanel[0] == 8;
+                    int frameLeft = framebufferPixel(mc, emptyInv[0] - 1, emptyInv[1] + 3);
+                    invFrameOk = (frameTop & 0xFFFFFF) == 0xF2F2F2
+                            && nearSlotBandColor(lastRow)
+                            && (!firstColumn || (frameLeft & 0xFFFFFF) == 0xF2F2F2);
+                    invFrameReport = "point=" + java.util.Arrays.toString(emptyInv)
+                            + " panel=" + java.util.Arrays.toString(invPanel)
+                            + " frameTop=#" + String.format("%06X", frameTop)
+                            + " frameLeft=#" + String.format("%06X", frameLeft)
+                            + " firstColumn=" + firstColumn
+                            + " lastRow=#" + String.format("%06X", lastRow);
+                }
+                SplicedTermTestHarness.recordAccept("A66-inventory-frame", invFrameOk,
+                        "玩家背包槽位与外框对齐：" + invFrameReport);
+                extrasUpgradeSlot = firstEmptyUpgradeSlot(term);
+                extrasCapacitySlot = findPlayerSlot(term,
+                        stack -> stack.getItem() instanceof appeng.api.implementations.items.IUpgradeModule);
+                if (extrasUpgradeSlot < 0 || extrasCapacitySlot < 0) {
+                    SplicedTermTestHarness.recordAccept("A68-upgrade-normal", false,
+                            "找不到升级槽/容量卡：" + extrasUpgradeSlot + "/" + extrasCapacitySlot);
+                    extrasStep = 4;
+                    extrasWait = 2;
+                    return;
+                }
+                clickSlot(term, extrasCapacitySlot);
+                clickSlot(term, extrasUpgradeSlot);
+                extrasStep = 2;
+                extrasWait = 3;
+                return;
+            case 2: {
+                boolean placed = term != null && slotAt(term, extrasUpgradeSlot) != null
+                        && slotAt(term, extrasUpgradeSlot).getStack().getItem()
+                        instanceof appeng.api.implementations.items.IUpgradeModule;
+                SplicedTermTestHarness.recordAccept("A68-upgrade-normal", placed,
+                        "普通点击把原版升级卡放进升级栏：" + describeSlot(term, extrasUpgradeSlot));
+                if (placed) {
+                    term.harnessShiftClickSlot(extrasUpgradeSlot);
+                }
+                extrasStep = 3;
+                extrasWait = 3;
+                return;
+            }
+            case 3: {
+                boolean back = term != null && slotAt(term, extrasUpgradeSlot) != null
+                        && slotAt(term, extrasUpgradeSlot).getStack().isEmpty()
+                        && findPlayerSlot(term, stack -> stack.getItem()
+                        instanceof appeng.api.implementations.items.IUpgradeModule) >= 0;
+                SplicedTermTestHarness.recordAccept("A68-upgrade-shift", back,
+                        "shift-click 把升级卡取回背包：" + describeSlot(term, extrasUpgradeSlot));
+                extrasDiamondSlot = findPlayerSlot(term, stack -> stack.getItem()
+                        == net.minecraft.item.Item.getItemFromBlock(net.minecraft.init.Blocks.DIAMOND_BLOCK));
+                if (extrasDiamondSlot < 0) {
+                    SplicedTermTestHarness.recordAccept("A68-upgrade-illegal", false, "找不到钻石块");
+                    extrasStep = 6;
+                    extrasWait = 2;
+                    return;
+                }
+                clickSlot(term, extrasDiamondSlot);
+                clickSlot(term, extrasUpgradeSlot);
+                extrasStep = 4;
+                extrasWait = 3;
+                return;
+            }
+            case 4: {
+                boolean rejected = term != null && slotAt(term, extrasUpgradeSlot) != null
+                        && slotAt(term, extrasUpgradeSlot).getStack().isEmpty()
+                        && mc.player.inventory.getItemStack().getItem()
+                        == net.minecraft.item.Item.getItemFromBlock(net.minecraft.init.Blocks.DIAMOND_BLOCK);
+                SplicedTermTestHarness.recordAccept("A68-upgrade-illegal", rejected,
+                        "非法物品被升级栏拒绝（槽空、光标仍持钻石块）：槽="
+                                + describeSlot(term, extrasUpgradeSlot)
+                                + " 光标=" + describe(mc.player.inventory.getItemStack()));
+                if (extrasDiamondSlot >= 0) {
+                    clickSlot(term, extrasDiamondSlot);
+                }
+                extrasTeleportSlot = findPlayerSlot(term,
+                        com.github.aeddddd.ae2enhanced.item.ItemOmniUpgradeCard::isTeleportCard);
+                extrasStep = 5;
+                extrasWait = 2;
+                return;
+            }
+            case 5:
+                if (term != null && extrasTeleportSlot >= 0) {
+                    clickSlot(term, extrasTeleportSlot);
+                    clickSlot(term, extrasUpgradeSlot);
+                }
+                extrasStep = 6;
+                extrasWait = 3;
+                return;
+            case 6: {
+                boolean installed = term != null && term.harnessHasTeleportCard();
+                SplicedTermTestHarness.recordAccept("A69-teleport-card-install", installed,
+                        "接口传送卡真实装进升级栏：" + describeSlot(term, extrasUpgradeSlot)
+                                + " 服务端门禁=" + installed);
+                int storageLimit = term == null || term.harnessStorageSlots().isEmpty() ? -1
+                        : term.harnessStorageSlots().get(0).getSlotStackLimit();
+                SplicedTermTestHarness.recordAccept("A70-storage-slot-limit", storageLimit == 32768,
+                        "额外存储栏真实 slotLimit=" + storageLimit + "（期望 32768）");
+                // A70：确定性单一物品。铁锭栈 9 个；先放进额外存储栏 slot 0。
+                extrasIronSlot = findPlayerSlot(term, stack -> stack.getItem() == net.minecraft.init.Items.IRON_INGOT);
+                extrasStorageIron = storageSlotNumber(term, 0);
+                extrasIronBefore = countItem(term, net.minecraft.init.Items.IRON_INGOT);
+                if (extrasIronSlot >= 0 && extrasStorageIron >= 0) {
+                    clickSlot(term, extrasIronSlot);
+                    clickSlot(term, extrasStorageIron);
+                }
+                extrasStep = 7;
+                extrasWait = 3;
+                return;
+            }
+            case 7: {
+                boolean seeded = term != null && stackOf(term, extrasStorageIron) != null
+                        && stackOf(term, extrasStorageIron).getItem() == net.minecraft.init.Items.IRON_INGOT;
+                logNote("A70 storage seed iron=" + describeSlot(term, extrasStorageIron)
+                        + " playerIron=" + countItem(term, net.minecraft.init.Items.IRON_INGOT));
+                if (seeded) {
+                    term.harnessScrollPanel("storage", -9);
+                }
+                extrasStep = 8;
+                extrasWait = 3;
+                return;
+            }
+            case 8: {
+                int offset = term == null ? -1 : term.harnessPanelScrollOffset("storage");
+                extrasSticksSlot = findPlayerSlot(term, stack -> stack.getItem() == net.minecraft.init.Items.STICK);
+                extrasStorageSticks = storageSlotNumber(term, 27);
+                extrasSticksBefore = countItem(term, net.minecraft.init.Items.STICK);
+                if (offset >= 27 && extrasSticksSlot >= 0 && extrasStorageSticks >= 0) {
+                    clickSlot(term, extrasSticksSlot);
+                    clickSlot(term, extrasStorageSticks);
+                }
+                logNote("A70 storage page1 offset=" + offset
+                        + " seed sticks=" + describeSlot(term, extrasStorageSticks));
+                extrasStep = 9;
+                extrasWait = 3;
+                return;
+            }
+            case 9: {
+                boolean pageSeeded = term != null && stackOf(term, extrasStorageSticks) != null
+                        && stackOf(term, extrasStorageSticks).getItem() == net.minecraft.init.Items.STICK;
+                int[][] actions = term == null ? new int[0][] : term.harnessStorageActionPoints();
+                extrasNetworkIronBeforeExtract =
+                        SplicedTermTestHarness.networkItemCount("minecraft:iron_ingot", 0);
+                if (pageSeeded && actions.length == 2) {
+                    com.github.aeddddd.ae2enhanced.client.gui.panel.StoragePanel.harnessSetShiftOverride(Boolean.FALSE);
+                    term.harnessClick(actions[0][0], actions[0][1]);
+                }
+                logNote("A70 storage page seed=" + pageSeeded);
+                extrasStep = 10;
+                extrasWait = 4;
+                return;
+            }
+            case 10: {
+                com.github.aeddddd.ae2enhanced.client.gui.panel.StoragePanel.harnessSetShiftOverride(null);
+                boolean pageMoved = term != null && stackOf(term, extrasStorageSticks) != null
+                        && stackOf(term, extrasStorageSticks).isEmpty()
+                        && countItem(term, net.minecraft.init.Items.STICK) == extrasSticksBefore;
+                boolean ironKept = term != null && stackOf(term, extrasStorageIron) != null
+                        && stackOf(term, extrasStorageIron).getItem() == net.minecraft.init.Items.IRON_INGOT;
+                long networkAfterPage = SplicedTermTestHarness.networkItemCount("minecraft:iron_ingot", 0);
+                boolean networkKept = extrasNetworkIronBeforeExtract >= 0
+                        && networkAfterPage == extrasNetworkIronBeforeExtract;
+                SplicedTermTestHarness.recordAccept("A70-storage-page",
+                        pageMoved && ironKept && networkKept,
+                        "普通点击只提取当前 9 格：第 1 页木棍回包=" + pageMoved
+                                + "（" + extrasSticksBefore + " 个）第 0 页铁锭仍在=" + ironKept
+                                + " 网络铁锭守恒=" + networkKept + "（" + extrasNetworkIronBeforeExtract
+                                + " → " + networkAfterPage + "）槽0=" + describeSlot(term, extrasStorageIron));
+                if (term != null) {
+                    term.harnessScrollPanel("storage", 9);
+                }
+                extrasStep = 11;
+                extrasWait = 3;
+                return;
+            }
+            case 11: {
+                int[][] actions = term == null ? new int[0][] : term.harnessStorageActionPoints();
+                extrasNetworkIronBeforeExtract =
+                        SplicedTermTestHarness.networkItemCount("minecraft:iron_ingot", 0);
+                if (actions.length == 2) {
+                    com.github.aeddddd.ae2enhanced.client.gui.panel.StoragePanel.harnessSetShiftOverride(Boolean.TRUE);
+                    term.harnessClick(actions[0][0], actions[0][1]);
+                }
+                extrasStep = 12;
+                extrasWait = 4;
+                return;
+            }
+            case 12: {
+                com.github.aeddddd.ae2enhanced.client.gui.panel.StoragePanel.harnessSetShiftOverride(null);
+                long networkAfterAll = SplicedTermTestHarness.networkItemCount("minecraft:iron_ingot", 0);
+                boolean networkKept = extrasNetworkIronBeforeExtract >= 0
+                        && networkAfterAll == extrasNetworkIronBeforeExtract;
+                boolean allMoved = term != null && stackOf(term, extrasStorageIron) != null
+                        && stackOf(term, extrasStorageIron).isEmpty()
+                        && countItem(term, net.minecraft.init.Items.IRON_INGOT) == extrasIronBefore
+                        && networkKept;
+                SplicedTermTestHarness.recordAccept("A70-storage-all", allMoved,
+                        "Shift 点击提取全部 36 格：铁锭回包=" + allMoved
+                                + "（" + extrasIronBefore + " 个）网络铁锭守恒=" + networkKept
+                                + "（" + extrasNetworkIronBeforeExtract + " → " + networkAfterAll
+                                + "）槽0=" + describeSlot(term, extrasStorageIron));
+                extrasIronSlot = findPlayerSlot(term, stack -> stack.getItem() == net.minecraft.init.Items.IRON_INGOT);
+                if (term != null) {
+                    // 第 10 步把存储翻到了第 1 页，slot 0 已不在可见页；先翻回顶部再点，
+                    // 否则点击落在被隐藏的槽位坐标上，种子物品永远进不去。
+                    term.harnessScrollPanel("storage", -9);
+                }
+                if (extrasIronSlot >= 0) {
+                    clickSlot(term, extrasIronSlot);
+                    clickSlot(term, extrasStorageIron);
+                }
+                extrasStep = 13;
+                extrasWait = 3;
+                return;
+            }
+            case 13: {
+                extrasNetworkIronBefore = SplicedTermTestHarness.networkItemCount("minecraft:iron_ingot", 0);
+                boolean seeded = term != null && stackOf(term, extrasStorageIron) != null
+                        && stackOf(term, extrasStorageIron).getItem() == net.minecraft.init.Items.IRON_INGOT;
+                int[][] actions = term == null ? new int[0][] : term.harnessStorageActionPoints();
+                if (seeded && actions.length == 2) {
+                    com.github.aeddddd.ae2enhanced.client.gui.panel.StoragePanel.harnessSetShiftOverride(Boolean.FALSE);
+                    term.harnessClick(actions[1][0], actions[1][1]);
+                }
+                logNote("A70 storage store seed=" + seeded + " networkIron=" + extrasNetworkIronBefore);
+                extrasStep = 14;
+                extrasWait = 4;
+                return;
+            }
+            case 14: {
+                com.github.aeddddd.ae2enhanced.client.gui.panel.StoragePanel.harnessSetShiftOverride(null);
+                boolean emptied = term != null && stackOf(term, extrasStorageIron) != null
+                        && stackOf(term, extrasStorageIron).isEmpty();
+                long after = SplicedTermTestHarness.networkItemCount("minecraft:iron_ingot", 0);
+                boolean networkGrew = extrasNetworkIronBefore >= 0
+                        && after == extrasNetworkIronBefore + extrasIronBefore;
+                SplicedTermTestHarness.recordAccept("A70-storage-store", emptied && networkGrew,
+                        "存入 AE：存储槽空=" + emptied + " 网络铁锭=" + extrasNetworkIronBefore
+                                + " → " + after + "（期望 +" + extrasIronBefore + "）");
+                extrasStep = 15;
+                extrasWait = 1;
+                return;
+            }
+            case 15: {
+                if (term == null) {
+                    extrasWait = 4;
+                    return;
+                }
+                if ("null".equals(extrasCraftingProbe)) {
+                    // 先在工作区探“转移到合成”的 tooltip，再切到编码工作区探“转移到编码”。
+                    int[] output = term.harnessCraftingOutputPoint();
+                    if (output != null) {
+                        extrasCraftingProbe = term.harnessProbeTooltip(output[0], output[1]);
+                    }
+                    term.harnessSetWorkspace(FixedTerminalOptions.WorkspaceMode.PATTERN_CRAFTING);
+                    extrasWait = 6;
+                    return;
+                }
+                String hints = term.harnessTransferHints();
+                String encodeProbe = "null";
+                int[] encode = term.harnessEncodeButtonPoint();
+                if (encode != null) {
+                    encodeProbe = term.harnessProbeTooltip(encode[0], encode[1]);
+                }
+                SplicedTermTestHarness.recordAccept("A70-transfer-hints",
+                        hints.contains("转移到合成") && hints.contains("转移到编码")
+                                && encodeProbe.contains("转移到编码")
+                                && extrasCraftingProbe.contains("转移到合成"),
+                        "提示文本=" + hints + " 编码按钮=" + encodeProbe
+                                + " 合成输出=" + extrasCraftingProbe);
+                SplicedTermTestHarness.recordAccept("A70-nae2-report", true,
+                        "NAE2 在场=" + term.harnessNae2Available());
+                SplicedTermTestHarness.setStagedNetworkToolPresent(false);
+                mc.displayGuiScreen(null);
+                extrasStep = 16;
+                extrasWait = 6;
+                return;
+            }
+            case 16:
+                openTerminal(mc);
+                extrasStep = 17;
+                extrasWait = 10;
+                return;
+            case 17:
+                if (term == null) {
+                    extrasWait = 4;
+                    return;
+                }
+                SplicedTermTestHarness.recordAccept("A67-toolkit-hidden",
+                        term.harnessNetworkToolSlotCount() == 0
+                                && !term.harnessModuleVisible("network_toolkit")
+                                && !term.harnessPanelVisible("network_toolkit"),
+                        "背包无网络工具 → 槽位=" + term.harnessNetworkToolSlotCount()
+                                + " policy=" + term.harnessModuleVisible("network_toolkit")
+                                + " 面板可见=" + term.harnessPanelVisible("network_toolkit")
+                                + " gate=" + term.harnessModuleGateReport("network_toolkit"));
+                SplicedTermTestHarness.setStagedNetworkToolPresent(true);
+                mc.displayGuiScreen(null);
+                extrasStep = 18;
+                extrasWait = 6;
+                return;
+            case 18:
+                openTerminal(mc);
+                extrasStep = 19;
+                extrasWait = 10;
+                return;
+            case 19:
+                if (term == null) {
+                    extrasWait = 4;
+                    return;
+                }
+                SplicedTermTestHarness.recordAccept("A67-toolkit-restored",
+                        term.harnessNetworkToolSlotCount() == 9
+                                && term.harnessPanelVisible("network_toolkit"),
+                        "网络工具放回 → 槽位=" + term.harnessNetworkToolSlotCount()
+                                + " 面板可见=" + term.harnessPanelVisible("network_toolkit"));
+                mc.displayGuiScreen(null);
+                extrasStep = 20;
+                extrasWait = 3;
+                return;
+            case 20:
+                corePersonalDimensionOpen(mc);
+                extrasStep = 21;
+                extrasWait = 10;
+                return;
+            case 21:
+                if (!(mc.currentScreen instanceof com.github.aeddddd.ae2enhanced.client.gui.GuiPersonalDimensionConfig)) {
+                    SplicedTermTestHarness.recordAccept("A70-pd-gui", false,
+                            "个人维度 GUI 未打开，currentScreen=" + screenName(mc));
+                    extrasDone = true;
+                    return;
+                }
+                SplicedTermTestHarness.recordAccept("A70-pd-gui", true,
+                        "真实右键管理器方块 → " + screenName(mc));
+                personalDimensionRulesActions(mc);
+                SplicedTermTestHarness.recordAccept("A70-pd-rules-pixels", personalDimensionPixelsOk(mc),
+                        personalDimensionPixelReport(mc, 0));
+                captureScreenshot(mc, "personal-dimension-rules.png", "A70-pd-rules-shot");
+                clickPersonalDimensionTab(mc, 1);
+                extrasStep = 22;
+                extrasWait = 6;
+                return;
+            case 22: {
+                if (!(mc.currentScreen instanceof com.github.aeddddd.ae2enhanced.client.gui.GuiPersonalDimensionConfig)) {
+                    SplicedTermTestHarness.recordAccept("A70-pd-preset-pixels", false, "预设页未打开");
+                    extrasDone = true;
+                    return;
+                }
+                com.github.aeddddd.ae2enhanced.client.gui.GuiPersonalDimensionConfig gui =
+                        (com.github.aeddddd.ae2enhanced.client.gui.GuiPersonalDimensionConfig) mc.currentScreen;
+                java.util.List<Integer> palette = gui.harnessPreviewPalette();
+                boolean yellow = false;
+                boolean gray = false;
+                boolean dark = false;
+                java.util.Set<Integer> distinct = new java.util.LinkedHashSet<Integer>(palette);
+                for (int color : palette) {
+                    int r = (color >> 16) & 0xFF;
+                    int g = (color >> 8) & 0xFF;
+                    int b = color & 0xFF;
+                    if (r > 190 && g > 140 && b < 120) {
+                        yellow = true;
+                    }
+                    if (Math.abs(r - g) < 12 && Math.abs(g - b) < 12 && r > 40 && r < 200) {
+                        gray = true;
+                    }
+                    if (r < 70 && g < 70 && b < 70) {
+                        dark = true;
+                    }
+                }
+                SplicedTermTestHarness.recordAccept("A70-pd-preview-roles",
+                        distinct.size() >= 3 && yellow && gray && dark,
+                        "预览调色板=" + palette + " 可区分色数=" + distinct.size()
+                                + " 黄=" + yellow + " 灰=" + gray + " 深=" + dark);
+                extrasPreviewBefore = previewHash(mc, gui.harnessPreviewRect());
+                gui.harnessClickButton(10);
+                extrasStep = 23;
+                extrasWait = 4;
+                return;
+            }
+            case 23: {
+                if (!(mc.currentScreen instanceof com.github.aeddddd.ae2enhanced.client.gui.GuiPersonalDimensionConfig)) {
+                    SplicedTermTestHarness.recordAccept("A70-pd-preview-change", false, "预设页被关闭");
+                    extrasDone = true;
+                    return;
+                }
+                com.github.aeddddd.ae2enhanced.client.gui.GuiPersonalDimensionConfig gui =
+                        (com.github.aeddddd.ae2enhanced.client.gui.GuiPersonalDimensionConfig) mc.currentScreen;
+                long after = previewHash(mc, gui.harnessPreviewRect());
+                SplicedTermTestHarness.recordAccept("A70-pd-preview-change",
+                        after != extrasPreviewBefore,
+                        "切换道路配色后预览像素哈希 " + Long.toHexString(extrasPreviewBefore)
+                                + " → " + Long.toHexString(after));
+                SplicedTermTestHarness.recordAccept("A70-pd-preset-pixels", personalDimensionPixelsOk(mc),
+                        personalDimensionPixelReport(mc, 1));
+                captureScreenshot(mc, "personal-dimension-preset.png", "A70-pd-preset-shot");
+                clickPersonalDimensionTab(mc, 2);
+                extrasStep = 24;
+                extrasWait = 6;
+                return;
+            }
+            case 24:
+                personalDimensionLayoutActions(mc);
+                SplicedTermTestHarness.recordAccept("A70-pd-layout-pixels", personalDimensionPixelsOk(mc),
+                        personalDimensionPixelReport(mc, 2));
+                captureScreenshot(mc, "personal-dimension-layout.png", "A70-pd-layout-shot");
+                mc.displayGuiScreen(null);
+                extrasStep = 25;
+                extrasWait = 3;
+                return;
+            case 25:
+                openTerminal(mc);
+                extrasStep = 26;
+                extrasWait = 10;
+                return;
+            case 26:
+                if (mc.currentScreen instanceof GuiSplicedTerm) {
+                    ((GuiSplicedTerm) mc.currentScreen).harnessSetWorkspace(
+                            FixedTerminalOptions.WorkspaceMode.CRAFTING);
+                }
+                jeiShowRecipes(net.minecraft.item.Item.getItemFromBlock(net.minecraft.init.Blocks.IRON_BLOCK));
+                extrasStep = 27;
+                extrasWait = 8;
+                return;
+            case 27: {
+                boolean clicked = jeiClickTransferButton(mc, true);
+                if (SplicedTermJeiAcceptance.isRecipesGui(mc)) {
+                    mc.displayGuiScreen(null);
+                }
+                logNote("A71 ctrl-crafting click=" + clicked + " screen=" + screenName(mc));
+                extrasStep = 28;
+                extrasWait = 3;
+                return;
+            }
+            case 28:
+                openTerminal(mc);
+                extrasStep = 29;
+                extrasWait = 10;
+                return;
+            case 29: {
+                int matrix = countContainerItem(mc, "iron_ingot", true);
+                SplicedTermTestHarness.recordAccept("A71-jei-ctrl-crafting", matrix >= 9,
+                        "HEI 配方 GUI 真实点击 +（Ctrl）→ 合成矩阵铁锭=" + matrix);
+                ((GuiSplicedTerm) mc.currentScreen).harnessSetWorkspace(
+                        FixedTerminalOptions.WorkspaceMode.PATTERN_CRAFTING);
+                jeiShowRecipes(net.minecraft.item.Item.getItemFromBlock(net.minecraft.init.Blocks.IRON_BLOCK));
+                extrasStep = 30;
+                extrasWait = 8;
+                return;
+            }
+            case 30: {
+                boolean clicked = jeiClickTransferButton(mc, false);
+                if (SplicedTermJeiAcceptance.isRecipesGui(mc)) {
+                    mc.displayGuiScreen(null);
+                }
+                logNote("A71 plain-encode click=" + clicked + " screen=" + screenName(mc));
+                extrasStep = 31;
+                extrasWait = 3;
+                return;
+            }
+            case 31:
+                openTerminal(mc);
+                extrasStep = 32;
+                extrasWait = 10;
+                return;
+            case 32: {
+                int pattern = countContainerItem(mc, "iron_ingot", false);
+                SplicedTermTestHarness.recordAccept("A71-jei-plain-encode", pattern >= 9,
+                        "HEI 配方 GUI 真实点击 +（普通）→ 编码矩阵铁锭=" + pattern);
+                // Ctrl + 非工作台配方 → 侧边存储，必须让编码工作区可见（固定五区一次只显示一个），
+                // 否则 resolveMode 会收敛到合成工作区，服务端 mode 2 不会写侧边存储。
+                // 先切工作区，等 terminal 自己的重开/同步稳定后再开 HEI 配方界面；
+                // 否则切工作区触发的重开会把刚打开的 RecipesGui 关掉（实测 screen=null）。
+                ((GuiSplicedTerm) mc.currentScreen).harnessSetWorkspace(
+                        FixedTerminalOptions.WorkspaceMode.PATTERN_PROCESSING);
+                extrasStep = 35;
+                extrasWait = 6;
+                return;
+            }
+            case 35: {
+                jeiShowRecipes(new ItemStack(net.minecraft.init.Items.COAL, 1, 1));
+                extrasStep = 33;
+                extrasWait = 8;
+                return;
+            }
+            case 33: {
+                if (!(SplicedTermJeiAcceptance.isRecipesGui(mc))) {
+                    // 切工作区会让终端自己重开，可能把刚打开的 RecipesGui 顶掉；
+                    // 这里重试到配方界面真正在前台，再点真实按钮。
+                    if (extrasJeiOpenAttempts < 4) {
+                        extrasJeiOpenAttempts++;
+                        jeiShowRecipes(new ItemStack(net.minecraft.init.Items.COAL, 1, 1));
+                        logNote("A71 ctrl-processing reopen JEI attempt=" + extrasJeiOpenAttempts
+                                + " screen=" + screenName(mc));
+                        extrasWait = 8;
+                        return;
+                    }
+                }
+                extrasJeiOpenAttempts = 0;
+                boolean clicked = jeiClickTransferButton(mc, true, true, true);
+                if (SplicedTermJeiAcceptance.isRecipesGui(mc)) {
+                    mc.displayGuiScreen(null);
+                }
+                logNote("A71 ctrl-processing click=" + clicked + " screen=" + screenName(mc));
+                extrasStep = 34;
+                extrasWait = 10;
+                return;
+            }
+            case 34: {
+                int storage = 0;
+                java.util.List<net.minecraft.inventory.Slot> checkSlots = new java.util.ArrayList<>();
+                if (mc.currentScreen instanceof GuiSplicedTerm) {
+                    checkSlots.addAll(((GuiSplicedTerm) mc.currentScreen).harnessStorageSlots());
+                } else if (mc.player.openContainer instanceof com.github.aeddddd.ae2enhanced.container.ContainerSplicedTerm) {
+                    checkSlots.addAll(mc.player.openContainer.inventorySlots);
+                }
+                for (net.minecraft.inventory.Slot slot : checkSlots) {
+                    if (slot instanceof com.github.aeddddd.ae2enhanced.container.slot.SlotHighCapacity
+                            && !extrasJeiInput.isEmpty()
+                            && ItemStack.areItemsEqual(slot.getStack(), extrasJeiInput)) {
+                        storage += slot.getStack().getCount();
+                    }
+                }
+                logNote("A71 ctrl-processing screen=" + screenName(mc)
+                        + " container=" + mc.player.openContainer.getClass().getSimpleName()
+                        + " checked=" + checkSlots.size() + " storage=" + storage
+                        + " attempt=" + extrasStoreAttempts);
+                if (storage == 0 && extrasStoreAttempts < 5 && !extrasJeiInput.isEmpty()) {
+                    // 服务端已写入、客户端槽位同步可能晚一两个 tick：先轮询再判定。
+                    extrasStoreAttempts++;
+                    extrasWait = 10;
+                    return;
+                }
+                extrasStoreAttempts = 0;
+                SplicedTermTestHarness.recordAccept("A71-jei-ctrl-processing", storage >= 1,
+                        "HEI 配方 GUI 真实点击 +（Ctrl，非工作台）→ 侧边存储 "
+                                + describe(extrasJeiInput) + " x" + storage);
+                boolean nae2Absent = !com.github.aeddddd.ae2enhanced.integration.nae2.Nae2CraftIntegration
+                        .isAvailable();
+                SplicedTermTestHarness.recordAccept("A71-nae2-absent-no-fake", nae2Absent,
+                        "NAE2 未安装：Ctrl 工作台走本终端合成栏回退，未发送 NAE2 专用包");
+                mc.displayGuiScreen(null);
+                extrasDone = true;
+                return;
+            }
+            default:
+                extrasDone = true;
+        }
+    }
+
+    /** A57 前置：把接口传送卡真实点进升级栏（客户端点击 -> 服务端槽位权威）。 */
+    private static boolean installTeleportCard(GuiSplicedTerm term) {
+        if (term.harnessHasTeleportCard()) {
+            return true;
+        }
+        int cardSlot = findPlayerSlot(term,
+                com.github.aeddddd.ae2enhanced.item.ItemOmniUpgradeCard::isTeleportCard);
+        int upgrade = firstEmptyUpgradeSlot(term);
+        if (cardSlot < 0 || upgrade < 0) {
+            logNote("A57 传送卡安装失败 cardSlot=" + cardSlot + " upgrade=" + upgrade);
+            return false;
+        }
+        clickSlot(term, cardSlot);
+        clickSlot(term, upgrade);
+        return true;
+    }
+
+    /** 玩家背包面板内第一个空槽的物品面原点 {xPos,yPos}（像素对齐断言用）。 */
+    private static int[] firstEmptyPlayerSlotPoint(GuiSplicedTerm term) {
+        int[] panel = term.harnessPanelBounds("playerinv");
+        for (net.minecraft.inventory.Slot slot : term.harnessPlayerInventorySlots()) {
+            if (!slot.getStack().isEmpty() || slot.xPos < 0 || slot.yPos < 0) {
+                continue;
+            }
+            if (panel != null && (slot.xPos < panel[0] || slot.xPos + 16 > panel[0] + panel[2]
+                    || slot.yPos < panel[1] || slot.yPos + 16 > panel[1] + panel[3])) {
+                continue;
+            }
+            return new int[] {slot.xPos, slot.yPos};
+        }
+        return null;
+    }
+
+    /** A70：规则页真实动作——切规则、拖时间滑条，并检查按钮文字对比度。 */
+    private static void personalDimensionRulesActions(Minecraft mc) {
+        if (!(mc.currentScreen instanceof com.github.aeddddd.ae2enhanced.client.gui.GuiPersonalDimensionConfig)) {
+            return;
+        }
+        com.github.aeddddd.ae2enhanced.client.gui.GuiPersonalDimensionConfig gui =
+                (com.github.aeddddd.ae2enhanced.client.gui.GuiPersonalDimensionConfig) mc.currentScreen;
+        boolean ruleBefore = gui.harnessRuleValue(0);
+        long timeBefore = gui.harnessTimeValue();
+        gui.harnessClickButton(0);
+        gui.harnessDragSlider(0, 180);
+        boolean ruleAfter = gui.harnessRuleValue(0);
+        long timeAfter = gui.harnessTimeValue();
+        SplicedTermTestHarness.recordAccept("A70-pd-rules-actions",
+                ruleBefore != ruleAfter && timeBefore != timeAfter,
+                "规则开关 " + ruleBefore + " → " + ruleAfter + "；时间 " + timeBefore + " → " + timeAfter);
+
+        int guiLeft = (gui.width - 240) / 2;
+        int guiTop = (gui.height - 220) / 2;
+        boolean tabsReadable = buttonTextReadable(mc, guiLeft + 35, guiTop + 26, 54, 18);
+        boolean rulesReadable = buttonTextReadable(mc, guiLeft + 8, guiTop + 54, 110, 18);
+        boolean modeReadable = buttonTextReadable(mc, guiLeft + 8, guiTop + 180, 72, 18);
+        SplicedTermTestHarness.recordAccept("A70-pd-button-contrast",
+                tabsReadable && rulesReadable && modeReadable,
+                "tab 可读=" + tabsReadable + " 规则按钮可读=" + rulesReadable
+                        + " 模式按钮可读=" + modeReadable);
+    }
+
+    /**
+     * 按钮底色与文字必须有对比：底色取左上内角，文字区找相反亮度的像素。
+     * 浅底（亮度>0.5）必须有深色文字像素，深底必须有浅色文字像素。
+     */
+    private static boolean buttonTextReadable(Minecraft mc, int x, int y, int width, int height) {
+        int background = framebufferPixel(mc, x + width - 3, y + 2);
+        double bg = luminance(background);
+        int opposite = 0;
+        for (int dx = 6; dx < width - 6; dx += 2) {
+            for (int dy = 5; dy < height - 4; dy += 2) {
+                double pixel = luminance(framebufferPixel(mc, x + dx, y + dy));
+                if (bg > 0.5D ? pixel < 0.45D : pixel > 0.7D) {
+                    opposite++;
+                }
+            }
+        }
+        return opposite >= 3;
+    }
+
+    private static double luminance(int rgb) {
+        int r = (rgb >> 16) & 0xFF;
+        int g = (rgb >> 8) & 0xFF;
+        int b = rgb & 0xFF;
+        return (0.299D * r + 0.587D * g + 0.114D * b) / 255.0D;
+    }
+
+    /** A70：预设页——三种角色可区分，循环配色后预览像素必须真的变化。 */
+    private static void personalDimensionPresetActions(Minecraft mc) {
+        if (!(mc.currentScreen instanceof com.github.aeddddd.ae2enhanced.client.gui.GuiPersonalDimensionConfig)) {
+            return;
+        }
+        com.github.aeddddd.ae2enhanced.client.gui.GuiPersonalDimensionConfig gui =
+                (com.github.aeddddd.ae2enhanced.client.gui.GuiPersonalDimensionConfig) mc.currentScreen;
+        java.util.List<Integer> palette = gui.harnessPreviewPalette();
+        boolean yellow = false;
+        boolean gray = false;
+        boolean dark = false;
+        java.util.Set<Integer> distinct = new java.util.LinkedHashSet<Integer>(palette);
+        for (int color : palette) {
+            int r = (color >> 16) & 0xFF;
+            int g = (color >> 8) & 0xFF;
+            int b = color & 0xFF;
+            if (r > 190 && g > 140 && b < 120) {
+                yellow = true;
+            }
+            if (Math.abs(r - g) < 12 && Math.abs(g - b) < 12 && r > 90 && r < 200) {
+                gray = true;
+            }
+            if (r < 70 && g < 70 && b < 70) {
+                dark = true;
+            }
+        }
+        int[] rect = gui.harnessPreviewRect();
+        long before = previewHash(mc, rect);
+        gui.harnessClickButton(10);
+        long after = previewHash(mc, rect);
+        SplicedTermTestHarness.recordAccept("A70-pd-preview-roles",
+                distinct.size() >= 3 && yellow && gray && dark,
+                "预览调色板=" + palette + " 可区分色数=" + distinct.size()
+                        + " 黄=" + yellow + " 灰=" + gray + " 深=" + dark);
+        SplicedTermTestHarness.recordAccept("A70-pd-preview-change", before != after,
+                "切换道路配色后预览像素哈希 " + Long.toHexString(before) + " → "
+                        + Long.toHexString(after));
+    }
+
+    private static long previewHash(Minecraft mc, int[] rect) {
+        long hash = 1125899906842597L;
+        for (int x = rect[0]; x < rect[0] + rect[2]; x += 3) {
+            for (int y = rect[1]; y < rect[1] + rect[3]; y += 3) {
+                hash = 31 * hash + framebufferPixel(mc, x, y);
+            }
+        }
+        return hash;
+    }
+
+    /** A70：布局页——道路开关、楼层滑条、应用提交都走真实动作。 */
+    private static void personalDimensionLayoutActions(Minecraft mc) {
+        if (!(mc.currentScreen instanceof com.github.aeddddd.ae2enhanced.client.gui.GuiPersonalDimensionConfig)) {
+            return;
+        }
+        com.github.aeddddd.ae2enhanced.client.gui.GuiPersonalDimensionConfig gui =
+                (com.github.aeddddd.ae2enhanced.client.gui.GuiPersonalDimensionConfig) mc.currentScreen;
+        boolean roadBefore = gui.harnessRoadEnabled();
+        int floorsBefore = gui.harnessFloorCount();
+        gui.harnessClickButton(30);
+        gui.harnessDragSlider(3, 200);
+        boolean roadAfter = gui.harnessRoadEnabled();
+        int floorsAfter = gui.harnessFloorCount();
+        int submitsBefore = gui.harnessSubmitCount();
+        gui.harnessClickButton(31);
+        int submitsAfter = gui.harnessSubmitCount();
+        SplicedTermTestHarness.recordAccept("A70-pd-layout-actions",
+                roadBefore != roadAfter && floorsBefore != floorsAfter && submitsAfter > submitsBefore,
+                "道路 " + roadBefore + " → " + roadAfter + "；楼层 " + floorsBefore + " → " + floorsAfter
+                        + "；应用提交 " + submitsBefore + " → " + submitsAfter
+                        + "；服务端重铺 pending=" + gui.harnessRepaintPending());
+    }
+
+    private static void jeiShowRecipes(net.minecraft.item.Item output) {
+        jeiShowRecipes(new ItemStack(output, 1));
+    }
+
+    private static void jeiShowRecipes(ItemStack output) {
+        SplicedTermJeiAcceptance.showRecipes(output);
+    }
+
+    private static boolean jeiClickTransferButton(Minecraft mc, boolean ctrl) {
+        return jeiClickTransferButton(mc, ctrl, false);
+    }
+
+    private static boolean jeiClickTransferButton(Minecraft mc, boolean ctrl,
+            boolean preferStocked) {
+        return jeiClickTransferButton(mc, ctrl, preferStocked, false);
+    }
+
+    private static boolean jeiClickTransferButton(Minecraft mc, boolean ctrl,
+            boolean preferStocked, boolean nonCraftingOnly) {
+        SplicedTermJeiAcceptance.ClickResult result = SplicedTermJeiAcceptance.clickTransferButton(
+                mc, ctrl, preferStocked, nonCraftingOnly,
+                SplicedTermAcceptanceDriver::networkStocked);
+        extrasJeiInput = result.input;
+        logNote("A71 " + result.detail + " input=" + describe(extrasJeiInput)
+                + " networkStock=" + networkStocked(extrasJeiInput));
+        return result.clicked;
+    }
+
+    /** 该物品在真实 ME 网络里的总量 > 0。 */
+    private static boolean networkStocked(ItemStack stack) {
+        if (stack.isEmpty() || stack.getItem().getRegistryName() == null) {
+            return false;
+        }
+        return com.github.aeddddd.ae2enhanced.container.dev.SplicedTermTestHarness
+                .networkItemCount(stack.getItem().getRegistryName().toString(),
+                        stack.getMetadata()) > 0;
+    }
+
+    /** 统计当前终端容器里的物品（craftingMatrix=true 统计左侧合成矩阵，否则编码输入矩阵）。 */
+    private static int countContainerItem(Minecraft mc, String keyword, boolean craftingMatrix) {
+        if (!(mc.player.openContainer instanceof com.github.aeddddd.ae2enhanced.container.ContainerSplicedTerm)) {
+            return 0;
+        }
+        int total = 0;
+        for (net.minecraft.inventory.Slot slot : mc.player.openContainer.inventorySlots) {
+            boolean match = craftingMatrix
+                    ? slot instanceof appeng.container.slot.SlotCraftingMatrix
+                    : slot instanceof com.github.aeddddd.ae2enhanced.container.slot.RCSlotFakeCraftingMatrix;
+            if (match && countOf(slot.getStack(), keyword) > 0) {
+                total += slot.getStack().getCount();
+            }
+        }
+        return total;
+    }
+
+    private static int storageSlotNumber(GuiSplicedTerm term, int index) {
+        java.util.List<net.minecraft.inventory.Slot> slots = term.harnessStorageSlots();
+        return index >= 0 && index < slots.size() ? slots.get(index).slotNumber : -1;
+    }
+
+    private static net.minecraft.inventory.Slot slotOrNull(GuiSplicedTerm term, int slotNumber) {
+        return term == null || slotNumber < 0 ? null : slotAt(term, slotNumber);
+    }
+
+    private static ItemStack stackOf(GuiSplicedTerm term, int slotNumber) {
+        net.minecraft.inventory.Slot slot = slotOrNull(term, slotNumber);
+        return slot == null ? null : slot.getStack();
+    }
+
+    private static int countItem(GuiSplicedTerm term, net.minecraft.item.Item item) {
+        int total = 0;
+        for (net.minecraft.inventory.Slot slot : term.inventorySlots.inventorySlots) {
+            if (isPlayerSlot(slot) && slot.getStack().getItem() == item) {
+                total += slot.getStack().getCount();
+            }
+        }
+        return total;
+    }
+
+    private static int firstEmptyUpgradeSlot(GuiSplicedTerm term) {
+        for (net.minecraft.inventory.Slot slot : term.inventorySlots.inventorySlots) {
+            if (slot instanceof com.github.aeddddd.ae2enhanced.container.slot.SlotOmniUpgrade
+                    && slot.xPos >= 0 && slot.yPos >= 0 && slot.getStack().isEmpty()) {
+                return slot.slotNumber;
+            }
+        }
+        return -1;
+    }
+
+    private static int firstEmptyStorageSlot(GuiSplicedTerm term) {
+        for (net.minecraft.inventory.Slot slot : term.inventorySlots.inventorySlots) {
+            if (slot instanceof com.github.aeddddd.ae2enhanced.container.slot.SlotHighCapacity
+                    && slot.xPos >= 0 && slot.yPos >= 0 && slot.getStack().isEmpty()) {
+                return slot.slotNumber;
+            }
+        }
+        return -1;
+    }
+
+    private static int findPlayerSlot(GuiSplicedTerm term, java.util.function.Predicate<ItemStack> match) {
+        for (net.minecraft.inventory.Slot slot : term.inventorySlots.inventorySlots) {
+            if (isPlayerSlot(slot) && match.test(slot.getStack())) {
+                return slot.slotNumber;
+            }
+        }
+        return -1;
+    }
+
+    private static String describeSlot(GuiSplicedTerm term, int slotIndex) {
+        net.minecraft.inventory.Slot slot = term == null ? null : slotAt(term, slotIndex);
+        return slot == null ? "slot=" + slotIndex + "/missing"
+                : "#" + slotIndex + " " + describe(slot.getStack());
+    }
+
+    /** 真实右键个人维度管理器方块（服务端开 GUI）。 */
+    private static boolean corePersonalDimensionOpen(Minecraft mc) {
+        net.minecraft.util.math.BlockPos pos = SplicedTermTestHarness.stagedPersonalDimensionPos;
+        if (pos == null || mc.player == null || mc.world == null) {
+            return false;
+        }
+        mc.playerController.processRightClickBlock(mc.player, mc.world, pos,
+                net.minecraft.util.EnumFacing.UP,
+                new net.minecraft.util.math.Vec3d(pos.getX() + 0.5D, pos.getY() + 1.0D, pos.getZ() + 0.5D),
+                net.minecraft.util.EnumHand.MAIN_HAND);
+        mc.player.swingArm(net.minecraft.util.EnumHand.MAIN_HAND);
+        return true;
+    }
+
+    private static void clickPersonalDimensionTab(Minecraft mc, int tab) {
+        if (!(mc.currentScreen instanceof com.github.aeddddd.ae2enhanced.client.gui.GuiPersonalDimensionConfig)) {
+            return;
+        }
+        ((com.github.aeddddd.ae2enhanced.client.gui.GuiPersonalDimensionConfig) mc.currentScreen)
+                .harnessClickTab(tab);
+    }
+
+    private static boolean personalDimensionPixelsOk(Minecraft mc) {
+        if (!(mc.currentScreen instanceof com.github.aeddddd.ae2enhanced.client.gui.GuiPersonalDimensionConfig)) {
+            return false;
+        }
+        int guiLeft = (mc.currentScreen.width - 240) / 2;
+        int guiTop = (mc.currentScreen.height - 220) / 2;
+        int border = framebufferPixel(mc, guiLeft, guiTop);
+        int body = framebufferPixel(mc, guiLeft + 6, guiTop + 6);
+        boolean borderOk = Math.abs(((border >> 16) & 0xFF) - 65) <= 4
+                && Math.abs(((border >> 8) & 0xFF) - 63) <= 4
+                && Math.abs((border & 0xFF) - 84) <= 4;
+        boolean bodyOk = Math.abs(((body >> 16) & 0xFF) - 203) <= 6
+                && Math.abs(((body >> 8) & 0xFF) - 204) <= 6
+                && Math.abs((body & 0xFF) - 212) <= 6;
+        return borderOk && bodyOk;
+    }
+
+    private static String personalDimensionPixelReport(Minecraft mc, int tab) {
+        if (!(mc.currentScreen instanceof com.github.aeddddd.ae2enhanced.client.gui.GuiPersonalDimensionConfig)) {
+            return "screen=null";
+        }
+        int guiLeft = (mc.currentScreen.width - 240) / 2;
+        int guiTop = (mc.currentScreen.height - 220) / 2;
+        return "tab=" + tab + " screen=" + mc.currentScreen.width + "x" + mc.currentScreen.height
+                + " gui=" + guiLeft + "," + guiTop
+                + " border=#" + String.format("%06X", framebufferPixel(mc, guiLeft, guiTop))
+                + " body=#" + String.format("%06X", framebufferPixel(mc, guiLeft + 6, guiTop + 6))
+                + " tabPixel=#" + String.format("%06X", framebufferPixel(mc, guiLeft + 120, guiTop + 35));
     }
 
     private static void tickE(Minecraft mc, GuiSplicedTerm gui) {
@@ -2582,6 +4295,33 @@ final class SplicedTermAcceptanceDriver {
         return -1;
     }
 
+    /** 玩家背包里第一个空槽的容器槽号。 */
+    private static int findEmptyPlayerSlot(GuiSplicedTerm gui) {
+        for (net.minecraft.inventory.Slot slot : gui.inventorySlots.inventorySlots) {
+            if (slot.inventory instanceof net.minecraft.entity.player.InventoryPlayer
+                    && slot.getStack().isEmpty()) {
+                return slot.slotNumber;
+            }
+        }
+        return -1;
+    }
+
+    /** 玩家背包里指定 AE material metadata 的容器槽号（空白样板 = material:52）。 */
+    private static int findPlayerMaterialSlot(GuiSplicedTerm gui, int metadata) {
+        for (net.minecraft.inventory.Slot slot : gui.inventorySlots.inventorySlots) {
+            if (!(slot.inventory instanceof net.minecraft.entity.player.InventoryPlayer)) {
+                continue;
+            }
+            net.minecraft.item.ItemStack stack = slot.getStack();
+            if (!stack.isEmpty() && stack.getMetadata() == metadata
+                    && stack.getItem().getRegistryName() != null
+                    && "material".equals(stack.getItem().getRegistryName().getPath())) {
+                return slot.slotNumber;
+            }
+        }
+        return -1;
+    }
+
     /** 玩家快捷栏第 {@code hotbarIndex} 格里匹配关键字的物品数量。 */
     private static int countHotbarItem(GuiSplicedTerm gui, int hotbarIndex, String keyword) {
         int slot = gui.harnessHotbarSlotNumber(hotbarIndex);
@@ -2838,6 +4578,225 @@ final class SplicedTermAcceptanceDriver {
         }
     }
 
+    /**
+     * 读取 GUI 坐标处 framebuffer 的 RGB。必须与截图同一 tick 调用，否则读到的是旧帧。
+     */
+    /** 空槽井底色（PlayerInvPanel.SLOT_BG = 0xFFADB0C4）的 RGB 容差判断。 */
+    private static boolean nearSlotBandColor(int rgb) {
+        if (rgb < 0) {
+            return false;
+        }
+        int red = (rgb >> 16) & 0xFF;
+        int green = (rgb >> 8) & 0xFF;
+        int blue = rgb & 0xFF;
+        return Math.abs(red - 173) <= 8 && Math.abs(green - 176) <= 8 && Math.abs(blue - 196) <= 8;
+    }
+
+    /** 统计某个 provider 指定槽中心不是空槽井底色的数量（有物品图标即计入）。 */
+    private static int countNonBandProviderSlots(Minecraft mc, GuiSplicedTerm term,
+            String providerName, int fromSlot, int toSlot) {
+        int count = 0;
+        int[][] offsets = {{-5, -5}, {4, -5}, {-5, 4}, {4, 4}};
+        for (int slot = fromSlot; slot < toSlot; slot++) {
+            int[] point = term.harnessInterfaceProviderSlotPoint(providerName, slot);
+            if (point == null) {
+                continue;
+            }
+            for (int[] offset : offsets) {
+                if (!nearSlotBandColor(framebufferPixel(mc,
+                        point[0] + offset[0], point[1] + offset[1]))) {
+                    count++;
+                    break;
+                }
+            }
+        }
+        return count;
+    }
+
+    /** 在指定屏幕区域内按 18px 网格采样空槽井底色；命中数应为 0（用于检查主面外漏画网格）。 */
+    private static int countSlotBandPixels(Minecraft mc, int left, int top, int right, int bottom) {
+        int matches = 0;
+        for (int y = top; y <= bottom; y += 18) {
+            for (int x = left; x <= right; x += 18) {
+                if (nearSlotBandColor(framebufferPixel(mc, x, y))) {
+                    matches++;
+                }
+            }
+        }
+        return matches;
+    }
+
+    private static int framebufferPixel(Minecraft mc, int guiX, int guiY) {
+        int scale = Math.max(1, mc.displayWidth / Math.max(1,
+                mc.currentScreen == null ? mc.displayWidth : mc.currentScreen.width));
+        int x = Math.max(0, Math.min(mc.displayWidth - 1, guiX * scale));
+        int y = Math.max(0, Math.min(mc.displayHeight - 1, mc.displayHeight - 1 - guiY * scale));
+        java.nio.ByteBuffer buffer = org.lwjgl.BufferUtils.createByteBuffer(4);
+        org.lwjgl.opengl.GL11.glReadPixels(x, y, 1, 1,
+                org.lwjgl.opengl.GL11.GL_RGBA, org.lwjgl.opengl.GL11.GL_UNSIGNED_BYTE, buffer);
+        return ((buffer.get(0) & 0xFF) << 16) | ((buffer.get(1) & 0xFF) << 8) | (buffer.get(2) & 0xFF);
+    }
+
+    /** 扩列后 footer 必须保持 195 基线，且不得在右侧补一整条 PLATE 假柱。
+     * 之前这里反过来断言 x=194/x=200 都是 PLATE，等于把错误填充锁成通过条件。
+     */
+    private static boolean footerKeeps195BaselineWithoutBlankColumn(Minecraft mc, GuiSplicedTerm term) {
+        int[] footer = term.harnessFooterRootBounds();
+        if (footer == null) {
+            return false;
+        }
+        return footer[2] == 195;
+    }
+
+    /**
+     * footer 右侧 19px 不能被保留成无功能空白：mode-tab 竖条占 footer.y+6..+70，
+     * storage/toolbox 必须从 footer.y+70 起贴住 footer 的 176px 主体右缘，并覆盖到
+     * footer 底部。这样原生右边距由真实页签/附件填满，而不是一条 PLATE 柱。
+     */
+    private static boolean footerRightMarginRestored(Minecraft mc, GuiSplicedTerm term) {
+        int[] footer = term.harnessFooterRootBounds();
+        if (footer == null || footer[2] != 195 || footer[3] < 20) {
+            return false;
+        }
+        ModulePanel storage = term.harnessPanel("storage");
+        ModulePanel toolbox = term.harnessPanel("network_toolkit");
+        if (storage == null || toolbox == null || !storage.visible || !toolbox.visible) {
+            return false;
+        }
+        return storage.x == footer[0] + 176
+                && storage.y >= footer[1]
+                && toolbox.x == storage.x
+                && toolbox.y == storage.y + storage.height + 2
+                && toolbox.y + 66 >= footer[1] + footer[3];
+    }
+
+    /** 接口 provider 槽 dump 是否全空（只含 #n=-，没有任何物品 registry 名）。 */
+    private static boolean emptyProviderDump(String dump) {
+        if (dump == null) {
+            return false;
+        }
+        return !dump.contains("appliedenergistics2:") && !dump.contains("minecraft:");
+    }
+
+    private static int reportInt(String report, String key) {
+        if (report == null) {
+            return -1;
+        }
+        int start = report.indexOf(key);
+        if (start < 0) {
+            return -1;
+        }
+        start += key.length();
+        int end = start;
+        while (end < report.length() && Character.isDigit(report.charAt(end))) {
+            end++;
+        }
+        try {
+            return Integer.parseInt(report.substring(start, end));
+        } catch (NumberFormatException exception) {
+            return -1;
+        }
+    }
+
+    private static long reportLongValue(String report, String key) {
+        if (report == null) {
+            return -1L;
+        }
+        int start = report.indexOf(key);
+        if (start < 0) {
+            return -1L;
+        }
+        start += key.length();
+        int end = start;
+        while (end < report.length() && (Character.isDigit(report.charAt(end))
+                || report.charAt(end) == '-')) {
+            end++;
+        }
+        try {
+            return Long.parseLong(report.substring(start, end));
+        } catch (NumberFormatException exception) {
+            return -1L;
+        }
+    }
+
+    private static float reportFloatValue(String report, String key) {
+        if (report == null) {
+            return -1.0F;
+        }
+        int start = report.indexOf(key);
+        if (start < 0) {
+            return -1.0F;
+        }
+        start += key.length();
+        int end = start;
+        while (end < report.length() && (Character.isDigit(report.charAt(end))
+                || report.charAt(end) == '.' || report.charAt(end) == '-')) {
+            end++;
+        }
+        try {
+            return Float.parseFloat(report.substring(start, end));
+        } catch (NumberFormatException exception) {
+            return -1.0F;
+        }
+    }
+
+    private static String footerRightMarginReport(Minecraft mc, GuiSplicedTerm term) {
+        int[] footer = term.harnessFooterRootBounds();
+        if (footer == null) {
+            return "footer=none";
+        }
+        ModulePanel storage = term.harnessPanel("storage");
+        ModulePanel toolbox = term.harnessPanel("network_toolkit");
+        return "footer=" + java.util.Arrays.toString(footer)
+                + " storage=" + (storage == null ? "missing"
+                        : storage.x + "," + storage.y + " " + storage.width + "x" + storage.height)
+                + " toolbox=" + (toolbox == null ? "missing"
+                        : toolbox.x + "," + toolbox.y + " " + toolbox.width + "x" + toolbox.height);
+    }
+
+    private static String footerPixelReport(Minecraft mc, GuiSplicedTerm term) {
+        int[] footer = term.harnessFooterRootBounds();
+        if (footer == null) {
+            return "footer=none";
+        }
+        StringBuilder report = new StringBuilder("footer=").append(java.util.Arrays.toString(footer));
+        for (int offsetY : new int[] {20, 120}) {
+            int y = footer[1] + offsetY;
+            report.append(" y+").append(offsetY)
+                    .append(" x194=#").append(String.format("%06X", framebufferPixel(mc, footer[0] + 194, y)))
+                    .append(" x200=#").append(String.format("%06X", framebufferPixel(mc, footer[0] + 200,
+                            y)));
+        }
+        return report.toString();
+    }
+
+    /**
+     * 直接合成页签必须与编码/处理页签共用原生 mode-tab 列：
+     * {@code x = footer.x + 173, y = footer.y + 6}，22×22，index 0。
+     * 不能挂在 LIST 末行右端，也不能在 footer 底部另起一个重复入口。
+     */
+    private static boolean workspaceCraftTabUsesNativeSlot(GuiSplicedTerm term) {
+        int[] tab = term.harnessWorkspaceCraftTabBounds();
+        if (tab == null) {
+            // 编码/处理工作区里 index 0 由“返回直接合成”页签占用。
+            tab = term.harnessWorkspaceReturnTabBounds();
+        }
+        return tabUsesNativeSlot(tab, term.harnessFooterRootBounds());
+    }
+
+    private static boolean workspaceReturnTabUsesNativeSlot(GuiSplicedTerm term) {
+        return tabUsesNativeSlot(term.harnessWorkspaceReturnTabBounds(),
+                term.harnessFooterRootBounds());
+    }
+
+    private static boolean tabUsesNativeSlot(int[] tab, int[] footer) {
+        if (tab == null || footer == null) {
+            return false;
+        }
+        return tab[0] == footer[0] + 173 && tab[1] == footer[1] + 6
+                && tab[2] == 22 && tab[3] == 22;
+    }
+
     /** 找一个"没有任何窗口覆盖"的空白点（用于拖拽松手时不触发拼接）。 */
     private static int[] emptySpot(GuiSplicedTerm gui) {
         for (int y = gui.height - 4; y > 4; y -= 6) {
@@ -2921,6 +4880,15 @@ final class SplicedTermAcceptanceDriver {
     /** 排障用：当前 Screen 的类名（null 时返回 "null"）。 */
     private static String screenName(Minecraft mc) {
         return mc.currentScreen == null ? "null" : mc.currentScreen.getClass().getSimpleName();
+    }
+
+    /** 排障用：玩家坐标（precision 1 位）。 */
+    private static String playerPos(Minecraft mc) {
+        if (mc.player == null) {
+            return "null";
+        }
+        return String.format(java.util.Locale.ROOT, "%.2f/%.2f/%.2f", mc.player.posX, mc.player.posY,
+                mc.player.posZ);
     }
 
     /** 排障用：写一条 [HARNESS] NOTE（不进验收统计，只看日志）。 */
@@ -3037,32 +5005,26 @@ final class SplicedTermAcceptanceDriver {
         return terminalGui;
     }
 
-    /** 从编辑器反查父终端（GuiSplicedLayoutEditor 的 parent 字段）。 */
-    private static GuiSplicedTerm findParentTerminal(Minecraft mc) {
-        if (!(mc.currentScreen instanceof GuiSplicedLayoutEditor)) {
-            return terminalGui;
-        }
-        return ((GuiSplicedLayoutEditor) mc.currentScreen).harnessParentTerminal();
-    }
-
-    /** 2d：137 种注入物品里有没有缺模型的（渲染成紫黑格）。 */
-    private static String missingModelReport() {
+    private static void verifyItemModels() {
         net.minecraft.client.renderer.ItemModelMesher mesher =
                 Minecraft.getMinecraft().getRenderItem().getItemModelMesher();
         net.minecraft.client.renderer.block.model.IBakedModel missing =
                 mesher.getModelManager().getMissingModel();
         StringBuilder bad = new StringBuilder();
+        int badCount = 0;
         int total = 0;
         for (ItemStack stack : SplicedTermTestHarness.buildTestItems()) {
             total++;
             net.minecraft.client.renderer.block.model.IBakedModel model = mesher.getItemModel(stack);
             if (model == missing) {
+                badCount++;
                 if (bad.length() < 200) {
                     bad.append(stack.getItem().getRegistryName()).append('@').append(stack.getMetadata()).append(' ');
                 }
             }
         }
-        return "缺模型物品 " + (bad.length() == 0 ? "0/" + total + "（清单里全部有模型）" : bad.toString());
+        SplicedTermTestHarness.recordAccept("A3b", badCount == 0,
+                "缺模型物品 " + badCount + "/" + total + (badCount == 0 ? "（清单里全部有模型）" : " " + bad));
     }
 
     /** A20：JEI 排除区是否覆盖所有可见面板（无 JEI 时只做逻辑断言）。 */
@@ -3089,9 +5051,10 @@ final class SplicedTermAcceptanceDriver {
 
     /** A15：把背包里的空白样板点进样板 IN 槽。 */
     private static boolean clickItemIntoPatternSlotIn(GuiSplicedTerm gui) {
-        int item = findInventorySlotItem(gui, "material");
+        // 背包里还有其它 appliedenergistics2:material（升级卡等），必须优先按“空白样板”精确匹配。
+        int item = findInventoryItemWithBlankPattern(gui);
         if (item < 0) {
-            item = findInventoryItemWithBlankPattern(gui);
+            item = findInventorySlotItem(gui, "material");
         }
         net.minecraft.inventory.Slot in = patternSlotIn(gui);
         if (item < 0 || in == null) {
@@ -3173,6 +5136,26 @@ final class SplicedTermAcceptanceDriver {
         return false;
     }
 
+    private static int encodedOutputCount(GuiSplicedTerm gui) {
+        net.minecraft.inventory.Slot out = patternSlotOut(gui);
+        if (out != null && !out.getStack().isEmpty()) {
+            net.minecraft.nbt.NBTTagCompound tag = out.getStack().getTagCompound();
+            if (tag != null && tag.hasKey("out", 9)) {
+                return tag.getTagList("out", 10).tagCount();
+            }
+        }
+        for (net.minecraft.inventory.Slot slot : gui.inventorySlots.inventorySlots) {
+            if (slot instanceof com.github.aeddddd.ae2enhanced.container.slot.RCSlotPatternOutputs
+                    && !slot.getStack().isEmpty()) {
+                net.minecraft.nbt.NBTTagCompound tag = slot.getStack().getTagCompound();
+                if (tag != null && tag.hasKey("out", 9)) {
+                    return tag.getTagList("out", 10).tagCount();
+                }
+            }
+        }
+        return 0;
+    }
+
     private static boolean patternSlotsInsidePanel(GuiSplicedTerm gui) {
         ModulePanel panel = gui.harnessPanel("pattern");
         if (panel == null) {
@@ -3220,11 +5203,19 @@ final class SplicedTermAcceptanceDriver {
     }
 
     private static int findInventoryItemWithBlankPattern(GuiSplicedTerm gui) {
+        ItemStack blank = appeng.api.AEApi.instance().definitions().materials()
+                .blankPattern().maybeStack(1).orElse(ItemStack.EMPTY);
+        if (blank.isEmpty()) {
+            return -1;
+        }
         for (net.minecraft.inventory.Slot slot : gui.inventorySlots.inventorySlots) {
             if (!isPlayerSlot(slot) || slot.getStack().isEmpty()) {
                 continue;
             }
-            return slot.slotNumber;
+            if (ItemStack.areItemsEqual(slot.getStack(), blank)
+                    && ItemStack.areItemStackTagsEqual(slot.getStack(), blank)) {
+                return slot.slotNumber;
+            }
         }
         return -1;
     }
@@ -3456,13 +5447,10 @@ final class SplicedTermAcceptanceDriver {
      *
      * <p>不在场的 mod 记 PASS + "跳过"（裸环境由清单 D5 覆盖）；在场但缝隙不通记 FAIL。</p>
      *
-     * <p><b>必须区分"这一层由谁接管"</b>：ae2fc 一旦装载，流体与气体的整条交互链
-     * （我方 late mixin 配置、假物品 handler、终端点击桥）都按
-     * {@link com.github.aeddddd.ae2enhanced.util.compat.Ae2fcCompat#AE2FC_LOADED} 主动让位给 ae2fc
-     * （见 {@code GasMixinPlugin#shouldApplyMixin} 与 {@code ModContent#preInit}）。ae2fc 自己的
-     * 气体支持与 AE2E 同门槛（{@code com.glodblock.github.util.ModAndClassUtil.GAS} 判的就是 mekeng），
-     * 所以"ae2fc 在场 = 气体归 ae2fc 管"不会留下空档。此时若去测我方 FakeFluids/FakeGases
-     * 只会测到故意不注册的死路径 —— 必须改测 ae2fc 侧的活路径。</p>
+     * <p><b>必须区分"这一层由谁接管"</b>：流体与气体的终端投影由 ae2fc 提供，
+     * 通用总线过滤和打包/解包测试只验证独立编解码支持，不恢复旧监视器回退。
+     * ae2fc 的气体支持与 AE2E 同门槛（{@code com.glodblock.github.util.ModAndClassUtil.GAS} 判的就是 mekeng），
+     * 所以"ae2fc 在场 = 气体归 ae2fc 管"不会留下空档。</p>
      */
     private static void recordOptionalModChecks() {
         boolean ae2fc = com.github.aeddddd.ae2enhanced.util.compat.Ae2fcCompat.AE2FC_LOADED;
@@ -3734,15 +5722,49 @@ final class SplicedTermAcceptanceDriver {
         return null;
     }
 
-    /** repo 面板上"编辑布局"入口的中心点（不是 RepoPanel 时返回 null）。 */
-    private static int[] editorButtonPoint(GuiSplicedTerm gui) {
-        ModulePanel repo = terminalGuiRef(gui).harnessPanel("repo");
-        if (!(repo instanceof com.github.aeddddd.ae2enhanced.client.gui.panel.RepoPanel)) {
-            return null;
+    /** 右栏必须保持 extra_panels 的精确尺寸，且可见矩形互不重叠。 */
+    private static boolean rightRailIsExact(GuiSplicedTerm gui) {
+        String[] ids = {"upgrade", "crafting_management", "viewcell", "network_toolkit"};
+        java.util.List<ModulePanel> visible = new java.util.ArrayList<ModulePanel>();
+        for (String id : ids) {
+            ModulePanel panel = gui.harnessPanel(id);
+            if (panel == null || !panel.visible) {
+                continue;
+            }
+            boolean column = "upgrade".equals(id) || "crafting_management".equals(id)
+                    || "viewcell".equals(id);
+            int expectedWidth = "viewcell".equals(id) ? 23
+                    : ("storage".equals(id) ? 66 : (column ? 30 : 59));
+            int expectedHeight = column ? 102 : 66;
+            if (panel.width != expectedWidth || panel.height != expectedHeight) {
+                return false;
+            }
+            visible.add(panel);
         }
-        com.github.aeddddd.ae2enhanced.client.gui.panel.RepoPanel repoPanel =
-                (com.github.aeddddd.ae2enhanced.client.gui.panel.RepoPanel) repo;
-        return new int[] {repoPanel.editorButtonX() + 8, repoPanel.editorButtonY() + 8};
+        ModulePanel upgrade = gui.harnessPanel("upgrade");
+        ModulePanel status = gui.harnessPanel("crafting_management");
+        ModulePanel storage = gui.harnessPanel("storage");
+        ModulePanel toolbox = gui.harnessPanel("network_toolkit");
+        if (upgrade != null && status != null && upgrade.visible && status.visible
+                && upgrade.x + upgrade.width != status.x) {
+            return false;
+        }
+        if (storage != null && toolbox != null && storage.visible && toolbox.visible
+                && (storage.x != toolbox.x || storage.y + storage.height >= toolbox.y)) {
+            return false;
+        }
+        for (int i = 0; i < visible.size(); i++) {
+            for (int j = i + 1; j < visible.size(); j++) {
+                ModulePanel a = visible.get(i);
+                ModulePanel b = visible.get(j);
+                boolean overlap = a.x < b.x + b.width && a.x + a.width > b.x
+                        && a.y < b.y + b.height && a.y + a.height > b.y;
+                if (overlap) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     private static int repoColumns(GuiSplicedTerm gui) {

@@ -16,6 +16,8 @@ public class BotaniaLoadedCondition implements IConditionFactory {
 
     @Override
     public BooleanSupplier parse(JsonContext context, JsonObject json) {
-        return () -> com.github.aeddddd.ae2enhanced.integration.RuntimeIntegrationRegistry.isModLoaded("botania");
+        return () -> com.github.aeddddd.ae2enhanced.integration.RuntimeIntegrationRegistry.isModLoaded("botania")
+                && com.github.aeddddd.ae2enhanced.config.BootConfig.current().integrationEnabled("botania")
+                && com.github.aeddddd.ae2enhanced.config.BootConfig.current().channelEnabled("mana");
     }
 }

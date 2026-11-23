@@ -34,7 +34,7 @@ public class PacketOmniPageRequest implements IMessage {
     private byte searchMode;      // 0=NAME, 1=MOD, 2=TOOLTIP(已禁用)
     private byte sortBy;          // 0=NAME, 1=AMOUNT, 2=MOD, 3=INVTWEAKS
     private byte sortDir;         // 0=ASC, 1=DESC
-    private byte viewMode;        // 0=STORED, 1=ALL, 2=CRAFTABLE
+    private byte viewMode;        // AE2 ViewItems 序号：0=ALL, 1=STORED, 2=CRAFTABLE
     private int offset;           // 起始位置（0-based）
     private int limit;            // 请求数量（通常 45 或 135）
     private List<ItemDescriptor> clientFilter = null; // 可选：HEI 搜索结果描述符

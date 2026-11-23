@@ -83,7 +83,7 @@ public final class FakeFluids {
         return FakeItemRegister.packAEStackLong(stack, ItemRegistry.FLUID_DROP);
     }
 
-    // 兼容方法：供 MixinNetworkMonitorFluid / MixinNetworkInventoryHandlerFluid 调用
+    // 保留给通用总线过滤与 ae2fc 兼容层使用的编解码入口。
     public static IAEItemStack packFluid(IAEFluidStack fluidStack) {
         return packFluid2AEDrops(fluidStack);
     }

@@ -14,14 +14,14 @@ public class GuideCraftTweaker {
 
     @ZenMethod
     public static void load(String path) {
-        CraftTweakerAPI.apply(new GuideAction("Load guide Markdown " + path,
+        CraftTweakerGate.apply(new GuideAction("Load guide Markdown " + path,
                 () -> ScriptGuideService.server().validateLoad(path),
                 () -> ScriptGuideService.server().load(path)));
     }
 
     @ZenMethod
     public static void loadDirectory(String path) {
-        CraftTweakerAPI.apply(new GuideAction("Load guide directory " + path,
+        CraftTweakerGate.apply(new GuideAction("Load guide directory " + path,
                 () -> ScriptGuideService.server().validateDirectory(path),
                 () -> ScriptGuideService.server().loadDirectory(path)));
     }
@@ -34,21 +34,21 @@ public class GuideCraftTweaker {
     @ZenMethod
     public static void addPage(String pageId, String title, String parent, int position,
             String icon, String[] itemIds, String body) {
-        CraftTweakerAPI.apply(new GuideAction("Add guide page " + pageId,
+        CraftTweakerGate.apply(new GuideAction("Add guide page " + pageId,
                 () -> ScriptGuideService.server().validateAddPage(pageId, title, parent, position, icon, itemIds, body),
                 () -> ScriptGuideService.server().addPage(pageId, title, parent, position, icon, itemIds, body)));
     }
 
     @ZenMethod
     public static void addTranslation(String pageId, String language, String body) {
-        CraftTweakerAPI.apply(new GuideAction("Add guide translation " + pageId + " [" + language + "]",
+        CraftTweakerGate.apply(new GuideAction("Add guide translation " + pageId + " [" + language + "]",
                 () -> ScriptGuideService.server().validateTranslation(pageId, language, body),
                 () -> ScriptGuideService.server().addTranslation(pageId, language, body)));
     }
 
     @ZenMethod
     public static void removePage(String pageId) {
-        CraftTweakerAPI.apply(new GuideAction("Remove guide page " + pageId,
+        CraftTweakerGate.apply(new GuideAction("Remove guide page " + pageId,
                 () -> ScriptGuideService.validatePageId(pageId),
                 () -> ScriptGuideService.server().removePage(pageId)));
     }

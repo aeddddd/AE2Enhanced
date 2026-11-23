@@ -5,8 +5,10 @@
   "minVersion": "0.8",
   "compatibilityLevel": "JAVA_8",
   "mixins": [
+    "accessor.IContainerListenersAccessor",
     "ae2.MixinInventoryPlayer",
     "ae2.MixinPlatformCraftExtract",
+    "dev.MixinNetHandlerPlayServerClickTrace",
     "entity.MixinEntityDataManager",
     "entity.MixinEntityLivingBase",
     "world.MixinBlockSpawnAsEntity",
@@ -14,15 +16,14 @@
     "world.MixinGameRegistry",
     "world.MixinInventoryHelperDropItems",
     "world.MixinPlayerInteractionManager",
-    "world.MixinWorldSpawnEntity",
-    "dev.MixinNetHandlerPlayServerClickTrace"
+    "world.MixinWorldSpawnEntity"
   ],
   "client": [
-    "world.MixinPlayerControllerMP",
-    "terminal.MixinGuiScreenPlanHooks",
+    "dev.MixinPlayerControllerMPClickTrace",
     "terminal.MixinGuiContainerPlanHooks",
     "terminal.MixinGuiContainerTooltip",
-    "dev.MixinPlayerControllerMPClickTrace"
+    "terminal.MixinGuiScreenPlanHooks",
+    "world.MixinPlayerControllerMP"
   ],
   "server": []
 }

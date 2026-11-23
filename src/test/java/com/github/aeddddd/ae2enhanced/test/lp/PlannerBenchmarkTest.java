@@ -1,374 +1,436 @@
 package com.github.aeddddd.ae2enhanced.test.lp;
 
-import appeng.api.storage.data.IAEItemStack;
-import com.github.aeddddd.ae2enhanced.diag.plansnapshot.PlanSnapshot;
-import com.github.aeddddd.ae2enhanced.specialcrafting.CondensationPlanner;
-import com.github.aeddddd.ae2enhanced.specialcrafting.LpPlanCache;
-import com.github.aeddddd.ae2enhanced.specialcrafting.NetworkPatternIndex;
-import com.github.aeddddd.ae2enhanced.specialcrafting.PruneSettings;
-import com.github.aeddddd.ae2enhanced.test.support.SimulationEnv;
-import net.minecraft.item.Item;
+import java.io.File;
+import java.math.BigInteger;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.Set;
+
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
-import java.io.File;
-import java.util.*;
+import net.minecraft.item.Item;
+
+import appeng.api.storage.data.IAEItemStack;
+
+import com.github.aeddddd.ae2enhanced.diag.plansnapshot.PlanSnapshot;
+import com.github.aeddddd.ae2enhanced.specialcrafting.NetworkPatternIndex;
+import com.github.aeddddd.ae2enhanced.specialcrafting.RecursiveCraftingHelper;
+import com.github.aeddddd.ae2enhanced.specialcrafting.RequestConfigSnapshot;
+import com.github.aeddddd.ae2enhanced.specialcrafting.StableOrder;
+import com.github.aeddddd.ae2enhanced.specialcrafting.im.ImProfile;
+import com.github.aeddddd.ae2enhanced.specialcrafting.im.IntegerCraftingPlanner;
+import com.github.aeddddd.ae2enhanced.specialcrafting.im.IntegerPlan;
+import com.github.aeddddd.ae2enhanced.specialcrafting.im.SearchBudget;
+import com.github.aeddddd.ae2enhanced.test.support.SimulationEnv;
 
 /**
- * 随机基准测试:从真实网络快照(全样板+全库存)随机抽取可合成物品×任意数量
- * 发起完整计划,在不同 LP 后端(系统属性 ae2e.lpSolver: dual|legacy)下对比
- * 完成率/缺料一致性/耗时——用统计面代替单点试错.
- * <p>抽样:固定锚点(known-hard 根请求)+ 最大 SCC 成员物品 + SCC 外随机物品;
- * 数量梯度 {1, 64, 1024, 65536, 1e6}.同一随机种子下两后端跑完全相同的请求集.</p>
- * <p>用法:{code ./gradlew test -PtestIncludeTags=benchmark --tests PlannerBenchmarkTest -Dae2e.planreplay=<文件>
- * -Dae2e.benchRequests=<数>};诊断性输出,不硬断言(随机请求可能真实缺料).
- * 剪枝档位用 {@code -Dae2e.prune=off|demand|full}(默认 full),单元画像用
- * {@code -Dae2e.unitProfile=true}(P0 埋点:巨单元 vs 平凡单元的耗时/迭代占比)。</p>
+ * 计划器的统一真实快照入口。
+ *
+ * <p>请求默认按上游闭包规模（键数 → 内部边数 → 根键 SCC 大小 → StableOrder）
+ * 从简到繁排序，根请求作为复杂终点追加；库存支持
+ * {@code ZERO/SEED/RANDOM/SNAPSHOT/FULL} 梯度，并保留既有
+ * {@code LEAVES}（无样板叶 2^4096）语义。</p>
+ *
+ * <pre>
+ * ./gradlew test --tests '*PlannerBenchmarkTest*' -PtestIncludeTags=benchmark \
+ *   -Dae2e.planreplay=research/plansnapshot/plansnapshot-20260915-211027.json \
+ *   -Dae2e.benchRequests=20 -Dae2e.benchStock=GRADIENT -Dae2e.benchDeadlineMs=1000
+ * </pre>
  */
 @Tag("benchmark")
 public class PlannerBenchmarkTest {
+    private static final long[] DEFAULT_COUNTS = { 1, 64, 1024, 65536, 1000000 };
 
-    @Test
-    public void benchmark() throws Exception {
-        String path = System.getProperty("ae2e.planreplay");
-        File file = path != null ? new File(path) : latestSnapshot();
-        org.junit.jupiter.api.Assumptions.assumeTrue(file != null && file.isFile(),
-                "无计划快照(用 -Dae2e.planreplay=<文件> 或放 research/plansnapshot/),跳过");
-        PlanSnapshot snap = PlanSnapshot.load(file);
-        com.github.aeddddd.ae2enhanced.diag.DiagSwitch.setOverride(
-                com.github.aeddddd.ae2enhanced.diag.DiagSwitch.SPECIAL_CRAFTING, false); // 基准期不转储
-        // 关键:全部 StackRef 的 dummy Item 必须预建并<b>全局共享同一实例</b>——
-        // AEItemStack 相等按 Item 身份,各 env 若各建实例,根请求会恒判
-        // "无生产者"(实测:首请求全部误判缺料=根,迭代 0;此后碰巧共享实例
-        // 的请求才进入完整计划——harness 伪影,非求解器差异)。
-        // 注意:toAe 须在任一 SimulationEnv 存在之后调用(AE API 注册表初始化
-        // 前置,否则 ItemStack 静态初始化失败——实测 ExceptionInInitializerError)
-        Map<String, Item> items = new HashMap<>();
-        SnapshotPlanSupport.envOf(snap, items); // 首次调用顺带完成 AE 初始化 + 全量 Item 预建
-        SnapshotPlanSupport.toAe(snap.root, items);
-
-        // 请求集构建:锚点 + 大 SCC 物品 + 外部随机物品
-        int nReq = Integer.getInteger("ae2e.benchRequests", 20);
-        List<PlanSnapshot.StackRef> requests = buildRequests(snap, nReq);
-
-        // 后端对比(默认仅 dual;legacy 为对照仅按需开启:
-        // -Dae2e.benchBackends=dual,legacy——legacy 在巨单元上 190s/请求,勿常跑)
-        String[] backends = System.getProperty("ae2e.benchBackends", "dual").split(",");
-        Map<String, List<String>> results = new HashMap<>();
-        for (String backend : backends) {
-            System.setProperty("ae2e.lpSolver", backend);
-            List<String> rows = new ArrayList<>();
-            System.out.println("[BENCH] ===== 后端 " + backend + " =====");
-            for (PlanSnapshot.StackRef req : requests) {
-                SnapshotPlanSupport.toAe(req, items); // 请求物品同样预建(同实例)
-                SimulationEnv env = SnapshotPlanSupport.envOf(snap, items);
-                IAEItemStack root = SnapshotPlanSupport.toAe(req, items);
-                long target = Math.max(1, req.count);
-                long t0 = System.nanoTime();
-                String row;
-                try {
-                    CondensationPlanner.LpPlanOutcome out = CondensationPlanner.solve(env.craftingGrid(),
-                            NetworkPatternIndex.of(env.craftingGrid()), root, target,
-                            SnapshotPlanSupport.stockOf(env));
-                    long wall = (System.nanoTime() - t0) / 1_000_000;
-                    row = String.format("%s×%d | 单元%d LP%d 降级%d | 缺料%d种 | 迭代%d | %dms",
-                            req.id, target, out.units, out.lpUnits, out.degradedUnits,
-                            out.deficits.size(), out.iterations, wall);
-                    row += " | 缺料键:" + out.deficits.keySet();
-                } catch (Throwable t) {
-                    long wall = (System.nanoTime() - t0) / 1_000_000;
-                    row = String.format("%s×%d | 异常 %s | %dms", req.id, target, t, wall);
-                }
-                rows.add(row);
-                System.out.println("[BENCH] " + row);
-            }
-            results.put(backend, rows);
+    private static BigInteger missingTotal(IntegerPlan plan) {
+        BigInteger total = BigInteger.ZERO;
+        for (BigInteger value : plan.missing.values()) {
+            total = total.add(value);
         }
-
-        // 对比汇总(仅当多后端运行时)
-        if (results.size() > 1) {
-            System.out.println("[BENCH] ===== 对比汇总 =====");
-            String other = results.keySet().stream().filter(k -> !"dual".equals(k)).findFirst().orElse(null);
-            for (int i = 0; i < requests.size(); i++) {
-                PlanSnapshot.StackRef req = requests.get(i);
-                String a = results.get("dual").get(i);
-                String b = results.get(other).get(i);
-                boolean sameMissing = missingKeysOf(a).equals(missingKeysOf(b));
-                System.out.printf("[BENCH] #%d %s×%d 缺料一致=%s%n  dual:   %s%n  %s: %s%n",
-                        i, req.id, Math.max(1, req.count), sameMissing, a, other, b);
-            }
-        }
+        return total;
     }
 
-    private static String missingKeysOf(String row) {
-        int p = row.indexOf("缺料键:");
-        return p < 0 ? "" : row.substring(p);
+    /** 既有公开入口：{@code infinite=false} 为快照库存，{@code true} 叠加无样板叶 2^4096。 */
+    public static Map<IAEItemStack, BigInteger> stockOf(PlanSnapshot snapshot, SimulationEnv env,
+            NetworkPatternIndex index, Map<String, Item> items, IAEItemStack root, boolean infinite) {
+        return SnapshotPlanSupport.leavesStock(snapshot, env, index, items, root, infinite);
     }
 
-    /** 请求集:根锚点 + 大 SCC 成员 + SCC 外随机物品(固定种子 42,与后端对比集完全一致). */
-    private static List<PlanSnapshot.StackRef> buildRequests(PlanSnapshot snap, int nReq) {
+    /** 既有随机请求生成（legacy）：环内/环外交替 + 固定数量阶梯。 */
+    private static List<PlanSnapshot.StackRef> buildRequests(PlanSnapshot snapshot, int requestCount) {
         List<PlanSnapshot.StackRef> requests = new ArrayList<>();
-        requests.add(snap.root);
+        requests.add(snapshot.root);
         List<PlanSnapshot.StackRef> pool = new ArrayList<>();
-        for (PlanSnapshot.PatternEntry e : snap.patterns) {
-            pool.addAll(e.outputs);
+        for (PlanSnapshot.PatternEntry entry : snapshot.patterns) {
+            if (entry.outputs == null) {
+                continue;
+            }
+            for (PlanSnapshot.StackRef ref : entry.outputs) {
+                if (ref != null && ref.id != null) {
+                    pool.add(ref);
+                }
+            }
         }
-        List<String> bigScc = biggestSccKeys(snap);
+        Map<String, Item> graphItems = new HashMap<>();
+        SnapshotGraph graph = SnapshotGraph.analyze(SnapshotPlanSupport.envOf(snapshot, graphItems));
+        Set<String> bigScc = graph.largestSccKeys();
         List<PlanSnapshot.StackRef> inScc = new ArrayList<>();
         List<PlanSnapshot.StackRef> outScc = new ArrayList<>();
-        LinkedHashSet<String> seen = new LinkedHashSet<>();
+        Set<String> seen = new LinkedHashSet<>();
         for (PlanSnapshot.StackRef ref : pool) {
-            String k = ref.id + ":" + ref.meta + ":" + ref.nbt;
-            if (seen.add(k)) {
-                (bigScc.contains(k) ? inScc : outScc).add(ref);
+            String key = StableOrder.keyOf(SnapshotPlanSupport.toAe(ref, graphItems));
+            if (seen.add(key)) {
+                (bigScc.contains(key) ? inScc : outScc).add(ref);
             }
         }
-        Random rng = new Random(42);
-        for (int i = 0; i < nReq; i++) {
+        Random random = new Random(42);
+        for (int index = 0; index < requestCount; index++) {
             PlanSnapshot.StackRef base;
-            if (i % 2 == 0 && !inScc.isEmpty()) {
-                base = inScc.get(rng.nextInt(inScc.size()));
+            if (index % 2 == 0 && !inScc.isEmpty()) {
+                base = inScc.get(random.nextInt(inScc.size()));
+            } else if (!outScc.isEmpty()) {
+                base = outScc.get(random.nextInt(outScc.size()));
             } else {
-                base = outScc.get(rng.nextInt(outScc.size()));
+                base = inScc.get(random.nextInt(inScc.size()));
             }
-            PlanSnapshot.StackRef req = new PlanSnapshot.StackRef();
-            req.id = base.id;
-            req.meta = base.meta;
-            req.nbt = base.nbt;
-            req.count = new long[] { 1, 64, 1024, 65536, 1_000_000 }[i % 5];
-            requests.add(req);
+            PlanSnapshot.StackRef request = new PlanSnapshot.StackRef();
+            request.id = base.id;
+            request.meta = base.meta;
+            request.nbt = base.nbt;
+            request.count = new long[] { 1, 64, 1024, 65536, 1000000 }[index % 5];
+            requests.add(request);
         }
         return requests;
     }
 
-    // ===== 任务 4:计划缓存 off vs full(命中率 + 墙钟) =====
+    private static long[] requestCounts() {
+        String spec = System.getProperty("ae2e.benchCounts");
+        if (spec == null || spec.trim().isEmpty()) {
+            return DEFAULT_COUNTS.clone();
+        }
+        String[] tokens = spec.split(",");
+        long[] counts = new long[tokens.length];
+        for (int i = 0; i < tokens.length; i++) {
+            counts[i] = Math.max(1L, Long.parseLong(tokens[i].trim()));
+        }
+        return counts;
+    }
 
-    /**
-     * 计划缓存 off vs full 对比:同一网格(单一 env/index,生产形态)上把整套请求连跑两轮
-     * ——首轮冷(C1 全 miss)、次轮热(应全 hit),并逐请求打印墙钟/迭代。
-     *
-     * <p>off 档 = 旧全量库存 + 无缓存(对拍基线,口径与变更前一致);full 档 = C3 闭包 +
-     * C2 稀疏库存 + C1 计划结果。两档的冷算统计(单元/LP 单元/迭代/降级/缺料种类)必须
-     * 逐请求相同——这是"命中不改计划内容"在真实快照上的对拍。</p>
-     *
-     * <p>用法:{@code AE2E_BENCH=1 ./gradlew test -PtestIncludeTags=benchmark --tests PlannerBenchmarkTest}
-     * (可用 {@code -Dae2e.planCacheMax=64} 放宽 C1 条目上限;默认 8 时 21 个请求会互相
-     * 逐出,命中率受 LRU 影响——报告里两种都值得看)。</p>
-     */
+    private static List<PlanSnapshot.StackRef> complexityRequests(List<SnapshotPlanSupport.RankedRequest> ranked) {
+        long[] counts = requestCounts();
+        List<PlanSnapshot.StackRef> requests = new ArrayList<>();
+        for (int i = 0; i < ranked.size(); i++) {
+            SnapshotPlanSupport.RankedRequest rankedRequest = ranked.get(i);
+            PlanSnapshot.StackRef base = rankedRequest.ref;
+            PlanSnapshot.StackRef request = new PlanSnapshot.StackRef();
+            request.id = base.id;
+            request.meta = base.meta;
+            request.nbt = base.nbt;
+            request.count = rankedRequest.root ? Math.max(1L, base.count)
+                    : counts[i % counts.length];
+            requests.add(request);
+        }
+        return requests;
+    }
+
+    private static SnapshotGraph.ClosureStats statsOf(SnapshotGraph graph, Map<String, Item> items,
+            PlanSnapshot.StackRef ref) {
+        IAEItemStack stack = SnapshotPlanSupport.toAe(ref, items);
+        return stack == null ? new SnapshotGraph.ClosureStats(0, 0, 0) : graph.closureStats(stack);
+    }
+
+    private static final class RequestInfo {
+        final String complexity;
+
+        RequestInfo(String complexity) {
+            this.complexity = complexity;
+        }
+    }
+
+    private static final class ModeSummary {
+        final SnapshotPlanSupport.StockMode mode;
+        int cells;
+        int available;
+        int unavailable;
+        int optimal;
+        int feasible;
+        int infeasible;
+        int unresolved;
+        int legal;
+        int perfPass;
+        int overBudget;
+        long totalMs;
+
+        ModeSummary(SnapshotPlanSupport.StockMode mode) {
+            this.mode = mode;
+        }
+
+        void record(IntegerPlan plan, boolean withinDeadline) {
+            this.cells++;
+            this.available++;
+            switch (plan.status) {
+                case OPTIMAL:
+                    this.optimal++;
+                    break;
+                case FEASIBLE:
+                    this.feasible++;
+                    break;
+                case INFEASIBLE:
+                    this.infeasible++;
+                    break;
+                case UNRESOLVED:
+                    this.unresolved++;
+                    break;
+                default:
+                    break;
+            }
+            // 合法结果包含所有非 UNRESOLVED 且已通过 assertPlanSemantics 的状态：
+            // 精确/近似 INFEASIBLE 带可重放缺料或前缀见证时仍是既定门槛接受的合法诊断结果。
+            boolean legalResult = plan.status != IntegerPlan.Status.UNRESOLVED;
+            if (legalResult) {
+                this.legal++;
+                if (withinDeadline) {
+                    this.perfPass++;
+                }
+            }
+            if (!withinDeadline) {
+                this.overBudget++;
+            }
+            this.totalMs += plan.wallMs;
+        }
+
+        String line() {
+            return "库存=" + this.mode + " 格=" + this.cells + " 可用=" + this.available
+                    + " 不可用=" + this.unavailable
+                    + " OPTIMAL=" + this.optimal + " FEASIBLE=" + this.feasible
+                    + " INFEASIBLE=" + this.infeasible + " UNRESOLVED=" + this.unresolved
+                    + " 合法结果=" + this.legal + " 性能通过=" + this.perfPass
+                    + " 超墙钟=" + this.overBudget + " 规划总耗时=" + this.totalMs + "ms";
+        }
+    }
+
     @Test
-    public void cacheOffVsFull() throws Exception {
+    public void benchmark() throws Exception {
         String path = System.getProperty("ae2e.planreplay");
-        File file = path != null ? new File(path) : latestSnapshot();
-        org.junit.jupiter.api.Assumptions.assumeTrue(file != null && file.isFile(),
-                "无计划快照(用 -Dae2e.planreplay=<文件> 或放 research/plansnapshot/),跳过");
-        PlanSnapshot snap = PlanSnapshot.load(file);
+        File file = path != null ? new File(path) : SnapshotGraph.latestSnapshot();
+        org.junit.jupiter.api.Assumptions.assumeTrue(file != null && file.isFile());
+        PlanSnapshot snapshot = PlanSnapshot.load(file);
         com.github.aeddddd.ae2enhanced.diag.DiagSwitch.setOverride(
                 com.github.aeddddd.ae2enhanced.diag.DiagSwitch.SPECIAL_CRAFTING, false);
         Map<String, Item> items = new HashMap<>();
-        SnapshotPlanSupport.envOf(snap, items);
-        SnapshotPlanSupport.toAe(snap.root, items);
-        List<PlanSnapshot.StackRef> requests = buildRequests(snap,
-                Integer.getInteger("ae2e.benchRequests", 20));
+        SimulationEnv orderEnv = SnapshotPlanSupport.envOf(snapshot, items);
+        SnapshotPlanSupport.toAe(snapshot.root, items);
+        SnapshotGraph graph = SnapshotGraph.analyze(orderEnv);
 
-        // 单一网格:一个 env/index 服务全部请求(生产形态)
-        SimulationEnv env = SnapshotPlanSupport.envOf(snap, items);
-        IAEItemStack[] roots = new IAEItemStack[requests.size()];
-        String[] labels = new String[requests.size()];
-        long[] targets = new long[requests.size()];
-        for (int i = 0; i < requests.size(); i++) {
-            PlanSnapshot.StackRef req = requests.get(i);
-            roots[i] = SnapshotPlanSupport.toAe(req, items);
-            labels[i] = req.id + "×" + Math.max(1, req.count);
-            targets[i] = Math.max(1, req.count);
+        String orderSpec = System.getProperty("ae2e.benchRequestOrder", "complexity");
+        boolean legacyOrder = "legacy".equalsIgnoreCase(orderSpec) || "random".equalsIgnoreCase(orderSpec);
+        String selection = System.getProperty("ae2e.benchRequestSelection", "first");
+        if (!legacyOrder && !"first".equalsIgnoreCase(selection) && !"span".equalsIgnoreCase(selection)
+                && !"stratified".equalsIgnoreCase(selection)) {
+            throw new IllegalArgumentException("未知请求取样: " + selection + "（可选 first/span）");
         }
-
-        LpPlanCache.Settings cacheSettings = LpPlanCache.Settings.fromSystemProperties();
-        System.out.println("[CACHE-BENCH] 快照 " + file.getName() + " 请求 " + requests.size()
-                + " 库存键 " + CacheDigestSupport.fullStock(env).size() + " 档位 " + cacheSettings);
-        Round offCold = runCacheRound("off-冷", env, roots, labels, targets, cacheSettings,
-                LpPlanCache.Mode.OFF);
-        Round offWarm = runCacheRound("off-热", env, roots, labels, targets, cacheSettings,
-                LpPlanCache.Mode.OFF);
-        Round fullCold = runCacheRound("full-冷", env, roots, labels, targets, cacheSettings,
-                LpPlanCache.Mode.FULL);
-        Round fullWarm = runCacheRound("full-热", env, roots, labels, targets, cacheSettings,
-                LpPlanCache.Mode.FULL);
-
-        // 等价性对拍:off 冷 vs full 冷 的逐请求统计必须逐位相同
-        org.junit.jupiter.api.Assertions.assertArrayEquals(offCold.iterations, fullCold.iterations,
-                "off 与 full 的逐请求迭代数不一致(缓存改变了计划)");
-        org.junit.jupiter.api.Assertions.assertArrayEquals(offCold.lpUnits, fullCold.lpUnits,
-                "off 与 full 的逐请求 LP 单元数不一致");
-        org.junit.jupiter.api.Assertions.assertArrayEquals(offCold.units, fullCold.units,
-                "off 与 full 的逐请求求解单元数不一致(闭包缓存改变了单元发现)");
-        org.junit.jupiter.api.Assertions.assertArrayEquals(offCold.deficitKinds, fullCold.deficitKinds,
-                "off 与 full 的逐请求缺料种类数不一致");
-        org.junit.jupiter.api.Assertions.assertArrayEquals(offCold.labels, fullCold.labels,
-                "逐请求标签不一致");
-
-        LpPlanCache.Stats stats = NetworkPatternIndex.of(env.craftingGrid()).planCache().stats();
-        org.junit.jupiter.api.Assertions.assertEquals(0L, stats.coverageFallbacks,
-                "真实快照上出现稀疏库存覆盖集外读穿(覆盖集不完备)——次数 " + stats.coverageFallbacks);
-        long lookups = stats.planHits + stats.planMisses;
-        System.out.printf("[CACHE-BENCH] 汇总: off 冷 %dms/热 %dms | full 冷 %dms/热 %dms"
-                        + " | full 命中率 %d/%d=%.1f%% closure %d/%d fallback=%d%n",
-                offCold.wallMs, offWarm.wallMs, fullCold.wallMs, fullWarm.wallMs,
-                stats.planHits, lookups, lookups == 0 ? 0.0 : 100.0 * stats.planHits / lookups,
-                stats.closureHits, stats.closureHits + stats.closureMisses, stats.coverageFallbacks);
-    }
-
-    /** 一轮请求执行的观测结果(逐请求单元/迭代/LP 单元/缺料种类 + 总墙钟). */
-    private static final class Round {
-        long[] iterations;
-        int[] lpUnits;
-        int[] units;
-        int[] deficitKinds;
-        String[] labels;
-        long wallMs;
-    }
-
-    private static Round runCacheRound(String roundLabel, SimulationEnv env, IAEItemStack[] roots,
-            String[] labels, long[] targets, LpPlanCache.Settings cacheSettings,
-            LpPlanCache.Mode mode) {
-        Round round = new Round();
-        round.iterations = new long[roots.length];
-        round.lpUnits = new int[roots.length];
-        round.units = new int[roots.length];
-        round.deficitKinds = new int[roots.length];
-        round.labels = labels;
-        LpPlanCache.Settings roundSettings = LpPlanCache.Settings.of(mode, cacheSettings.planMax,
-                cacheSettings.closureMax, false);
-        NetworkPatternIndex index = NetworkPatternIndex.of(env.craftingGrid());
-        int degradedTotal = 0;
-        for (int i = 0; i < roots.length; i++) {
-            // 每请求新建库存来源(生产:每个 CraftingJob 读一次网络库存)
-            CacheDigestSupport.EnvStockSource source = new CacheDigestSupport.EnvStockSource(env);
-            long t0 = System.nanoTime();
-            CondensationPlanner.LpPlanOutcome out = CondensationPlanner.solve(env.craftingGrid(), index,
-                    roots[i], targets[i], source, new PruneSettings(PruneSettings.Mode.FULL, false, false),
-                    com.github.aeddddd.ae2enhanced.specialcrafting.lp.LpHotStart.Chain
-                            .fromSystemProperties(),
-                    roundSettings);
-            long wall = (System.nanoTime() - t0) / 1_000_000;
-            round.iterations[i] = out.iterations;
-            round.lpUnits[i] = out.lpUnits;
-            round.units[i] = out.units;
-            round.deficitKinds[i] = out.deficits.size();
-            round.wallMs += wall;
-            degradedTotal += out.degradedUnits;
-            System.out.printf("[CACHE-BENCH] %s #%d %s | 单元%d LP%d 迭代%d 降级%d 缺料%d种 | %dms%n",
-                    roundLabel, i, labels[i], out.units, out.lpUnits, out.iterations, out.degradedUnits,
-                    out.deficits.size(), wall);
-        }
-        long iterations = 0;
-        int lpUnits = 0;
-        int deficits = 0;
-        for (int i = 0; i < roots.length; i++) {
-            iterations += round.iterations[i];
-            lpUnits += round.lpUnits[i];
-            deficits += round.deficitKinds[i];
-        }
-        LpPlanCache.Stats stats = index.planCache().stats();
-        System.out.printf("[CACHE-BENCH] %s 合计: 请求%d 迭代%d LP单元%d 缺料%d 降级%d 墙钟%dms"
-                        + " | plan hit=%d miss=%d closure hit=%d miss=%d fallback=%d%n",
-                roundLabel, roots.length, iterations, lpUnits, deficits, degradedTotal, round.wallMs,
-                stats.planHits, stats.planMisses, stats.closureHits, stats.closureMisses,
-                stats.coverageFallbacks);
-        return round;
-    }
-
-    /** 快照键图(id:meta:nbt)上的最大 SCC 成员键列表(Tarjan,迭代). */
-    private static List<String> biggestSccKeys(PlanSnapshot snap) {
-        Map<String, java.util.Set<String>> adj = new HashMap<>();
-        for (PlanSnapshot.PatternEntry e : snap.patterns) {
-            for (PlanSnapshot.StackRef o : e.outputs) {
-                String from = o.id + ":" + o.meta + ":" + o.nbt;
-                for (PlanSnapshot.StackRef in : e.inputs) {
-                    adj.computeIfAbsent(from, k -> new LinkedHashSet<>())
-                            .add(in.id + ":" + in.meta + ":" + in.nbt);
-                }
+        boolean span = "span".equalsIgnoreCase(selection) || "stratified".equalsIgnoreCase(selection);
+        int requestCount = Integer.getInteger("ae2e.benchRequests", 20);
+        List<PlanSnapshot.StackRef> requests;
+        List<RequestInfo> infos = new ArrayList<>();
+        if (legacyOrder) {
+            requests = buildRequests(snapshot, requestCount);
+            for (PlanSnapshot.StackRef request : requests) {
+                infos.add(new RequestInfo(statsOf(graph, items, request).toString()));
             }
-        }
-        Map<String, Integer> index = new HashMap<>();
-        Map<String, Integer> low = new HashMap<>();
-        java.util.Set<String> onStk = new LinkedHashSet<>();
-        java.util.Deque<String> stk = new java.util.ArrayDeque<>();
-        int[] counter = { 0 };
-        List<List<String>> sccs = new ArrayList<>();
-        for (String v : adj.keySet()) {
-            if (!index.containsKey(v)) {
-                tarjan(v, adj, index, low, onStk, stk, counter, sccs);
+        } else if ("complexity".equalsIgnoreCase(orderSpec)) {
+            List<SnapshotPlanSupport.RankedRequest> ranked = SnapshotPlanSupport.rankRequests(snapshot,
+                    graph, items, requestCount, span);
+            requests = complexityRequests(ranked);
+            for (int i = 0; i < ranked.size(); i++) {
+                infos.add(new RequestInfo(ranked.get(i).complexityText()));
             }
+        } else {
+            throw new IllegalArgumentException("未知请求排序: " + orderSpec + "（可选 complexity/legacy）");
         }
-        List<String> best = Collections.emptyList();
-        for (List<String> scc : sccs) {
-            if (scc.size() > best.size()) {
-                best = scc;
-            }
+        int repeatRoot = Integer.getInteger("ae2e.repeatRoot", 1);
+        PlanSnapshot.StackRef rootRef = snapshot.root;
+        for (int repeat = 1; repeat < repeatRoot; repeat++) {
+            PlanSnapshot.StackRef copy = new PlanSnapshot.StackRef();
+            copy.id = rootRef.id;
+            copy.meta = rootRef.meta;
+            copy.nbt = rootRef.nbt;
+            copy.count = rootRef.count;
+            requests.add(copy);
+            infos.add(new RequestInfo(statsOf(graph, items, copy).toString()));
         }
-        System.out.println("[BENCH] 最大 SCC 键数: " + best.size() + " (共 " + sccs.size() + " 个)");
-        return best;
-    }
 
-    private static void tarjan(String start, Map<String, java.util.Set<String>> adj,
-            Map<String, Integer> index, Map<String, Integer> low, java.util.Set<String> onStk,
-            java.util.Deque<String> stk, int[] counter, List<List<String>> sccs) {
-        java.util.Deque<Object[]> work = new java.util.ArrayDeque<>();
-        index.put(start, counter[0]);
-        low.put(start, counter[0]);
-        counter[0]++;
-        stk.push(start);
-        onStk.add(start);
-        work.push(new Object[] { start, adj.getOrDefault(start, Collections.emptySet()).iterator() });
-        while (!work.isEmpty()) {
-            Object[] top = work.peek();
-            String node = (String) top[0];
-            @SuppressWarnings("unchecked")
-            java.util.Iterator<String> it = (java.util.Iterator<String>) top[1];
-            boolean advanced = false;
-            while (it.hasNext()) {
-                String w = it.next();
-                if (!index.containsKey(w)) {
-                    index.put(w, counter[0]);
-                    low.put(w, counter[0]);
-                    counter[0]++;
-                    stk.push(w);
-                    onStk.add(w);
-                    work.push(new Object[] { w, adj.getOrDefault(w, Collections.emptySet()).iterator() });
-                    advanced = true;
-                    break;
-                } else if (onStk.contains(w)) {
-                    low.put(node, Math.min(low.get(node), index.get(w)));
-                }
-            }
-            if (advanced) {
+        String stockSpec = System.getProperty("ae2e.benchStock");
+        if (stockSpec == null || stockSpec.trim().isEmpty()) {
+            stockSpec = Boolean.getBoolean("ae2e.benchInfiniteStock") ? "LEAVES" : "SNAPSHOT";
+        }
+        List<SnapshotPlanSupport.StockMode> modes = SnapshotPlanSupport.parseStockModes(stockSpec);
+        List<IAEItemStack> matrixKnownKeys = null;
+        if (modes.contains(SnapshotPlanSupport.StockMode.FULL)
+                || modes.contains(SnapshotPlanSupport.StockMode.RANDOM)) {
+            matrixKnownKeys = SnapshotPlanSupport.knownResourceKeys(snapshot, items,
+                    SnapshotPlanSupport.toAe(snapshot.root, items));
+            System.out.println("[BENCH] 全库存/随机库存已知资源键=" + matrixKnownKeys.size()
+                    + "（跨请求复用解析结果）");
+        }
+        RequestConfigSnapshot config = RequestConfigSnapshot.capture();
+        long deadlineMs = Math.max(1L, Long.getLong("ae2e.benchDeadlineMs", config.imFuseMs));
+        boolean strictDeadline = Boolean.parseBoolean(System.getProperty("ae2e.benchStrictDeadline", "true"));
+
+        System.out.println("[BENCH] 模型 IM 快照=" + file.getName() + " 请求数=" + requests.size()
+                + " 排序=" + (legacyOrder ? "legacy" : "complexity")
+                + " 取样=" + (legacyOrder ? "legacy" : span ? "span" : "first")
+                + " 库存模式=" + modes + " 测试截止=" + deadlineMs + "ms"
+                + " 墙钟断言=" + strictDeadline
+                + " 随机种子=" + Long.getLong("ae2e.benchRandomSeed", 20260915L));
+
+        Map<SnapshotPlanSupport.StockMode, ModeSummary> summaries = new EnumMap<>(
+                SnapshotPlanSupport.StockMode.class);
+        for (SnapshotPlanSupport.StockMode mode : modes) {
+            summaries.put(mode, new ModeSummary(mode));
+        }
+
+        for (int requestIndex = 0; requestIndex < requests.size(); requestIndex++) {
+            PlanSnapshot.StackRef request = requests.get(requestIndex);
+            RequestInfo info = infos.get(requestIndex);
+            long totalStart = System.nanoTime();
+            SimulationEnv env = SnapshotPlanSupport.envOf(snapshot, items);
+            IAEItemStack root = SnapshotPlanSupport.toAe(request, items);
+            if (root == null) {
+                System.out.println("[BENCH] #" + (requestIndex + 1) + " 请求无法重建，跳过");
                 continue;
             }
-            work.pop();
-            if (!work.isEmpty()) {
-                String parent = (String) work.peek()[0];
-                low.put(parent, Math.min(low.get(parent), low.get(node)));
+            long target = Math.max(1L, request.count);
+            long indexStart = System.nanoTime();
+            NetworkPatternIndex index = NetworkPatternIndex.of(env.craftingGrid());
+            long indexNanos = System.nanoTime() - indexStart;
+            String requestText = request.id + "×" + target + " " + info.complexity;
+            for (SnapshotPlanSupport.StockMode mode : modes) {
+                ModeSummary summary = summaries.get(mode);
+                long stockStart = System.nanoTime();
+                SnapshotPlanSupport.StockSet stockSet = SnapshotPlanSupport.stockFor(mode, snapshot, env,
+                        index, graph, items, root, matrixKnownKeys);
+                long stockNanos = System.nanoTime() - stockStart;
+                if (!stockSet.available) {
+                    summary.unavailable++;
+                    System.out.println("[BENCH] #" + (requestIndex + 1) + " " + requestText
+                            + " 库存=" + mode + " 不可用：" + stockSet.detail);
+                    continue;
+                }
+                Map<IAEItemStack, BigInteger> planStock = new LinkedHashMap<>(stockSet.stock);
+                Map<IAEItemStack, BigInteger> replayStock = new LinkedHashMap<>(planStock);
+                ImProfile profile = Boolean.getBoolean("ae2e.imProfile")
+                        ? new ImProfile(Boolean.getBoolean("ae2e.imGcdTrace"))
+                        : null;
+                com.github.aeddddd.ae2enhanced.specialcrafting.im.ArithmeticProfile arithmetic = profile != null
+                        ? profile.arithmetic
+                        : Boolean.getBoolean("ae2e.imArithmetic")
+                                ? new com.github.aeddddd.ae2enhanced.specialcrafting.im.ArithmeticProfile()
+                                : null;
+                SearchBudget budget = new SearchBudget(config.imNodeBudget, config.imPivotBudget,
+                        config.imTableauCellBudget, System.nanoTime() + deadlineMs * 1000000L);
+                long solveStart = System.nanoTime();
+                IntegerPlan plan = IntegerCraftingPlanner.solve(index, root, BigInteger.valueOf(target),
+                        planStock, budget, profile, arithmetic);
+                long solveNanos = System.nanoTime() - solveStart;
+                long plannerMs = solveNanos / 1000000L;
+
+                boolean withinDeadline = plannerMs <= deadlineMs;
+                System.out.println("[BENCH] #" + (requestIndex + 1) + "/" + requests.size() + " " + requestText
+                        + " 库存=" + mode + "(" + stockSet.detail + ")"
+                        + " 状态=" + plan.status
+                        + " 执行=" + plan.executions.size() + " 缺料键=" + plan.missing.size()
+                        + " 缺料量=" + missingTotal(plan)
+                        + " 完整见证=" + (plan.witness == null ? 0 : plan.witness.steps.size())
+                        + " 部分见证=" + plan.partialSteps() + " 部分余量=" + plan.partialRemaining()
+                        + " U=" + (plan.upperBound == null ? "UNKNOWN" : plan.upperBound)
+                        + " L=" + (plan.lowerBound == null ? "UNKNOWN" : plan.lowerBound)
+                        + " gap=" + (plan.gap() == null ? "UNKNOWN" : plan.gap())
+                        + " 节点=" + plan.nodes + " 主元=" + plan.pivots
+                        + " index=" + indexNanos / 1000000L + "ms stock=" + stockNanos / 1000000L
+                        + "ms planner=" + plannerMs + "ms total=" + (System.nanoTime() - totalStart) / 1000000L
+                        + "ms 原因=" + plan.reason);
+                if (profile != null) {
+                    System.out.print(profile.report(Integer.getInteger("ae2e.imProfileUnits", 20)));
+                } else if (arithmetic != null) {
+                    System.out.print(arithmetic.report());
+                }
+                assertPlanSemantics(plan, index, replayStock,
+                        mode == SnapshotPlanSupport.StockMode.LEAVES && !span);
+                if (strictDeadline && (mode == SnapshotPlanSupport.StockMode.LEAVES
+                        || plan.status != IntegerPlan.Status.UNRESOLVED)) {
+                    // 默认严格：LEAVES 所有状态及其它模式的合法结果都不得超出墙钟。
+                    org.junit.jupiter.api.Assertions.assertTrue(withinDeadline,
+                            "结果超出测试截止: " + plannerMs + "ms > " + deadlineMs + "ms "
+                                    + plan.status + " " + requestText);
+                }
+                summary.record(plan, withinDeadline);
             }
-            if (low.get(node).equals(index.get(node))) {
-                List<String> comp = new ArrayList<>();
-                String w;
-                do {
-                    w = stk.pop();
-                    onStk.remove(w);
-                    comp.add(w);
-                } while (!w.equals(node));
-                sccs.add(comp);
-            }
+        }
+
+        System.out.println("[BENCH-SUMMARY] 快照=" + file.getName() + " 请求=" + requests.size());
+        for (SnapshotPlanSupport.StockMode mode : modes) {
+            ModeSummary summary = summaries.get(mode);
+            System.out.println("[BENCH-SUMMARY] " + summary.line());
         }
     }
 
-    private static File latestSnapshot() {
-        File dir = new File("research/plansnapshot");
-        File[] files = dir.isDirectory() ? dir.listFiles((d, name) -> name.startsWith("plansnapshot-")) : null;
-        if (files == null || files.length == 0) {
-            return null;
+    /**
+     * 共用严格语义：完整计划必须可物化且无缺料；近似缺料必须精确缺料 + 非空部分见证
+     * 并用规划前原始库存重放；近似结果不得伪报最优；UNRESOLVED 不进入合法/性能统计。
+     */
+    private static void assertPlanSemantics(IntegerPlan plan, NetworkPatternIndex index,
+            Map<IAEItemStack, BigInteger> replayStock, boolean legacyLeaves) throws InterruptedException {
+        if (plan.approximate && plan.status == IntegerPlan.Status.OPTIMAL) {
+            org.junit.jupiter.api.Assertions.fail("近似结果不得伪报全局最优: " + plan.reason);
         }
-        java.util.Arrays.sort(files);
-        return files[files.length - 1];
+        switch (plan.status) {
+            case OPTIMAL:
+            case FEASIBLE:
+                org.junit.jupiter.api.Assertions.assertTrue(plan.materializable(),
+                        "合法计划必须可物化（完整见证 + 无缺料）: " + plan.reason);
+                org.junit.jupiter.api.Assertions.assertNotNull(plan.witness,
+                        "合法计划必须携带完整调度见证");
+                org.junit.jupiter.api.Assertions.assertTrue(plan.missing.isEmpty(),
+                        "合法计划不得有缺料: " + plan.missing);
+                org.junit.jupiter.api.Assertions.assertEquals(0, plan.partialSteps(),
+                        "合法计划不得混用部分见证");
+                break;
+            case INFEASIBLE:
+                org.junit.jupiter.api.Assertions.assertFalse(plan.materializable(),
+                        "不可行结果不得可物化");
+                org.junit.jupiter.api.Assertions.assertFalse(plan.missing.isEmpty(),
+                        "INFEASIBLE 必须给出精确缺料");
+                if (plan.approximate) {
+                    org.junit.jupiter.api.Assertions.assertNull(plan.witness,
+                            "近似缺料不得混用完整见证");
+                    org.junit.jupiter.api.Assertions.assertTrue(plan.partialSteps() > 0,
+                            "近似缺料必须给出非空部分见证");
+                    org.junit.jupiter.api.Assertions.assertNull(plan.verifyPartialWitness(index, replayStock),
+                            "近似缺料的部分见证必须能用规划前原始库存重放");
+                }
+                break;
+            case UNRESOLVED:
+                org.junit.jupiter.api.Assertions.assertFalse(plan.materializable(),
+                        "未解决结果不得可物化");
+                break;
+            default:
+                break;
+        }
+        if (legacyLeaves) {
+            boolean exactOptimal = plan.status == IntegerPlan.Status.OPTIMAL && !plan.approximate;
+            boolean approximateFeasible = plan.status == IntegerPlan.Status.FEASIBLE && plan.approximate
+                    && plan.materializable();
+            boolean approximateShortfall = plan.status == IntegerPlan.Status.INFEASIBLE && plan.approximate
+                    && !plan.missing.isEmpty() && plan.witness == null && plan.partialSteps() > 0;
+            org.junit.jupiter.api.Assertions.assertTrue(exactOptimal || approximateFeasible || approximateShortfall,
+                    "LEAVES 既有语义只接受精确最优/近似可行/近似缺料: " + plan.status + " " + plan.reason);
+        }
     }
 }

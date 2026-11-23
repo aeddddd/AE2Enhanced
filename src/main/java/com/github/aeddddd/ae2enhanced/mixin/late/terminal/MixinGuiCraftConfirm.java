@@ -36,8 +36,8 @@ import java.util.List;
  * <li>混合排序: 缺料组置顶, 组内按指标降序; 排序模式可由玩家点击按钮切换并持久化
  * (缺料优先 / 按数量 / 按待合成 / 特殊计划优先), 见 {@link PlanViewHelper}.</li>
  * <li>搜索框: 标题栏右侧, 按物品显示名过滤列表.</li>
- * <li>特殊计划显示: 悬停 tooltip 追加自增殖/循环链结构信息与样板调用次数,
- * 格子数量区下方追加行内灰色小字(显示层始终启用, 不受功能开关影响).</li>
+ * <li>特殊计划显示: 悬停 tooltip 追加自增殖/循环链结构信息与样板调用次数;
+ * 不在格子中追加轮次或半缩放小字.</li>
  * </ul>
  */
 @Mixin(value = GuiCraftConfirm.class, remap = false)
@@ -281,37 +281,6 @@ public abstract class MixinGuiCraftConfirm implements IPlanViewHost {
         return prefix + ReadableNumberConverter.INSTANCE.toWideReadableForm(stack.getStackSize());
     }
 
-    // ==================== 汇总统计块(左侧纹理外区域) ====================
-
-    @Inject(method = "drawFG", at = @At("TAIL"), require = 0)
-    private void ae2enhanced$drawSummary(int offsetX, int offsetY, int mouseX, int mouseY,
-            CallbackInfo ci) {
-        try {
-            if (this.ae2enhanced$stats.total <= 0) {
-                return;
-            }
-            FontRenderer fr = Minecraft.getMinecraft().fontRenderer;
-            // 纹理外区域背景较暗, 用亮色文字; 缺料 > 0 时红色醒目
-            fr.drawString(I18n.format("gui.ae2enhanced.plan_summary.total", this.ae2enhanced$stats.total),
-                    -78, 19, 0xAAAAAA);
-            fr.drawString(I18n.format("gui.ae2enhanced.plan_summary.stored", this.ae2enhanced$stats.first),
-                    -78, 29, 0xAAAAAA);
-            fr.drawString(I18n.format("gui.ae2enhanced.plan_summary.to_craft", this.ae2enhanced$stats.second),
-                    -78, 39, 0xAAAAAA);
-            fr.drawString(I18n.format("gui.ae2enhanced.plan_summary.missing", this.ae2enhanced$stats.third),
-                    -78, 49, this.ae2enhanced$stats.third > 0 ? 0xFF5555 : 0xAAAAAA);
-            // 未解出单元(降级/截断)单独成红色行:规划未完成的提示,不计入缺料数
-            int unresolved = com.github.aeddddd.ae2enhanced.client.specialcrafting.SpecialPlanClientCache
-                    .currentUnresolvedUnits();
-            if (unresolved > 0) {
-                fr.drawString(I18n.format("gui.ae2enhanced.plan_summary.unresolved", unresolved),
-                        -78, 59, 0xFF5555);
-            }
-        } catch (Throwable ignored) {
-            // 渲染增强失败静默
-        }
-    }
-
     // ==================== Special Plan Tooltip ====================
 
     /**
@@ -375,92 +344,4 @@ public abstract class MixinGuiCraftConfirm implements IPlanViewHost {
         return this.visual.get(idx);
     }
 
-    /**
-     * 行内描述（1.1.0 对齐）:每个可见单元格的数量区下方追加一行灰色小字——
-     * 自增殖"调用 N 次"/循环链"约 R 轮发配"/普通样板"调用 N 次".
-     * 坐标方案与原生数量行一致(0.5 缩放、续接 downY 流).缓存为空时零影响.
-     */
-    @Inject(method = "drawFG", at = @At("TAIL"), require = 0)
-    private void ae2enhanced$drawInlineDescriptions(int offsetX, int offsetY, int mouseX, int mouseY,
-            CallbackInfo ci) {
-        try {
-            if (this.visual == null || this.visual.isEmpty()) {
-                return;
-            }
-            int viewStart = ((MixinAEBaseGuiAccessor) this).ae2enhanced$getMyScrollBar().getCurrentScroll() * 3;
-            int viewEnd = viewStart + 15; // 3 列 × 5 行
-            FontRenderer fr = Minecraft.getMinecraft().fontRenderer;
-            int x = 0;
-            int y = 0;
-            for (int z = viewStart; z < Math.min(viewEnd, this.visual.size()); z++) {
-                IAEItemStack refStack = this.visual.get(z);
-                if (refStack != null) {
-                    String desc = ae2enhanced$inlineDesc(refStack);
-                    if (desc != null) {
-                        ae2enhanced$drawCellLine(fr, desc, x, y, z);
-                    }
-                }
-                if (++x > 2) {
-                    ++y;
-                    x = 0;
-                }
-            }
-        } catch (Throwable ignored) {
-            // 渲染增强失败静默
-        }
-    }
-
-    @Unique
-    private String ae2enhanced$inlineDesc(IAEItemStack refStack) {
-        SpecialPlanInfo info = SpecialPlanClientCache.infoFor(refStack.asItemStackRepresentation());
-        if (info == null) {
-            return null;
-        }
-        SpecialPlanInfo.Entry entry = info.entryFor(refStack);
-        if (entry != null) {
-            return com.github.aeddddd.ae2enhanced.client.specialcrafting.SpecialPlanTooltip
-                    .descriptionLine(entry);
-        }
-        long calls = info.callCountOf(refStack);
-        if (calls > 0) {
-            return com.github.aeddddd.ae2enhanced.client.specialcrafting.SpecialPlanTooltip
-                    .normalDescriptionLine(calls);
-        }
-        return null;
-    }
-
-    /**
-     * 按原生数量行的坐标方案绘制一行(0.5 缩放、居中、续接 downY 流末尾).
-     */
-    @Unique
-    private void ae2enhanced$drawCellLine(FontRenderer fr, String str, int x, int y, int z) {
-        IAEItemStack refStack = this.visual.get(z);
-        int lines = 0;
-        if (this.storage != null) {
-            IAEItemStack stored = this.storage.findPrecise(refStack);
-            if (stored != null && stored.getStackSize() > 0) {
-                lines++;
-            }
-        }
-        if (this.missing != null) {
-            IAEItemStack missingStack = this.missing.findPrecise(refStack);
-            if (missingStack != null && missingStack.getStackSize() > 0) {
-                lines++;
-            }
-        }
-        if (this.pending != null) {
-            IAEItemStack pendingStack = this.pending.findPrecise(refStack);
-            if (pendingStack != null && pendingStack.getStackSize() > 0) {
-                lines++;
-            }
-        }
-        int negY = (lines - 1) * 5 / 2;
-        int downY = lines * 5;
-        net.minecraft.client.renderer.GlStateManager.pushMatrix();
-        net.minecraft.client.renderer.GlStateManager.scale(0.5, 0.5, 0.5);
-        int w = 4 + fr.getStringWidth(str);
-        fr.drawString(str, (int) (((double) (x * 68 + 9 + 67 - 19) - (double) w * 0.5) * 2.0),
-                (y * 23 + 22 + 6 - negY + downY) * 2, 0x404040);
-        net.minecraft.client.renderer.GlStateManager.popMatrix();
-    }
 }

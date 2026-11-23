@@ -16,12 +16,12 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 
-/** CPU 服务调用特殊计划、原生回落和执行门控的中性端口。 */
+/** CPU 服务调用特殊计划和执行门控的中性端口。 */
 public interface SpecialCraftingPort {
 
     boolean isEnabled();
     Future<ICraftingJob> beginJob(ExecutorService pool, World world, IGrid grid, IActionSource source,
-            IAEItemStack output, ICraftingCallback callback, boolean fallback);
+            IAEItemStack output, ICraftingCallback callback);
     IAEItemStack canon(IAEItemStack stack);
     Object buildPatternIndex(ICraftingGrid grid);
     boolean isSpecial(ICraftingJob job);

@@ -6,8 +6,9 @@ import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.networking.energy.IEnergyGrid;
 import appeng.me.cache.CraftingGridCache;
 import appeng.me.cluster.implementations.CraftingCPUCluster;
-import com.github.aeddddd.ae2enhanced.tile.AssemblyBatchService;
+import com.github.aeddddd.ae2enhanced.crafting.CraftingCpuAdapter;
 import com.github.aeddddd.ae2enhanced.mixin.bridge.ICraftingGridCacheAccess;
+import com.github.aeddddd.ae2enhanced.tile.AssemblyBatchService;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -19,6 +20,10 @@ import java.util.List;
 /** Assembly 批量注入壳；事务、并行预算、能耗与在途状态由普通服务处理。 */
 @Mixin(value = CraftingCPUCluster.class, remap = false, priority = 1000)
 public abstract class MixinCraftingCPUClusterBatch {
+    @org.spongepowered.asm.mixin.Shadow
+    private net.minecraft.world.World getWorld() {
+        return null;
+    }
 
     @Inject(method = "updateCraftingLogic", at = @At("HEAD"))
     private void onUpdateCraftingLogicHead(IGrid grid, IEnergyGrid energy, CraftingGridCache cache, CallbackInfo ci) {
@@ -30,7 +35,13 @@ public abstract class MixinCraftingCPUClusterBatch {
             require = 0)
     private List<ICraftingMedium> ae2enhanced$memoizeNativeGetMediums(CraftingGridCache cache,
             ICraftingPatternDetails details) {
-        return ((ICraftingGridCacheAccess) cache).ae2enhanced$getMediumsMemo(details);
+        List<ICraftingMedium> mediums = ((ICraftingGridCacheAccess) cache).ae2enhanced$getMediumsMemo(details);
+        if (mediums.isEmpty()) {
+            CraftingCpuAdapter.of(this).context().resources().record(
+                    com.github.aeddddd.ae2enhanced.crafting.BlockReason.Code.NO_MEDIUM, details,
+                    getWorld() == null ? 0L : getWorld().getTotalWorldTime(), null, 0L);
+        }
+        return mediums;
     }
 
     @Inject(method = "executeCrafting", at = @At("HEAD"), order = 1100)

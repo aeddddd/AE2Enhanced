@@ -11,8 +11,9 @@ public final class DimensionOwner {
     public final PersonalDimensionRules rules;
     public final BlockPos entryPoint;
     public final FloorDefinition floor;
+    public final PersonalDimFloorLayout floorLayout;
     private DimensionOwner(Scope scope, String ownerId, String bindingId, int dimensionId,
-            PersonalDimensionRules rules, BlockPos entryPoint, FloorDefinition floor) {
+            PersonalDimensionRules rules, BlockPos entryPoint, FloorDefinition floor, PersonalDimFloorLayout floorLayout) {
         this.scope = scope;
         this.ownerId = ownerId;
         this.bindingId = bindingId;
@@ -20,16 +21,17 @@ public final class DimensionOwner {
         this.rules = rules;
         this.entryPoint = entryPoint;
         this.floor = floor;
+        this.floorLayout = floorLayout;
     }
 
     public static DimensionOwner personal(PlayerDimEntry entry) {
         return new DimensionOwner(Scope.PERSONAL, entry.playerId.toString(), null, entry.dimensionId,
-                entry.rules, entry.entryPoint, entry.floor);
+                entry.rules, entry.entryPoint, entry.floor, entry.floorLayout);
     }
 
     public static DimensionOwner team(TeamDimEntry entry) {
         return new DimensionOwner(Scope.TEAM, entry.teamId, entry.bindingId, entry.dimensionId,
-                entry.rules, entry.entryPoint, entry.floor);
+                entry.rules, entry.entryPoint, entry.floor, entry.floorLayout);
     }
 
     public boolean isTeam() {

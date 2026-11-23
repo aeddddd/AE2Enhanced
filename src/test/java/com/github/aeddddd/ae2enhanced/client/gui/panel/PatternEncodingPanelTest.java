@@ -1,12 +1,11 @@
 package com.github.aeddddd.ae2enhanced.client.gui.panel;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
-import org.junit.jupiter.api.Test;
-
 import com.github.aeddddd.ae2enhanced.client.gui.dock.ModulePanel;
 import com.github.aeddddd.ae2enhanced.container.SplicedTermSlotPolicy;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * 阶段 3b：编码面板的块几何与控件行布局（纯静态推导，可无头验证）。
@@ -22,14 +21,12 @@ class PatternEncodingPanelTest {
 
     @Test
     void contentBoxCoversTheBlockAndTheFeedColumn() {
-        // 块 126 宽 + 样板 in/out 列（物品 139 + 16）+ 右侧模式页签（162 + 20）
-        assertEquals(186, PatternEncodingPanel.CONTENT_WIDTH);
-        // 编码块 68 高，所有控件都落在块内
-        assertEquals(68, PatternEncodingPanel.CONTENT_HEIGHT);
-        assertEquals(PatternEncodingPanel.CONTENT_WIDTH + 2 * ModulePanel.CONTENT_PADDING,
-                PatternEncodingPanel.panelWidthForContent());
-        assertEquals(ModulePanel.TITLE_BAR_HEIGHT + PatternEncodingPanel.CONTENT_HEIGHT
-                + ModulePanel.CONTENT_PADDING, PatternEncodingPanel.panelHeightForContent());
+        // 19.2.17 编码块、feed 列与右侧模式页签列的完整内容宽度
+        assertEquals(187, PatternEncodingPanel.CONTENT_WIDTH);
+        assertEquals(66, PatternEncodingPanel.CONTENT_HEIGHT);
+        assertEquals(195, PatternEncodingPanel.panelWidthForContent());
+        assertEquals(8 + PatternEncodingPanel.CONTENT_HEIGHT + ModulePanel.CONTENT_PADDING,
+                PatternEncodingPanel.panelHeightForContent());
     }
 
     @Test

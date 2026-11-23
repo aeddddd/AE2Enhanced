@@ -1,11 +1,11 @@
 package com.github.aeddddd.ae2enhanced.client.gui.dock;
 
+import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.renderer.GlStateManager;
+import net.minecraft.client.renderer.RenderHelper;
 import net.minecraft.util.ResourceLocation;
-
-import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 
 /**
  * AE2 19.2.17（Minecraft 1.21.1）GUI 素材的绘制入口。
@@ -49,6 +49,11 @@ public final class Ae2ModernArt {
     public static final ResourceLocation CRAFTING = loc("crafting.png");
     /** 编码区模式底（craft 0,0 / process 0,70 / stonecutting 0,140，各 124x66）。 */
     public static final ResourceLocation PATTERN_MODES = loc("pattern_modes.png");
+    public static final ResourceLocation TERMINAL = loc("terminal.png");
+    public static final ResourceLocation PATTERN = loc("pattern.png");
+    public static final ResourceLocation PATTERN_ACCESS = loc("patternaccessterminal.png");
+    public static final ResourceLocation EXTRA_PANELS = loc("extra_panels.png");
+    public static final ResourceLocation VERTICAL_BUTTONS_BG = loc("vertical_buttons_bg.png");
     /** 数量弹窗底（176x107）。 */
     public static final ResourceLocation CRAFT_AMT = loc("craft_amt.png");
     /** 输入框底（128x128；0/12/24 三档 12px 高条带 = 普通/禁用/聚焦）。 */
@@ -104,6 +109,27 @@ public final class Ae2ModernArt {
 
     // ==================== 精灵坐标（appeng.client.gui.Icon 的子集） ====================
 
+    /**
+     * 进入"物品内容"绘制：GUI 物品需要固定光照与 RescaleNormal。
+     *
+     * <p>必须在画完任何终端条带/槽底之后再调用。反过来的错误顺序（先开物品光照再 blit 面板纹理）
+     * 会让纹理在 {@code GL_LIGHTING} 下被压暗，而且是否暗取决于窗口抬升后的绘制顺序。</p>
+     */
+    public static void prepareItemLighting() {
+        GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
+        GlStateManager.enableRescaleNormal();
+        RenderHelper.enableGUIStandardItemLighting();
+    }
+
+    // ==================== 物品通道的 GL 状态（与 chrome 严格分离） ====================
+
+    /** 退出物品内容绘制，把颜色/光照/缩放状态恢复成 GUI chrome 的默认值。 */
+    public static void finishItemLighting() {
+        GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
+        GlStateManager.disableRescaleNormal();
+        RenderHelper.disableStandardItemLighting();
+    }
+
     /** states.png 里的精灵。坐标/尺寸逐条对应 AE2 19.2.17 的 {@code Icon} 枚举。 */
     public enum Icon {
         // 排序 / 视图 / 方向 / 搜索（终端标题栏的 4 个设置按钮）
@@ -149,7 +175,14 @@ public final class Ae2ModernArt {
         HORIZONTAL_TAB_FOCUS(150, 128, 22, 22),
         TAB_BUTTON_BACKGROUND(160, 192, 20, 20),
         TAB_BUTTON_BACKGROUND_FOCUS(160, 224, 22, 22),
-        TAB_BUTTON_BACKGROUND_BORDERLESS(128, 192, 25, 22);
+        TAB_BUTTON_BACKGROUND_BORDERLESS(128, 192, 25, 22),
+        FLUID_SUBSTITUTION(224, 216, 8, 8),
+        S_SUBSTITUTION_ENABLED(224, 208, 8, 8),
+        S_SUBSTITUTION_DISABLED(232, 208, 8, 8),
+        S_FLUID_SUBSTITUTION_ENABLED(224, 216, 8, 8),
+        S_FLUID_SUBSTITUTION_DISABLED(232, 216, 8, 8),
+        S_CYCLE_OUTPUT(232, 200, 8, 8),
+        CYCLE_OUTPUT(232, 200, 8, 8);
 
         private final int x;
         private final int y;

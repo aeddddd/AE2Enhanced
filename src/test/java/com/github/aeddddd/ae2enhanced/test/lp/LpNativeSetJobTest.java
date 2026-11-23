@@ -42,7 +42,7 @@ public class LpNativeSetJobTest {
         env.addEmitable(emitted);
         env.addStoredItem(mult(emitted, 3));
 
-        CraftingJob job = env.runLp(mult(emitted, 10));
+        CraftingJob job = env.runIm(mult(emitted, 10));
         CraftingCPUCluster cpu = setJob(env, job);
 
         ArgumentCaptor<IAEItemStack> captor = ArgumentCaptor.forClass(IAEItemStack.class);
@@ -60,7 +60,7 @@ public class LpNativeSetJobTest {
         env.addEmitable(emitted);
         env.addStoredItem(mult(emitted, 3));
 
-        CraftingJob job = env.runLp(mult(output, 5));
+        CraftingJob job = env.runIm(mult(output, 5));
         CraftingCPUCluster cpu = setJob(env, job);
 
         ArgumentCaptor<IAEItemStack> captor = ArgumentCaptor.forClass(IAEItemStack.class);
@@ -86,7 +86,7 @@ public class LpNativeSetJobTest {
                 .build());
         env.addStoredItem(mult(raw, 100));
 
-        CraftingJob job = env.runLp(mult(output, 5));
+        CraftingJob job = env.runIm(mult(output, 5));
         CraftingCPUCluster cpu = setJob(env, job);
 
         ArgumentCaptor<Long> alternativeCrafts = ArgumentCaptor.forClass(Long.class);

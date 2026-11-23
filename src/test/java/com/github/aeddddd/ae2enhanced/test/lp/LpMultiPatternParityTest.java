@@ -87,7 +87,7 @@ public class LpMultiPatternParityTest {
     private static PlanView[] bothPlans(Env e, long amount) {
         IAEItemStack request = mult(e.r, amount);
         CraftingJob nativeJob = e.env.runNative(request.copy());
-        CraftingJob lpJob = e.env.runLp(request.copy());
+        CraftingJob lpJob = e.env.runIm(request.copy());
         return new PlanView[] { PlanView.of(nativeJob), PlanView.of(lpJob) };
     }
 
@@ -126,32 +126,27 @@ public class LpMultiPatternParityTest {
     }
 
     @Test
-    public void dualBranchMissingParity() {
+    public void dualBranchMissingUsesAllRealStockBeforePriorityTieBreak() {
         Env e = multiEnv(400, 300);
-        PlanView[] plans = bothPlans(e, 1000);
-        PlanView nativePlan = plans[0];
-        PlanView lpPlan = plans[1];
-
-        // 缺料语义(原生模拟趟 = 乐观幻影生产):分支 1 包揽全部 1000 次
-        // (400 真实 + 600 幻影),分支 2 不参与,缺料记在分支 1 原料层 c1×600
-        assertThat(nativePlan.simulation()).isTrue();
-        assertThat(lpPlan.simulation()).isTrue();
-        assertThat(nativePlan.patternTimes().get(e.branch1)).isEqualTo(1000L);
-        assertThat(nativePlan.patternTimes().get(e.branch2)).isNull();
-        Map<IAEItemStack, Long> nativeMissing = nativePlan.missingItems();
+        PlanView plan = PlanView.of(e.env.runIm(mult(e.r, 1000)));
+        assertThat(plan.simulation()).isTrue();
+        assertThat(plan.patternTimes().get(e.branch1)).isEqualTo(700L);
+        assertThat(plan.patternTimes().get(e.branch2)).isEqualTo(300L);
         IAEItemStack c1Key = e.c1.copy();
         c1Key.setStackSize(0);
-        assertThat(nativeMissing.get(c1Key)).isEqualTo(600L);
-        assertThat(lpPlan.patternTimes()).isEqualTo(nativePlan.patternTimes());
-        assertThat(lpPlan.usedItems()).isEqualTo(nativePlan.usedItems());
-        assertThat(lpPlan.missingItems()).isEqualTo(nativePlan.missingItems());
+        IAEItemStack c2Key = e.c2.copy();
+        c2Key.setStackSize(0);
+        assertThat(plan.usedItems().get(c1Key)).as("显示需求 = 实取400 + 缺料回注300").isEqualTo(700L);
+        assertThat(plan.usedItems().get(c2Key)).isEqualTo(300L);
+        assertThat(plan.missingItems().get(c1Key)).isEqualTo(300L);
+        assertThat(plan.missingItems().values().stream().mapToLong(Long::longValue).sum()).isEqualTo(300L);
     }
 
     @Test
     public void multiPatternHugeAmount() {
         Env e = multiEnv(400_000_000_000L, 4_000_000_000_000L);
         long t0 = System.nanoTime();
-        PlanView lpPlan = PlanView.of(e.env.runLp(mult(e.r, 1_000_000_000_000L)));
+        PlanView lpPlan = PlanView.of(e.env.runIm(mult(e.r, 1_000_000_000_000L)));
         long dagMs = (System.nanoTime() - t0) / 1_000_000;
 
         assertThat(lpPlan.simulation()).as("LP 应可行").isFalse();
@@ -187,14 +182,13 @@ public class LpMultiPatternParityTest {
         env.addPattern(p2);
         env.addStoredItem(mult(a, 10));
 
-        PlanView view = PlanView.of(env.runLp(mult(y, 5)));
+        PlanView view = PlanView.of(env.runIm(mult(y, 5)));
         assertThat(view.simulation()).as("多样板+返还输入应走 LP 成功").isFalse();
         assertThat(view.missingItems()).isEmpty();
         assertThat(view.patternTimes().getOrDefault(p1, -1L))
                 .as("分支 1 包揽(分支序 = 原生尝试序)").isEqualTo(5L);
-        // 分支 1 自返还 times-1:5 次消耗提取 5,回记 4 → used = 净消耗 1 + 种子 4?
-        // 记账口径:used = 网络实取 = 5(返还经 synthetic 抵扣模拟库存,不再重复实取)
-        assertThat(view.usedItems().getOrDefault(a, 0L)).isEqualTo(5L);
+        // 同一枚种子可在五次自返还执行中循环使用，初始实提为一枚。
+        assertThat(view.usedItems().getOrDefault(a, 0L)).isEqualTo(1L);
     }
 
     /**
@@ -219,12 +213,12 @@ public class LpMultiPatternParityTest {
         env.addStoredItem(mult(a, 3));
         env.addStoredItem(mult(c, 100));
 
-        PlanView view = PlanView.of(env.runLp(mult(y, 5)));
+        PlanView view = PlanView.of(env.runIm(mult(y, 5)));
         assertThat(view.simulation()).isFalse();
         assertThat(view.missingItems()).isEmpty();
-        assertThat(view.patternTimes().getOrDefault(p1, -1L)).isEqualTo(3L);
-        assertThat(view.patternTimes().getOrDefault(p2, -1L)).isEqualTo(2L);
-        assertThat(view.usedItems().getOrDefault(a, 0L)).isEqualTo(3L);
-        assertThat(view.usedItems().getOrDefault(c, 0L)).isEqualTo(2L);
+        assertThat(view.patternTimes().getOrDefault(p1, -1L)).isEqualTo(5L);
+        assertThat(view.patternTimes().getOrDefault(p2, 0L)).isEqualTo(0L);
+        assertThat(view.usedItems().getOrDefault(a, 0L)).isEqualTo(1L);
+        assertThat(view.usedItems().getOrDefault(c, 0L)).isEqualTo(0L);
     }
 }

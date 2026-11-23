@@ -30,7 +30,7 @@ import java.util.function.Supplier;
  *
  * 子类只需实现：
  * - {@link #createDescriptor(T)}：从 AE 堆叠构造描述符
- * - {@link #createResult(T, BigInteger)}：从请求堆叠 + 提取量构造结果
+ * - {@link #createResult(T, HugeCount)}：从请求堆叠 + 提取量构造结果
  * - {@link #getAETemplate(D)}：从描述符获取 AE 模板(stackSize=1)
  * - {@link #getChannel()}：返回对应的 IStorageChannel
  *
@@ -262,7 +262,7 @@ public abstract class AbstractStorageAdapter<T extends IAEStack<T>, D extends De
         if (previous != null) previous.close();
     }
 
-    private <R> R inMutation(Supplier<R> mutation) {
+    protected final <R> R inMutation(Supplier<R> mutation) {
         if (file != null) return file.mutateAtomically(getStorageSection(), mutation);
         synchronized (localMutationLock) {
             return mutation.get();
@@ -279,7 +279,7 @@ public abstract class AbstractStorageAdapter<T extends IAEStack<T>, D extends De
 
     // ---- 内部辅助 ----
 
-    private boolean hasChangeConsumers() {
+    protected final boolean hasChangeConsumers() {
         return !listeners.isEmpty() || !subscriptions.isEmpty();
     }
 

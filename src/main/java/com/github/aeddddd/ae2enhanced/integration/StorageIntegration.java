@@ -12,7 +12,6 @@ import com.github.aeddddd.ae2enhanced.storage.EmcStoragePort;
 import com.github.aeddddd.ae2enhanced.storage.ExternalStorageChannels;
 import net.minecraft.item.ItemStack;
 
-import java.math.BigInteger;
 import java.util.List;
 import java.util.UUID;
 
@@ -74,53 +73,59 @@ public final class StorageIntegration {
                         }
                     });
         }
-        if (boot.channelEnabled("emc") && boot.integrationEnabled("projecte")) {
-            EmcStoragePort.register(new EmcStorage() {
-                @Override
-                public void subtractEmcBig(Object provider, BigInteger value) {
-                    ProjectEHelper.subtractEmcBig(provider, value);
-                }
+    }
 
-                @Override
-                public BigInteger getEmcBig(Object provider) {
-                    return ProjectEHelper.getEmcBig(provider);
-                }
-
-                @Override
-                public boolean subtractEmcOffline(UUID owner, BigInteger value) {
-                    return ProjectEHelper.subtractEmcOffline(owner, value);
-                }
-
-                @Override
-                public List<ItemStack> getKnowledge(Object provider) {
-                    return ProjectEHelper.getKnowledge(provider);
-                }
-
-                @Override
-                public long getEmcValue(ItemStack stack) {
-                    return ProjectEHelper.getEmcValue(stack);
-                }
-
-                @Override
-                public boolean isAvailable() {
-                    return ProjectEHelper.isAvailable();
-                }
-
-                @Override
-                public boolean shouldDupeWithNBT(ItemStack stack) {
-                    return ProjectEHelper.shouldDupeWithNBT(stack);
-                }
-
-                @Override
-                public Object getKnowledgeProvider(UUID owner) {
-                    return ProjectEHelper.getKnowledgeProvider(owner);
-                }
-
-                @Override
-                public void sync(Object provider, net.minecraft.entity.player.EntityPlayerMP player) {
-                    ProjectEHelper.sync(provider, player);
-                }
-            });
+    public static EmcStoragePort.Registration serverStarting() {
+        BootConfig boot = BootConfig.current();
+        if (!boot.channelEnabled("emc") || !boot.integrationEnabled("projecte")
+                || !RuntimeIntegrationRegistry.isModLoaded("projecte")) {
+            return null;
         }
+        return EmcStoragePort.register(new EmcStorage() {
+            @Override
+            public void subtractEmc(Object provider, long value) {
+                ProjectEHelper.subtractEmc(provider, value);
+            }
+
+            @Override
+            public long getEmc(Object provider) {
+                return ProjectEHelper.getEmc(provider);
+            }
+
+            @Override
+            public boolean subtractEmcOffline(UUID owner, long value) {
+                return ProjectEHelper.subtractEmcOffline(owner, value);
+            }
+
+            @Override
+            public List<ItemStack> getKnowledge(Object provider) {
+                return ProjectEHelper.getKnowledge(provider);
+            }
+
+            @Override
+            public long getEmcValue(ItemStack stack) {
+                return ProjectEHelper.getEmcValue(stack);
+            }
+
+            @Override
+            public boolean isAvailable() {
+                return ProjectEHelper.isAvailable();
+            }
+
+            @Override
+            public boolean shouldDupeWithNBT(ItemStack stack) {
+                return ProjectEHelper.shouldDupeWithNBT(stack);
+            }
+
+            @Override
+            public Object getKnowledgeProvider(UUID owner) {
+                return ProjectEHelper.getKnowledgeProvider(owner);
+            }
+
+            @Override
+            public void sync(Object provider, net.minecraft.entity.player.EntityPlayerMP player) {
+                ProjectEHelper.sync(provider, player);
+            }
+        });
     }
 }

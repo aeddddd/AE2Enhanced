@@ -76,12 +76,6 @@ repositories {
         patternLayout { artifact '[revision]/cells-[revision].[ext]' }
         metadataSources { artifact() }
     }
-    ivy {
-        name = 'GitHub-cell-terminal'
-        url = 'https://github.com/Aedial/DiskTerminal/releases/download'
-        patternLayout { artifact '[revision]/cell-terminal-[revision]-dev.[ext]' }
-        metadataSources { artifact() }
-    }
 }
 
 configurations {
@@ -135,7 +129,6 @@ dependencies {
     // --- GitHub Release ---
     compileOnly 'thaumicenergistics:thaumic-energistics:2.3.5'                       // ThaumicEnergistics Extended Life
     compileOnly 'cells:cells:0.6.2-alpha3'
-    compileOnly 'cellterminal:cell-terminal:1.6.7'
     // TII: GitHub Release 上的 1.0.0 构件过旧(缺少 getEmptyContainer 等接口方法),
     // 必须使用 libs/ 下的新版本地构件
     compileOnly files('libs/terminal_interaction_integration-1.0.jar')
@@ -207,8 +200,23 @@ test {
         }
     }
     dependsOn 'remapAe2ForTest'
+    System.properties.each { key, value ->
+        if (key.startsWith('ae2e.')) {
+            systemProperty key, value
+        }
+    }
     systemProperty 'ae2e.projectDir', rootDir
-    def junitTempDir = file("$buildDir/junit-tmp")
+    def testRunId = project.findProperty('testRunId')?.replaceAll('[^A-Za-z0-9_.-]', '_')
+    if (testRunId) {
+        reports.junitXml.outputLocation = file("$buildDir/test-results/$testRunId")
+        reports.html.outputLocation = file("$buildDir/reports/tests/$testRunId")
+        binaryResultsDirectory = file("$buildDir/test-results/$testRunId/binary")
+    }
+    def jfrFile = System.getProperty('ae2e.jfrFile')
+    if (jfrFile != null) {
+        jvmArgs "-XX:StartFlightRecording=filename=${file(jfrFile).absolutePath},settings=profile,dumponexit=true"
+    }
+    def junitTempDir = file("$buildDir/junit-tmp${testRunId ? '-' + testRunId : ''}")
     junitTempDir.mkdirs()
     systemProperty 'java.io.tmpdir', junitTempDir.absolutePath
     systemProperty 'junit.jupiter.tempdir.cleanup.mode.default', 'NEVER'
@@ -524,6 +532,12 @@ sync-chunk-writes=false
                 copy { from new File(project.projectDir, "libs-unused/${name}"); into new File(root, 'mods') }
             }
         }
+        if (providers.gradleProperty('projecteVerification').isPresent()) {
+            copy {
+                from new File(project.projectDir, 'libs/ProjectE-1.12.2-PE1.4.1.jar')
+                into new File(root, 'mods')
+            }
+        }
         if (providers.gradleProperty('mmceVerification').isPresent()) {
             def runtimeDir = new File(project.buildDir, 'verification/mmce')
             ['CraftTweaker2-MC1120-Main-1.12-4.1.20.718-srg.jar',
@@ -561,6 +575,7 @@ tasks.register('runServerSmoke', JavaExec) {
     systemProperty 'ae2e.smoke.guide', providers.gradleProperty('guideVerification').isPresent()
     systemProperty 'ae2e.smoke.ftb', providers.gradleProperty('ftbVerification').isPresent()
     systemProperty 'ae2e.smoke.mmce', providers.gradleProperty('mmceVerification').isPresent()
+    systemProperty 'ae2e.smoke.projecte', providers.gradleProperty('projecteVerification').isPresent()
     systemProperty 'ae2e.smoke.watchdogSeconds', serverSmokeWatchdog.get()
     doFirst {
         def launch = tasks.named('runObfServer').get()
@@ -613,6 +628,9 @@ tasks.register('verifyServerSmoke') {
         if (providers.gradleProperty('mmceVerification').isPresent()
                 && (logText.count('MMCE_PASS') != 1 || logText.count('MMCE_DISPATCH_PASS') != 1)) {
             throw new GradleException('serverSmokeTest failed: MMCE requires expansion and real dispatch markers')
+        }
+        if (providers.gradleProperty('projecteVerification').isPresent() && logText.count('PROJECTE_PASS') != 1) {
+            throw new GradleException('serverSmokeTest failed: ProjectE offline extraction requires exactly one PROJECTE_PASS')
         }
         def lines = logText.readLines()
         def mixinFatals = lines.findAll { line ->

@@ -14,6 +14,7 @@ public final class DockWorkspace {
     private final Map<String, ModuleLayoutPolicy> policies;
     private final Map<String, DockSize> restoreSizes;
     private final Map<String, ContentOffset> contentOffsets;
+    private final FixedTerminalOptions fixedOptions;
 
     public DockWorkspace(List<FloatingRoot> roots) {
         this(roots, defaultPolicies(roots), Collections.<String, DockSize>emptyMap(),
@@ -37,6 +38,15 @@ public final class DockWorkspace {
             Map<String, ModuleLayoutPolicy> policies,
             Map<String, DockSize> restoreSizes,
             Map<String, ContentOffset> contentOffsets) {
+        this(roots, policies, restoreSizes, contentOffsets, null);
+    }
+
+    public DockWorkspace(
+            List<FloatingRoot> roots,
+            Map<String, ModuleLayoutPolicy> policies,
+            Map<String, DockSize> restoreSizes,
+            Map<String, ContentOffset> contentOffsets,
+            FixedTerminalOptions fixedOptions) {
         if (roots == null || policies == null || restoreSizes == null || contentOffsets == null) {
             throw new NullPointerException("roots, policies, restoreSizes and contentOffsets");
         }
@@ -44,6 +54,7 @@ public final class DockWorkspace {
         this.policies = copyOfMap(policies);
         this.restoreSizes = copyOfMap(restoreSizes);
         this.contentOffsets = copyOfMap(contentOffsets);
+        this.fixedOptions = fixedOptions;
     }
 
     private static Map<String, ModuleLayoutPolicy> defaultPolicies(List<FloatingRoot> roots) {
@@ -139,20 +150,28 @@ public final class DockWorkspace {
         return policies.getOrDefault(moduleId, ModuleLayoutPolicy.defaults());
     }
 
+    public FixedTerminalOptions fixedOptions() {
+        return fixedOptions;
+    }
+
+    public DockWorkspace withFixedOptions(FixedTerminalOptions options) {
+        return new DockWorkspace(roots, policies, restoreSizes, contentOffsets, options);
+    }
+
     public DockWorkspace withRoots(List<FloatingRoot> newRoots) {
-        return new DockWorkspace(newRoots, policies, restoreSizes, contentOffsets);
+        return new DockWorkspace(newRoots, policies, restoreSizes, contentOffsets, fixedOptions);
     }
 
     public DockWorkspace withPolicies(Map<String, ModuleLayoutPolicy> newPolicies) {
-        return new DockWorkspace(roots, newPolicies, restoreSizes, contentOffsets);
+        return new DockWorkspace(roots, newPolicies, restoreSizes, contentOffsets, fixedOptions);
     }
 
     public DockWorkspace withRestoreSizes(Map<String, DockSize> newRestoreSizes) {
-        return new DockWorkspace(roots, policies, newRestoreSizes, contentOffsets);
+        return new DockWorkspace(roots, policies, newRestoreSizes, contentOffsets, fixedOptions);
     }
 
     public DockWorkspace withContentOffsets(Map<String, ContentOffset> newContentOffsets) {
-        return new DockWorkspace(roots, policies, restoreSizes, newContentOffsets);
+        return new DockWorkspace(roots, policies, restoreSizes, newContentOffsets, fixedOptions);
     }
 
     public ContentOffset contentOffset(String moduleId) {
@@ -160,7 +179,7 @@ public final class DockWorkspace {
     }
 
     public DockWorkspace rebuilt(List<FloatingRoot> newRoots, Map<String, DockSize> newRestoreSizes) {
-        return new DockWorkspace(newRoots, policies, newRestoreSizes, contentOffsets);
+        return new DockWorkspace(newRoots, policies, newRestoreSizes, contentOffsets, fixedOptions);
     }
 
     /**
@@ -190,7 +209,8 @@ public final class DockWorkspace {
         return roots.equals(other.roots)
                 && policies.equals(other.policies)
                 && restoreSizes.equals(other.restoreSizes)
-                && contentOffsets.equals(other.contentOffsets);
+                && contentOffsets.equals(other.contentOffsets)
+                && Objects.equals(fixedOptions, other.fixedOptions);
     }
 
     @Override
@@ -201,6 +221,7 @@ public final class DockWorkspace {
         result = 31 * result + policies.hashCode();
         result = 31 * result + restoreSizes.hashCode();
         result = 31 * result + contentOffsets.hashCode();
+        result = 31 * result + Objects.hashCode(fixedOptions);
         return result;
     }
 

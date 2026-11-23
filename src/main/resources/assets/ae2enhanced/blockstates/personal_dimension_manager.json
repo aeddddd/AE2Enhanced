@@ -1,0 +1,6 @@
+{
+  "variants": {
+    "normal": { "model": "ae2enhanced:personal_dimension_manager" },
+    "inventory": { "model": "ae2enhanced:personal_dimension_manager" }
+  }
+}

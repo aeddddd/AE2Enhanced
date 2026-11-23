@@ -50,11 +50,17 @@ public class PacketOmniTermAction implements IMessage {
                         && !((ContainerSplicedTerm) c).isActionAllowed(message.action)) return;
                 switch (message.action) {
                     case "CraftMode":
-                        c.setPatternCraftMode("1".equals(message.value));
+                        // 线上 value 语义：1 = processing，0 = crafting（与按钮/设置一致）。
+                        // setPatternCraftMode 的参数是“crafting 模式”，这里必须取反。
+                        c.setPatternCraftMode(!"1".equals(message.value));
                         break;
                     case "Encode":
                         if ("2".equals(message.value)) {
                             c.encodeAndMoveToInventory();
+                        } else if ("3".equals(message.value)) {
+                            c.encodeMerged();
+                        } else if ("4".equals(message.value)) {
+                            c.encodeAndMoveMerged();
                         } else {
                             c.encode();
                         }
@@ -85,6 +91,32 @@ public class PacketOmniTermAction implements IMessage {
                         break;
                     case "Substitute":
                         c.setSubstitute("1".equals(message.value));
+                        break;
+                    case "FluidSubstitute":
+                        c.setFluidSubstitute(!c.isFluidSubstitute());
+                        break;
+                    case "CycleOutput":
+                        c.cycleProcessingOutput();
+                        break;
+                    case "InterfaceLocate":
+                        if (c instanceof ContainerSplicedTerm) {
+                            ((ContainerSplicedTerm) c).locateInterface(player, message.value);
+                        }
+                        break;
+                    case "StorageTransfer":
+                        try {
+                            String[] parts = message.value.split(":");
+                            if (parts.length == 3) {
+                                int start = Integer.parseInt(parts[1]);
+                                int count = Integer.parseInt(parts[2]);
+                                if ("player".equals(parts[0])) {
+                                    c.storageTransferToPlayer(player, start, count);
+                                } else if ("network".equals(parts[0])) {
+                                    c.storageTransferToNetwork(start, count);
+                                }
+                            }
+                        } catch (NumberFormatException ignored) {
+                        }
                         break;
                     case "Scroll":
                         try {

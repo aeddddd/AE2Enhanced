@@ -1,15 +1,19 @@
 package com.github.aeddddd.ae2enhanced.specialcrafting;
 
+import java.math.BigInteger;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
 import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.storage.data.IAEItemStack;
-import appeng.crafting.CraftingTreeNode;
-import com.github.aeddddd.ae2enhanced.specialcrafting.lp.SccLpSolve.Execution;
 
-import java.util.*;
+import com.github.aeddddd.ae2enhanced.specialcrafting.im.IntegerPlan;
 
-/** LP 整数解的不可变提交契约；原生树只是它的物化产物。 */
+/** 已解决 IM 的不可变物化契约；超 long 投影必须显式失败。 */
 public final class ResolvedPlan {
-
     private final IAEItemStack rootDemand;
     private final List<ExecutionRecord> executions;
     private final Map<IAEItemStack, Long> initialExtractions;
@@ -18,10 +22,11 @@ public final class ResolvedPlan {
     private final Map<IAEItemStack, Long> missing;
     private final int unresolvedUnits;
     private final boolean cycleBoundary;
+
     private ResolvedPlan(IAEItemStack rootDemand, List<ExecutionRecord> executions,
             Map<IAEItemStack, Long> initialExtractions, long initialExtractedBytes,
-            Map<IAEItemStack, Long> emissionObligations, Map<IAEItemStack, Long> missing,
-            int unresolvedUnits, boolean cycleBoundary) {
+            Map<IAEItemStack, Long> emissionObligations, Map<IAEItemStack, Long> missing, int unresolvedUnits,
+            boolean cycleBoundary) {
         this.rootDemand = rootDemand.copy();
         this.executions = Collections.unmodifiableList(new ArrayList<>(executions));
         this.initialExtractions = immutableAmounts(initialExtractions);
@@ -32,28 +37,41 @@ public final class ResolvedPlan {
         this.cycleBoundary = cycleBoundary;
     }
 
-    static ResolvedPlan of(IAEItemStack rootDemand, CondensationPlanner.LpPlanOutcome outcome,
-            FlowReconciler.Reconciled reconciled, CraftingTreeNode extractionRoot,
-            NetworkPatternIndex index) {
+    static ResolvedPlan of(IAEItemStack rootDemand, IntegerPlan plan, NetworkPatternIndex index) {
+        if (plan.status == IntegerPlan.Status.UNRESOLVED
+                || (plan.status == IntegerPlan.Status.FEASIBLE || plan.status == IntegerPlan.Status.OPTIMAL)
+                        && !plan.materializable()) {
+            throw new IllegalArgumentException("无完整见证或无缺料保证的 IM 结果不能生成 ResolvedPlan");
+        }
         List<ExecutionRecord> executions = new ArrayList<>();
         boolean cycleBoundary = false;
-        for (Execution execution : reconciled.executions) {
-            long count = reconciled.times.getOrDefault(execution, 0L);
-            if (count <= 0) {
-                continue;
-            }
-            executions.add(new ExecutionRecord(execution, count));
+        for (IntegerPlan.Execution execution : plan.executions) {
+            executions.add(new ExecutionRecord(execution.pattern, execution.variantInputs,
+                    execution.count.longValueExact()));
             cycleBoundary |= index.isCycleStep(execution.pattern);
         }
-        Map<IAEItemStack, Long> extracted = new LinkedHashMap<>();
-        for (IAEItemStack stack : Ae2CraftingReflect.getNodeUsed(extractionRoot)) {
-            if (stack != null && stack.getStackSize() > 0) {
-                extracted.merge(RecursiveCraftingHelper.canon(stack), stack.getStackSize(),
-                        SaturatedMath::add);
-            }
+        boolean shortagePrefix = plan.status == IntegerPlan.Status.INFEASIBLE && plan.witness == null;
+        Map<IAEItemStack, BigInteger> extractionSource = shortagePrefix
+                ? plan.simulatedExtractions
+                : plan.initialExtractions;
+        Map<IAEItemStack, BigInteger> emissionSource = shortagePrefix
+                ? plan.simulatedEmissions
+                : plan.emissions;
+        Map<IAEItemStack, Long> extracted = exactLongAmounts(extractionSource);
+        long bytes = 0L;
+        for (long amount : extracted.values()) {
+            bytes = SaturatedMath.add(bytes, amount);
         }
-        return new ResolvedPlan(rootDemand, executions, extracted, reconciled.totalExtracted,
-                reconciled.emissions, reconciled.missing, outcome.degradedUnits, cycleBoundary);
+        return new ResolvedPlan(rootDemand, executions, extracted, bytes, exactLongAmounts(emissionSource),
+                exactLongAmounts(plan.missing), 0, cycleBoundary);
+    }
+
+    private static Map<IAEItemStack, Long> exactLongAmounts(Map<IAEItemStack, BigInteger> source) {
+        Map<IAEItemStack, Long> result = new LinkedHashMap<>();
+        for (Map.Entry<IAEItemStack, BigInteger> entry : source.entrySet()) {
+            result.put(RecursiveCraftingHelper.canon(entry.getKey()), entry.getValue().longValueExact());
+        }
+        return result;
     }
 
     private static Map<IAEItemStack, Long> immutableAmounts(Map<IAEItemStack, Long> source) {
@@ -114,15 +132,14 @@ public final class ResolvedPlan {
         return this.missing;
     }
 
-    /** 一条正计数执行；不再把求解器可变/实数产物传给物化层。 */
     public static final class ExecutionRecord {
         private final ICraftingPatternDetails pattern;
         private final Map<IAEItemStack, Long> variantInputs;
         private final long count;
 
-        private ExecutionRecord(Execution execution, long count) {
-            this.pattern = execution.pattern;
-            this.variantInputs = immutableAmounts(execution.variantInputs);
+        private ExecutionRecord(ICraftingPatternDetails pattern, Map<IAEItemStack, Long> variantInputs, long count) {
+            this.pattern = pattern;
+            this.variantInputs = immutableAmounts(variantInputs);
             this.count = count;
         }
 

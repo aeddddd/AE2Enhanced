@@ -44,7 +44,7 @@ public class ComplexScenarioTest {
                 .build());
         env.addStoredItem(mult(belt, 4));
 
-        PlanView plan = PlanView.of(env.runLp(machine.copy()));
+        PlanView plan = PlanView.of(env.runIm(machine.copy()));
         assertThatPlan(plan)
                 .failed() // 有缺料(缺 missingItem)
                 .usedContains(belt) // 库存覆盖的 belt 必须从库存提取并入账(used 视图含 missing 泄漏,故用包含断言)
@@ -64,7 +64,7 @@ public class ComplexScenarioTest {
         env.addPattern(new ProcessingPatternBuilder(stone).addPreciseInput(1, cobble).build());
         env.addStoredItem(stone);
 
-        PlanView plan = PlanView.of(env.runLp(mult(stone, 10)));
+        PlanView plan = PlanView.of(env.runIm(mult(stone, 10)));
         assertThatPlan(plan)
                 .succeeded()
                 .patternsMatch(dup, 10) // 只用自引用样板,不走循环链(全额生产 10)
@@ -92,7 +92,7 @@ public class ComplexScenarioTest {
         env.addStoredItem(stone); // 种子
         env.addStoredItem(mult(sand, 4)); // 无 dirt 库存,需从 sand 子合成
 
-        PlanView plan = PlanView.of(env.runLp(mult(stone, 2)));
+        PlanView plan = PlanView.of(env.runIm(mult(stone, 2)));
         Map<ICraftingPatternDetails, Long> expected = new LinkedHashMap<>();
         expected.put(p0, 2L);
         expected.put(p1, 4L);
@@ -120,7 +120,7 @@ public class ComplexScenarioTest {
                 new ProcessingPatternBuilder(stone).addPreciseInput(1, sand).build());
         env.addStoredItem(stone);
 
-        PlanView plan = PlanView.of(env.runLp(mult(stone, 10)));
+        PlanView plan = PlanView.of(env.runIm(mult(stone, 10)));
         Map<ICraftingPatternDetails, Long> expected = new LinkedHashMap<>();
         expected.put(p2, 10L);
         expected.put(p3, 20L);
@@ -150,7 +150,7 @@ public class ComplexScenarioTest {
                 .addPattern(new ProcessingPatternBuilder(stone).addPreciseInput(1, sand).build());
         env.addStoredItem(stone);
 
-        PlanView plan = PlanView.of(env.runLp(mult(stone, 10)));
+        PlanView plan = PlanView.of(env.runIm(mult(stone, 10)));
         Map<ICraftingPatternDetails, Long> expected = new LinkedHashMap<>();
         expected.put(pSand, 5L);
         expected.put(pBack, 15L);
@@ -185,7 +185,7 @@ public class ComplexScenarioTest {
         env.addStoredItem(mult(stone, 32)); // 恰够每轮种子(16+16)
         env.addStoredItem(mult(dirt, 100));
 
-        PlanView plan = PlanView.of(env.runLp(mult(stone, 33)));
+        PlanView plan = PlanView.of(env.runIm(mult(stone, 33)));
         Map<ICraftingPatternDetails, Long> expected = new LinkedHashMap<>();
         expected.put(p1, 32L);
         expected.put(p2, 2L);
@@ -198,9 +198,9 @@ public class ComplexScenarioTest {
         assertThat(SpecialPlanMarker.isSpecial(plan.job())).isTrue();
     }
 
-    /** H7:环路径天文数字订单 → O(1) 缺料计划(不逐份展开,不溢出). */
+    /** IM 保留大整数解，但超过原生 long 树容量时必须显式拒绝投影。 */
     @Test
-    public void testAstronomicalCycleOrderFallsBackToMissing() {
+    public void testAstronomicalCycleOrderRejectsNativeOverflow() {
         SimulationEnv env = new SimulationEnv();
         IAEItemStack stone = block(Blocks.STONE);
         IAEItemStack cobble = block(Blocks.COBBLESTONE);
@@ -208,13 +208,13 @@ public class ComplexScenarioTest {
         env.addPattern(new ProcessingPatternBuilder(stone).addPreciseInput(1, cobble).build());
         env.addStoredItem(stone);
 
-        // 无封顶语义(2026-09 起执行数上界改为真实闭包):×2 增益环下
-        // Long.MAX−1 亦为可行订单——全额交付,不再"天文订单回落缺料"
         IAEItemStack huge = stone.copy();
         huge.setStackSize(Long.MAX_VALUE - 1);
-        PlanView plan = PlanView.of(env.runLp(huge));
-        assertThatPlan(plan).succeeded().missingMatch();
-        assertThat(SpecialPlanMarker.isSpecial(plan.job())).isTrue();
+        com.github.aeddddd.ae2enhanced.specialcrafting.ImCraftingJob job =
+                (com.github.aeddddd.ae2enhanced.specialcrafting.ImCraftingJob) env.runIm(huge);
+        assertThat(PlanView.of(job).simulation()).isTrue();
+        assertThat(job.unresolvedReason()).isEqualTo("quantity_overflow");
+        assertThat(job.resolvedPlan()).isNull();
     }
 
     /** H12:广义自引用候选迭代——第一个候选种子不足,第二个可解(主产出均为请求物). */
@@ -230,7 +230,7 @@ public class ComplexScenarioTest {
                 new ProcessingPatternBuilder(stick, dirt).addPreciseInput(1, dirt).build());
         env.addStoredItem(dirt); // 只有 dirt 种子
 
-        PlanView plan = PlanView.of(env.runLp(mult(stick, 10)));
+        PlanView plan = PlanView.of(env.runIm(mult(stick, 10)));
         assertThatPlan(plan)
                 .succeeded()
                 .patternsMatch(p2, 10)
@@ -265,7 +265,7 @@ public class ComplexScenarioTest {
         env.addStoredItem(dirt); // W 库存 1,缺口 1 由子合成补
         env.addStoredItem(flint);
 
-        PlanView plan = PlanView.of(env.runLp(mult(stone, 4)));
+        PlanView plan = PlanView.of(env.runIm(mult(stone, 4)));
         Map<ICraftingPatternDetails, Long> expected = new LinkedHashMap<>();
         expected.put(p0, 2L);
         expected.put(p1, 4L);

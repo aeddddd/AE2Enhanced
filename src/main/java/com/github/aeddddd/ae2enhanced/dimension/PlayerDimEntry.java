@@ -22,6 +22,7 @@ public class PlayerDimEntry {
     public float returnYaw, returnPitch;
     public boolean hasReturnPoint = false;
     public FloorDefinition floor = new FloorDefinition();
+    public PersonalDimFloorLayout floorLayout = new PersonalDimFloorLayout();
     public NBTTagCompound floorTask = new NBTTagCompound();
 
     /**
@@ -47,6 +48,7 @@ public class PlayerDimEntry {
         tag.setFloat("returnPitch", returnPitch);
         tag.setBoolean("hasReturnPoint", hasReturnPoint);
         tag.setTag("floor", floor.writeToNBT());
+        tag.setTag("floorLayout", floorLayout.writeToNBT());
         tag.setTag("floorTask", floorTask.copy());
 
         NBTTagList allowed = new NBTTagList();
@@ -87,6 +89,7 @@ public class PlayerDimEntry {
         returnPitch = tag.getFloat("returnPitch");
         hasReturnPoint = tag.getBoolean("hasReturnPoint");
         floor.readFromNBT(tag.getCompoundTag("floor"));
+        floorLayout.readFromNBT(tag.getCompoundTag("floorLayout"));
         floorTask = tag.getCompoundTag("floorTask").copy();
 
         allowedPlayers.clear();
@@ -112,6 +115,7 @@ public class PlayerDimEntry {
                 && !hasReturnPoint
                 && rules.isDefault()
                 && floor.getRevision() == 0L
+                && floorLayout.isDefault()
                 && floorTask.getKeySet().isEmpty();
     }
 

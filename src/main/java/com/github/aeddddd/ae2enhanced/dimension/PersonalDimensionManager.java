@@ -204,7 +204,42 @@ public final class PersonalDimensionManager {
 
     public static FloorPreset getFloorPreset(int dimId) {
         DimensionOwner owner = getOwnerByDimension(dimId);
-        return FloorStyleRegistry.resolve(owner != null ? owner.floor : new FloorDefinition());
+        return FloorStyleRegistry.resolve(owner != null ? owner.floor : new FloorDefinition(),
+                owner != null ? owner.floorLayout : new PersonalDimFloorLayout());
+    }
+
+    public static PersonalDimFloorLayout getFloorLayout(EntityPlayerMP player) {
+        DimensionOwner owner = getOwnerByDimension(player.dimension);
+        if (owner != null) return owner.floorLayout.copy();
+        PlayerDimEntry entry = getEntry(player.getUniqueID());
+        return entry != null ? entry.floorLayout.copy() : new PersonalDimFloorLayout();
+    }
+
+    public static boolean setFloorLayout(EntityPlayerMP player, PersonalDimFloorLayout layout) {
+        WorldServer overworld = getOverworld();
+        if (overworld == null) return false;
+        PersonalDimensionData data = PersonalDimensionData.get(overworld);
+        DimensionOwner owner = data.getOwnerByDimensionId(player.dimension);
+        if (owner == null) {
+            if (player.dimension != 0) return false;
+            PlayerDimEntry entry = data.getEntry(player.getUniqueID());
+            owner = DimensionOwner.personal(entry);
+        }
+        if (!PrivateDimensionPermissions.canModifyRules(player, data, owner)) return false;
+        PersonalDimFloorLayout actual = layout.copy();
+        actual.clamp(ServerConfig.current().personalDimension.floorY);
+        if (owner.isTeam()) {
+            TeamDimEntry entry = data.peekTeamEntry(owner.ownerId);
+            if (entry == null) return false;
+            entry.floorLayout = actual;
+        } else {
+            PlayerDimEntry entry = data.peekEntry(player.getUniqueID());
+            if (entry == null) return false;
+            entry.floorLayout = actual;
+        }
+        data.markDirty();
+        sendInfoToPlayer(player);
+        return true;
     }
 
     public static boolean enterDimension(EntityPlayerMP player, DimensionPreference preference) {
@@ -737,6 +772,8 @@ public final class PersonalDimensionManager {
         AE2Enhanced.network.sendTo(new com.github.aeddddd.ae2enhanced.network.packet.PacketPrivateDimensionInfo(info), player);
         AE2Enhanced.network.sendTo(new com.github.aeddddd.ae2enhanced.network.packet.PacketPersonalDimensionFloorSync(
                 floor, FloorRepaintManager.getRepaintPending(owner)), player);
+        AE2Enhanced.network.sendTo(new com.github.aeddddd.ae2enhanced.network.packet.PacketPersonalDimensionLayoutSync(
+                getFloorLayout(player)), player);
     }
 
     public static void sendInfoToPlayersInDimension(int dimensionId) {

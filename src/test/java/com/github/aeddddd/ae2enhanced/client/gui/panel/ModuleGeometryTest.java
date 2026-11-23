@@ -1,11 +1,10 @@
 package com.github.aeddddd.ae2enhanced.client.gui.panel;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
+import com.github.aeddddd.ae2enhanced.client.gui.dock.ModulePanel;
 import org.junit.jupiter.api.Test;
 
-import com.github.aeddddd.ae2enhanced.client.gui.dock.ModulePanel;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * 阶段 3a：新增模块面板的网格几何（纯静态推导，可在无头环境验证）。
@@ -17,37 +16,30 @@ class ModuleGeometryTest {
 
     @Test
     void craftingGridPlusOutputFitsItsPanel() {
-        // 3×3 矩阵 + 12px 间隔 + 输出列
-        assertEquals(3 * 18 + 12 + 18, CraftingPanel.contentWidthForGrid());
-        assertEquals(3 * 18, CraftingPanel.contentHeightForGrid());
-        assertEquals(3 * 18 + 12, CraftingPanel.outputCellOffsetX());
+        assertEquals(160, CraftingPanel.contentWidthForGrid());
+        assertEquals(66, CraftingPanel.contentHeightForGrid());
+        assertEquals(126, CraftingPanel.outputCellOffsetX());
         // 输出槽与矩阵中间一行对齐 → 偏移必须落在网格内部
         assertTrue(CraftingPanel.outputCellOffsetX() + 18 <= CraftingPanel.contentWidthForGrid());
 
         assertEquals(CraftingPanel.contentWidthForGrid() + 2 * ModulePanel.CONTENT_PADDING,
                 CraftingPanel.panelWidthForGrid());
-        assertEquals(ModulePanel.TITLE_BAR_HEIGHT + CraftingPanel.contentHeightForGrid()
-                + ModulePanel.CONTENT_PADDING, CraftingPanel.panelHeightForGrid());
+        assertEquals(8 + CraftingPanel.contentHeightForGrid() + ModulePanel.CONTENT_PADDING,
+                CraftingPanel.panelHeightForGrid());
     }
 
     @Test
-    void storageGridIsNineByFour() {
-        assertEquals(9 * 18, StoragePanel.contentWidthForGrid());
-        assertEquals(4 * 18, StoragePanel.contentHeightForGrid());
-        assertEquals(StoragePanel.contentWidthForGrid() + 2 * ModulePanel.CONTENT_PADDING,
-                StoragePanel.panelWidthForGrid());
-        assertEquals(ModulePanel.TITLE_BAR_HEIGHT + StoragePanel.contentHeightForGrid()
-                + ModulePanel.CONTENT_PADDING, StoragePanel.panelHeightForGrid());
+    void storageGridIsThreeByThree() {
+        assertEquals(3 * 18, StoragePanel.contentWidthForGrid());
+        assertEquals(3 * 18, StoragePanel.contentHeightForGrid());
+        assertEquals(66, StoragePanel.panelWidthForGrid());
+        assertEquals(76, StoragePanel.panelHeightForGrid());
     }
 
     @Test
-    void upgradeGridIsASingleRow() {
-        assertEquals(9 * 18, UpgradePanel.contentWidthForGrid());
-        assertEquals(18, UpgradePanel.contentHeightForGrid());
-        assertEquals(UpgradePanel.contentWidthForGrid() + 2 * ModulePanel.CONTENT_PADDING,
-                UpgradePanel.panelWidthForGrid());
-        assertEquals(ModulePanel.TITLE_BAR_HEIGHT + UpgradePanel.contentHeightForGrid()
-                + ModulePanel.CONTENT_PADDING, UpgradePanel.panelHeightForGrid());
+    void upgradeGridIsASingleFiveSlotColumn() {
+        assertEquals(30, UpgradePanel.panelWidthForGrid());
+        assertEquals(5 * 18 + 12, UpgradePanel.panelHeightForGrid());
     }
 
     @Test

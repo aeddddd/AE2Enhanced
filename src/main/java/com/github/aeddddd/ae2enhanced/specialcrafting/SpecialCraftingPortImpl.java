@@ -30,12 +30,8 @@ public final class SpecialCraftingPortImpl implements SpecialCraftingPort {
 
     @Override
     public Future<ICraftingJob> beginJob(ExecutorService pool, World world, IGrid grid, IActionSource source,
-            IAEItemStack output, ICraftingCallback callback, boolean fallback) {
-        if (fallback) {
-            FallbackLpCraftingJob job = new FallbackLpCraftingJob(world, grid, source, output, callback);
-            return pool.submit(job, job);
-        }
-        LpCraftingJob job = new LpCraftingJob(world, grid, source, output, callback);
+            IAEItemStack output, ICraftingCallback callback) {
+        ImCraftingJob job = new ImCraftingJob(world, grid, source, output, callback);
         return pool.submit(job, job);
     }
 

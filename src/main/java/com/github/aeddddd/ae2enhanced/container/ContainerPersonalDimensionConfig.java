@@ -11,14 +11,26 @@ import java.util.UUID;
 public class ContainerPersonalDimensionConfig extends Container {
 
     private final UUID playerId;
+    private final net.minecraft.util.math.BlockPos managerPos;
 
     public ContainerPersonalDimensionConfig(UUID playerId) {
+        this(playerId, null);
+    }
+
+    public ContainerPersonalDimensionConfig(UUID playerId, net.minecraft.util.math.BlockPos managerPos) {
         this.playerId = playerId;
+        this.managerPos = managerPos;
+    }
+
+    public net.minecraft.util.math.BlockPos managerPos() {
+        return managerPos;
     }
 
     @Override
     public boolean canInteractWith(EntityPlayer player) {
-        // 仅所有者本人可编辑自己的维度规则
-        return player.getUniqueID().equals(playerId);
+        if (managerPos == null) return player.getUniqueID().equals(playerId);
+        return player.world.getBlockState(managerPos).getBlock()
+                instanceof com.github.aeddddd.ae2enhanced.dimension.BlockPersonalDimensionManager
+                && player.getDistanceSq(managerPos) <= 64.0D;
     }
 }

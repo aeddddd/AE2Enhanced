@@ -1,34 +1,25 @@
 package com.github.aeddddd.ae2enhanced.client.gui.panel;
 
-import java.util.List;
-
+import com.github.aeddddd.ae2enhanced.client.gui.dock.Ae2ModernArt;
+import com.github.aeddddd.ae2enhanced.container.ContainerSplicedTerm;
+import com.github.aeddddd.ae2enhanced.container.SplicedTermSlotPolicy;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.inventory.Slot;
 
-import com.github.aeddddd.ae2enhanced.client.gui.dock.NinePatch;
-import com.github.aeddddd.ae2enhanced.container.ContainerSplicedTerm;
-import com.github.aeddddd.ae2enhanced.container.SplicedTermSlotPolicy;
+import java.util.List;
 
-/**
- * 合成模块：承接 {@code ContainerOmniTerm.setupCraftingArea} 的 9 个 {@code SlotCraftingMatrix}
- * 与 1 个 {@code SlotCraftingTerm} 输出槽，摆成 3×3 + 输出的经典合成台形态。
- *
- * <p>合成预览（{@code updateRealCraftingRecipe}）完全在容器侧：{@code craftingInv} 的
- * 内容变更回调会重算配方并把结果写进输出槽，再经 {@code detectAndSendChanges} 同步到客户端。
- * 面板只负责坐标与底图，因此这条链在新终端里照常工作。</p>
- *
- * <p>槽位角色：矩阵是 {@code SOURCE_ONLY}（可以 shift-click 收回，但不会被 shift-click 填充，
- * 与旧终端 AE2 原生语义一致）；输出槽是 {@code NONE}——它的 shift-click 由 AE2 的
- * {@code CRAFT_SHIFT} 动作处理，若落进槽位转移会变成"产出进背包但材料不消耗"。</p>
- */
+/** 直接合成工作区；坐标对应 19.2.17 crafting.png 的 (8,86,160,66) 裁剪。 */
 public final class CraftingPanel extends SlotHostPanel {
     public static final String MODULE_ID = SplicedTermSlotPolicy.MODULE_CRAFTING_MATRIX;
-
     private static final int SLOT_SIZE = 18;
     private static final int MATRIX_COLUMNS = 3;
     private static final int MATRIX_ROWS = 3;
-    /** 矩阵与输出槽之间的间隔（比格子间隔宽，视觉上区分"输入/产出"）。 */
-    private static final int OUTPUT_GAP = 12;
+    private static final int BG_WIDTH = 160;
+    private static final int BG_HEIGHT = 66;
+    private static final int MATRIX_OFFSET_X = 18;
+    private static final int MATRIX_OFFSET_Y = 7;
+    private static final int RESULT_OFFSET_X = 126;
+    private static final int RESULT_OFFSET_Y = 25;
 
     public CraftingPanel(ContainerSplicedTerm container) {
         super(container);
@@ -48,43 +39,49 @@ public final class CraftingPanel extends SlotHostPanel {
         return I18n.format("gui.ae2enhanced.spliced_term.crafting");
     }
 
-    /** 3×3 矩阵 + 间隔 + 输出列所需的内容宽度。 */
     public static int contentWidthForGrid() {
-        return MATRIX_COLUMNS * SLOT_SIZE + OUTPUT_GAP + SLOT_SIZE;
+        return BG_WIDTH;
     }
 
-    /** 3×3 矩阵所需的内容高度。 */
     public static int contentHeightForGrid() {
-        return MATRIX_ROWS * SLOT_SIZE;
+        return BG_HEIGHT;
     }
 
-    /** 输出槽相对内容区左边缘的偏移（单元格原点）。 */
     public static int outputCellOffsetX() {
-        return MATRIX_COLUMNS * SLOT_SIZE + OUTPUT_GAP;
+        return RESULT_OFFSET_X;
     }
 
-    /**
-     * 清空合成台按钮（AE2 {@code ActionItems.CLOSE}）的位置：输出槽正下方。
-     *
-     * <p>清空动作走 {@code PacketOmniTermAction("ClearCrafting")}（服务端已实现），
-     * 与旧终端编码区左侧那颗 Clear 按钮等价。</p>
-     */
+    public static int panelHeightForGrid() {
+        // 固定五区里工作区高 81：内容原点 +8、块高 66、底部 7。
+        return 8 + contentHeightForGrid() + CONTENT_PADDING;
+    }
+
     public int clearButtonX() {
-        return contentLeft() + outputCellOffsetX();
+        return contentLeft() + 73;
     }
 
-    public int clearButtonY() {
-        return contentTop() + 2 * SLOT_SIZE + 1;
-    }
-
-    /** 面板最小宽度（网格 + 两侧内边距）。 */
     public static int panelWidthForGrid() {
         return contentWidthForGrid() + 2 * CONTENT_PADDING;
     }
 
-    /** 面板最小高度（标题栏 + 网格 + 底部内边距）。 */
-    public static int panelHeightForGrid() {
-        return TITLE_BAR_HEIGHT + contentHeightForGrid() + CONTENT_PADDING;
+    public int clearButtonY() {
+        return contentTop() + 6;
+    }
+
+    /** 19.x 合成块的原点在 x+8（不是通用 7px 内边距）。 */
+    @Override
+    public int contentLeft() {
+        return x + 8;
+    }
+
+    @Override
+    public int contentWidth() {
+        return Math.max(0, width - 8);
+    }
+
+    @Override
+    public int contentHeight() {
+        return contentHeightForGrid();
     }
 
     @Override
@@ -109,36 +106,24 @@ public final class CraftingPanel extends SlotHostPanel {
 
     @Override
     public void layoutSlots() {
-        if (!prepareLayout()) {
-            return;
-        }
+        if (!prepareLayout()) return;
         List<Slot> matrix = container.craftingMatrixSlots();
         for (int index = 0; index < matrix.size(); index++) {
-            int column = index % MATRIX_COLUMNS;
-            int row = index / MATRIX_COLUMNS;
             placeSlot(matrix.get(index),
-                    contentLeft() + column * SLOT_SIZE + 1,
-                    contentTop() + row * SLOT_SIZE + 1);
+                    contentLeft() + MATRIX_OFFSET_X + (index % MATRIX_COLUMNS) * SLOT_SIZE,
+                    contentTop() + MATRIX_OFFSET_Y + (index / MATRIX_COLUMNS) * SLOT_SIZE);
         }
         Slot output = container.craftingOutputSlot();
         if (output != null) {
-            // 输出槽与矩阵中间一行对齐
-            placeSlot(output,
-                    contentLeft() + outputCellOffsetX() + 1,
-                    contentTop() + SLOT_SIZE + 1);
+            placeSlot(output, contentLeft() + RESULT_OFFSET_X, contentTop() + RESULT_OFFSET_Y);
         }
     }
 
     @Override
     public void renderBackgroundContent(int mouseX, int mouseY, float partialTicks, float zLevel) {
-        if (!visible) {
-            return;
+        if (visible) {
+            Ae2ModernArt.blit(Ae2ModernArt.CRAFTING, 256, 256,
+                    8, 86, BG_WIDTH, BG_HEIGHT, contentLeft(), contentTop(), zLevel);
         }
-        PlayerInvPanel.drawSlotBand(contentLeft(), contentTop(), MATRIX_COLUMNS, MATRIX_ROWS, zLevel);
-        PlayerInvPanel.drawSlotBand(contentLeft() + outputCellOffsetX(), contentTop() + SLOT_SIZE,
-                1, 1, zLevel);
-        // 矩阵 → 输出：AE2 的合成箭头（crafting.png src 83,109,43,10），垂直居中于两格之间
-        NinePatch.drawCraftingArrow(contentLeft() + MATRIX_COLUMNS * 18 + 1,
-                contentTop() + SLOT_SIZE + 4, OUTPUT_GAP - 2, 10, zLevel);
     }
 }

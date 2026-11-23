@@ -1,9 +1,12 @@
 package com.github.aeddddd.ae2enhanced.config;
 
 import java.util.Locale;
+import java.util.Optional;
 
-/** 注册期一次性冻结的条件开关。运行期配置发布不会改变这些值。 */
+/** 启动期一次性冻结的条件开关；early Mixin 与 preInit 共用同一份快照。 */
 public final class BootConfig {
+    private static volatile BootConfig earlySnapshot;
+
     public final boolean emcInterfaceEnabled;
     public final boolean chaosCoreUpgradeRecipe;
     public final boolean bedrockBreakerUpgradeRecipe;
@@ -39,8 +42,21 @@ public final class BootConfig {
                 Integrations.capture(), StorageChannels.capture());
     }
 
+    public static synchronized BootConfig freeze() {
+        if (earlySnapshot == null) {
+            earlySnapshot = capture();
+        }
+        return earlySnapshot;
+    }
+
     public static BootConfig current() {
-        return com.github.aeddddd.ae2enhanced.runtime.RuntimeScopes.requireProcess().bootConfig(BootConfig.class);
+        Optional<com.github.aeddddd.ae2enhanced.runtime.ModProcessScope> process =
+                com.github.aeddddd.ae2enhanced.runtime.RuntimeScopes.currentProcess();
+        if (process.isPresent()) {
+            return process.get().bootConfig(BootConfig.class);
+        }
+        BootConfig early = earlySnapshot;
+        return early != null ? early : capture();
     }
 
     public boolean integrationEnabled(String modId) {
@@ -62,8 +78,6 @@ public final class BootConfig {
                 return integrations.astralSorcery;
             case "projecte":
                 return integrations.projecte;
-            case "cellterminal":
-                return integrations.cellTerminal;
             case "tii":
                 return integrations.tii;
             case "ftblib":
@@ -134,17 +148,16 @@ public final class BootConfig {
         public final boolean botaniaApplie;
         public final boolean astralSorcery;
         public final boolean projecte;
-        public final boolean cellTerminal;
         public final boolean tii;
         public final boolean ftb;
         public final boolean crafttweaker;
 
         public Integrations() {
-            this(true, true, true, true, true, true, true, true, true, true, true);
+            this(true, true, true, true, true, true, true, true, true, true);
         }
 
         public Integrations(boolean mekanism, boolean thaumcraft, boolean fluxApplied, boolean botania,
-                boolean botaniaApplie, boolean astralSorcery, boolean projecte, boolean cellTerminal,
+                boolean botaniaApplie, boolean astralSorcery, boolean projecte,
                 boolean tii, boolean ftb, boolean crafttweaker) {
             this.mekanism = mekanism;
             this.thaumcraft = thaumcraft;
@@ -153,7 +166,6 @@ public final class BootConfig {
             this.botaniaApplie = botaniaApplie;
             this.astralSorcery = astralSorcery;
             this.projecte = projecte;
-            this.cellTerminal = cellTerminal;
             this.tii = tii;
             this.ftb = ftb;
             this.crafttweaker = crafttweaker;
@@ -162,7 +174,7 @@ public final class BootConfig {
         private static Integrations capture() {
             AE2EnhancedConfig.Integrations c = AE2EnhancedConfig.integrations;
             return new Integrations(c.mekanism, c.thaumcraft, c.fluxApplied, c.botania, c.botaniaApplie,
-                    c.astralSorcery, c.projecte, c.cellTerminal, c.tii, c.ftb, c.crafttweaker);
+                    c.astralSorcery, c.projecte, c.tii, c.ftb, c.crafttweaker);
         }
     }
 

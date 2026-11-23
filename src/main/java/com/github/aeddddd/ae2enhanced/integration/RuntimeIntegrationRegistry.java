@@ -60,13 +60,6 @@ public final class RuntimeIntegrationRegistry {
     }
 
     public static void postInit() {
-        if (isModLoaded("cellterminal") && BootConfig.current().integrationEnabled("cellterminal")) {
-            try {
-                invokeStatic("com.github.aeddddd.ae2enhanced.integration.cellterminal.CellTerminalIntegration", "init");
-            } catch (Throwable e) {
-                AE2Enhanced.LOGGER.warn("[AE2E] Failed to register Cell Terminal integration", e);
-            }
-        }
     }
 
     public static boolean isModLoaded(String modId) {

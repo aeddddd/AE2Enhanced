@@ -56,6 +56,9 @@ public final class AggregateCraftingService {
     public static boolean dispatch(CraftingCpuAdapter cpu, boolean coreCluster, ICraftingMedium medium,
             ICraftingPatternDetails details, InventoryCrafting table, IEnergyGrid energy,
             ICreativeEnergyAccess creative, PushCall original, PushCall extractionFallback, PushCall scaledPush) {
+        if (!CpuExecutionSemantics.batchedDispatch()) {
+            return original.call(medium, details, table);
+        }
         CraftingCpuExecutionContext context = cpu.context();
         long quotaAllowance = Long.MAX_VALUE;
         boolean quotaTracked = false;

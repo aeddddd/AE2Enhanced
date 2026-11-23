@@ -512,10 +512,10 @@ public final class IntegrationMod {
                 }
                 LOGGER.error("INTEGRATION_PLAN_MISSING: planId={} class={}", currentPlan,
                         job == null ? "null" : job.getClass().getName());
-                if (job instanceof com.github.aeddddd.ae2enhanced.specialcrafting.LpCraftingJob) {
+                if (job instanceof com.github.aeddddd.ae2enhanced.specialcrafting.ImCraftingJob) {
                     try {
                         LOGGER.error("INTEGRATION_PLAN_LP_STATE: reason={} unresolved={}",
-                                readField(job, "lastFallbackReason"), readField(job, "unresolvedUnits"));
+                                readField(job, "unresolvedReason"), readField(job, "unresolvedUnits"));
                     } catch (ReflectiveOperationException exception) {
                         throw new IllegalStateException("failed to inspect LP fallback state", exception);
                     }

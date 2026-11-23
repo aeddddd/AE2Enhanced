@@ -5,9 +5,8 @@ import java.math.BigInteger;
 /**
  * 混合精度非负计数器：long 快路径 + BigInteger 溢出升级.
  *
- * <p>设计参照 NeoECOAE 的 HugeAmount：绝大多数存储数量都在 long 范围内，
- * 此时加减法是零分配的原始运算；只有超过 {@link Long#MAX_VALUE} 才升级为 BigInteger。
- * 相比全量 BigInteger，消除了存取热路径上每次操作 1-2 次的 BigInteger 分配。</p>
+ * <p>相对较优, 但是实际上并不是0分配, 此外不要在复杂运算中使用, 设计出来是服务于库存显示的
+ * 此时加减法是零分配的原始运算；只有超过 {@link Long#MAX_VALUE} 才升级为 BigInteger。</p>
  *
  * <p>不可变对象。语义约束：值域为非负整数（存储计数语义），{@link #subtract} 结果
  * 为负时抛 {@link IllegalArgumentException}（与 NeoECOAE HugeAmount 一致）。</p>
@@ -119,6 +118,26 @@ public final class HugeCount implements Comparable<HugeCount> {
             return of(this.longValue - other);
         }
         return of(bigValue.subtract(BigInteger.valueOf(other)));
+    }
+
+    public HugeCount multiply(long other) {
+        if (other < 0L) {
+            throw new IllegalArgumentException("multiply 参数必须非负: " + other);
+        }
+        if (other == 0L || isZero()) return ZERO;
+        if (other == 1L) return this;
+        if (bigValue == null && longValue <= Long.MAX_VALUE / other) {
+            return of(longValue * other);
+        }
+        return of(toBigInteger().multiply(BigInteger.valueOf(other)));
+    }
+
+    public HugeCount divide(HugeCount divisor) {
+        if (divisor == null || divisor.isZero()) {
+            throw new ArithmeticException("数量除数不能为零");
+        }
+        if (bigValue == null && divisor.bigValue == null) return of(longValue / divisor.longValue);
+        return of(toBigInteger().divide(divisor.toBigInteger()));
     }
 
     public HugeCount min(HugeCount other) {

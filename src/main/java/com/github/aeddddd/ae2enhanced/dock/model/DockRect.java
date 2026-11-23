@@ -55,6 +55,10 @@ public final class DockRect {
         return new DockRect(x, y, size.width(), size.height());
     }
 
+    public boolean contains(int px, int py) {
+        return px >= x && px < right() && py >= y && py < bottom();
+    }
+
     public DockRect union(DockRect other) {
         if (other == null) {
             return this;

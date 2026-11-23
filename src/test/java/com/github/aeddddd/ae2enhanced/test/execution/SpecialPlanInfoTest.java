@@ -36,7 +36,7 @@ public class SpecialPlanInfoTest {
         env.addPattern(new ProcessingPatternBuilder(mult(stone, 2)).addPreciseInput(1, stone).build());
         env.addStoredItem(stone);
 
-        SpecialPlanInfo info = SpecialPlanInfo.compute(env.runLp(mult(stone, 10)));
+        SpecialPlanInfo info = SpecialPlanInfo.compute(env.runIm(mult(stone, 10)));
 
         SpecialPlanInfo.Entry entry = info.entryFor(RecursiveCraftingHelper.canon(stone));
         assertThat(entry).isNotNull();
@@ -65,7 +65,7 @@ public class SpecialPlanInfoTest {
         env.addStoredItem(mult(stone, 2)); // 种子 2(LP 根库存语义下计入交付)
         env.addStoredItem(sand);
 
-        SpecialPlanInfo info = SpecialPlanInfo.compute(env.runLp(mult(stone, 8)));
+        SpecialPlanInfo info = SpecialPlanInfo.compute(env.runIm(mult(stone, 8)));
 
         SpecialPlanInfo.Entry stoneEntry = info.entryFor(RecursiveCraftingHelper.canon(stone));
         assertThat(stoneEntry).isNotNull();
@@ -117,7 +117,7 @@ public class SpecialPlanInfoTest {
         env.addStoredItem(mult(stone, 2)); // 种子 2(点火种子,不抵交付,期末返还)
         env.addStoredItem(sand);
 
-        CraftingJob job = env.runLp(mult(stone, 8));
+        CraftingJob job = env.runIm(mult(stone, 8));
         SpecialPlanInfo original = SpecialPlanInfo.compute(job);
         assertThat(original.isEmpty()).isFalse();
 

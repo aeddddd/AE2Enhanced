@@ -150,7 +150,8 @@ public final class GuiServerEndpoint implements IGuiHandler {
                 com.github.aeddddd.ae2enhanced.dimension.PersonalDimensionManager.sendRulesToPlayer(
                         target, (net.minecraft.entity.player.EntityPlayerMP) player);
             }
-            return new ContainerPersonalDimensionConfig(target);
+            return new ContainerPersonalDimensionConfig(target, x == 0 && y == 0 && z == 0
+                    ? null : new net.minecraft.util.math.BlockPos(x, y, z));
         }
         if (ID == GUI_DISPLAY_WALL) {
             if (te instanceof TileDisplayPanel) {

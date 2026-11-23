@@ -298,11 +298,6 @@ public class ClientProxy extends CommonProxy {
         MinecraftForge.EVENT_BUS.register(new ChunkPowerHighlightRenderer());
         MinecraftForge.EVENT_BUS.register(new com.github.aeddddd.ae2enhanced.client.render.BindingLineRenderer());
 
-        // 停靠引擎开发演示屏：/ae2edockdemo 打开 GuiDockDemo（阶段 1 手工验证入口）
-        // TODO(AE2E): 正式发布前移除或加配置开关
-        net.minecraftforge.client.ClientCommandHandler.instance
-                .registerCommand(new com.github.aeddddd.ae2enhanced.client.gui.dock.DockDemoCommand());
-
         // 指南系统：资源重载加载页面 + 按住 G 热键
         if (com.github.aeddddd.ae2enhanced.config.ClientPreferences.current().guide.enabled) {
             com.github.aeddddd.ae2enhanced.guide.GuideManager.init();

@@ -50,6 +50,7 @@ public final class BlockRegistry {
     public static BlockEMCInterface EMC_INTERFACE;
     // 个人维度地板替代方块（GTCEu yellow_stripes_block_b）
     public static BlockYellowStripesBlockB YELLOW_STRIPES_BLOCK_B;
+    public static com.github.aeddddd.ae2enhanced.dimension.BlockPersonalDimensionManager PERSONAL_DIMENSION_MANAGER;
     // 趋势显示幕墙
     public static BlockDisplayPanel DISPLAY_PANEL;
     public static BlockDisplayFrame DISPLAY_FRAME_DARK;

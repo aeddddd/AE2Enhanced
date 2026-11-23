@@ -1,6 +1,6 @@
 # AE2Enhanced 1.7.9.0 包依赖基线。只许减少；新增边需同步迁移说明。
 # M8 依赖环收尾：crafting/specialcrafting 经 craftingapi，客户端执行经 clientapi，GUI ID 经 guiapi，结构结果与延期经 structureapi。
-# 当前 45 包、264 边，package_scc.py 复算 cyclic_sccs=0；禁止恢复历史反向边。
+# 当前 45 包、269 边，package_scc.py 复算 cyclic_sccs=0；禁止恢复历史反向边。
 (root)	config
 (root)	dimension
 (root)	event
@@ -86,9 +86,11 @@ container	storage
 container	tile
 container	util
 crafting	AE2Enhanced
+crafting	config
 crafting	craftingapi
 crafting	observation
 crafting	runtime
+crafting	storage
 diag	AE2Enhanced
 diag	observation
 dimension	AE2Enhanced
@@ -134,6 +136,7 @@ integration	dimension
 integration	guide
 integration	item
 integration	network
+integration	specialcrafting
 integration	storage
 integration	tile
 integration	util
@@ -146,6 +149,7 @@ item	util
 mixin	AE2Enhanced
 mixin	client
 mixin	collector
+mixin	config
 mixin	container
 mixin	crafting
 mixin	diag
@@ -236,6 +240,7 @@ specialcrafting	AE2Enhanced
 specialcrafting	config
 specialcrafting	craftingapi
 specialcrafting	observation
+specialcrafting	storage
 storage	AE2Enhanced
 storage	api
 storage	config

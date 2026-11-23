@@ -143,7 +143,8 @@ public final class GuiClientEndpoint implements IGuiHandler {
         }
         if (ID == GUI_PERSONAL_DIMENSION_CONFIG) {
             return new GuiPersonalDimensionConfig(player,
-                    new ContainerPersonalDimensionConfig(player.getUniqueID()));
+                    new ContainerPersonalDimensionConfig(player.getUniqueID(), x == 0 && y == 0 && z == 0
+                            ? null : new net.minecraft.util.math.BlockPos(x, y, z)));
         }
         if (ID == GUI_DISPLAY_WALL) {
             if (te instanceof TileDisplayPanel) {

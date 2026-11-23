@@ -28,11 +28,18 @@ public class TiiResourceRegistration {
     }
 
     private void registerProviders(java.util.function.Consumer<nyonio.terminal_interaction_integration.api.IResourceProvider> registry) {
-        registry.accept(new EnergyResourceProvider());
-        if (Loader.isModLoaded("botania") || BotaniaApplieCompat.isLoaded()) {
+        com.github.aeddddd.ae2enhanced.config.BootConfig boot =
+                com.github.aeddddd.ae2enhanced.config.BootConfig.current();
+        if (boot.channelEnabled("energy")) {
+            registry.accept(new EnergyResourceProvider());
+        }
+        if (boot.channelEnabled("mana")
+                && ((Loader.isModLoaded("botania") && boot.integrationEnabled("botania"))
+                || (boot.externalChannelAllowed("mana") && BotaniaApplieCompat.isLoaded()))) {
             registry.accept(new ManaResourceProvider());
         }
-        if (Loader.isModLoaded("astralsorcery")) {
+        if (boot.channelEnabled("starlight") && boot.integrationEnabled("astralsorcery")
+                && Loader.isModLoaded("astralsorcery")) {
             registry.accept(new StarlightResourceProvider());
         }
     }

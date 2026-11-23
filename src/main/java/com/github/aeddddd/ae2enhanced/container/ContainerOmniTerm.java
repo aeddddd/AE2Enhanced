@@ -76,6 +76,7 @@ public class ContainerOmniTerm extends ContainerMEMonitorable
     public boolean patternCraftMode = true;
     @GuiSync(96)
     public boolean substitute = false;
+    private static final String NBT_FLUID_SUBSTITUTE = "omni_fluid_substitute";
 
     private int scrollOffset = 0;
 
@@ -153,6 +154,8 @@ public class ContainerOmniTerm extends ContainerMEMonitorable
     // === NBT Keys(ItemStack 中仅存 craftingMode / substitute / scrollOffset)===
     private static final String NBT_CRAFTING_MODE = "omni_crafting_mode";
     private static final String NBT_SUBSTITUTE = "omni_substitute";
+    @GuiSync(95)
+    public boolean fluidSubstitute = false;
     private static final String NBT_SCROLL_OFFSET = "omni_scroll_offset";
 
     public ContainerOmniTerm(InventoryPlayer ip, ITerminalHost host) {
@@ -196,7 +199,8 @@ public class ContainerOmniTerm extends ContainerMEMonitorable
         this.rightPatternStorage = this.omniStorage.getRightStorageInventory();
         this.rightUpgradeStorage = this.omniStorage.getUpgradeInventory();
         this.processingStorageTransfer = new com.github.aeddddd.ae2enhanced.container.omni.ProcessingStorageTransfer(
-                this.rightPatternStorage, this::extractFromNetwork, this::returnToNetworkOrPlayer);
+                this.rightPatternStorage, this::extractFromNetwork,
+                stack -> this.returnToNetworkOrPlayer(stack, networkStorage()));
 
         this.setupCraftingArea(ip, host);
         this.setupPatternArea(ip, host);
@@ -446,6 +450,29 @@ public class ContainerOmniTerm extends ContainerMEMonitorable
         return this.patternCraftMode ? 0 : 8;
     }
 
+    /** 合并处理样板里完全相同的输出；语义只影响编码时的 out 列表，不改变样板 NBT 结构。 */
+    static ItemStack[] mergeSameStacks(ItemStack[] outputs) {
+        List<ItemStack> merged = new java.util.ArrayList<ItemStack>();
+        for (ItemStack candidate : outputs) {
+            if (candidate == null || candidate.isEmpty()) {
+                continue;
+            }
+            boolean combined = false;
+            for (ItemStack existing : merged) {
+                if (ItemStack.areItemsEqual(existing, candidate)
+                        && ItemStack.areItemStackTagsEqual(existing, candidate)) {
+                    existing.setCount(existing.getCount() + candidate.getCount());
+                    combined = true;
+                    break;
+                }
+            }
+            if (!combined) {
+                merged.add(candidate.copy());
+            }
+        }
+        return merged.toArray(new ItemStack[0]);
+    }
+
     public void updateOrderOfOutputSlots() {
         if (!usesLegacySlotCoordinates()) {
             return;
@@ -498,6 +525,22 @@ public class ContainerOmniTerm extends ContainerMEMonitorable
 
     public boolean isSubstitute() {
         return this.substitute;
+    }
+
+    public void cycleProcessingOutput() {
+        if (this.patternCraftMode) return;
+        int base = Math.max(0, Math.min(this.scrollOffset, getMaxScrollOffset())) * 3;
+        ItemStack first = this.patternOutputInv.getStackInSlot(base);
+        for (int index = 1; index < 3; index++) {
+            this.patternOutputInv.setStackInSlot(base + index - 1,
+                    this.patternOutputInv.getStackInSlot(base + index));
+        }
+        this.patternOutputInv.setStackInSlot(base + 2, first);
+        this.detectAndSendChanges();
+    }
+
+    public boolean isFluidSubstitute() {
+        return this.fluidSubstitute;
     }
 
     @Override
@@ -645,15 +688,29 @@ public class ContainerOmniTerm extends ContainerMEMonitorable
 
     // ================== 编码逻辑 ==================
 
+    public void setFluidSubstitute(boolean enabled) {
+        this.fluidSubstitute = enabled;
+        this.saveFluidSubstituteToNBT();
+        this.detectAndSendChanges();
+    }
+
     public void encode() {
-        this.encode(false);
+        this.encode(false, false);
+    }
+
+    public void encodeMerged() {
+        this.encode(false, true);
     }
 
     public void encodeAndMoveToInventory() {
-        this.encode(true);
+        this.encode(true, false);
     }
 
-    private void encode(boolean moveToInventory) {
+    public void encodeAndMoveMerged() {
+        this.encode(true, true);
+    }
+
+    private void encode(boolean moveToInventory, boolean mergeSameOutputs) {
         ItemStack output = this.patternSlotOUT.getStack();
         ItemStack[] in = this.getInputs();
         ItemStack[] out = this.getOutputs();
@@ -725,7 +782,7 @@ public class ContainerOmniTerm extends ContainerMEMonitorable
                     tagIn.appendTag(this.createItemTag(i));
                 }
             }
-            for (ItemStack i : out) {
+            for (ItemStack i : mergeSameOutputs ? mergeSameStacks(out) : out) {
                 if (!i.isEmpty()) {
                     tagOut.appendTag(this.createItemTag(i));
                 }
@@ -736,6 +793,7 @@ public class ContainerOmniTerm extends ContainerMEMonitorable
         encodedValue.setTag("out", tagOut);
         encodedValue.setBoolean("crafting", this.patternCraftMode);
         encodedValue.setBoolean("substitute", this.substitute);
+        encodedValue.setBoolean("substituteFluids", this.fluidSubstitute);
 
         // ae2fc processing 流体样板使用 FluidPatternDetails，它读取 Inputs/Outputs tag
         // 必须使用 AEItemStack NBT 格式（包含 "Cnt" 字段），否则 stackSize 会被解析为 0
@@ -1123,11 +1181,12 @@ public class ContainerOmniTerm extends ContainerMEMonitorable
      * 从 JEI 配方填充左侧真实合成台.先尝试从网络提取物品,网络中没有则从玩家背包移动.
      */
     private void fillCraftingGridFromJEI(java.util.Map<Integer, ItemStack> inputs) {
+        appeng.api.storage.IMEInventoryHandler<appeng.api.storage.data.IAEItemStack> network = networkStorage();
         // 1. 清空现有物品并返还网络/背包
         for (int i = 0; i < 9; i++) {
             ItemStack existing = this.craftingInv.extractItem(i, Integer.MAX_VALUE, false);
             if (!existing.isEmpty()) {
-                this.returnToNetworkOrPlayer(existing);
+                this.returnToNetworkOrPlayer(existing, network);
             }
         }
         this.craftingOutput.setStackInSlot(0, ItemStack.EMPTY);
@@ -1140,19 +1199,16 @@ public class ContainerOmniTerm extends ContainerMEMonitorable
 
             // 先尝试从 AE 网络提取
             boolean filled = false;
-            if (this.getPowerSource() != null && this.getCellInventory() != null) {
-                try {
-                    IItemStorageChannel channel = AEApi.instance().storage().getStorageChannel(IItemStorageChannel.class);
-                    IAEItemStack toExtract = channel.createStack(needed);
-                    if (toExtract != null) {
-                        toExtract.setStackSize(needed.getCount());
-                        IAEItemStack extracted = Platform.poweredExtraction(this.getPowerSource(), this.getCellInventory(), toExtract, this.getActionSource());
-                        if (extracted != null && extracted.getStackSize() > 0) {
-                            this.craftingInv.setStackInSlot(slot, extracted.createItemStack());
-                            filled = true;
-                        }
+            if (this.getPowerSource() != null && network != null) {
+                IItemStorageChannel channel = AEApi.instance().storage().getStorageChannel(IItemStorageChannel.class);
+                IAEItemStack toExtract = channel.createStack(needed);
+                if (toExtract != null) {
+                    toExtract.setStackSize(needed.getCount());
+                    IAEItemStack extracted = Platform.poweredExtraction(this.getPowerSource(), network, toExtract, this.getActionSource());
+                    if (extracted != null && extracted.getStackSize() > 0) {
+                        this.craftingInv.setStackInSlot(slot, extracted.createItemStack());
+                        filled = true;
                     }
-                } catch (Exception ignored) {
                 }
             }
             if (filled) continue;
@@ -1192,12 +1248,13 @@ public class ContainerOmniTerm extends ContainerMEMonitorable
     // ================== 清除 ==================
 
     public void clearCrafting() {
+        appeng.api.storage.IMEInventoryHandler<appeng.api.storage.data.IAEItemStack> network = networkStorage();
         for (int i = 0; i < 9; i++) {
             ItemStack stack = this.craftingInv.extractItem(i, Integer.MAX_VALUE, false);
-            this.returnToNetworkOrPlayer(stack);
+            this.returnToNetworkOrPlayer(stack, network);
         }
         ItemStack output = this.craftingOutput.extractItem(0, Integer.MAX_VALUE, false);
-        this.returnToNetworkOrPlayer(output);
+        this.returnToNetworkOrPlayer(output, network);
         this.updateRealCraftingRecipe();
         this.detectAndSendChanges();
     }
@@ -1219,8 +1276,27 @@ public class ContainerOmniTerm extends ContainerMEMonitorable
         this.detectAndSendChanges();
     }
 
+    /**
+     * 终端可用的 ME 存储：优先用宿主自带的 cell；无线终端宿主没有 cell 时回退到
+     * 终端所在网格的 {@code IStorageGrid}。查询异常向上传播，不得伪装成无网络。
+     */
+    private appeng.api.storage.IMEInventoryHandler<appeng.api.storage.data.IAEItemStack> networkStorage() {
+        if (this.getCellInventory() != null) {
+            return this.getCellInventory();
+        }
+        appeng.api.networking.IGridNode node = this.getNetworkNode();
+        appeng.api.networking.IGrid grid = node == null ? null : node.getGrid();
+        appeng.api.networking.storage.IStorageGrid storage = grid == null ? null
+                : grid.getCache(appeng.api.networking.storage.IStorageGrid.class);
+        if (storage == null) {
+            return null;
+        }
+        return storage.getInventory(AEApi.instance().storage().getStorageChannel(IItemStorageChannel.class));
+    }
+
     private ItemStack extractFromNetwork(ItemStack stack) {
-        if (this.getPowerSource() == null || this.getCellInventory() == null) {
+        appeng.api.storage.IMEInventoryHandler<appeng.api.storage.data.IAEItemStack> storage = networkStorage();
+        if (this.getPowerSource() == null || storage == null) {
             return ItemStack.EMPTY;
         }
         IItemStorageChannel channel = AEApi.instance().storage().getStorageChannel(IItemStorageChannel.class);
@@ -1229,15 +1305,16 @@ public class ContainerOmniTerm extends ContainerMEMonitorable
             return ItemStack.EMPTY;
         }
         IAEItemStack extracted = Platform.poweredExtraction(
-                this.getPowerSource(), this.getCellInventory(), request, this.getActionSource());
+                this.getPowerSource(), storage, request, this.getActionSource());
         return extracted == null ? ItemStack.EMPTY : extracted.createItemStack();
     }
 
-    private void returnToNetworkOrPlayer(ItemStack stack) {
+    private void returnToNetworkOrPlayer(ItemStack stack,
+            appeng.api.storage.IMEInventoryHandler<appeng.api.storage.data.IAEItemStack> storage) {
         if (stack.isEmpty()) {
             return;
         }
-        if (this.getPowerSource() == null || this.getCellInventory() == null) {
+        if (this.getPowerSource() == null || storage == null) {
             if (!this.getPlayerInv().addItemStackToInventory(stack)) {
                 this.getPlayerInv().player.dropItem(stack, false);
             }
@@ -1245,13 +1322,67 @@ public class ContainerOmniTerm extends ContainerMEMonitorable
         }
         IItemStorageChannel channel = AEApi.instance().storage().getStorageChannel(IItemStorageChannel.class);
         IAEItemStack ais = channel.createStack(stack);
-        IAEItemStack remainder = Platform.poweredInsert(this.getPowerSource(), this.getCellInventory(), ais, this.getActionSource());
+        IAEItemStack remainder = Platform.poweredInsert(this.getPowerSource(), storage, ais, this.getActionSource());
         if (remainder != null && remainder.getStackSize() > 0) {
             ItemStack left = remainder.createItemStack();
             if (!this.getPlayerInv().addItemStackToInventory(left)) {
                 this.getPlayerInv().player.dropItem(left, false);
             }
         }
+    }
+
+    /** 终端升级卡库存（接口传送卡等终端级升级的门禁读取点）。 */
+    public net.minecraftforge.items.IItemHandler upgradeStorage() {
+        return this.rightUpgradeStorage;
+    }
+
+    // ================== 额外存储栏：提取到物品栏 / 存入 AE ==================
+
+    /** 额外存储栏的槽位数（服务端权威；客户端只报起始页与数量）。 */
+    public int storageSlotCount() {
+        return this.rightPatternStorage.getSlots();
+    }
+
+    /**
+     * 真实槽位移动：额外存储 → 玩家背包。{@code start/count} 由客户端按当前页报上来，
+     * 服务端一律夹进合法区间，避免越界访问。
+     */
+    public void storageTransferToPlayer(EntityPlayer player, int start, int count) {
+        if (player == null) {
+            return;
+        }
+        int slots = storageSlotCount();
+        int from = Math.max(0, Math.min(start, Math.max(0, slots - 1)));
+        int to = Math.max(from, Math.min(slots, from + Math.max(1, count)));
+        for (int slot = from; slot < to; slot++) {
+            ItemStack stack = this.rightPatternStorage.getStackInSlot(slot);
+            if (stack.isEmpty()) {
+                continue;
+            }
+            ItemStack moving = stack.copy();
+            this.rightPatternStorage.setStackInSlot(slot, ItemStack.EMPTY);
+            if (!this.getPlayerInv().addItemStackToInventory(moving)) {
+                this.rightPatternStorage.setStackInSlot(slot, moving);
+            }
+        }
+        this.detectAndSendChanges();
+    }
+
+    /** 真实槽位移动：额外存储 → ME 网络（装不下才回落玩家背包，与取放语义一致）。 */
+    public void storageTransferToNetwork(int start, int count) {
+        appeng.api.storage.IMEInventoryHandler<appeng.api.storage.data.IAEItemStack> network = networkStorage();
+        int slots = storageSlotCount();
+        int from = Math.max(0, Math.min(start, Math.max(0, slots - 1)));
+        int to = Math.max(from, Math.min(slots, from + Math.max(1, count)));
+        for (int slot = from; slot < to; slot++) {
+            ItemStack stack = this.rightPatternStorage.getStackInSlot(slot);
+            if (stack.isEmpty()) {
+                continue;
+            }
+            this.rightPatternStorage.setStackInSlot(slot, ItemStack.EMPTY);
+            this.returnToNetworkOrPlayer(stack, network);
+        }
+        this.detectAndSendChanges();
     }
 
     // ================== ItemStack NBT 状态持久化(仅存 craftingMode / substitute / scrollOffset) ==================
@@ -1269,6 +1400,9 @@ public class ContainerOmniTerm extends ContainerMEMonitorable
         if (tag.hasKey(NBT_SUBSTITUTE)) {
             this.substitute = tag.getBoolean(NBT_SUBSTITUTE);
         }
+        if (tag.hasKey(NBT_FLUID_SUBSTITUTE)) {
+            this.fluidSubstitute = tag.getBoolean(NBT_FLUID_SUBSTITUTE);
+        }
         if (tag.hasKey(NBT_SCROLL_OFFSET)) {
             this.scrollOffset = Math.max(0, Math.min(tag.getInteger(NBT_SCROLL_OFFSET), getMaxScrollOffset()));
         }
@@ -1285,6 +1419,7 @@ public class ContainerOmniTerm extends ContainerMEMonitorable
         NBTTagCompound tag = Platform.openNbtData(stack);
         tag.setBoolean(NBT_CRAFTING_MODE, this.patternCraftMode);
         tag.setBoolean(NBT_SUBSTITUTE, this.substitute);
+        tag.setBoolean(NBT_FLUID_SUBSTITUTE, this.fluidSubstitute);
         tag.setInteger(NBT_SCROLL_OFFSET, this.scrollOffset);
     }
 
@@ -1304,6 +1439,15 @@ public class ContainerOmniTerm extends ContainerMEMonitorable
         if (stack.isEmpty()) return;
         NBTTagCompound tag = Platform.openNbtData(stack);
         tag.setBoolean(NBT_SUBSTITUTE, this.substitute);
+    }
+
+    private void saveFluidSubstituteToNBT() {
+        if (!(this.terminalHost instanceof WirelessTerminalGuiObject)) return;
+        WirelessTerminalGuiObject wt = (WirelessTerminalGuiObject) this.terminalHost;
+        ItemStack stack = wt.getItemStack();
+        if (stack.isEmpty()) return;
+        NBTTagCompound tag = Platform.openNbtData(stack);
+        tag.setBoolean(NBT_FLUID_SUBSTITUTE, this.fluidSubstitute);
     }
 
     @Override

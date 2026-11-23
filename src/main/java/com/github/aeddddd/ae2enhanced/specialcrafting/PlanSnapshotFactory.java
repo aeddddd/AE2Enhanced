@@ -104,7 +104,7 @@ public final class PlanSnapshotFactory {
                 }
             }
         }
-        Map<IAEItemStack, Long> returns = FlowReconciler.returnsPerCraft(pattern);
+        Map<IAEItemStack, Long> returns = RecipeMathematics.returnsPerCraft(pattern);
         if (!returns.isEmpty()) {
             entry.returns = new ArrayList<>();
             for (Map.Entry<IAEItemStack, Long> entryReturn : returns.entrySet()) {

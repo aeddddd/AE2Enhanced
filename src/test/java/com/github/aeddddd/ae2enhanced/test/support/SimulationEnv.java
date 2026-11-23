@@ -43,7 +43,7 @@ import static org.mockito.Mockito.when;
  * <li>匿名 {@link ICraftingGrid}:样板索引 + canEmitFor;</li>
  * <li>Mockito mock 的 {@link IGrid}/{@link GridStorageCache}/{@link IMEMonitor}:
  * 网络库存快照(每次 getStorageList 返回新副本);</li>
- * <li>{@link #runLp}/{@link #runNative}:提交 job::run 到单线程执行器后立即
+ * <li>{@link #runIm}/{@link #runNative}:提交 job::run 到单线程执行器后立即
  * simulateFor(模拟 TickHandler 的唤醒),等待完成.</li>
  * </ul>
  */
@@ -131,11 +131,11 @@ public class SimulationEnv {
     }
 
     /**
-     * 以 {@link com.github.aeddddd.ae2enhanced.specialcrafting.LpCraftingJob} 运行模拟
+     * 以 {@link com.github.aeddddd.ae2enhanced.specialcrafting.ImCraftingJob} 运行模拟
      * （M7 起默认计划路径：LP 冷凝分层求解）.
      */
-    public CraftingJob runLp(IAEItemStack what) {
-        return this.runWithLoadRetry(what, this::newLpJob);
+    public CraftingJob runIm(IAEItemStack what) {
+        return this.runWithLoadRetry(what, this::newImJob);
     }
 
     /** 构造原生 {@link CraftingJob}（不执行,供基准测试自行计时）. */
@@ -143,9 +143,9 @@ public class SimulationEnv {
         return new CraftingJob(this.world, this.grid, this.actionSource, what, null);
     }
 
-    /** 构造 {@link com.github.aeddddd.ae2enhanced.specialcrafting.LpCraftingJob}（不执行）. */
-    public CraftingJob newLpJob(IAEItemStack what) {
-        return new com.github.aeddddd.ae2enhanced.specialcrafting.LpCraftingJob(this.world, this.grid,
+    /** 构造 {@link com.github.aeddddd.ae2enhanced.specialcrafting.ImCraftingJob}（不执行）. */
+    public CraftingJob newImJob(IAEItemStack what) {
+        return new com.github.aeddddd.ae2enhanced.specialcrafting.ImCraftingJob(this.world, this.grid,
                 this.actionSource, what, null);
     }
 
@@ -186,7 +186,7 @@ public class SimulationEnv {
     }
 
     /**
-     * 带"负载性超时"重试的 job 执行（{@link #runNative}/{@link #runLp} 的公共实现）.
+     * 带"负载性超时"重试的 job 执行（{@link #runNative}/{@link #runIm} 的公共实现）.
      *
      * <p>首次仍按 {@link #JOB_BUDGET_SECONDS} 的窄预算执行：求解器真的不收敛 / 死锁时，
      * 窄预算第一时间把用例判红。但整机满负载跑全量套件（760+ 用例 + GC/JIT 争用）时，

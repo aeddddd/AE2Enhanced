@@ -52,6 +52,9 @@ public final class ContentDefinition {
             block("advanced_me_collector", BlockAdvancedMECollector::new, v -> BlockRegistry.ADVANCED_ME_COLLECTOR = (BlockAdvancedMECollector) v, () -> BlockRegistry.ADVANCED_ME_COLLECTOR),
             block("me_network_recycler", BlockMENetworkRecycler::new, v -> BlockRegistry.ME_NETWORK_RECYCLER = (BlockMENetworkRecycler) v, () -> BlockRegistry.ME_NETWORK_RECYCLER),
             block("yellow_stripes_block_b", BlockYellowStripesBlockB::new, v -> BlockRegistry.YELLOW_STRIPES_BLOCK_B = (BlockYellowStripesBlockB) v, () -> BlockRegistry.YELLOW_STRIPES_BLOCK_B),
+            block("personal_dimension_manager", com.github.aeddddd.ae2enhanced.dimension.BlockPersonalDimensionManager::new,
+                    v -> BlockRegistry.PERSONAL_DIMENSION_MANAGER = (com.github.aeddddd.ae2enhanced.dimension.BlockPersonalDimensionManager) v,
+                    () -> BlockRegistry.PERSONAL_DIMENSION_MANAGER),
             block("display_panel", BlockDisplayPanel::new, v -> BlockRegistry.DISPLAY_PANEL = (BlockDisplayPanel) v, () -> BlockRegistry.DISPLAY_PANEL),
             block("display_frame_dark", () -> new BlockDisplayFrame(false), v -> BlockRegistry.DISPLAY_FRAME_DARK = (BlockDisplayFrame) v, () -> BlockRegistry.DISPLAY_FRAME_DARK),
             block("display_frame_light", () -> new BlockDisplayFrame(true), v -> BlockRegistry.DISPLAY_FRAME_LIGHT = (BlockDisplayFrame) v, () -> BlockRegistry.DISPLAY_FRAME_LIGHT),
@@ -78,7 +81,8 @@ public final class ContentDefinition {
             simple("omni_wireless_terminal", ItemOmniWirelessTerminal::new, v -> ItemRegistry.OMNI_WIRELESS_TERMINAL = (ItemOmniWirelessTerminal) v, () -> ItemRegistry.OMNI_WIRELESS_TERMINAL),
             simple("omni_wireless_terminal_ii", ItemOmniWirelessTerminalV2::new, v -> ItemRegistry.OMNI_WIRELESS_TERMINAL_II = (ItemOmniWirelessTerminalV2) v, () -> ItemRegistry.OMNI_WIRELESS_TERMINAL_II),
             item("omni_upgrade_card", ItemOmniUpgradeCard::new, v -> ItemRegistry.OMNI_UPGRADE_CARD = (ItemOmniUpgradeCard) v, () -> ItemRegistry.OMNI_UPGRADE_CARD, Condition.ALWAYS, ModelType.OMNI_UPGRADE_CARD,
-                    "omni_upgrade_card_magnet", "omni_upgrade_card_picker"),
+                    "omni_upgrade_card_magnet", "omni_upgrade_card_picker",
+                    "omni_upgrade_card_teleport"),
             simple("smart_blank_pattern", ItemSmartBlankPattern::new, v -> ItemRegistry.SMART_BLANK_PATTERN = (ItemSmartBlankPattern) v, () -> ItemRegistry.SMART_BLANK_PATTERN),
             simple("smart_pattern", ItemSmartPattern::new, v -> ItemRegistry.SMART_PATTERN = (ItemSmartPattern) v, () -> ItemRegistry.SMART_PATTERN),
             simple("energy_drop", ItemEnergyDrop::new, v -> ItemRegistry.ENERGY_DROP = (ItemEnergyDrop) v, () -> ItemRegistry.ENERGY_DROP),
@@ -187,16 +191,26 @@ public final class ContentDefinition {
         public boolean isEnabled() {
             switch (this) {
                 case THAUMCRAFT:
-                    return com.github.aeddddd.ae2enhanced.integration.RuntimeIntegrationRegistry.isModLoaded("thaumcraft");
+                    return com.github.aeddddd.ae2enhanced.integration.RuntimeIntegrationRegistry.isModLoaded("thaumcraft")
+                            && com.github.aeddddd.ae2enhanced.config.BootConfig.current().integrationEnabled("thaumcraft")
+                            && com.github.aeddddd.ae2enhanced.config.BootConfig.current().channelEnabled("essentia");
                 case GAS:
                     return com.github.aeddddd.ae2enhanced.integration.RuntimeIntegrationRegistry.isModLoaded("mekanism")
-                            && com.github.aeddddd.ae2enhanced.integration.RuntimeIntegrationRegistry.isModLoaded("mekeng");
+                            && com.github.aeddddd.ae2enhanced.integration.RuntimeIntegrationRegistry.isModLoaded("mekeng")
+                            && com.github.aeddddd.ae2enhanced.config.BootConfig.current().integrationEnabled("mekanism")
+                            && com.github.aeddddd.ae2enhanced.config.BootConfig.current().channelEnabled("gas");
                 case BOTANIA:
-                    return com.github.aeddddd.ae2enhanced.integration.RuntimeIntegrationRegistry.isModLoaded("botania");
+                    return com.github.aeddddd.ae2enhanced.integration.RuntimeIntegrationRegistry.isModLoaded("botania")
+                            && com.github.aeddddd.ae2enhanced.config.BootConfig.current().integrationEnabled("botania")
+                            && com.github.aeddddd.ae2enhanced.config.BootConfig.current().channelEnabled("mana");
                 case ASTRAL_SORCERY:
-                    return com.github.aeddddd.ae2enhanced.integration.RuntimeIntegrationRegistry.isModLoaded("astralsorcery");
+                    return com.github.aeddddd.ae2enhanced.integration.RuntimeIntegrationRegistry.isModLoaded("astralsorcery")
+                            && com.github.aeddddd.ae2enhanced.config.BootConfig.current().integrationEnabled("astralsorcery")
+                            && com.github.aeddddd.ae2enhanced.config.BootConfig.current().channelEnabled("starlight");
                 case EMC_INTERFACE:
                     return com.github.aeddddd.ae2enhanced.config.BootConfig.current().emcInterfaceEnabled
+                            && com.github.aeddddd.ae2enhanced.config.BootConfig.current().integrationEnabled("projecte")
+                            && com.github.aeddddd.ae2enhanced.config.BootConfig.current().channelEnabled("emc")
                             && com.github.aeddddd.ae2enhanced.integration.RuntimeIntegrationRegistry.isModLoaded("projecte");
                 default:
                     return true;

@@ -22,6 +22,7 @@ import java.util.concurrent.CopyOnWriteArraySet;
 public class OmniTerminalInventory extends ItemStackHandler {
 
     private final Runnable persistentChangeListener;
+    private final int slotLimit;
     private final Set<Runnable> changeListeners = new CopyOnWriteArraySet<>();
     private final java.util.Map<Integer, NBTTagCompound> rawEntries = new java.util.HashMap<>();
     private final java.util.List<NBTTagCompound> outOfRangeEntries = new java.util.ArrayList<>();
@@ -29,11 +30,16 @@ public class OmniTerminalInventory extends ItemStackHandler {
     private NBTTagCompound preservedDocument;
 
     public OmniTerminalInventory(int size) {
-        this(size, () -> { });
+        this(size, Integer.MAX_VALUE, () -> { });
     }
 
     public OmniTerminalInventory(int size, Runnable persistentChangeListener) {
+        this(size, Integer.MAX_VALUE, persistentChangeListener);
+    }
+
+    public OmniTerminalInventory(int size, int slotLimit, Runnable persistentChangeListener) {
         super(size);
+        this.slotLimit = slotLimit <= 0 ? Integer.MAX_VALUE : slotLimit;
         this.persistentChangeListener = persistentChangeListener;
     }
 
@@ -60,7 +66,7 @@ public class OmniTerminalInventory extends ItemStackHandler {
 
     @Override
     public int getSlotLimit(int slot) {
-        return Integer.MAX_VALUE;
+        return this.slotLimit;
     }
 
     /**

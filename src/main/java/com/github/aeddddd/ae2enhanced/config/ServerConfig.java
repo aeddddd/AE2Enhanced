@@ -12,6 +12,7 @@ public final class ServerConfig {
     public final Chamber chamber;
     public final AssemblyHub assemblyHub;
     public final Crafting crafting;
+    public final Cpu cpu;
     public final WirelessChannel wirelessChannel;
     public final ChannelPathing channelPathing;
     public final Diagnostics diagnostics;
@@ -38,6 +39,7 @@ public final class ServerConfig {
         chamber = new Chamber(AE2EnhancedConfig.chamber);
         assemblyHub = new AssemblyHub(AE2EnhancedConfig.assemblyHub);
         crafting = new Crafting(AE2EnhancedConfig.crafting);
+        cpu = new Cpu(AE2EnhancedConfig.cpu);
         wirelessChannel = new WirelessChannel(AE2EnhancedConfig.wirelessChannel);
         channelPathing = new ChannelPathing(AE2EnhancedConfig.channelPathing);
         diagnostics = new Diagnostics(AE2EnhancedConfig.diagnostics);
@@ -152,6 +154,30 @@ public final class ServerConfig {
             nativeCalcBudgetMs = source.nativeCalcBudgetMs;
             cycleBoundarySolveBudgetMs = source.cycleBoundarySolveBudgetMs;
             dagMaxNodes = source.dagMaxNodes;
+        }
+    }
+
+    public static final class Cpu {
+        public final String capacityMode;
+        public final String speedMode;
+        public final String dispatchMode;
+
+        private Cpu(AE2EnhancedConfig.Cpu source) {
+            capacityMode = source.capacityMode;
+            speedMode = source.speedMode;
+            dispatchMode = source.dispatchMode;
+        }
+
+        public boolean unlimitedCapacity() {
+            return "UNLIMITED".equalsIgnoreCase(capacityMode);
+        }
+
+        public boolean speedUnlimited() {
+            return "UNLIMITED".equalsIgnoreCase(speedMode);
+        }
+
+        public boolean batchedDispatch() {
+            return "BATCHED".equalsIgnoreCase(dispatchMode);
         }
     }
 

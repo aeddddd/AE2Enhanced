@@ -52,7 +52,7 @@ public class NativeCalcBudgetTest {
         env.addPattern(new ProcessingPatternBuilder(b).addPreciseInput(1, a).build());
         env.addStoredItem(mult(a, 1_000_000L));
 
-        CraftingJob job = env.newLpJob(mult(b, 10));
+        CraftingJob job = env.newImJob(mult(b, 10));
         // 挂载已超期的预算(等价于原生路径跑了整个预算时长)
         NativeCalcBudget.arm(job);
         ((com.github.aeddddd.ae2enhanced.craftingapi.CraftingJobBudgetAccess) job)
@@ -78,7 +78,7 @@ public class NativeCalcBudgetTest {
         env.addPattern(new ProcessingPatternBuilder(b).addPreciseInput(1, a).build());
         env.addStoredItem(mult(a, 1_000_000L));
 
-        CraftingJob armed = env.newLpJob(mult(b, 10));
+        CraftingJob armed = env.newImJob(mult(b, 10));
         NativeCalcBudget.arm(armed); // 挂载但未超期
         try {
             NativeCalcBudget.checkDeadline(armed);
@@ -89,7 +89,7 @@ public class NativeCalcBudgetTest {
         assertThat(NativeCalcBudget.warnIfAborted(armed)).isFalse();
 
         // 未挂预算(deadline=0):任何时刻都不中断
-        CraftingJob unarmed = env.newLpJob(mult(b, 10));
+        CraftingJob unarmed = env.newImJob(mult(b, 10));
         try {
             NativeCalcBudget.checkDeadline(unarmed);
         } catch (InterruptedException e) {
@@ -112,7 +112,7 @@ public class NativeCalcBudgetTest {
         int old = AE2EnhancedConfig.crafting.nativeCalcBudgetMs;
         AE2EnhancedConfig.crafting.nativeCalcBudgetMs = 1000;
         try {
-            CraftingJob job = env.runLp(mult(b, 100));
+            CraftingJob job = env.runIm(mult(b, 100));
             assertThat(PlanView.of(job).simulation()).as("LP 正常路径不受预算影响").isFalse();
         } finally {
             AE2EnhancedConfig.crafting.nativeCalcBudgetMs = old;

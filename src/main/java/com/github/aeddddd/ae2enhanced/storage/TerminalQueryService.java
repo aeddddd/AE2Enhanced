@@ -131,20 +131,23 @@ public final class TerminalQueryService implements IMEMonitorHandlerReceiver<IAE
         return new PageResult(total, query.offset, page);
     }
 
-    private List<IAEItemStack> sorted(Query query) {
-        QueryKey key = QueryKey.forSort(query);
-        List<IAEItemStack> result = sortedCache.get(key);
-        if (result != null) return result;
-        result = new ArrayList<>(networkSnapshot.size());
-        for (IAEItemStack original : networkSnapshot) {
-            if (original == null || !original.isMeaningful()) continue;
-            if (query.viewMode == 2 && !original.isCraftable()) continue;
-            if (query.viewMode == 0 && original.getStackSize() <= 0L) continue;
-            result.add(original.copy());
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static java.util.List<String> tooltipLines(net.minecraft.item.ItemStack stack) {
+        if (stack == null || stack.isEmpty()) {
+            return java.util.Collections.emptyList();
         }
-        sort(result, query.sortBy, query.sortDir);
-        sortedCache.put(key, result);
-        return result;
+        try {
+            Class<?> flagClass = Class.forName("net.minecraft.client.util.ITooltipFlag");
+            Class<?> flagsClass = Class.forName("net.minecraft.client.util.ITooltipFlag$TooltipFlags");
+            Object normal = Enum.valueOf((Class<? extends Enum>) flagsClass, "NORMAL");
+            java.lang.reflect.Method method = net.minecraft.item.ItemStack.class
+                    .getMethod("getTooltip", net.minecraft.entity.player.EntityPlayer.class, flagClass);
+            Object lines = method.invoke(stack, (net.minecraft.entity.player.EntityPlayer) null, normal);
+            return lines instanceof java.util.List
+                    ? (java.util.List<String>) lines : java.util.Collections.<String>emptyList();
+        } catch (Throwable ignored) {
+            return java.util.Collections.emptyList();
+        }
     }
 
     private List<IAEItemStack> search(List<IAEItemStack> sorted, Query query) {
@@ -215,8 +218,31 @@ public final class TerminalQueryService implements IMEMonitorHandlerReceiver<IAE
         return result == null ? Collections.emptySet() : result;
     }
 
+    private List<IAEItemStack> sorted(Query query) {
+        QueryKey key = QueryKey.forSort(query);
+        List<IAEItemStack> result = sortedCache.get(key);
+        if (result != null) return result;
+        result = new ArrayList<>(networkSnapshot.size());
+        for (IAEItemStack original : networkSnapshot) {
+            if (original == null || !original.isMeaningful()) continue;
+            // viewMode 是 AE2 ViewItems 的序号：0=ALL、1=STORED、2=CRAFTABLE。
+            // ALL 必须保留"数量 0 但可合成"的栈，否则客户端画不出原生的 Craft 标记。
+            if (query.viewMode == 2 && !original.isCraftable()) continue;
+            if (query.viewMode == 1 && original.getStackSize() <= 0L) continue;
+            result.add(original.copy());
+        }
+        sort(result, query.sortBy, query.sortDir);
+        sortedCache.put(key, result);
+        return result;
+    }
+
     private List<IAEItemStack> applyFilters(List<IAEItemStack> source,
             IPartitionList<IAEItemStack> viewCellFilter, Set<ItemDescriptor> clientFilter) {
+        // 空集合不是“过滤掉一切”：HEI/PinIn 对单字符经常返回空，客户端应回退成 null；
+        // 服务端也做一次防御，避免任何空集合把整页清空。
+        if (clientFilter != null && clientFilter.isEmpty()) {
+            clientFilter = null;
+        }
         if (viewCellFilter == null && clientFilter == null) return source;
         List<IAEItemStack> result = new ArrayList<>(source.size());
         for (IAEItemStack stack : source) {
@@ -241,8 +267,17 @@ public final class TerminalQueryService implements IMEMonitorHandlerReceiver<IAE
         modIndex.clear();
         for (IAEItemStack stack : snapshot) {
             ItemDescriptor descriptor = new ItemDescriptor(stack.getDefinition());
-            for (String word : splitWords(descriptor.getDisplayName().toLowerCase(Locale.ROOT))) {
+            String displayName = descriptor.getDisplayName().toLowerCase(Locale.ROOT);
+            // 整名也入索引：单字符查询（"g"）必须能命中 "gold ingot" 这类名字，
+            // 只索引分词会漏掉 1 字符（splitWords 明确跳过长度 1 的 token）。
+            index(nameIndex, displayName, descriptor);
+            for (String word : splitWords(displayName)) {
                 index(nameIndex, word, descriptor);
+            }
+            // UEL 的 SEARCH_TOOLTIPS：名称不命中时按 tooltip 文本匹配。tooltip 只在客户端
+            // 类可用时取（专用服务端没有 client flag 类），反射调用避免 storage 反向依赖 client。
+            for (String line : tooltipLines(stack.getDefinition())) {
+                index(nameIndex, line.toLowerCase(Locale.ROOT), descriptor);
             }
             index(modIndex, descriptor.getModId().toLowerCase(Locale.ROOT), descriptor);
         }

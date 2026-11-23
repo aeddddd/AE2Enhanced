@@ -1,15 +1,15 @@
 package com.github.aeddddd.ae2enhanced.client.me;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
-import java.util.ArrayList;
-import java.util.List;
-
 import appeng.client.gui.widgets.GuiScrollbar;
 import appeng.client.gui.widgets.ISortSource;
 import com.github.aeddddd.ae2enhanced.network.packet.PacketOmniPageRequest;
 import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * 阶段 2b：{@code OmniItemRepo} 的可变缓存容量。
@@ -51,6 +51,26 @@ class OmniItemRepoTest {
     }
 
     @Test
+    void activeCraftingKeepsNativePinnedRowAndCraftableOutput() {
+        com.github.aeddddd.ae2enhanced.test.util.AE2TestBootstrap.boot();
+        appeng.api.storage.data.IAEItemStack output = appeng.util.item.AEItemStack.fromItemStack(
+                new net.minecraft.item.ItemStack(net.minecraft.init.Items.DIAMOND));
+        output.setStackSize(0L);
+        output.setCraftable(true);
+        RecordingRepo repo = new RecordingRepo();
+        repo.setRowSize(9);
+        repo.setActiveCrafting(java.util.Collections.singletonList(
+                new com.github.aeddddd.ae2enhanced.container.CraftingStatus(output, 5L, 10L)));
+
+        appeng.api.storage.data.IAEItemStack pinned = repo.getReferenceItem(0);
+
+        // 置顶行必须返回真实输出，并保留 stackSize==0 + craftable，AE2 才会画 "Craft"。
+        assertEquals(output, pinned);
+        assertEquals(0L, pinned.getStackSize());
+        assertTrue(pinned.isCraftable());
+    }
+
+    @Test
     void capacityIsThreePages() {
         assertEquals(3, OmniItemRepo.capacityFor(1));
         assertEquals(90 * 3, OmniItemRepo.capacityFor(90));
@@ -67,7 +87,7 @@ class OmniItemRepoTest {
     void defaultCapacityMatchesTheCompactDefaultLayout() {
         RecordingRepo repo = new RecordingRepo();
         assertEquals(OmniItemRepo.capacityFor(OmniItemRepo.DEFAULT_SLOTS_PER_PAGE), repo.cacheCapacity());
-        assertEquals(60 * 3, repo.cacheCapacity());
+        assertEquals(45 * 3, repo.cacheCapacity());
     }
 
     @Test
@@ -133,7 +153,7 @@ class OmniItemRepoTest {
         repo.onScrollChanged(500);
 
         assertEquals(2, repo.requests.size());
-        assertEquals(440, repo.requests.get(1).getOffset());
+        assertEquals(455, repo.requests.get(1).getOffset());
         assertEquals(repo.cacheCapacity(), repo.requests.get(1).getLimit());
     }
 
@@ -161,23 +181,25 @@ class OmniItemRepoTest {
         org.mockito.Mockito.when(container.getContainerSessionId()).thenReturn(1L);
         org.mockito.Mockito.when(container.getQueryGeneration()).thenReturn(0L);
         repo.bindContainer(container);
+        repo.setSlotsPerPage(90);
+        repo.requests.clear();
         long initialVersion = repo.getRenderViewVersion();
 
-        repo.onScrollChanged(0);
+        repo.onQueryParamsChanged("", (byte) 0, (byte) 0, (byte) 0, (byte) 0);
 
         assertEquals(1, repo.requests.size());
         assertEquals(0, repo.requests.get(0).getOffset());
         assertEquals(135, repo.requests.get(0).getLimit());
         repo.handlePageResult(new com.github.aeddddd.ae2enhanced.network.packet.PacketOmniPageResultV2(
-                1L, 0L, 1L, 270, 0, java.util.Collections.emptyList()));
-        assertEquals(2, repo.requests.size());
+                1L, 1L, 2L, 270, 0, java.util.Collections.emptyList()));
+        assertEquals(2, repo.requests.size(), repo.harnessQueryState());
         assertEquals(135, repo.requests.get(1).getOffset());
-        assertEquals(45, repo.requests.get(1).getLimit());
+        assertEquals(135, repo.requests.get(1).getLimit());
         assertTrue(repo.getRenderViewVersion() > initialVersion);
         long firstChunkVersion = repo.getRenderViewVersion();
 
         repo.handlePageResult(new com.github.aeddddd.ae2enhanced.network.packet.PacketOmniPageResultV2(
-                1L, 0L, 2L, 270, 135, java.util.Collections.emptyList()));
+                1L, 1L, 3L, 270, 135, java.util.Collections.emptyList()));
         assertEquals(2, repo.requests.size());
         assertTrue(repo.getRenderViewVersion() > firstChunkVersion);
         assertTrue(repo.harnessQueryState().contains("awaiting=false cacheOffset=0"));

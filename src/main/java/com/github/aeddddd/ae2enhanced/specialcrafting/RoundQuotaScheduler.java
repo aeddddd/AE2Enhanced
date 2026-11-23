@@ -148,7 +148,7 @@ public final class RoundQuotaScheduler {
         if (closureTotals.isEmpty() || gcd <= 0) {
             return null;
         }
-        // 轮数恢复:GCD>1 时按 GCD 约分;GCD=1(LP 最小执行计数常互质)时
+        // 轮数恢复:GCD>1 时按 GCD 约分;GCD=1(IM 最小执行计数常互质)时
         // 退化为闭包最小总次数——否则超轮等于整个任务,闸门形同虚设
         long rounds = gcd;
         if (rounds == 1) {

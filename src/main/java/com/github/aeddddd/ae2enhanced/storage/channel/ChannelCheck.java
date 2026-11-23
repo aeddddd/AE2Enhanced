@@ -61,32 +61,35 @@ public final class ChannelCheck implements ObservationCheck {
             }
             out.add(CheckObservation.ok(KEY_PREFIX + "registered", channels.size(), names));
 
-            // 能量通道：无条件必须存在
-            if (!hasEnergy) {
+            // 通道禁用时不报告缺失；启用时才校验提供方是否实际注册
+            com.github.aeddddd.ae2enhanced.config.BootConfig boot =
+                    com.github.aeddddd.ae2enhanced.config.BootConfig.current();
+            if (boot.channelEnabled("energy") && !hasEnergy) {
                 out.add(CheckObservation.error(KEY_PREFIX + "energy_missing"));
             }
-            // Mana 通道：按注册条件核对
-            boolean manaExpected = ExternalStorageChannels.isAvailable(ExternalStorageChannels.Kind.MANA)
-                    || Loader.isModLoaded("botania");
+            boolean manaExpected = boot.channelEnabled("mana")
+                    && (ExternalStorageChannels.isAvailable(ExternalStorageChannels.Kind.MANA)
+                    || (Loader.isModLoaded("botania") && boot.integrationEnabled("botania")));
             if (manaExpected && !hasMana) {
                 out.add(CheckObservation.error(KEY_PREFIX + "mana_missing"));
             } else if (!manaExpected && hasMana) {
                 out.add(CheckObservation.warn(KEY_PREFIX + "mana_unexpected"));
             }
-            // Starlight 通道：按注册条件核对
-            boolean starlightExpected = Loader.isModLoaded("astralsorcery");
+            boolean starlightExpected = boot.channelEnabled("starlight")
+                    && boot.integrationEnabled("astralsorcery") && Loader.isModLoaded("astralsorcery");
             if (starlightExpected && !hasStarlight) {
                 out.add(CheckObservation.error(KEY_PREFIX + "starlight_missing"));
             } else if (!starlightExpected && hasStarlight) {
                 out.add(CheckObservation.warn(KEY_PREFIX + "starlight_unexpected"));
             }
-            // 气体/源质通道：外部提供,仅报告
-            if (Loader.isModLoaded("mekeng")) {
+            if (Loader.isModLoaded("mekeng") && boot.integrationEnabled("mekanism")
+                    && boot.channelEnabled("gas")) {
                 out.add(hasGas
                         ? CheckObservation.ok(KEY_PREFIX + "gas_ok")
                         : CheckObservation.error(KEY_PREFIX + "gas_missing"));
             }
-            if (Loader.isModLoaded("thaumicenergistics")) {
+            if (Loader.isModLoaded("thaumicenergistics") && boot.integrationEnabled("thaumcraft")
+                    && boot.channelEnabled("essentia")) {
                 out.add(hasEssentia
                         ? CheckObservation.ok(KEY_PREFIX + "essentia_ok")
                         : CheckObservation.error(KEY_PREFIX + "essentia_missing"));

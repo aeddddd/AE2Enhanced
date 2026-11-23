@@ -153,11 +153,9 @@ public final class CraftingGridService {
             if (mode == null || mode == com.github.aeddddd.ae2enhanced.config.AE2EnhancedConfig.DagPlannerMode.OFF) {
                 return null;
             }
-            boolean fallback = mode != com.github.aeddddd.ae2enhanced.config.AE2EnhancedConfig.DagPlannerMode.DEFAULT;
-            return SpecialCraftingPorts.get().beginJob(pool, world, grid, source, slotItem, callback, fallback);
+            return SpecialCraftingPorts.get().beginJob(pool, world, grid, source, slotItem, callback);
         } catch (Throwable throwable) {
-            AE2Enhanced.LOGGER.warn("[LP计划] 路由判定异常,放行原生计算: {}", throwable.toString());
-            return null;
+            throw new IllegalStateException("LP 计划路由失败，禁止自动退回原生计算", throwable);
         }
     }
 

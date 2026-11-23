@@ -47,7 +47,7 @@ public class WrittenBookReproTest {
         what.setStackSize(1);
         long degradedBefore = metric("plan.lp.degradedUnit");
         long t0 = System.nanoTime();
-        CraftingJob job = loaded.env.runJobTimed(loaded.env.newLpJob(what), 120, TimeUnit.SECONDS);
+        CraftingJob job = loaded.env.runJobTimed(loaded.env.newImJob(what), 120, TimeUnit.SECONDS);
         long ms = (System.nanoTime() - t0) / 1_000_000;
         System.out.printf("[REPRO] written_book×1: %d ms job=%s degraded=%d%n", ms,
                 job == null ? "null(超时)" : "ok", metric("plan.lp.degradedUnit") - degradedBefore);

@@ -22,9 +22,14 @@ public final class ManaChannelResolver {
      * @return 外部 Mana 通道或 AE2E 自有 Mana 通道
      */
     public static IStorageChannel<?> getChannel() {
-        if (ExternalStorageChannels.isAvailable(ExternalStorageChannels.Kind.MANA)) {
+        com.github.aeddddd.ae2enhanced.config.BootConfig boot =
+                com.github.aeddddd.ae2enhanced.config.BootConfig.current();
+        if (!boot.channelEnabled("mana")) return null;
+        if (boot.externalChannelAllowed("mana")
+                && ExternalStorageChannels.isAvailable(ExternalStorageChannels.Kind.MANA)) {
             return ExternalStorageChannels.channel(ExternalStorageChannels.Kind.MANA);
         }
-        return AEApi.instance().storage().getStorageChannel(IManaStorageChannel.class);
+        return boot.internalChannelAllowed("mana") && boot.integrationEnabled("botania")
+                ? AEApi.instance().storage().getStorageChannel(IManaStorageChannel.class) : null;
     }
 }

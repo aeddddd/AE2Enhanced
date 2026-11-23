@@ -17,6 +17,8 @@ public class ProjectELoadedCondition implements IConditionFactory {
     @Override
     public BooleanSupplier parse(JsonContext context, JsonObject json) {
         return () -> com.github.aeddddd.ae2enhanced.config.BootConfig.current().emcInterfaceEnabled
+                && com.github.aeddddd.ae2enhanced.config.BootConfig.current().integrationEnabled("projecte")
+                && com.github.aeddddd.ae2enhanced.config.BootConfig.current().channelEnabled("emc")
                 && com.github.aeddddd.ae2enhanced.integration.RuntimeIntegrationRegistry.isModLoaded("projecte");
     }
 }

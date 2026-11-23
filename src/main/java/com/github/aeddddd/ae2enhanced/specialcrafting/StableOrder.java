@@ -31,7 +31,7 @@ import net.minecraft.nbt.NBTTagString;
  * 求解链路的确定性排序工具(跨 JVM 启动逐位可复现).
  *
  * <p>背景:{@code IAEItemStack.hashCode} 含 {@code Item} 身份哈希,每次 JVM 启动不同,
- * 因此 HashMap 迭代序随启动漂移;而 LP 的列序/行序取自集合迭代序,退化模型的 pivot
+ * 因此 HashMap 迭代序随启动漂移;而 IM 的列序/行序取自集合迭代序,退化模型的 pivot
  * 平局决胜又被列序支配,同一逻辑输入的迭代数会漂移数十倍.本类提供与该漂移无关的
  * <b>内容序</b>:键序按 {@code 注册名@meta#规范化NBT},样板序按
  * {@code 优先级降序 → 内容签名升序}.</p>
@@ -170,7 +170,7 @@ public final class StableOrder {
         // 每次返还(条目按 canon 键升序;返回值本身也可能乱序)
         sb.append("|ret{");
         List<Map.Entry<IAEItemStack, Long>> returns =
-                sortedEntries(FlowReconciler.returnsPerCraft(pattern));
+                sortedEntries(RecipeMathematics.returnsPerCraft(pattern));
         boolean firstRet = true;
         for (Map.Entry<IAEItemStack, Long> e : returns) {
             if (!firstRet) {

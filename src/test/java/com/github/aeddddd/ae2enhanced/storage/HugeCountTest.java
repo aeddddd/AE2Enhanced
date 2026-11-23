@@ -1,12 +1,12 @@
 package com.github.aeddddd.ae2enhanced.storage;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import org.junit.jupiter.api.Test;
 
 import java.math.BigInteger;
 import java.util.Random;
 
-import org.junit.jupiter.api.Test;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * {@link HugeCount} 混合精度计数器测试.
@@ -26,6 +26,17 @@ public class HugeCountTest {
         assertThat(a.isZero()).isFalse();
         assertThat(HugeCount.ZERO.isZero()).isTrue();
         assertThat(HugeCount.of(5).subtract(5)).isSameAs(HugeCount.ZERO);
+    }
+
+    @Test
+    public void multiplyAndDivideKeepExactBoundaries() {
+        assertThat(HugeCount.of(Long.MAX_VALUE).multiply(2).toBigInteger())
+                .isEqualTo(BigInteger.valueOf(Long.MAX_VALUE).multiply(BigInteger.valueOf(2)));
+        HugeCount huge = HugeCount.of(Long.MAX_VALUE).multiply(3);
+        assertThat(huge.divide(HugeCount.of(3))).isEqualTo(HugeCount.of(Long.MAX_VALUE));
+        assertThat(HugeCount.of(7).multiply(0)).isSameAs(HugeCount.ZERO);
+        assertThatThrownBy(() -> HugeCount.of(1).divide(HugeCount.ZERO))
+                .isInstanceOf(ArithmeticException.class);
     }
 
     @Test

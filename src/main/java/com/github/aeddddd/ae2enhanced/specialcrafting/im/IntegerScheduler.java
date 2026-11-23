@@ -1,0 +1,619 @@
+package com.github.aeddddd.ae2enhanced.specialcrafting.im;
+
+import java.math.BigInteger;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import appeng.api.storage.data.IAEItemStack;
+
+import com.github.aeddddd.ae2enhanced.specialcrafting.NetworkPatternIndex;
+import com.github.aeddddd.ae2enhanced.specialcrafting.RecipeMathematics;
+import com.github.aeddddd.ae2enhanced.specialcrafting.RecursiveCraftingHelper;
+
+/**
+ * 从整数执行计数构造可启动见证，不把净流量平衡当作调度证明。
+ * <p>fair 模式的 reserve（给其他净生产者留一份启动投入）在尝试开始时一次性聚合，执行完成时增量扣减，
+ * 单步只做常数次键查找；每步成本不再随执行数线性增长。</p>
+ */
+final class IntegerScheduler {
+    /** 单次尝试的最大步数；超出只保留已真实应用的前缀，不延长预算。 */
+    private static final int STEP_LIMIT = 100000;
+
+    private IntegerScheduler() {
+    }
+
+    static Result schedule(NetworkPatternIndex patternIndex, List<IntegerPlan.Execution> executions,
+            Map<IAEItemStack, BigInteger> stock, IAEItemStack rootKey, BigInteger target, SearchBudget budget)
+            throws InterruptedException {
+        return schedule(patternIndex, executions, stock, Collections.singletonMap(rootKey, target), budget);
+    }
+
+    /** 多需求根版本：每个目标键都必须按数量真实交付，任一未交付即整体失败。 */
+    static Result schedule(NetworkPatternIndex patternIndex, List<IntegerPlan.Execution> executions,
+            Map<IAEItemStack, BigInteger> stock, Map<IAEItemStack, BigInteger> targets, SearchBudget budget)
+            throws InterruptedException {
+        Model model = Model.of(executions);
+        Result bulk = attempt(patternIndex, model, stock, targets, budget, false, false);
+        if (bulk.witness != null) {
+            return bulk;
+        }
+        return attempt(patternIndex, model, stock, targets, budget, true, false);
+    }
+
+    /**
+     * 部分见证版本：与 {@link #schedule} 使用同一 bulk/fair 能力，但失败时保留已真实应用的前缀。
+     * 完整成功仍返回 {@code witness}（{@code partial=null}）；不支持完整证明时返回 {@code partial}
+     * （{@code witness=null}）。预算取消/中断照常传播；前缀状态不安全时只返回普通失败，不伪造部分见证。
+     */
+    static Result schedulePartial(NetworkPatternIndex patternIndex, List<IntegerPlan.Execution> executions,
+            Map<IAEItemStack, BigInteger> stock, IAEItemStack rootKey, BigInteger target, SearchBudget budget)
+            throws InterruptedException {
+        return schedulePartial(patternIndex, executions, stock, Collections.singletonMap(rootKey, target), budget);
+    }
+
+    static Result schedulePrefix(NetworkPatternIndex patternIndex, List<IntegerPlan.Execution> executions,
+            Map<IAEItemStack, BigInteger> stock, IAEItemStack rootKey, BigInteger target, SearchBudget budget)
+            throws InterruptedException {
+        Model model = Model.of(executions);
+        Map<IAEItemStack, BigInteger> targets = Collections.singletonMap(rootKey, target);
+        Result bulk = attempt(patternIndex, model, stock, targets, budget, false, true);
+        if (bulk.witness != null || bulk.partial != null && !bulk.partial.steps.isEmpty()) {
+            return bulk;
+        }
+        Result fair = attempt(patternIndex, model, stock, targets, budget, true, true);
+        if (fair.witness != null || fair.partial != null && !fair.partial.steps.isEmpty()) {
+            return fair;
+        }
+        return betterPartial(bulk, fair);
+    }
+
+    /** 多需求根的部分见证版本；选择规则见 {@link #betterPartial}。 */
+    static Result schedulePartial(NetworkPatternIndex patternIndex, List<IntegerPlan.Execution> executions,
+            Map<IAEItemStack, BigInteger> stock, Map<IAEItemStack, BigInteger> targets, SearchBudget budget)
+            throws InterruptedException {
+        Model model = Model.of(executions);
+        Result bulk = attempt(patternIndex, model, stock, targets, budget, false, true);
+        if (bulk.witness != null) {
+            return bulk;
+        }
+        Result fair = attempt(patternIndex, model, stock, targets, budget, true, true);
+        if (fair.witness != null) {
+            return fair;
+        }
+        return betterPartial(bulk, fair);
+    }
+
+    private static Result attempt(NetworkPatternIndex patternIndex, Model model, Map<IAEItemStack, BigInteger> stock,
+            Map<IAEItemStack, BigInteger> targets, SearchBudget budget, boolean fair, boolean capturePartial)
+            throws InterruptedException {
+        List<IntegerPlan.Execution> executions = model.executions;
+        Map<IAEItemStack, BigInteger> network = positiveCopy(stock);
+        Map<IAEItemStack, BigInteger> crafted = new LinkedHashMap<>();
+        Map<IAEItemStack, BigInteger> used = new LinkedHashMap<>();
+        Map<IAEItemStack, BigInteger> emissions = new LinkedHashMap<>();
+        BigInteger[] remaining = new BigInteger[executions.size()];
+        for (int executionIndex = 0; executionIndex < executions.size(); executionIndex++) {
+            remaining[executionIndex] = executions.get(executionIndex).count;
+        }
+        Map<IAEItemStack, BigInteger> reserve = fair ? reserveTotals(model) : null;
+        List<ScheduleWitness.Step> steps = new ArrayList<>();
+        BigInteger fairBatch = BigInteger.ONE;
+        boolean progress = true;
+        while (progress) {
+            budget.check();
+            progress = false;
+            int active = 0;
+            int progressed = 0;
+            for (int executionIndex = executions.size() - 1; executionIndex >= 0; executionIndex--) {
+                if (remaining[executionIndex].signum() == 0) {
+                    continue;
+                }
+                active++;
+                IntegerPlan.Execution execution = executions.get(executionIndex);
+                BigInteger cap = remaining[executionIndex];
+                for (Map.Entry<IAEItemStack, Long> input : model.inputs.get(executionIndex).entrySet()) {
+                    IAEItemStack key = input.getKey();
+                    if (patternIndex.canEmit(key)) {
+                        continue;
+                    }
+                    if (fair && model.inputConsumers.getOrDefault(key, 0) > 1) {
+                        cap = cap.min(fairBatch);
+                    }
+                    BigInteger available = available(network, crafted, key);
+                    if (fair && model.netChanges.get(executionIndex).getOrDefault(key, BigInteger.ZERO).signum() <= 0) {
+                        // 自身净产<=0 时不可能进入聚合，取预聚合值即等价于旧实现的“排除自身”。
+                        available = available.subtract(reserve.getOrDefault(key, BigInteger.ZERO))
+                                .max(BigInteger.ZERO);
+                    }
+                    BigInteger gross = BigInteger.valueOf(input.getValue());
+                    BigInteger selfProduced = gross.add(model.netChanges.get(executionIndex)
+                            .getOrDefault(key, BigInteger.ZERO));
+
+                    BigInteger possible;
+                    if (selfProduced.signum() > 0) {
+                        if (available.compareTo(gross) < 0) {
+                            possible = BigInteger.ZERO;
+                        } else if (selfProduced.compareTo(gross) >= 0) {
+                            possible = cap;
+                        } else {
+                            possible = available.subtract(selfProduced).divide(gross.subtract(selfProduced));
+                        }
+                    } else {
+                        possible = available.divide(gross);
+                    }
+                    cap = cap.min(possible);
+                }
+                if (cap.signum() == 0) {
+                    continue;
+                }
+                try {
+                    apply(patternIndex, execution, cap, model.inputs.get(executionIndex),
+                            model.returns.get(executionIndex), model.netChanges.get(executionIndex), network, crafted,
+                            used, emissions);
+                } catch (ArithmeticException e) {
+                    if (capturePartial) {
+                        return failure("IM 调度前缀状态不可恢复: " + e.getMessage());
+                    }
+                    throw e;
+                }
+                remaining[executionIndex] = remaining[executionIndex].subtract(cap);
+                if (fair && remaining[executionIndex].signum() == 0) {
+                    retireReserve(model, reserve, executionIndex);
+                }
+                steps.add(new ScheduleWitness.Step(execution, cap));
+                progress = true;
+                progressed++;
+                if (steps.size() > STEP_LIMIT) {
+                    return failure("IM 调度步数预算耗尽",
+                            capturePartial ? partial(steps, remaining, executions, network, crafted, used, emissions,
+                                    targets, "IM 调度步数预算耗尽") : null);
+                }
+                if ((steps.size() & 15) == 0) {
+                    budget.check();
+                }
+            }
+            if (fair && !progress && fairBatch.compareTo(BigInteger.ONE) > 0) {
+                fairBatch = BigInteger.ONE;
+                progress = true;
+            } else if (fair && active > 0 && progressed == active) {
+                fairBatch = fairBatch.shiftLeft(1);
+            } else if (fair && progressed < active) {
+                fairBatch = BigInteger.ONE;
+            }
+        }
+        for (BigInteger count : remaining) {
+            if (count.signum() != 0) {
+                return failure("IM 净流量计划缺少可启动调度",
+                        capturePartial ? partial(steps, remaining, executions, network, crafted, used, emissions,
+                                targets, "IM 净流量计划缺少可启动调度") : null);
+            }
+        }
+        for (Map.Entry<IAEItemStack, BigInteger> entry : targets.entrySet()) {
+            IAEItemStack rootKey = RecursiveCraftingHelper.canon(entry.getKey());
+            BigInteger target = entry.getValue();
+            if (crafted.getOrDefault(rootKey, BigInteger.ZERO).compareTo(target) >= 0) {
+                continue;
+            }
+            if (patternIndex.canEmit(rootKey)) {
+                emissions.merge(rootKey, target, BigInteger::add);
+            } else {
+                String reason = "IM 调度终态未交付完整根义务: " + rootKey;
+                return failure(reason,
+                        capturePartial ? partial(steps, remaining, executions, network, crafted, used, emissions,
+                                targets, reason) : null);
+            }
+        }
+        Map<IAEItemStack, BigInteger> finalStock = finalStock(network, crafted);
+        return new Result(new ScheduleWitness(steps, stock, finalStock), used, emissions, null);
+    }
+
+    /**
+     * 与本次调度无关的只读预计算：输入/返还/净变化、共享输入计数和 reserve 份额。
+     * 只在一次调度入口构造一次，供 bulk 与 fair 两次尝试以及部分见证重放共用。
+     */
+    private static final class Model {
+        final List<IntegerPlan.Execution> executions;
+        final List<Map<IAEItemStack, Long>> inputs;
+        final List<Map<IAEItemStack, Long>> returns;
+        final List<Map<IAEItemStack, BigInteger>> netChanges;
+        /** 每个执行对 reserve 聚合的贡献：自身净产该键>0 且自身也消耗该键时，贡献一份启动投入。 */
+        final List<Map<IAEItemStack, BigInteger>> reserveShares;
+        final Map<IAEItemStack, Integer> inputConsumers;
+
+        private Model(List<IntegerPlan.Execution> executions, List<Map<IAEItemStack, Long>> inputs,
+                List<Map<IAEItemStack, Long>> returns, List<Map<IAEItemStack, BigInteger>> netChanges,
+                List<Map<IAEItemStack, BigInteger>> reserveShares, Map<IAEItemStack, Integer> inputConsumers) {
+            this.executions = executions;
+            this.inputs = inputs;
+            this.returns = returns;
+            this.netChanges = netChanges;
+            this.reserveShares = reserveShares;
+            this.inputConsumers = inputConsumers;
+        }
+
+        static Model of(List<IntegerPlan.Execution> executions) {
+            List<Map<IAEItemStack, Long>> inputs = new ArrayList<>();
+            List<Map<IAEItemStack, Long>> returns = new ArrayList<>();
+            List<Map<IAEItemStack, BigInteger>> netChanges = new ArrayList<>();
+            List<Map<IAEItemStack, BigInteger>> reserveShares = new ArrayList<>();
+            Map<IAEItemStack, Integer> inputConsumers = new LinkedHashMap<>();
+            for (IntegerPlan.Execution execution : executions) {
+                Map<IAEItemStack, Long> executionInputs = RecipeMathematics.condensedInputs(execution.pattern,
+                        execution.variantInputs);
+                Map<IAEItemStack, Long> executionReturns = RecipeMathematics.returnsPerCraft(execution.pattern);
+                Map<IAEItemStack, BigInteger> net = netChange(execution, executionInputs, executionReturns);
+                Map<IAEItemStack, BigInteger> shares = new LinkedHashMap<>();
+                for (Map.Entry<IAEItemStack, Long> input : executionInputs.entrySet()) {
+                    inputConsumers.merge(input.getKey(), 1, Integer::sum);
+                    if (net.getOrDefault(input.getKey(), BigInteger.ZERO).signum() > 0) {
+                        shares.put(input.getKey(), BigInteger.valueOf(input.getValue()));
+                    }
+                }
+                inputs.add(executionInputs);
+                returns.add(executionReturns);
+                netChanges.add(net);
+                reserveShares.add(shares);
+            }
+            return new Model(executions, inputs, returns, netChanges, reserveShares, inputConsumers);
+        }
+    }
+
+    /** 起始 reserve：所有执行都未完成时的聚合份额；每次执行完成时按 {@link #retireReserve} 增量扣减。 */
+    private static Map<IAEItemStack, BigInteger> reserveTotals(Model model) {
+        Map<IAEItemStack, BigInteger> totals = new LinkedHashMap<>();
+        for (Map<IAEItemStack, BigInteger> shares : model.reserveShares) {
+            for (Map.Entry<IAEItemStack, BigInteger> share : shares.entrySet()) {
+                totals.merge(share.getKey(), share.getValue(), BigInteger::add);
+            }
+        }
+        return totals;
+    }
+
+    /** 执行刚完成：从聚合 reserve 中扣掉它自己的那份启动投入，保持“给其他净生产者留一份”的语义。 */
+    private static void retireReserve(Model model, Map<IAEItemStack, BigInteger> reserve, int index) {
+        for (Map.Entry<IAEItemStack, BigInteger> share : model.reserveShares.get(index).entrySet()) {
+            BigInteger next = reserve.getOrDefault(share.getKey(), BigInteger.ZERO).subtract(share.getValue());
+            if (next.signum() == 0) {
+                reserve.remove(share.getKey());
+            } else {
+                reserve.put(share.getKey(), next);
+            }
+        }
+    }
+
+    private static void apply(NetworkPatternIndex patternIndex, IntegerPlan.Execution execution, BigInteger cap,
+            Map<IAEItemStack, Long> inputs, Map<IAEItemStack, Long> returns,
+            Map<IAEItemStack, BigInteger> netChanges, Map<IAEItemStack, BigInteger> network,
+            Map<IAEItemStack, BigInteger> crafted, Map<IAEItemStack, BigInteger> used,
+            Map<IAEItemStack, BigInteger> emissions) {
+        for (Map.Entry<IAEItemStack, Long> input : inputs.entrySet()) {
+            IAEItemStack key = input.getKey();
+            BigInteger gross = BigInteger.valueOf(input.getValue()).multiply(cap);
+            if (patternIndex.canEmit(key)) {
+                BigInteger fromStock = network.getOrDefault(key, BigInteger.ZERO).min(gross);
+                if (fromStock.signum() > 0) {
+                    network.merge(key, fromStock.negate(), BigInteger::add);
+                    used.merge(key, fromStock, BigInteger::add);
+                }
+                emissions.merge(key, gross.subtract(fromStock), BigInteger::add);
+                continue;
+            }
+            BigInteger perCraft = BigInteger.valueOf(input.getValue());
+            BigInteger selfProduced = perCraft.add(netChanges.getOrDefault(key, BigInteger.ZERO));
+            if (selfProduced.signum() > 0) {
+                BigInteger consume;
+                BigInteger credit;
+                if (selfProduced.compareTo(perCraft) >= 0) {
+                    consume = perCraft;
+                    credit = perCraft.add(selfProduced.subtract(perCraft).multiply(cap));
+                } else {
+                    BigInteger rate = perCraft.subtract(selfProduced);
+                    consume = perCraft.add(rate.multiply(cap.subtract(BigInteger.ONE)));
+                    credit = selfProduced;
+                }
+                consume(key, consume, network, crafted, used);
+                crafted.merge(key, credit, BigInteger::add);
+            } else {
+                consume(key, gross, network, crafted, used);
+            }
+        }
+        for (IAEItemStack output : execution.pattern.getCondensedOutputs()) {
+            if (output != null) {
+                IAEItemStack key = RecursiveCraftingHelper.canon(output);
+                if (!inputs.containsKey(key)) {
+                    crafted.merge(key, BigInteger.valueOf(output.getStackSize()).multiply(cap), BigInteger::add);
+                }
+            }
+        }
+        for (Map.Entry<IAEItemStack, Long> returned : returns.entrySet()) {
+            if (!inputs.containsKey(returned.getKey()) && !patternIndex.canEmit(returned.getKey())) {
+                crafted.merge(returned.getKey(), BigInteger.valueOf(returned.getValue()).multiply(cap),
+                        BigInteger::add);
+            }
+        }
+    }
+
+    private static void consume(IAEItemStack key, BigInteger amount, Map<IAEItemStack, BigInteger> network,
+            Map<IAEItemStack, BigInteger> crafted, Map<IAEItemStack, BigInteger> used) {
+        BigInteger fromStock = network.getOrDefault(key, BigInteger.ZERO).min(amount);
+        if (fromStock.signum() > 0) {
+            network.merge(key, fromStock.negate(), BigInteger::add);
+            used.merge(key, fromStock, BigInteger::add);
+        }
+        BigInteger fromCrafted = amount.subtract(fromStock);
+        if (crafted.getOrDefault(key, BigInteger.ZERO).compareTo(fromCrafted) < 0) {
+            throw new ArithmeticException("IM 调度前缀库存为负: " + key);
+        }
+        if (fromCrafted.signum() > 0) {
+            crafted.merge(key, fromCrafted.negate(), BigInteger::add);
+        }
+    }
+
+    private static Map<IAEItemStack, BigInteger> positiveCopy(Map<IAEItemStack, BigInteger> source) {
+        Map<IAEItemStack, BigInteger> result = new LinkedHashMap<>();
+        for (Map.Entry<IAEItemStack, BigInteger> entry : source.entrySet()) {
+            if (entry.getValue().signum() > 0) {
+                result.put(RecursiveCraftingHelper.canon(entry.getKey()), entry.getValue());
+            }
+        }
+        return result;
+    }
+
+    private static BigInteger available(Map<IAEItemStack, BigInteger> network,
+            Map<IAEItemStack, BigInteger> crafted, IAEItemStack key) {
+        return network.getOrDefault(key, BigInteger.ZERO).add(crafted.getOrDefault(key, BigInteger.ZERO));
+    }
+
+    private static Result failure(String reason) {
+        return new Result(null, Collections.emptyMap(), Collections.emptyMap(), reason);
+    }
+
+    private static Result failure(String reason, Partial partial) {
+        return new Result(null, partial, Collections.emptyMap(), Collections.emptyMap(), reason);
+    }
+
+    /**
+     * 从当前已应用状态冻结部分见证；所有映射都是副本，{@code used/emissions} 只覆盖已应用前缀，
+     * 不得当作整单用量。调用点必须是状态一致的（未在 apply 中途抛出）。
+     */
+    private static Partial partial(List<ScheduleWitness.Step> steps, BigInteger[] remaining,
+            List<IntegerPlan.Execution> executions, Map<IAEItemStack, BigInteger> network,
+            Map<IAEItemStack, BigInteger> crafted, Map<IAEItemStack, BigInteger> used,
+            Map<IAEItemStack, BigInteger> emissions, Map<IAEItemStack, BigInteger> targets, String failure) {
+        List<IntegerPlan.Execution> remainingExecutions = new ArrayList<>();
+        for (int index = 0; index < remaining.length; index++) {
+            if (remaining[index].signum() > 0) {
+                IntegerPlan.Execution execution = executions.get(index);
+                remainingExecutions.add(new IntegerPlan.Execution(execution.pattern, execution.variantInputs,
+                        remaining[index]));
+            }
+        }
+        Map<IAEItemStack, BigInteger> missing = new LinkedHashMap<>();
+        for (Map.Entry<IAEItemStack, BigInteger> entry : targets.entrySet()) {
+            IAEItemStack key = RecursiveCraftingHelper.canon(entry.getKey());
+            BigInteger deficit = entry.getValue().subtract(crafted.getOrDefault(key, BigInteger.ZERO));
+            if (deficit.signum() > 0) {
+                missing.put(key, deficit);
+            }
+        }
+        return new Partial(new ArrayList<>(steps), remainingExecutions, missing, used, emissions,
+                finalStock(network, crafted), failure);
+    }
+
+    private static Map<IAEItemStack, BigInteger> finalStock(Map<IAEItemStack, BigInteger> network,
+            Map<IAEItemStack, BigInteger> crafted) {
+        Map<IAEItemStack, BigInteger> finalStock = new LinkedHashMap<>();
+        for (IAEItemStack key : network.keySet()) {
+            finalStock.put(key, available(network, crafted, key));
+        }
+        for (IAEItemStack key : crafted.keySet()) {
+            finalStock.put(key, available(network, crafted, key));
+        }
+        return finalStock;
+    }
+
+    /** 两种尝试都无完整见证时的确定性选择：前缀步数多者优先，其次剩余总量小者，最后 bulk 优先。 */
+    private static Result betterPartial(Result bulk, Result fair) {
+        Partial left = bulk.partial;
+        Partial right = fair.partial;
+        if (left == null) {
+            return right == null ? bulk : fair;
+        }
+        if (right == null) {
+            return bulk;
+        }
+        if (left.steps.size() != right.steps.size()) {
+            return right.steps.size() > left.steps.size() ? fair : bulk;
+        }
+        BigInteger leftRemaining = remainingTotal(left.remaining);
+        BigInteger rightRemaining = remainingTotal(right.remaining);
+        if (leftRemaining.compareTo(rightRemaining) != 0) {
+            return rightRemaining.compareTo(leftRemaining) < 0 ? fair : bulk;
+        }
+        return bulk;
+    }
+
+    private static BigInteger remainingTotal(List<IntegerPlan.Execution> remaining) {
+        BigInteger total = BigInteger.ZERO;
+        for (IntegerPlan.Execution execution : remaining) {
+            total = total.add(execution.count);
+        }
+        return total;
+    }
+
+    /**
+     * 按步骤顺序重放部分见证：复用 {@link #apply} 的消耗/共产/返还语义，复核前缀库存、剩余执行、
+     * used/emissions/finalStock 与目标缺料。返回 null 表示一致，否则返回具体原因；不调用完整
+     * {@link #schedule}，也不声称整单可执行。
+     */
+    static String verifyPartial(NetworkPatternIndex patternIndex, List<IntegerPlan.Execution> executions,
+            Map<IAEItemStack, BigInteger> stock, Map<IAEItemStack, BigInteger> targets, Partial partial)
+            throws InterruptedException {
+        return verifyPartial(patternIndex, executions, stock, targets, partial, null);
+    }
+
+    /** 带预算的重放版本：定期检查取消/墙钟，异常照常传播。 */
+    static String verifyPartial(NetworkPatternIndex patternIndex, List<IntegerPlan.Execution> executions,
+            Map<IAEItemStack, BigInteger> stock, Map<IAEItemStack, BigInteger> targets, Partial partial,
+            SearchBudget budget) throws InterruptedException {
+        if (partial == null) {
+            return "缺少部分见证";
+        }
+        Map<IAEItemStack, BigInteger> network = positiveCopy(stock);
+        Map<IAEItemStack, BigInteger> crafted = new LinkedHashMap<>();
+        Map<IAEItemStack, BigInteger> used = new LinkedHashMap<>();
+        Map<IAEItemStack, BigInteger> emissions = new LinkedHashMap<>();
+        Model model = Model.of(executions);
+        BigInteger[] remaining = new BigInteger[executions.size()];
+        for (int index = 0; index < executions.size(); index++) {
+            remaining[index] = executions.get(index).count;
+        }
+        Map<IntegerPlan.Execution, Integer> indexByExecution = new IdentityHashMap<>();
+        for (int index = 0; index < executions.size(); index++) {
+            indexByExecution.putIfAbsent(executions.get(index), index);
+        }
+        int replayed = 0;
+        for (ScheduleWitness.Step step : partial.steps) {
+            if (budget != null && (replayed++ & 63) == 0) {
+                budget.check();
+            }
+            Integer index = indexByExecution.get(step.execution);
+            if (index == null) {
+                return "步骤执行不在原执行列表";
+            }
+            if (remaining[index].compareTo(step.count) < 0) {
+                return "步骤次数超过剩余执行";
+            }
+            remaining[index] = remaining[index].subtract(step.count);
+            try {
+                apply(patternIndex, step.execution, step.count, model.inputs.get(index), model.returns.get(index),
+                        model.netChanges.get(index), network, crafted, used, emissions);
+            } catch (ArithmeticException e) {
+                return "重放失败: " + e.getMessage();
+            }
+        }
+        List<IntegerPlan.Execution> expectedRemaining = new ArrayList<>();
+        for (int index = 0; index < remaining.length; index++) {
+            if (remaining[index].signum() > 0) {
+                IntegerPlan.Execution execution = executions.get(index);
+                expectedRemaining.add(new IntegerPlan.Execution(execution.pattern, execution.variantInputs,
+                        remaining[index]));
+            }
+        }
+        if (!sameRemaining(expectedRemaining, partial.remaining)) {
+            return "剩余执行不一致";
+        }
+        if (!used.equals(partial.used)) {
+            return "used 与前缀重放不一致";
+        }
+        if (!emissions.equals(partial.emissions)) {
+            return "emissions 与前缀重放不一致";
+        }
+        if (!finalStock(network, crafted).equals(partial.finalStock)) {
+            return "finalStock 与前缀重放不一致";
+        }
+        Map<IAEItemStack, BigInteger> missing = new LinkedHashMap<>();
+        for (Map.Entry<IAEItemStack, BigInteger> entry : targets.entrySet()) {
+            IAEItemStack key = RecursiveCraftingHelper.canon(entry.getKey());
+            BigInteger deficit = entry.getValue().subtract(crafted.getOrDefault(key, BigInteger.ZERO));
+            if (deficit.signum() > 0) {
+                missing.put(key, deficit);
+            }
+        }
+        if (!missing.equals(partial.missing)) {
+            return "目标缺料与前缀重放不一致";
+        }
+        return null;
+    }
+
+    private static boolean sameRemaining(List<IntegerPlan.Execution> expected,
+            List<IntegerPlan.Execution> actual) {
+        if (expected.size() != actual.size()) {
+            return false;
+        }
+        for (int index = 0; index < expected.size(); index++) {
+            IntegerPlan.Execution left = expected.get(index);
+            IntegerPlan.Execution right = actual.get(index);
+            if (left.pattern != right.pattern || !left.variantInputs.equals(right.variantInputs)
+                    || !left.count.equals(right.count)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static Map<IAEItemStack, BigInteger> netChange(IntegerPlan.Execution execution,
+            Map<IAEItemStack, Long> inputs, Map<IAEItemStack, Long> returns) {
+        Map<IAEItemStack, BigInteger> net = new LinkedHashMap<>();
+        for (Map.Entry<IAEItemStack, Long> input : inputs.entrySet()) {
+            net.merge(input.getKey(), BigInteger.valueOf(input.getValue()).negate(), BigInteger::add);
+        }
+        for (Map.Entry<IAEItemStack, Long> returned : returns.entrySet()) {
+            net.merge(returned.getKey(), BigInteger.valueOf(returned.getValue()), BigInteger::add);
+        }
+        for (IAEItemStack output : execution.pattern.getCondensedOutputs()) {
+            if (output != null) {
+                net.merge(RecursiveCraftingHelper.canon(output), BigInteger.valueOf(output.getStackSize()),
+                        BigInteger::add);
+            }
+        }
+        return net;
+    }
+
+    /**
+     * 部分见证：真实可重放的前缀 + 未执行部分 + 目标缺料 + 前缀用量。与完整 {@link ScheduleWitness}
+     * 互斥；{@code used}/{@code emissions} 只覆盖已应用前缀，不能当作整单用量或提交依据。
+     */
+    static final class Partial {
+        final List<ScheduleWitness.Step> steps;
+        final List<IntegerPlan.Execution> remaining;
+        final Map<IAEItemStack, BigInteger> missing;
+        final Map<IAEItemStack, BigInteger> used;
+        final Map<IAEItemStack, BigInteger> emissions;
+        final Map<IAEItemStack, BigInteger> finalStock;
+        final String failure;
+
+        private Partial(List<ScheduleWitness.Step> steps, List<IntegerPlan.Execution> remaining,
+                Map<IAEItemStack, BigInteger> missing, Map<IAEItemStack, BigInteger> used,
+                Map<IAEItemStack, BigInteger> emissions, Map<IAEItemStack, BigInteger> finalStock,
+                String failure) {
+            this.steps = Collections.unmodifiableList(new ArrayList<>(steps));
+            this.remaining = Collections.unmodifiableList(new ArrayList<>(remaining));
+            this.missing = Collections.unmodifiableMap(new LinkedHashMap<>(missing));
+            this.used = Collections.unmodifiableMap(new LinkedHashMap<>(used));
+            this.emissions = Collections.unmodifiableMap(new LinkedHashMap<>(emissions));
+            this.finalStock = Collections.unmodifiableMap(new LinkedHashMap<>(finalStock));
+            this.failure = failure;
+        }
+    }
+
+    static final class Result {
+        final ScheduleWitness witness;
+        /** 前缀证据；完整成功为 null，与 {@link #witness} 互斥。 */
+        final Partial partial;
+        final Map<IAEItemStack, BigInteger> used;
+        final Map<IAEItemStack, BigInteger> emissions;
+        final String failure;
+
+        Result(ScheduleWitness witness, Map<IAEItemStack, BigInteger> used,
+                Map<IAEItemStack, BigInteger> emissions, String failure) {
+            this(witness, null, used, emissions, failure);
+        }
+
+        Result(ScheduleWitness witness, Partial partial, Map<IAEItemStack, BigInteger> used,
+                Map<IAEItemStack, BigInteger> emissions, String failure) {
+            if (witness != null && partial != null) {
+                throw new IllegalArgumentException("完整见证与部分见证互斥");
+            }
+            this.witness = witness;
+            this.partial = partial;
+            this.used = used;
+            this.emissions = emissions;
+            this.failure = failure;
+        }
+    }
+}

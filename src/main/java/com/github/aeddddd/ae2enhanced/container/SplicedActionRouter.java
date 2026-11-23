@@ -33,8 +33,14 @@ final class SplicedActionRouter {
             case "IncreaseByOne":
             case "DecreaseByOne":
             case "Substitute":
+            case "FluidSubstitute":
+            case "CycleOutput":
             case "Scroll":
                 return SplicedTermModules.isVisible(panelMask, SplicedTermModules.PATTERN);
+            case "InterfaceLocate":
+                return SplicedTermModules.isVisible(panelMask, SplicedTermModules.INTERFACE_TERMINAL);
+            case "StorageTransfer":
+                return SplicedTermModules.isVisible(panelMask, SplicedTermModules.STORAGE);
             default:
                 return false;
         }

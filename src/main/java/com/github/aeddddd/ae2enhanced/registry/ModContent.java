@@ -18,26 +18,33 @@ public final class ModContent {
     private ModContent() {}
 
     public static void preInit() {
+        com.github.aeddddd.ae2enhanced.config.BootConfig boot =
+                com.github.aeddddd.ae2enhanced.config.BootConfig.current();
         if (!Ae2fcCompat.AE2FC_LOADED) {
             FakeFluids.init();
         }
-        FakeEnergies.init();
+        if (boot.channelEnabled("energy")) {
+            FakeEnergies.init();
+        }
 
-        // 第三方 Mod 对应的假物品 handler 通过反射加载，避免出现在 ModContent 的常量池中。
-        // 某些 ClassLoader（如 Cleanroom/Forge 在开启 eager verification 时）会在方法入口处
-        // 解析所有直接引用的类，若对应 Mod 未安装或其 API 类不存在，会立即抛出 NoClassDefFoundError。
-        if (!Ae2fcCompat.AE2FC_LOADED) {
+        if (!Ae2fcCompat.AE2FC_LOADED && boot.integrationEnabled("mekanism") && boot.channelEnabled("gas")) {
             tryInitFakeWithExtraCheck(
                     new String[]{"mekanism", "mekeng"},
                     "com.github.aeddddd.ae2enhanced.item.fakeitem.FakeGases",
                     new String[]{"com.mekeng.github.common.me.storage.IGasStorageChannel"});
         }
-        tryInitFakeWithExtraCheck(
-                new String[]{"thaumcraft", "thaumicenergistics"},
-                "com.github.aeddddd.ae2enhanced.item.fakeitem.FakeEssentias",
-                new String[]{"thaumicenergistics.api.storage.IAEEssentiaStack"});
-        tryInitFake(new String[]{"botania"}, "com.github.aeddddd.ae2enhanced.item.fakeitem.FakeMana");
-        tryInitFake(new String[]{"astralsorcery"}, "com.github.aeddddd.ae2enhanced.item.fakeitem.FakeStarlight");
+        if (boot.integrationEnabled("thaumcraft") && boot.channelEnabled("essentia")) {
+            tryInitFakeWithExtraCheck(
+                    new String[]{"thaumcraft", "thaumicenergistics"},
+                    "com.github.aeddddd.ae2enhanced.item.fakeitem.FakeEssentias",
+                    new String[]{"thaumicenergistics.api.storage.IAEEssentiaStack"});
+        }
+        if (boot.integrationEnabled("botania") && boot.channelEnabled("mana")) {
+            tryInitFake(new String[]{"botania"}, "com.github.aeddddd.ae2enhanced.item.fakeitem.FakeMana");
+        }
+        if (boot.integrationEnabled("astralsorcery") && boot.channelEnabled("starlight")) {
+            tryInitFake(new String[]{"astralsorcery"}, "com.github.aeddddd.ae2enhanced.item.fakeitem.FakeStarlight");
+        }
 
         com.github.aeddddd.ae2enhanced.item.memorycard.core.MemoryCardHandlerRegistry.init();
     }

@@ -72,14 +72,14 @@ public class ModpackReplayTest {
         long degradedBefore = lpDegradedCount();
 
         long t0 = System.nanoTime();
-        CraftingJob job = loaded.env.runJobTimed(loaded.env.newLpJob(what),
+        CraftingJob job = loaded.env.runJobTimed(loaded.env.newImJob(what),
                 request.timeoutMs, TimeUnit.MILLISECONDS);
         long elapsedMs = (System.nanoTime() - t0) / 1_000_000;
         boolean timedOut = job == null;
 
         assertThat(timedOut).as("%s×%d timeout", id, count).isEqualTo(request.timeout);
-        assertThat(fallbackCount() - fallbacksBefore).as("%s×%d fallback", id, count)
-                .isEqualTo(request.fallback);
+        assertThat(fallbackCount() - fallbacksBefore).as("%s×%d 禁止自动原生回退", id, count)
+                .isZero();
         assertThat(lpDegradedCount() - degradedBefore).as("%s×%d degraded", id, count)
                 .isEqualTo(request.degraded);
         if (timedOut) {
@@ -119,7 +119,7 @@ public class ModpackReplayTest {
             long t0 = System.nanoTime();
             CraftingJob job = null;
             try {
-                job = loaded.env.runJobTimed(loaded.env.newLpJob(what), 10, TimeUnit.SECONDS);
+                job = loaded.env.runJobTimed(loaded.env.newImJob(what), 10, TimeUnit.SECONDS);
             } catch (Throwable t) {
                 error++;
                 failures.add("ERROR " + key + " : " + t);
@@ -211,7 +211,7 @@ public class ModpackReplayTest {
         long fallbacksBefore = fallbackCount();
 
         long t0 = System.nanoTime();
-        CraftingJob job = loaded.env.runJobTimed(loaded.env.newLpJob(what),
+        CraftingJob job = loaded.env.runJobTimed(loaded.env.newImJob(what),
                 ORDER_TIMEOUT_MS, TimeUnit.MILLISECONDS);
         long elapsedMs = (System.nanoTime() - t0) / 1_000_000;
 

@@ -1,13 +1,15 @@
 package com.github.aeddddd.ae2enhanced.test.lp;
 
-import static com.github.aeddddd.ae2enhanced.test.support.LpTestSupport.buildMiniWeb;
-import static com.github.aeddddd.ae2enhanced.test.support.LpTestSupport.canon;
+import static com.github.aeddddd.ae2enhanced.test.support.ImTestSupport.buildMiniWeb;
+import static com.github.aeddddd.ae2enhanced.test.support.ImTestSupport.canon;
 import static com.github.aeddddd.ae2enhanced.test.support.SimulationEnv.block;
 import static com.github.aeddddd.ae2enhanced.test.support.SimulationEnv.mult;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.math.BigInteger;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -19,7 +21,9 @@ import net.minecraft.init.Blocks;
 import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.storage.data.IAEItemStack;
 
-import com.github.aeddddd.ae2enhanced.test.support.LpTestSupport.MiniWeb;
+import com.github.aeddddd.ae2enhanced.specialcrafting.NetworkPatternIndex;
+import com.github.aeddddd.ae2enhanced.specialcrafting.im.IntegerPlan;
+import com.github.aeddddd.ae2enhanced.test.support.ImTestSupport.MiniWeb;
 import com.github.aeddddd.ae2enhanced.test.support.ExecutionHarness;
 import com.github.aeddddd.ae2enhanced.test.support.PlanView;
 import com.github.aeddddd.ae2enhanced.test.support.ProcessingPatternBuilder;
@@ -45,7 +49,7 @@ public class LpPlanMaterializationTest {
                 .addPreciseInput(1, b).build());
         env.addStoredItem(a);
 
-        PlanView plan = PlanView.of(env.runLp(mult(x, 10)));
+        PlanView plan = PlanView.of(env.runIm(mult(x, 10)));
         assertFalse(plan.simulation(), "计划应成功: " + plan.missingItems());
         assertEquals(10L, plan.patternTimes().getOrDefault(p1, 0L));
         assertEquals(9L, plan.patternTimes().getOrDefault(p2, 0L));
@@ -63,27 +67,27 @@ public class LpPlanMaterializationTest {
                 .addPreciseInput(1, a).build());
         env.addStoredItem(mult(a, 4));
 
-        PlanView plan = PlanView.of(env.runLp(mult(x, 10)));
+        PlanView plan = PlanView.of(env.runIm(mult(x, 10)));
         assertTrue(plan.simulation(), "缺料计划应置模拟标志");
         assertEquals(10L, plan.patternTimes().getOrDefault(px, 0L));
-        // usedItems 口径:LpCraftingJob.populatePlan 会把 missing 条目回注 plan 列表
+        // usedItems 口径:ImCraftingJob.populatePlan 会把 missing 条目回注 plan 列表
         // (既有显示修复,LP 路径同)——used 4 + missing 6 合并显示为 10
         assertEquals(10L, plan.usedItems().getOrDefault(canon(a), 0L), "used(4) + missing 回注(6)");
         assertEquals(6L, plan.missingItems().getOrDefault(canon(a), 0L));
     }
 
-    /** 无种子自增环:1A→2A 零库存请求 10 → missing=A×10,零执行. */
+    /** 无种子自增环只有净流量解，不能伪装成已证明缺料或可执行计划。 */
     @Test
-    public void noSeedDupMissing() {
+    public void noSeedDupIsUnresolved() {
         SimulationEnv env = new SimulationEnv();
         IAEItemStack a = block(Blocks.STONE);
-        ICraftingPatternDetails dup = env.addPattern(new ProcessingPatternBuilder(mult(a, 2))
-                .addPreciseInput(1, a).build());
-
-        PlanView plan = PlanView.of(env.runLp(mult(a, 10)));
-        assertTrue(plan.simulation());
-        assertEquals(10L, plan.missingItems().getOrDefault(canon(a), 0L));
-        assertEquals(0L, plan.patternTimes().getOrDefault(dup, 0L), "无种子不应有执行");
+        env.addPattern(new ProcessingPatternBuilder(mult(a, 2)).addPreciseInput(1, a).build());
+        com.github.aeddddd.ae2enhanced.specialcrafting.ImCraftingJob job =
+                (com.github.aeddddd.ae2enhanced.specialcrafting.ImCraftingJob) env.runIm(mult(a, 10));
+        assertEquals(com.github.aeddddd.ae2enhanced.specialcrafting.im.IntegerPlan.Status.UNRESOLVED,
+                job.integerPlan().status);
+        assertTrue(PlanView.of(job).simulation());
+        assertTrue(PlanView.of(job).missingItems().isEmpty());
     }
 
     /** 有种子自增环:库存 A=1,请求 10 → 全额生产 dup=10, used=A×1(点火种子,期末返还),无缺失. */
@@ -95,28 +99,34 @@ public class LpPlanMaterializationTest {
                 .addPreciseInput(1, a).build());
         env.addStoredItem(a);
 
-        PlanView plan = PlanView.of(env.runLp(mult(a, 10)));
+        PlanView plan = PlanView.of(env.runIm(mult(a, 10)));
         assertFalse(plan.simulation(), "计划应成功: " + plan.missingItems());
         assertEquals(10L, plan.patternTimes().getOrDefault(dup, 0L));
         assertEquals(1L, plan.usedItems().getOrDefault(canon(a), 0L), "used = 种子 A×1");
         assertTrue(plan.missingItems().isEmpty());
     }
 
-    /** 迷你蛛网(M4 重解路径):dup25=99,环流 25→49→0 各 100,used=种子 K25×1. */
+    /** 大型候选不冒称全局最优或全局不可行；候选缺料必须带可重放前缀且不得提交。 */
     @Test
-    public void miniWebMaterialized() {
+    public void miniWebApproximateShortfallHasReplayablePrefix() throws Exception {
         SimulationEnv env = new SimulationEnv();
         MiniWeb web = buildMiniWeb(env);
         env.addStoredItem(web.keys[25]);
-
-        PlanView plan = PlanView.of(env.runLp(mult(web.keys[0], 100)));
-        assertFalse(plan.simulation(), "计划应成功: " + plan.missingItems());
-        assertEquals(99L, plan.patternTimes().getOrDefault(web.dup25, 0L));
-        for (int i = 25; i <= 49; i++) {
-            assertEquals(100L, plan.patternTimes().getOrDefault(web.ring[i], 0L), "环流 p" + i);
+        com.github.aeddddd.ae2enhanced.specialcrafting.ImCraftingJob job =
+                (com.github.aeddddd.ae2enhanced.specialcrafting.ImCraftingJob) env.runIm(mult(web.keys[0], 100));
+        IntegerPlan integerPlan = job.integerPlan();
+        assertEquals(IntegerPlan.Status.INFEASIBLE, integerPlan.status);
+        assertTrue(integerPlan.approximate);
+        assertTrue(integerPlan.reason.contains("未证明全局不可行"), integerPlan.reason);
+        assertTrue(integerPlan.partialSteps() > 0);
+        assertFalse(integerPlan.materializable());
+        Map<IAEItemStack, BigInteger> stock = new LinkedHashMap<>();
+        for (IAEItemStack stack : env.networkStorage()) {
+            stock.merge(canon(stack), BigInteger.valueOf(stack.getStackSize()), BigInteger::add);
         }
-        assertEquals(1L, plan.usedItems().getOrDefault(canon(web.keys[25]), 0L), "used = 种子 K25×1");
-        assertTrue(plan.missingItems().isEmpty());
+        assertNull(integerPlan.verifyPartialWitness(NetworkPatternIndex.of(env.craftingGrid()), stock));
+        assertTrue(PlanView.of(job).simulation());
+        assertFalse(PlanView.of(job).missingItems().isEmpty());
     }
 
     /** 发射台键:请求 100 全由发射满足,无执行/无 used/无缺失. */
@@ -126,7 +136,7 @@ public class LpPlanMaterializationTest {
         IAEItemStack e = block(Blocks.STONE);
         env.addEmitable(e);
 
-        PlanView plan = PlanView.of(env.runLp(mult(e, 100)));
+        PlanView plan = PlanView.of(env.runIm(mult(e, 100)));
         assertFalse(plan.simulation(), "发射台计划应成功");
         assertTrue(plan.patternTimes().isEmpty(), "发射台不应有样板执行");
         assertTrue(plan.usedItems().isEmpty(), "发射台不应有 used: " + plan.usedItems());
@@ -145,7 +155,7 @@ public class LpPlanMaterializationTest {
         env.addStoredItem(mult(x, 64));
         env.addStoredItem(mult(a, 64));
 
-        PlanView plan = PlanView.of(env.runLp(mult(x, 10)));
+        PlanView plan = PlanView.of(env.runIm(mult(x, 10)));
         assertFalse(plan.simulation());
         assertEquals(10L, plan.patternTimes().getOrDefault(p, 0L), "库存不抵交付,全额生产");
         assertEquals(10L, plan.usedItems().getOrDefault(canon(a), 0L), "used = 原料 a×10");
@@ -166,7 +176,7 @@ public class LpPlanMaterializationTest {
                 .addPreciseInput(1, b).build());
         env.addStoredItem(a);
 
-        PlanView plan = PlanView.of(env.runLp(mult(x, 10)));
+        PlanView plan = PlanView.of(env.runIm(mult(x, 10)));
         assertFalse(plan.simulation());
         Map<IAEItemStack, Long> network = new LinkedHashMap<>();
         network.put(canon(a), 1L);
@@ -192,7 +202,7 @@ public class LpPlanMaterializationTest {
                 .addPreciseInput(1, a).build());
         env.addStoredItem(a);
 
-        PlanView plan = PlanView.of(env.runLp(mult(a, 10)));
+        PlanView plan = PlanView.of(env.runIm(mult(a, 10)));
         assertFalse(plan.simulation());
         Map<IAEItemStack, Long> network = new LinkedHashMap<>();
         network.put(canon(a), 1L);
@@ -207,5 +217,5 @@ public class LpPlanMaterializationTest {
         assertEquals(10L, result.delivered);
     }
 
-    // ===== 工具(公共助手见 LpTestSupport) =====
+    // ===== 工具(公共助手见 ImTestSupport) =====
 }

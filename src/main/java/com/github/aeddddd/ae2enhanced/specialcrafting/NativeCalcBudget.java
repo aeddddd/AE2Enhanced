@@ -25,7 +25,7 @@ public final class NativeCalcBudget {
         arm(job, com.github.aeddddd.ae2enhanced.config.ServerConfig.current().crafting.nativeCalcBudgetMs);
     }
 
-    /** LP 请求路径只使用请求快照中的预算。 */
+    /** IM 请求路径只使用请求快照中的预算。 */
     public static void arm(CraftingJob job, int configuredBudgetMs) {
         if (job instanceof CraftingJobBudgetAccess) {
             long budgetMs = Math.max(1, configuredBudgetMs);
@@ -63,7 +63,7 @@ public final class NativeCalcBudget {
         return warnIfAborted(job, com.github.aeddddd.ae2enhanced.config.ServerConfig.current().crafting.nativeCalcBudgetMs);
     }
 
-    /** LP 请求路径用同一份快照记录预算，避免配置变更令诊断与实际控制不一致。 */
+    /** IM 请求路径用同一份快照记录预算，避免配置变更令诊断与实际控制不一致。 */
     public static boolean warnIfAborted(CraftingJob job, int configuredBudgetMs) {
         if (job instanceof CraftingJobBudgetAccess
                 && ((CraftingJobBudgetAccess) job).ae2enhanced$nativeCalcAborted()) {

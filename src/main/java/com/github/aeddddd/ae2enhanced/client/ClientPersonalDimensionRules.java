@@ -17,6 +17,8 @@ public final class ClientPersonalDimensionRules {
     private static com.github.aeddddd.ae2enhanced.dimension.FloorDefinition cachedFloor =
             new com.github.aeddddd.ae2enhanced.dimension.FloorDefinition();
     private static int repaintPending = -1;
+    private static com.github.aeddddd.ae2enhanced.dimension.PersonalDimFloorLayout cachedLayout =
+            new com.github.aeddddd.ae2enhanced.dimension.PersonalDimFloorLayout();
 
     private ClientPersonalDimensionRules() {}
 
@@ -48,6 +50,15 @@ public final class ClientPersonalDimensionRules {
 
     public static int repaintPending() {
         return repaintPending;
+    }
+
+    public static com.github.aeddddd.ae2enhanced.dimension.PersonalDimFloorLayout layout() {
+        return cachedLayout.copy();
+    }
+
+    public static void updateLayout(com.github.aeddddd.ae2enhanced.dimension.PersonalDimFloorLayout layout) {
+        cachedLayout = layout == null ? new com.github.aeddddd.ae2enhanced.dimension.PersonalDimFloorLayout()
+                : layout.copy();
     }
 
     public static void updateFloor(com.github.aeddddd.ae2enhanced.dimension.FloorDefinition floor, int pending) {

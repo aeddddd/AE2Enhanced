@@ -6,45 +6,23 @@
  */
 package com.github.aeddddd.ae2enhanced.client.gui.dock;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertNotSame;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.github.aeddddd.ae2enhanced.client.gui.dock.workspace.AtomicFileDockLayoutStore;
+import com.github.aeddddd.ae2enhanced.client.gui.dock.workspace.DockLayoutPersistence;
+import com.github.aeddddd.ae2enhanced.dock.model.*;
+import com.github.aeddddd.ae2enhanced.dock.workspace.DockLayoutCodec;
+import com.github.aeddddd.ae2enhanced.dock.workspace.DockLayoutDto;
+import com.github.aeddddd.ae2enhanced.dock.workspace.DockWorkspaceDefaults;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
+import java.util.*;
 
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
-import com.github.aeddddd.ae2enhanced.dock.model.DockAxis;
-import com.github.aeddddd.ae2enhanced.dock.model.DockEdge;
-import com.github.aeddddd.ae2enhanced.dock.model.DockRect;
-import com.github.aeddddd.ae2enhanced.dock.model.DockWorkspace;
-import com.github.aeddddd.ae2enhanced.dock.model.FloatingRoot;
-import com.github.aeddddd.ae2enhanced.dock.model.LayoutProjection;
-import com.github.aeddddd.ae2enhanced.dock.model.LayoutTrees;
-import com.github.aeddddd.ae2enhanced.dock.model.LeafNode;
-import com.github.aeddddd.ae2enhanced.dock.model.ModuleLayoutPolicy;
-import com.github.aeddddd.ae2enhanced.dock.model.SplitNode;
-import com.github.aeddddd.ae2enhanced.dock.workspace.DockLayoutCodec;
-import com.github.aeddddd.ae2enhanced.dock.workspace.DockLayoutDto;
-import com.github.aeddddd.ae2enhanced.client.gui.dock.workspace.AtomicFileDockLayoutStore;
-import com.github.aeddddd.ae2enhanced.client.gui.dock.workspace.DockLayoutPersistence;
-import com.github.aeddddd.ae2enhanced.dock.workspace.DockWorkspaceDefaults;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * DockManager 的行为测试：手势、拼接、Z 序、不变量、undo 与持久化防抖。
@@ -182,7 +160,7 @@ class DockManagerTest {
         drag(first, 28, 16, 320, 208);
         assertTrue(Files.isRegularFile(file), "a committed gesture must persist the layout");
         String written = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
-        assertTrue(written.contains("\"version\": 9"));
+        assertTrue(written.contains("\"version\": 11"));
         assertTrue(written.contains("alpha"));
 
         DockManager second = new DockManager(new HostWithStore(file));

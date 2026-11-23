@@ -55,9 +55,24 @@ public final class ClientPacketHandlerRegistration {
             Minecraft.getMinecraft().addScheduledTask(() -> ClientPersonalDimensionRules.updateFloor(
                     message.getFloor(), message.getRepaintPending()));
         });
+        ClientPacketHandlers.register(ClientPacketHandlers.DIMENSION_LAYOUT, value -> {
+            com.github.aeddddd.ae2enhanced.network.packet.PacketPersonalDimensionLayoutSync message =
+                    (com.github.aeddddd.ae2enhanced.network.packet.PacketPersonalDimensionLayoutSync) value;
+            Minecraft.getMinecraft().addScheduledTask(() ->
+                    ClientPersonalDimensionRules.updateLayout(message.layout()));
+        });
         ClientPacketHandlers.register(ClientPacketHandlers.SPECIAL_PLAN, value ->
                 Minecraft.getMinecraft().addScheduledTask(() ->
                         SpecialPlanClientCache.update(((PacketSpecialPlanInfo) value).getInfo())));
+        ClientPacketHandlers.register(ClientPacketHandlers.CRAFTING_RESOURCES, value ->
+                Minecraft.getMinecraft().addScheduledTask(() -> {
+                    if (Minecraft.getMinecraft().currentScreen instanceof net.minecraft.client.gui.inventory.GuiContainer
+                            && ((net.minecraft.client.gui.inventory.GuiContainer) Minecraft.getMinecraft().currentScreen)
+                            .inventorySlots instanceof appeng.container.implementations.ContainerCraftingCPU) {
+                        com.github.aeddddd.ae2enhanced.client.crafting.CraftingResourceClientCache.accept(
+                                (com.github.aeddddd.ae2enhanced.network.packet.PacketCraftingResourceSync) value);
+                    }
+                }));
         ClientPacketHandlers.register(ClientPacketHandlers.GUIDE_SYNC, value -> {
             com.github.aeddddd.ae2enhanced.network.packet.PacketGuideSync message =
                     (com.github.aeddddd.ae2enhanced.network.packet.PacketGuideSync) value;

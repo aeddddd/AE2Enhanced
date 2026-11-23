@@ -151,14 +151,9 @@ public final class JeiSearchHelper {
 
         List<Object> ingredients;
         try {
-            java.util.Set<Object> expanded = new java.util.LinkedHashSet<>();
-            expanded.addAll((List<Object>) getFilteredIngredientsMethod.invoke(filter, query));
-            if (query.length() >= 2 && query.length() <= 3 && query.matches("[a-zA-Z]+")) {
-                for (String suffix : new String[]{"a", "e", "i", "o", "u", "v"}) {
-                    expanded.addAll((List<Object>) getFilteredIngredientsMethod.invoke(filter, query + suffix));
-                }
-            }
-            ingredients = new ArrayList<>(expanded);
+            // UEL 只有一条过滤链：JEI/HEI + JECH/HECH(PinIn) 的 IngredientFilter。
+            // 这里不能再按 2-3 字母追加 a/e/i/o/u/v 自创补全；拼音由 PinIn 处理。
+            ingredients = (List<Object>) getFilteredIngredientsMethod.invoke(filter, query);
         } catch (Exception e) {
             AE2Enhanced.LOGGER.debug("[AE2E] Failed to query HEI/JEI filter", e);
             return null;

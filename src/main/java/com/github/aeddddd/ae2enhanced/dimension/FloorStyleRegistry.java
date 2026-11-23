@@ -25,6 +25,13 @@ public final class FloorStyleRegistry {
         STYLES.put(normalized, preset);
     }
 
+    public static FloorPreset resolve(FloorDefinition definition, PersonalDimFloorLayout layout) {
+        FloorDefinition actual = definition == null ? new FloorDefinition() : definition;
+        FloorPreset base = resolve(actual);
+        return (layout == null ? new PersonalDimFloorLayout() : layout).apply(base,
+                FloorDefinition.DEFAULT_STYLE.equals(actual.getFloorStyleId()));
+    }
+
     public static FloorPreset resolve(FloorDefinition definition) {
         FloorDefinition actual = definition == null ? new FloorDefinition() : definition;
         FloorPreset base = FloorDefinition.DEFAULT_STYLE.equals(actual.getFloorStyleId())

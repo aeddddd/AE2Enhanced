@@ -121,10 +121,10 @@ class RegistryCompatibilityTest {
     }
 
     @Test
-    void contentFieldsAndDefinitionsMatchAll116BaselineEntries() throws IOException {
+    void contentFieldsAndDefinitionsMatchAll117BaselineEntries() throws IOException {
         List<Entry> baseline = loadBaseline();
-        assertThat(baseline).hasSize(116);
-        assertThat(baseline).filteredOn(e -> !e.kind.equals("alias")).hasSize(110);
+        assertThat(baseline).hasSize(117);
+        assertThat(baseline).filteredOn(e -> !e.kind.equals("alias")).hasSize(111);
         Map<String, String> definitions = contentDefinitions();
 
         for (String kind : new String[]{"block", "item", "part"}) {
@@ -164,7 +164,7 @@ class RegistryCompatibilityTest {
     @Test
     void registryCountsConditionsAndModelMetadataAreFrozen() throws IOException {
         List<Entry> baseline = loadBaseline();
-        assertThat(count(baseline, "block")).isEqualTo(31);
+        assertThat(count(baseline, "block")).isEqualTo(32);
         assertThat(count(baseline, "item")).isEqualTo(55);
         assertThat(count(baseline, "part")).isEqualTo(4);
         assertThat(count(baseline, "tile")).isEqualTo(20);

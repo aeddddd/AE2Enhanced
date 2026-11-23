@@ -1,7 +1,6 @@
 package com.github.aeddddd.ae2enhanced.item;
 
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
-import com.github.aeddddd.ae2enhanced.item.ItemRegistry;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.client.util.ITooltipFlag;
 import net.minecraft.creativetab.CreativeTabs;
@@ -18,10 +17,12 @@ import java.util.List;
  */
 public class ItemOmniUpgradeCard extends Item {
 
-    public static final int COUNT = 2;
+    public static final int COUNT = 3;
 
     public static final int META_MAGNET = 0;   // 高级磁引卡
     public static final int META_PICKER = 1;   // 选取交互卡
+    /** 样板管理终端传送卡：只有装了它才允许从接口列表直接传送到目标接口。 */
+    public static final int META_INTERFACE_TELEPORT = 2;
 
     public ItemOmniUpgradeCard() {
         setRegistryName(AE2Enhanced.MOD_ID, "omni_upgrade_card");
@@ -31,13 +32,29 @@ public class ItemOmniUpgradeCard extends Item {
         setCreativeTab(AE2Enhanced.CREATIVE_TAB);
     }
 
+    /** 指定升级卡（按 meta）是否装在给定升级库存里。 */
+    public static boolean isTeleportCard(ItemStack stack) {
+        return !stack.isEmpty() && stack.getItem() instanceof ItemOmniUpgradeCard
+                && stack.getMetadata() == META_INTERFACE_TELEPORT;
+    }
+
     @Override
     public String getTranslationKey(ItemStack stack) {
         int meta = stack.getMetadata();
         switch (meta) {
             case META_MAGNET: return "item." + AE2Enhanced.MOD_ID + ".omni_upgrade_card.magnet";
             case META_PICKER: return "item." + AE2Enhanced.MOD_ID + ".omni_upgrade_card.picker";
+            case META_INTERFACE_TELEPORT:
+                return "item." + AE2Enhanced.MOD_ID + ".omni_upgrade_card.teleport";
             default: return super.getTranslationKey(stack);
+        }
+    }
+
+    @Override
+    public void getSubItems(CreativeTabs tab, NonNullList<ItemStack> items) {
+        if (!isInCreativeTab(tab)) return;
+        for (int i = 0; i < COUNT; i++) {
+            items.add(new ItemStack(this, 1, i));
         }
     }
 
@@ -51,14 +68,9 @@ public class ItemOmniUpgradeCard extends Item {
             case META_PICKER:
                 tooltip.add(I18n.format("item.ae2enhanced.omni_upgrade_card.picker.tooltip"));
                 break;
-        }
-    }
-
-    @Override
-    public void getSubItems(CreativeTabs tab, NonNullList<ItemStack> items) {
-        if (!isInCreativeTab(tab)) return;
-        for (int i = 0; i < COUNT; i++) {
-            items.add(new ItemStack(this, 1, i));
+            case META_INTERFACE_TELEPORT:
+                tooltip.add(I18n.format("item.ae2enhanced.omni_upgrade_card.teleport.tooltip"));
+                break;
         }
     }
 

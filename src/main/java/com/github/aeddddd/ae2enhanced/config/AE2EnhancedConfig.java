@@ -45,8 +45,6 @@ public class AE2EnhancedConfig {
         public boolean astralSorcery = true;
         @Config.Comment("Enable ProjectE integration. Default: true")
         public boolean projecte = true;
-        @Config.Comment("Enable Cell Terminal integration. Default: true")
-        public boolean cellTerminal = true;
         @Config.Comment("Enable TII resource terminal integration. Default: true")
         public boolean tii = true;
         @Config.Comment("Enable FTB team/permission integration. Default: true")
@@ -127,6 +125,13 @@ public class AE2EnhancedConfig {
         "Affects parallel limit, order scheduling, and batch behavior."
     })
     public static Crafting crafting = new Crafting();
+
+    @Config.Name("Cpu")
+    @Config.Comment({
+        "Native CPU execution semantics. UNLIMITED removes the corresponding vanilla quota;",
+        "VANILLA restores it. BATCHED enables aggregated dispatch; VANILLA restores direct dispatch."
+    })
+    public static Cpu cpu = new Cpu();
 
     @Config.Name("WirelessChannel")
     @Config.Comment({
@@ -660,6 +665,26 @@ public class AE2EnhancedConfig {
         public int energyCapPerTick = Integer.MAX_VALUE;
     }
 
+    /** DAG 计划引擎模式(kill-switch). */
+    public enum DagPlannerMode {
+        /** 关闭:原生递归 + 特殊求解器. */
+        OFF,
+        /** 旧配置名的读取兼容；行为同 DEFAULT，不再先跑原生或自动回落。 */
+        @Deprecated
+        FALLBACK,
+        /** 默认:一切非特殊根请求直接走 DAG 引擎,其内部按需回落原生. */
+        DEFAULT
+    }
+
+    public static class Cpu {
+        @Config.Comment("UNLIMITED ignores native byte capacity on submission; VANILLA restores it.")
+        public String capacityMode = "UNLIMITED";
+        @Config.Comment("UNLIMITED ignores coprocessor and usedOps quotas; VANILLA restores them.")
+        public String speedMode = "UNLIMITED";
+        @Config.Comment("BATCHED enables aggregate dispatch and failure cooldown; VANILLA restores direct dispatch.")
+        public String dispatchMode = "BATCHED";
+    }
+
     public static class Crafting {
         @Config.Comment({
             "Maximum parallel crafting limit for the Computation Core.",
@@ -695,8 +720,8 @@ public class AE2EnhancedConfig {
             "DAG crafting plan engine mode:",
             "OFF = vanilla recursive tree + special solver only;",
             "FALLBACK = vanilla first, DAG re-computes when vanilla reports missing;",
-            "DEFAULT = all non-special requests go through the DAG engine",
-            "(deduplicated plan graph, deep-cycle boundary delegation), vanilla as fallback.",
+            "DEFAULT = all non-special requests go through the DAG engine;",
+            "failures are UNRESOLVED and never fall back to vanilla automatically.",
             "Default: DEFAULT"
         })
         public DagPlannerMode dagPlannerMode = DagPlannerMode.DEFAULT;
@@ -748,16 +773,6 @@ public class AE2EnhancedConfig {
         })
         @Config.RangeInt(min = 10000, max = 2000000)
         public int dagMaxNodes = 300000;
-    }
-
-    /** DAG 计划引擎模式(kill-switch). */
-    public enum DagPlannerMode {
-        /** 关闭:原生递归 + 特殊求解器. */
-        OFF,
-        /** 兜底:原生先算,得出缺料模拟计划时 DAG 重算,更优则采用. */
-        FALLBACK,
-        /** 默认:一切非特殊根请求直接走 DAG 引擎,其内部按需回落原生. */
-        DEFAULT
     }
 
     public static class CraftingDisplay {

@@ -5,13 +5,11 @@ import appeng.client.gui.widgets.GuiScrollbar;
 import appeng.client.me.InternalSlotME;
 import appeng.client.me.SlotME;
 import com.github.aeddddd.ae2enhanced.client.gui.dock.Ae2ModernArt;
-import com.github.aeddddd.ae2enhanced.client.gui.dock.ChromeLayout;
 import com.github.aeddddd.ae2enhanced.client.gui.dock.ModulePanel;
 import com.github.aeddddd.ae2enhanced.client.gui.dock.NinePatch;
 import com.github.aeddddd.ae2enhanced.client.gui.util.CraftingHighlight;
 import com.github.aeddddd.ae2enhanced.client.me.OmniItemRepo;
 import com.github.aeddddd.ae2enhanced.container.ContainerSplicedTerm;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.inventory.Slot;
 
@@ -48,15 +46,15 @@ public final class RepoPanel extends ModulePanel {
 
     /** 单个物品格边长（16×16 图标 + 1px 分隔）。 */
     public static final int SLOT_SIZE = 18;
-    /** 内容区首行的搜索框占用的高度。 */
-    public static final int SEARCH_ROW_HEIGHT = 18;
+    /** 搜索位于 header，不占用 LIST 行高。 */
+    public static final int SEARCH_ROW_HEIGHT = 0;
     public static final int MIN_COLUMNS = 9;
-    public static final int MIN_ROWS = 3;
+    public static final int MIN_ROWS = 2;
     /** 滚动条宽度（AE2 {@code Scrollbar.DEFAULT}：creative tabs 12px 滑块）。 */
     public static final int SCROLLBAR_WIDTH = 12;
     /** 物品格带与滚动条之间的间隔。 */
     public static final int SCROLLBAR_GAP = 2;
-    public static final int DEFAULT_COLUMNS = 12;
+    public static final int DEFAULT_COLUMNS = 9;
     public static final int DEFAULT_ROWS = 5;
     /** 设置按钮边长（AE2 的 {@code GuiImgButton} 是 16×16）。 */
     public static final int TITLE_CONTROL_SIZE = 16;
@@ -147,7 +145,7 @@ public final class RepoPanel extends ModulePanel {
     }
 
     private static int heightFor(int rows) {
-        return TITLE_BAR_HEIGHT + SEARCH_ROW_HEIGHT + rows * SLOT_SIZE + CONTENT_PADDING;
+        return TITLE_BAR_HEIGHT + SEARCH_ROW_HEIGHT + rows * SLOT_SIZE;
     }
 
     // ==================== 静态几何/推导（纯函数，可单测） ====================
@@ -190,6 +188,17 @@ public final class RepoPanel extends ModulePanel {
 
     // ==================== 内容区几何 ====================
 
+    /** 固定五区里 LIST 只有 header + 行条带；内容区从 17px 标题条之下开始。 */
+    @Override
+    public int contentTop() {
+        return y + 17;
+    }
+
+    @Override
+    public int contentHeight() {
+        return Math.max(0, height - 17);
+    }
+
     /** 物品格带的左上角（单元格原点，槽位图标在 +1）。 */
     public int gridLeft() {
         return contentLeft();
@@ -208,12 +217,9 @@ public final class RepoPanel extends ModulePanel {
         return gridTop();
     }
 
-    /** 搜索框的包围盒：{@code {x, y, width, height}}（右侧让出模块开关那一排）。 */
+    /** 19.2.17 header 搜索：left 80 / top 4 / 89×12。 */
     public int[] searchFieldBounds() {
-        int width = Math.min(contentWidth(), columns * SLOT_SIZE + SCROLLBAR_GAP + SCROLLBAR_WIDTH);
-        width -= moduleSwitchRowReserve();
-        return new int[] { contentLeft(), contentTop() + 3, Math.max(40, width),
-                com.github.aeddddd.ae2enhanced.client.gui.dock.Ae2Theme.FIELD_HEIGHT };
+        return new int[] { this.x + 80, this.y + 4, 89, 12 };
     }
 
     public int columns() {
@@ -617,7 +623,10 @@ public final class RepoPanel extends ModulePanel {
         if (!visible) {
             return;
         }
-        PlayerInvPanel.drawSlotBand(gridLeft(), gridTop(), columns, rows, zLevel);
+        // LIST 行条带（terminal.png firstRow/row/lastRow）本身已经包含槽井；
+        // 再叠一层 18×18 自绘槽底会与原生像素错位一像素。
+        // 但 AE2 原生的置顶合成行仍要保留：它画在第一条原生槽行上，输出物品的
+        // "Craft" / 数量由 StackSizeRenderer 决定，不能被当成槽带的一部分删掉。
         CraftingHighlight.drawPinnedRow(gridLeft(), gridTop(), columns,
                 container.getClientActiveCrafting(), zLevel);
         renderModuleSwitches(mouseX, mouseY, zLevel);

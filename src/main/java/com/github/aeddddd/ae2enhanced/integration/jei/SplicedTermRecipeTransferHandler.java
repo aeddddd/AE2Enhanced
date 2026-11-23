@@ -29,6 +29,6 @@ public class SplicedTermRecipeTransferHandler implements IRecipeTransferHandler<
     @Override
     public IRecipeTransferError transferRecipe(ContainerSplicedTerm container, IRecipeLayout recipeLayout,
             EntityPlayer player, boolean maxTransfer, boolean doTransfer) {
-        return OmniTermRecipeTransferHandler.transfer(recipeLayout, maxTransfer, doTransfer);
+        return OmniTermRecipeTransferHandler.transfer(container, recipeLayout, maxTransfer, doTransfer);
     }
 }

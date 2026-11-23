@@ -25,6 +25,10 @@ public final class RuntimeScopes {
         return scope;
     }
 
+    public static Optional<ModProcessScope> currentProcess() {
+        return Optional.ofNullable(PROCESS.get());
+    }
+
     public static ModProcessScope requireProcess() {
         ModProcessScope scope = PROCESS.get();
         if (scope == null) {

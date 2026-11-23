@@ -3,7 +3,6 @@ package com.github.aeddddd.ae2enhanced.dimension;
 import com.github.aeddddd.ae2enhanced.config.ServerConfig;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.entity.EnumCreatureType;
-import net.minecraft.init.Blocks;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 import net.minecraft.world.biome.Biome;
@@ -32,14 +31,19 @@ public class ChunkGeneratorPersonalDim implements IChunkGenerator {
         ChunkPrimer primer = new ChunkPrimer();
         int baseX = x << 4;
         int baseZ = z << 4;
-        FloorPreset preset = PersonalDimensionManager.getFloorPreset(world.provider.getDimension());
+        int dimension = world.provider.getDimension();
+        FloorPreset preset = PersonalDimensionManager.getFloorPreset(dimension);
+        DimensionOwner owner = PersonalDimensionManager.getOwnerByDimension(dimension);
+        int floors = owner == null ? 1 : owner.floorLayout.clampedFloorCount(floorY);
         for (int lx = 0; lx < 16; lx++) {
             for (int lz = 0; lz < 16; lz++) {
                 int worldX = baseX + lx;
                 int worldZ = baseZ + lz;
                 IBlockState state = preset.getState(worldX, worldZ);
                 if (state != null) {
-                    primer.setBlockState(lx, floorY, lz, state);
+                    for (int layer = 0; layer < floors; layer++) {
+                        primer.setBlockState(lx, PersonalDimFloorLayout.layerY(floorY, layer), lz, state);
+                    }
                 }
             }
         }

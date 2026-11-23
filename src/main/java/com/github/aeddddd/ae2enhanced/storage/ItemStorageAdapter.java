@@ -5,9 +5,11 @@ import appeng.api.storage.IStorageChannel;
 import appeng.api.storage.channels.IItemStorageChannel;
 import appeng.api.storage.data.IAEItemStack;
 import net.minecraft.item.ItemStack;
+import java.util.Map;
 
 /** 超维度物品存储适配器；终端查询与网络订阅由容器级 TerminalQueryService 持有。 */
-public class ItemStorageAdapter extends AbstractStorageAdapter<IAEItemStack, ItemDescriptor> {
+public class ItemStorageAdapter extends AbstractStorageAdapter<IAEItemStack, ItemDescriptor>
+        implements HugeStockSource {
 
     public ItemStorageAdapter(HyperdimensionalStorageFile file) {
         super(file);
@@ -43,5 +45,74 @@ public class ItemStorageAdapter extends AbstractStorageAdapter<IAEItemStack, Ite
     @Override
     public IStorageChannel<IAEItemStack> getChannel() {
         return (IStorageChannel<IAEItemStack>) channel;
+    }
+
+    public Map<ItemDescriptor, HugeCount> hugeStockSnapshot() {
+        if (file != null) file.awaitLoaded();
+        return java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(storage));
+    }
+
+    @Override
+    public HugeCount stock(IAEItemStack template) {
+        if (file != null) file.awaitLoaded();
+        if (template == null || isSectionSafeMode()) return HugeCount.ZERO;
+        ItemDescriptor key = createDescriptor(template);
+        return key == null ? HugeCount.ZERO : storage.getOrDefault(key, HugeCount.ZERO);
+    }
+
+    @Override
+    public HugeCount extractStock(IAEItemStack template, HugeCount amount,
+            appeng.api.config.Actionable mode, appeng.api.networking.security.IActionSource source) {
+        if (file != null) file.awaitLoaded();
+        if (template == null || amount == null || amount.isZero() || isSectionSafeMode()) return HugeCount.ZERO;
+        ItemDescriptor key = createDescriptor(template);
+        if (key == null) return HugeCount.ZERO;
+        HugeCount extracted = inMutation(() -> {
+            HugeCount current = storage.getOrDefault(key, HugeCount.ZERO);
+            HugeCount actual = current.min(amount);
+            if (mode == appeng.api.config.Actionable.MODULATE && !actual.isZero()) {
+                HugeCount remaining = current.subtract(actual);
+                if (remaining.isZero()) {
+                    storage.remove(key);
+                    onDescriptorRemoved(key);
+                } else {
+                    storage.put(key, remaining);
+                }
+                totalCount.updateAndGet(total -> total.subtract(actual));
+                if (file != null) file.recordChangeLocked(getStorageSection(), key, remaining);
+            }
+            return actual;
+        });
+        if (mode == appeng.api.config.Actionable.MODULATE && !extracted.isZero() && hasChangeConsumers()) {
+            IAEItemStack change = template.copy();
+            change.setStackSize(-extracted.toLongViewCapped());
+            notifyPostChange(change, source);
+        }
+        return extracted;
+    }
+
+    @Override
+    public HugeCount injectStock(IAEItemStack template, HugeCount amount,
+            appeng.api.networking.security.IActionSource source) {
+        if (file != null) file.awaitLoaded();
+        if (amount == null || amount.isZero()) return HugeCount.ZERO;
+        if (template == null || isSectionSafeMode()) return amount;
+        ItemDescriptor key = createDescriptor(template);
+        if (key == null) return amount;
+        inMutation(() -> {
+            HugeCount previous = storage.get(key);
+            HugeCount next = previous == null ? amount : previous.add(amount);
+            storage.put(key, next);
+            if (previous == null) onDescriptorAdded(key);
+            totalCount.updateAndGet(total -> total.add(amount));
+            if (file != null) file.recordChangeLocked(getStorageSection(), key, next);
+            return null;
+        });
+        if (hasChangeConsumers()) {
+            IAEItemStack change = template.copy();
+            change.setStackSize(amount.toLongViewCapped());
+            notifyPostChange(change, source);
+        }
+        return HugeCount.ZERO;
     }
 }

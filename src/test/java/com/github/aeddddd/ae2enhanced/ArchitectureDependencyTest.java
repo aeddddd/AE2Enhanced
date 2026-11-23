@@ -1,6 +1,6 @@
 package com.github.aeddddd.ae2enhanced;
 
-import static org.assertj.core.api.Assertions.assertThat;
+import org.junit.jupiter.api.Test;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -10,21 +10,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Deque;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-import org.junit.jupiter.api.Test;
+import static org.assertj.core.api.Assertions.assertThat;
 
 /** 全仓库包依赖棘轮：历史边只许减少，新增边必须显式更新迁移基线。 */
 public class ArchitectureDependencyTest {
@@ -130,9 +122,10 @@ public class ArchitectureDependencyTest {
     @Test
     public void baselineHasExpectedShape() throws IOException {
         Set<String> baseline = loadBaseline();
-        assertThat(baseline).hasSize(264);
+        assertThat(baseline).hasSize(269);
         assertThat(baseline).contains(
                 "specialcrafting>observation",
+                "specialcrafting>storage",
                 "crafting>observation",
                 "diag>observation",
                 "storage>observation",

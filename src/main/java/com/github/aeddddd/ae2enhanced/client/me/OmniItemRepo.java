@@ -35,8 +35,8 @@ public class OmniItemRepo extends ItemRepo {
 
     // ==================== 常量 ====================
     public static final int CACHE_PAGES = 3;             // 当前页 + 上一页 + 下一页
-    /** 默认页容量（12 col × 5 row）；用于缓存数组的初始分配。 */
-    public static final int DEFAULT_SLOTS_PER_PAGE = 60;
+    /** 默认页容量（9 col × 5 row）；用于缓存数组的初始分配。 */
+    public static final int DEFAULT_SLOTS_PER_PAGE = 45;
     private static final long REFRESH_COOLDOWN_MS = 200;
 
     // ==================== R3: 三页缓存 ====================
@@ -59,7 +59,7 @@ public class OmniItemRepo extends ItemRepo {
     private byte searchMode = 0;    // 0=NAME, 1=MOD, 2=TOOLTIP(已禁用)
     private byte sortBy = 0;        // 0=NAME, 1=AMOUNT, 2=MOD, 3=INVTWEAKS
     private byte sortDir = 0;       // 0=ASC, 1=DESC
-    private byte viewMode = 0;      // 0=STORED, 1=ALL, 2=CRAFTABLE
+    private byte viewMode = 0;      // AE2 ViewItems 序号：0=ALL, 1=STORED, 2=CRAFTABLE
     private List<ItemDescriptor> currentClientFilter = null;
 
     // ==================== 刷新节流 ====================
@@ -380,7 +380,16 @@ public class OmniItemRepo extends ItemRepo {
             return null;
         }
         try {
-            return JeiSearchHelper.getMatchingDescriptors(search);
+            List<ItemDescriptor> descriptors = JeiSearchHelper.getMatchingDescriptors(search);
+            // HEI/PinIn 对单字符（如 "g"）经常返回空列表；空列表不是“终端没有匹配”，
+            // 直接下发会把服务端结果整体过滤成空。回退到服务端名称/tooltip 搜索（UEL 语义）。
+            if (descriptors == null || descriptors.isEmpty()) {
+                AE2Enhanced.LOGGER.info("[AE2E] HEI/PinIn filter returned {} for '{}', "
+                                + "falling back to server name/tooltip search",
+                        descriptors == null ? "null" : "empty", search);
+                return null;
+            }
+            return descriptors;
         } catch (Exception e) {
             AE2Enhanced.LOGGER.debug("[AE2E] Failed to compute HEI client filter", e);
             return null;
@@ -518,5 +527,34 @@ public class OmniItemRepo extends ItemRepo {
 
     public long getRenderViewVersion() {
         return this.renderViewVersion;
+    }
+
+    // ==================== dev harness 观测点 ====================
+
+    /**
+     * 当前缓存页里“数量 0 且可合成”的条目数。
+     *
+     * <p>AE2 的 {@code StackSizeRenderer} 只在 {@code stackSize == 0 && isCraftable()} 时画
+     * 原生 "Craft" 文本，所以这个计数就是客户端是否具备绘制 Craft 标记的依据。</p>
+     */
+    public int harnessCraftableZeroCount() {
+        int count = 0;
+        for (IAEItemStack stack : this.cache) {
+            if (stack != null && stack.getStackSize() == 0L && stack.isCraftable()) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /** 与 {@link #harnessCraftableZeroCount()} 同口径的第一个条目名；没有返回 {@code "无"}。 */
+    public String harnessCraftableZeroSample() {
+        for (IAEItemStack stack : this.cache) {
+            if (stack != null && stack.getStackSize() == 0L && stack.isCraftable()
+                    && stack.getDefinition() != null) {
+                return stack.getDefinition().getDisplayName() + " x0 craftable";
+            }
+        }
+        return "无";
     }
 }

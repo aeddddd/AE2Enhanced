@@ -1,237 +1,185 @@
 package com.github.aeddddd.ae2enhanced.client.gui.terminal;
 
 import com.github.aeddddd.ae2enhanced.client.gui.panel.*;
+import com.github.aeddddd.ae2enhanced.container.SplicedTermModules;
 import com.github.aeddddd.ae2enhanced.dock.model.*;
 import com.github.aeddddd.ae2enhanced.dock.workspace.DockWorkspaceDefaults;
 import com.github.aeddddd.ae2enhanced.dock.workspace.LegacyMigrationContext;
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.Logger;
 
+import java.util.*;
 import java.util.function.UnaryOperator;
 
 /**
- * 可拼接终端的默认布局：六个窗口，每个窗口的尺寸都等于自己内容的尺寸。
+ * 五区固定终端的唯一 Profile 构造器；不生成可拖拽的 MEST 分窗布局。
  *
- * <pre>
- * ┌───────────────────────────┬──────┐   ┌─────────────┐
- * │ repo (12 列 × 5 行)        │ view │   │  pattern    │
- * ├──────────────┬────────────┤ cell │   ├─────────────┤
- * │ crafting     │ storage     │      │   │  playerinv  │
- * │              │             │      │   ├─────────────┤
- * │              │             │      │   │  upgrade    │
- * ├──────────────┴────────────┤      ├─────────────┤
- * │ interface terminal        │      │ crafting mgmt │
- * └───────────────────────────┘      └───────────────┘
- * </pre>
- *
- * <p>窗口与拼法：</p>
- * <ol>
- *   <li>{@code w1 = H[repo | viewcell]}：AE2 终端的经典布局（view cell 列贴在物品格右侧）；</li>
- *   <li>{@code w2 = H[crafting | storage]}：两块面板内容高度相同，正好等高；</li>
- *   <li>{@code w3 = V[playerinv / upgrade]}：两块面板内容宽度相同，正好等宽；</li>
- *   <li>{@code w4 = pattern}：编码区不与任何面板同行同列；</li>
- *   <li>{@code w5 = crafting_management}：活动合成与原生管理入口；</li>
- *   <li>{@code w6 = interface_terminal}：原生供应器与样板列表。</li>
- * </ol>
- *
- * <p><b>为什么默认布局不用"一个大窗口装九个模块"</b>：布局引擎（与 MEST 的
- * {@code allocateShellFirst} 一致）只在 <b>垂直</b>轴的富余分配上尊重 {@code expandVertically}；
- * 而壳模型要求每个子节点占满父矩形的<b>交叉轴</b>，所以把一个矮面板（如编码区，内容高 108+chrome）
- * 和一个高面板放进同一个横向 split，矮面板就会被拉成整列高度，右下留下大片空白
- * （改版前实测 156px）。把内容尺寸互不相同的面板拆成各自匹配的窗口后，默认布局里不再有任何面板
- * 被拉伸——这也与 MEST 的默认布局一致（它的默认布局就是一叠按内容尺寸摆放的窗口 + 一个拼接窗口）。</p>
- *
- * <p>唯一保留的"同行对齐"是 {@code w1} 里的 view cell 列：它与 repo 同行，列高由 repo 决定
- * （内容 5 格 = 90px，列高 132px，差 18px 留在列底），AE2 19.x 的 view cell 列就是这个观感。</p>
- *
- * <p>本类刻意与 Screen/面板实现解耦（只依赖 dock 模型 + 模块 id 常量，id 是编译期常量不会拉起面板类），
- * 因此可以在无头环境直接单测"默认布局能不能构造出来"——默认布局一旦构造失败，
- * {@code DockManager} 会静默退回 catalog 级联摆放，正是最需要回归拦住的情况。</p>
+ * <p>根窗口不是 union 大矩形，而是四个互不覆盖的矩形：</p>
+ * <ul>
+ *   <li>{@code fixed-main}：标题 + LIST，宽 {@code 195 + extraColumns*18}，高 {@code 17 + rows*18}；</li>
+ *   <li>{@code fixed-footer}：工作区 + 玩家背包，恒宽 195，高 180（无工作区时 99）；</li>
+ *   <li>右侧附件各占一个精确尺寸的根：升级 1×5 / 合成状态 1×5 并排，3×3 存储与网络工具并排。</li>
+ * </ul>
+ * <p>附件不参与 LIST 的宽度分配，{@link LayoutEngine} 也就没有机会把 1×5 或 3×3 横向拉长。</p>
  */
 public final class SplicedTermDefaultLayout {
 
-    private static final Logger LOGGER = LogManager.getLogger(SplicedTermDefaultLayout.class);
-
-    /** 视口内保留的边距。 */
-    private static final int VIEWPORT_MARGIN = 8;
-    private static final int MIN_ROOT_WIDTH = 240;
-    private static final int MIN_ROOT_HEIGHT = 160;
-    /** 窗口之间的间隔。 */
-    private static final int WINDOW_GAP = 8;
+    /** 主面与右栏之间的固定间隔。 */
+    public static final int RIGHT_GAP = 2;
+    /** 升级卡与合成状态列必须无缝贴合：两者直接相邻，不插入间隙。 */
+    public static final int ATTACHMENT_GAP = 0;
+    /** 1×5 上排与 3×3 下排之间的间隔。 */
+    public static final int ATTACHMENT_ROW_GAP = 2;
+    /** 主面基线宽度（19.x 终端宽度）。 */
+    public static final int MAIN_WIDTH = 195;
+    /** footer bottom 条带真正不透明的宽度；x=176..194 是 19.x 原生右边距。 */
+    public static final int FOOTER_BODY_WIDTH = 176;
+    /** footer 顶部 mode-tab 竖条高度（index 0..2，22px 高、21px 步长）。 */
+    public static final int MODE_TAB_STRIP_HEIGHT = 70;
+    /** 工作区基线高度。 */
+    public static final int WORKSPACE_HEIGHT = 81;
+    /** 玩家背包区基线高度。 */
+    public static final int PLAYER_HEIGHT = 99;
+    /** 1×5 升级 / 状态列的固定尺寸（含右侧 7px 滚动条）。 */
+    public static final int COLUMN_WIDTH = ExtraPanelMetrics.COLUMN_WIDTH;
+    public static final int COLUMN_TOTAL_WIDTH = ExtraPanelMetrics.COLUMN_TOTAL_WIDTH;
+    public static final int COLUMN_HEIGHT = ExtraPanelMetrics.columnHeight(5);
+    /** 3×3 附件的固定尺寸（存储含滚动条与上方动作栏，网络工具不含）。 */
+    public static final int GRID_WIDTH = ExtraPanelMetrics.GRID_WIDTH;
+    public static final int GRID_TOTAL_WIDTH = ExtraPanelMetrics.GRID_TOTAL_WIDTH;
+    public static final int GRID_HEIGHT = ExtraPanelMetrics.GRID_HEIGHT;
+    public static final int STORAGE_HEIGHT = ExtraPanelMetrics.STORAGE_HEIGHT;
+    /** 右栏总宽：升级+状态并排 60；存储 66；启用 viewcell 时 85。 */
+    public static final int RIGHT_WIDTH = GRID_TOTAL_WIDTH;
+    /** 右栏总高：上排 102 + 2 + 存储 76（含动作栏）+ 2 + 网络工具 66。 */
+    public static final int RIGHT_HEIGHT = COLUMN_HEIGHT + ATTACHMENT_ROW_GAP + STORAGE_HEIGHT
+            + ATTACHMENT_ROW_GAP + GRID_HEIGHT;
 
     private SplicedTermDefaultLayout() {
     }
 
-    /**
-     * 构造默认 workspace。
-     *
-     * <p>任何 {@link RuntimeException} 都退回 catalog 级联摆放：默认布局失败绝不能挡住终端打开。</p>
-     */
     public static DockWorkspace create(ModuleCatalog catalog, LegacyMigrationContext geometry,
             UnaryOperator<DockWorkspace> shellFit) {
-        DockWorkspace base = DockWorkspaceDefaults.create(catalog, geometry, shellFit);
-        String repoRootId = DockWorkspaceDefaults.rootId(RepoPanel.MODULE_ID);
-        if (rootById(base, repoRootId) == null) {
-            return base;
+        return create(catalog, geometry, shellFit, FixedTerminalOptions.defaults());
+    }
+
+    public static DockWorkspace create(ModuleCatalog catalog, LegacyMigrationContext geometry,
+            UnaryOperator<DockWorkspace> shellFit, FixedTerminalOptions options) {
+        FixedTerminalOptions actual = options == null ? FixedTerminalOptions.defaults() : options;
+        Map<String, ModuleLayoutPolicy> policies = policies(catalog, actual);
+
+        int listHeight = 17 + actual.rows() * 18;
+        int bottomHeight = actual.workspace() == FixedTerminalOptions.WorkspaceMode.NONE
+                ? PLAYER_HEIGHT : WORKSPACE_HEIGHT + PLAYER_HEIGHT;
+        int mainWidth = actual.mainWidth();
+        int mainHeight = listHeight + bottomHeight;
+
+        LayoutNode list = new SplitNode("fixed.main.list", DockAxis.HORIZONTAL, 0.5D,
+                leaf(RepoPanel.MODULE_ID), leaf(SplicedTermModules.INTERFACE_TERMINAL_ID));
+        // 即使工作区隐藏也保留叶子：WorkspaceValidator 要求模块集合与 catalog 完全一致，
+        // 隐藏只由 policy 表达；垂直 split 在首子不可见时会自动整块给背包。
+        LayoutNode footer = new SplitNode("fixed.footer.split", DockAxis.VERTICAL,
+                ratio(WORKSPACE_HEIGHT, WORKSPACE_HEIGHT + PLAYER_HEIGHT),
+                workspace(), leaf(PlayerInvPanel.MODULE_ID));
+
+        int rightWidth = Math.max(COLUMN_TOTAL_WIDTH * 2 + ATTACHMENT_GAP,
+                actual.viewCells() ? COLUMN_TOTAL_WIDTH * 2 + COLUMN_WIDTH + ATTACHMENT_GAP * 2 : 0);
+        rightWidth = Math.max(rightWidth, GRID_TOTAL_WIDTH);
+        // 主体（195/扩列后的主面）按普通终端的方式单独居中；右栏附件只是挂在主体右侧，
+        // 不参与主面居中基准。否则附件越宽，主面越被推向左，与原版居中对不齐。
+        int originX = Math.max(0, (geometry.viewportWidth() - mainWidth) / 2);
+        int originY = Math.max(0, (geometry.viewportHeight() - Math.max(mainHeight, RIGHT_HEIGHT)) / 2);
+        int footerY = originY + listHeight;
+        int rightX = originX + mainWidth + RIGHT_GAP;
+        int rightTop = originY;
+
+        List<FloatingRoot> roots = new ArrayList<FloatingRoot>();
+        roots.add(new FloatingRoot("fixed-main",
+                new DockRect(originX, originY, mainWidth, listHeight), list));
+        roots.add(new FloatingRoot("fixed-footer",
+                new DockRect(originX, footerY, MAIN_WIDTH, bottomHeight), footer));
+
+        AttachmentOffset upgradeOffset = actual.offset(UpgradePanel.MODULE_ID);
+        AttachmentOffset statusOffset = actual.offset(CraftingManagementPanel.MODULE_ID);
+        AttachmentOffset viewcellOffset = actual.offset(ViewCellPanel.MODULE_ID);
+        AttachmentOffset storageOffset = actual.offset(StoragePanel.MODULE_ID);
+        AttachmentOffset toolboxOffset = actual.offset(DockWorkspaceDefaults.NETWORK_TOOLKIT_MODULE);
+
+        int statusX = rightX + COLUMN_TOTAL_WIDTH + ATTACHMENT_GAP;
+        roots.add(new FloatingRoot("fixed-upgrade",
+                new DockRect(rightX + upgradeOffset.x(), rightTop + upgradeOffset.y(),
+                        COLUMN_TOTAL_WIDTH, COLUMN_HEIGHT), leaf(UpgradePanel.MODULE_ID)));
+        roots.add(new FloatingRoot("fixed-status",
+                new DockRect(statusX + statusOffset.x(), rightTop + statusOffset.y(),
+                        COLUMN_TOTAL_WIDTH, COLUMN_HEIGHT), leaf(CraftingManagementPanel.MODULE_ID)));
+        int viewcellX = statusX + COLUMN_TOTAL_WIDTH + ATTACHMENT_GAP;
+        roots.add(new FloatingRoot("fixed-viewcell",
+                new DockRect(viewcellX + viewcellOffset.x(), rightTop + viewcellOffset.y(),
+                        COLUMN_WIDTH, COLUMN_HEIGHT), leaf(ViewCellPanel.MODULE_ID)));
+
+        // 3×3 存储/网络工具贴着 footer 右缘、与 footer 顶对齐：
+        // 扩列后 LIST 会比 footer 宽，若仍按 mainWidth 定位，footer 与存储之间会留下
+        // 一条无功能竖条。存储/工具是真实附件，应填在这条竖条所在的 footer 侧，
+        // 而不是用 PLATE 补一条假柱。
+        // 3×3 附件填在 footer 原生右边距/overhang 上：左缘贴 footer 的 176px
+        // 不透明主体右缘，顶部从 mode-tab 竖条（footer.y+6..+70）之下开始。
+        // 这样 workspace→storage 之间不再留下无功能空白，也不与 1×5 列重叠。
+        // 小视口（guiScale 2 的 240px 高）放不下“tab 竖条 + 存储/工具”完整高度，
+        // 强行下移会被 shell 回弹并造成 storage/toolbox 重叠；此时退回主面右缘的
+        // 独立右栏。正常 480px 视口使用 footer 右缘 dock 布局，消除空白竖条。
+        boolean dockRightRailToFooter = geometry.viewportHeight() >= 300;
+        int gridX = dockRightRailToFooter ? originX + FOOTER_BODY_WIDTH : rightX;
+        int gridY = dockRightRailToFooter ? footerY + MODE_TAB_STRIP_HEIGHT
+                : rightTop + COLUMN_HEIGHT + ATTACHMENT_ROW_GAP;
+        // 240px 小视口放不下 76px 动作栏：存储回退 66px 紧凑面板（按钮浮在顶栏），
+        // 工具仍竖向堆叠，整列 238px 才能留在 240px 视口内。
+        int storageHeight = dockRightRailToFooter ? STORAGE_HEIGHT : GRID_HEIGHT;
+        roots.add(new FloatingRoot("fixed-storage",
+                new DockRect(gridX + storageOffset.x(), gridY + storageOffset.y(),
+                        GRID_TOTAL_WIDTH, storageHeight), leaf(StoragePanel.MODULE_ID)));
+        roots.add(new FloatingRoot("fixed-toolbox",
+                new DockRect(gridX + toolboxOffset.x(),
+                        gridY + storageHeight + ATTACHMENT_ROW_GAP + toolboxOffset.y(),
+                        GRID_WIDTH, GRID_HEIGHT), leaf(DockWorkspaceDefaults.NETWORK_TOOLKIT_MODULE)));
+
+        return new DockWorkspace(roots, policies,
+                Collections.<String, DockSize>emptyMap(),
+                Collections.<String, ContentOffset>emptyMap(), actual);
+    }
+
+    private static LayoutNode workspace() {
+        return new SplitNode("fixed.footer.workspace", DockAxis.HORIZONTAL, 0.5D,
+                leaf(CraftingPanel.MODULE_ID), leaf(PatternEncodingPanel.MODULE_ID));
+    }
+
+    private static double ratio(int first, int total) {
+        return total <= 0 ? 0.5D : Math.max(0.01D, Math.min(0.99D, first / (double) total));
+    }
+
+    private static LeafNode leaf(String moduleId) {
+        return new LeafNode(DockWorkspaceDefaults.leafNodeId(moduleId), moduleId, true);
+    }
+
+    private static Map<String, ModuleLayoutPolicy> policies(ModuleCatalog catalog, FixedTerminalOptions options) {
+        Map<String, ModuleLayoutPolicy> result = new LinkedHashMap<String, ModuleLayoutPolicy>();
+        for (String id : catalog.moduleIds()) {
+            result.put(id, ModuleLayoutPolicy.fixed().withVisible(visible(id, options)));
         }
-        try {
-            DockWorkspaceEditor editor = new DockWorkspaceEditor(catalog);
-            int repoWidth = widthOf(catalog, geometry, RepoPanel.MODULE_ID);
-            int repoHeight = heightOf(catalog, geometry, RepoPanel.MODULE_ID);
-            int viewWidth = widthOf(catalog, geometry, ViewCellPanel.MODULE_ID);
-            int craftWidth = widthOf(catalog, geometry, CraftingPanel.MODULE_ID);
-            int craftHeight = heightOf(catalog, geometry, CraftingPanel.MODULE_ID);
-            int storageWidth = widthOf(catalog, geometry, StoragePanel.MODULE_ID);
-            int storageHeight = heightOf(catalog, geometry, StoragePanel.MODULE_ID);
-            int playerWidth = widthOf(catalog, geometry, PlayerInvPanel.MODULE_ID);
-            int playerHeight = heightOf(catalog, geometry, PlayerInvPanel.MODULE_ID);
-            int upgradeHeight = heightOf(catalog, geometry, UpgradePanel.MODULE_ID);
-            int patternWidth = widthOf(catalog, geometry, PatternEncodingPanel.MODULE_ID);
-            int patternHeight = heightOf(catalog, geometry, PatternEncodingPanel.MODULE_ID);
-            int managementWidth = widthOf(catalog, geometry, CraftingManagementPanel.MODULE_ID);
-            int managementHeight = heightOf(catalog, geometry, CraftingManagementPanel.MODULE_ID);
-            int interfaceWidth = widthOf(catalog, geometry, InterfaceTerminalPanel.MODULE_ID);
-            int interfaceHeight = heightOf(catalog, geometry, InterfaceTerminalPanel.MODULE_ID);
+        return result;
+    }
 
-            // w1 = repo | viewcell
-            DockWorkspace w1 = editor.insertSplit(base,
-                    DockWorkspaceDefaults.leafNodeId(ViewCellPanel.MODULE_ID),
-                    DockWorkspaceDefaults.leafNodeId(RepoPanel.MODULE_ID),
-                    DockEdge.RIGHT, "w1.repo.viewcell", repoWidth / (double) (repoWidth + viewWidth));
-
-            // w2 = crafting | storage（两块内容等高，正好等高拼接）
-            DockWorkspace w2 = editor.insertSplit(w1,
-                    DockWorkspaceDefaults.leafNodeId(StoragePanel.MODULE_ID),
-                    DockWorkspaceDefaults.leafNodeId(CraftingPanel.MODULE_ID),
-                    DockEdge.RIGHT, "w2.crafting.storage",
-                    craftWidth / (double) (craftWidth + storageWidth));
-
-            // w3 = playerinv / upgrade（两块内容等宽，正好等宽拼接）
-            DockWorkspace joined = editor.insertSplit(w2,
-                    DockWorkspaceDefaults.leafNodeId(UpgradePanel.MODULE_ID),
-                    DockWorkspaceDefaults.leafNodeId(PlayerInvPanel.MODULE_ID),
-                    DockEdge.BOTTOM, "w3.playerinv.upgrade",
-                    playerHeight / (double) (playerHeight + upgradeHeight));
-
-            int w1Width = repoWidth + viewWidth;
-            int w1Height = repoHeight;
-            int w2Width = craftWidth + storageWidth;
-            int w2Height = Math.max(craftHeight, storageHeight);
-            int w3Width = playerWidth;
-            int w3Height = playerHeight + upgradeHeight;
-            int w4Width = patternWidth;
-            int w4Height = patternHeight;
-
-            // 左列 = w1 / w2 / 接口终端，右列 = w3 / w4 / 合成管理；整体居中，装不下时等比收缩（绝不放大）
-            int columnOneWidth = Math.max(w1Width, Math.max(w2Width, interfaceWidth));
-            int columnOneHeight = w1Height + WINDOW_GAP + w2Height + WINDOW_GAP + interfaceHeight;
-            int columnTwoWidth = Math.max(w3Width, Math.max(w4Width, managementWidth));
-            int columnTwoHeight = w3Height + WINDOW_GAP + w4Height + WINDOW_GAP + managementHeight;
-            int totalWidth = columnOneWidth + WINDOW_GAP + columnTwoWidth;
-            int totalHeight = Math.max(columnOneHeight, columnTwoHeight);
-            double scale = Math.min(1.0D, Math.min(
-                    Math.max(MIN_ROOT_WIDTH, geometry.viewportWidth() - VIEWPORT_MARGIN) / (double) totalWidth,
-                    Math.max(MIN_ROOT_HEIGHT, geometry.viewportHeight() - VIEWPORT_MARGIN) / (double) totalHeight));
-
-            if (scale < 1.0D) {
-                return createCompactLayout(editor, joined, geometry, viewWidth);
-            }
-
-            int originX = Math.max(0, (geometry.viewportWidth() - scaledExtent(totalWidth, scale)) / 2);
-            int originY = Math.max(0, (geometry.viewportHeight() - scaledExtent(totalHeight, scale)) / 2);
-            int secondColumnX = originX + scaledExtent(columnOneWidth, scale) + WINDOW_GAP;
-
-            DockWorkspace placed = editor.setRootBounds(joined, repoRootId,
-                    rect(originX, originY, w1Width, w1Height, scale));
-            placed = editor.setRootBounds(placed, DockWorkspaceDefaults.rootId(CraftingPanel.MODULE_ID),
-                    rect(originX, originY + scaledExtent(w1Height, scale) + WINDOW_GAP, w2Width, w2Height, scale));
-            placed = editor.setRootBounds(placed, DockWorkspaceDefaults.rootId(PlayerInvPanel.MODULE_ID),
-                    rect(secondColumnX, originY, w3Width, w3Height, scale));
-            placed = editor.setRootBounds(placed, DockWorkspaceDefaults.rootId(PatternEncodingPanel.MODULE_ID),
-                    rect(secondColumnX, originY + scaledExtent(w3Height, scale) + WINDOW_GAP,
-                            w4Width, w4Height, scale));
-            placed = editor.setRootBounds(placed, DockWorkspaceDefaults.rootId(InterfaceTerminalPanel.MODULE_ID),
-                    rect(originX,
-                            originY + scaledExtent(w1Height + WINDOW_GAP, scale)
-                                    + scaledExtent(w2Height + WINDOW_GAP, scale),
-                            interfaceWidth, interfaceHeight, scale));
-            return editor.setRootBounds(placed, DockWorkspaceDefaults.rootId(CraftingManagementPanel.MODULE_ID),
-                    rect(secondColumnX,
-                            originY + scaledExtent(w3Height + WINDOW_GAP, scale)
-                                    + scaledExtent(w4Height + WINDOW_GAP, scale),
-                            managementWidth, managementHeight, scale));
-        } catch (RuntimeException e) {
-            // 静默退回级联摆放会让问题很难查，这里至少留一行日志
-            LOGGER.warn("Failed to build the spliced terminal default layout, falling back to cascade", e);
-            return base;
+    private static boolean visible(String id, FixedTerminalOptions options) {
+        if (id.equals(RepoPanel.MODULE_ID)) {
+            return options.listMode() == FixedTerminalOptions.ListMode.REPO;
         }
-    }
-
-    private static DockWorkspace createCompactLayout(DockWorkspaceEditor editor, DockWorkspace workspace,
-            LegacyMigrationContext geometry, int viewCellWidth) {
-        DockWorkspace compact = workspace;
-        for (String moduleId : new String[] { CraftingPanel.MODULE_ID, StoragePanel.MODULE_ID,
-                UpgradePanel.MODULE_ID, PatternEncodingPanel.MODULE_ID,
-                CraftingManagementPanel.MODULE_ID, InterfaceTerminalPanel.MODULE_ID }) {
-            compact = editor.setLeafVisible(compact, DockWorkspaceDefaults.leafNodeId(moduleId),
-                    false, null, null, null);
+        if (id.equals(SplicedTermModules.INTERFACE_TERMINAL_ID)) {
+            return options.listMode() == FixedTerminalOptions.ListMode.INTERFACE;
         }
-        int repoWidth = RepoPanel.MIN_COLUMNS * RepoPanel.SLOT_SIZE
-                + RepoPanel.SCROLLBAR_GAP + RepoPanel.SCROLLBAR_WIDTH
-                + 2 * RepoPanel.CONTENT_PADDING + viewCellWidth;
-        int repoHeight = RepoPanel.TITLE_BAR_HEIGHT + RepoPanel.SEARCH_ROW_HEIGHT
-                + RepoPanel.MIN_ROWS * RepoPanel.SLOT_SIZE + RepoPanel.CONTENT_PADDING;
-        int playerWidth = 9 * 18 + 2 * RepoPanel.CONTENT_PADDING;
-        int playerHeight = RepoPanel.TITLE_BAR_HEIGHT + 4 * 18 + RepoPanel.CONTENT_PADDING;
-        int totalWidth = repoWidth + WINDOW_GAP + playerWidth;
-        if (geometry.viewportWidth() >= totalWidth) {
-            int originX = Math.max(0, (geometry.viewportWidth() - totalWidth) / 2);
-            int originY = Math.max(0, (geometry.viewportHeight() - Math.max(repoHeight, playerHeight)) / 2);
-            compact = editor.setRootBounds(compact, DockWorkspaceDefaults.rootId(RepoPanel.MODULE_ID),
-                    new DockRect(originX, originY, repoWidth, repoHeight));
-            compact = editor.setRootBounds(compact, DockWorkspaceDefaults.rootId(PlayerInvPanel.MODULE_ID),
-                    new DockRect(originX + repoWidth + WINDOW_GAP, originY, playerWidth, playerHeight));
-            return compact;
+        if (id.equals(CraftingPanel.MODULE_ID)) {
+            return options.workspace() == FixedTerminalOptions.WorkspaceMode.CRAFTING;
         }
-        int originY = Math.max(0, (geometry.viewportHeight() - repoHeight - WINDOW_GAP - playerHeight) / 2);
-        compact = editor.setRootBounds(compact, DockWorkspaceDefaults.rootId(RepoPanel.MODULE_ID),
-                new DockRect(0, originY, repoWidth, repoHeight));
-        compact = editor.setRootBounds(compact, DockWorkspaceDefaults.rootId(PlayerInvPanel.MODULE_ID),
-                new DockRect(Math.max(0, geometry.viewportWidth() - playerWidth),
-                        Math.max(0, geometry.viewportHeight() - playerHeight), playerWidth, playerHeight));
-        return compact;
-    }
-
-    private static int scaledExtent(int extent, double scale) {
-        return Math.max(1, (int) Math.floor(extent * scale));
-    }
-
-    private static DockRect rect(int x, int y, int width, int height, double scale) {
-        return new DockRect(x, y, scaledExtent(width, scale), scaledExtent(height, scale));
-    }
-
-    /**
-     * 面板真实宽度。
-     *
-     * <p>传进来的 catalog 是 DockManager 的 {@code persistenceCatalog}：为了兼容 v1 文档，它的每个模块
-     * 尺寸都减掉了 legacy 内边距（{@code 7,25,7,7} → 水平 14 / 垂直 32）。而"默认布局"要和面板在屏幕上的
-     * 真实尺寸对齐（投影用的是未减内边距的 catalog），所以这里必须把内边距加回去——否则窗口会比面板内容
-     * 小 14/32px，叶子溢出 root（实机踩过：356x100 的窗口里装 384x132 的内容，槽位点击全部错位）。</p>
-     */
-    private static int widthOf(ModuleCatalog catalog, LegacyMigrationContext geometry, String moduleId) {
-        return catalog.metrics(moduleId).defaultSize().width() + geometry.rootInsets().horizontal();
-    }
-
-    private static int heightOf(ModuleCatalog catalog, LegacyMigrationContext geometry, String moduleId) {
-        return catalog.metrics(moduleId).defaultSize().height() + geometry.rootInsets().vertical();
-    }
-
-    private static FloatingRoot rootById(DockWorkspace workspace, String rootId) {
-        for (FloatingRoot root : workspace.roots()) {
-            if (root.rootId().equals(rootId)) {
-                return root;
-            }
+        if (id.equals(PatternEncodingPanel.MODULE_ID)) {
+            return options.workspace() == FixedTerminalOptions.WorkspaceMode.PATTERN_CRAFTING
+                    || options.workspace() == FixedTerminalOptions.WorkspaceMode.PATTERN_PROCESSING;
         }
-        return null;
+        return options.moduleVisible(id);
     }
 }

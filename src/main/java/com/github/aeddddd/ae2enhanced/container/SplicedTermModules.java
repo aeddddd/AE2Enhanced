@@ -29,6 +29,7 @@ public final class SplicedTermModules {
     public static final int PATTERN = 6;
     public static final int CRAFTING_MANAGEMENT = 7;
     public static final int INTERFACE_TERMINAL = 8;
+    public static final int NETWORK_TOOLKIT = 9;
     public static final String CRAFTING_MANAGEMENT_ID = "crafting_management";
     public static final String INTERFACE_TERMINAL_ID = "interface_terminal";
 
@@ -42,7 +43,8 @@ public final class SplicedTermModules {
             SplicedTermSlotPolicy.MODULE_UPGRADE,
             SplicedTermSlotPolicy.MODULE_PATTERN,
             CRAFTING_MANAGEMENT_ID,
-            INTERFACE_TERMINAL_ID));
+            INTERFACE_TERMINAL_ID,
+            "network_toolkit"));
 
     /**
      * 永远可见、不可关闭的模块（仓库与玩家背包）。

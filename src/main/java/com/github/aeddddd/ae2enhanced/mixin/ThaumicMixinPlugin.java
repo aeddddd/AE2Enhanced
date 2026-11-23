@@ -32,7 +32,9 @@ public class ThaumicMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
-        return thaumicEnergisticsLoaded;
+        return thaumicEnergisticsLoaded
+                && com.github.aeddddd.ae2enhanced.config.BootConfig.current().integrationEnabled("thaumcraft")
+                && com.github.aeddddd.ae2enhanced.config.BootConfig.current().channelEnabled("essentia");
     }
 
     @Override

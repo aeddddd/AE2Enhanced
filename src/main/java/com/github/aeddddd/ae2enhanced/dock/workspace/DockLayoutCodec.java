@@ -25,7 +25,7 @@ public final class DockLayoutCodec {
      */
     private static final Set<String> V3_FIELDS =
             fieldSet("version", "roots", "policies", "restoreSizes", "name", "spliceMode", "compactSplice",
-                    "contentOffsets");
+                    "contentOffsets", "fixed");
     private static final Set<String> OFFSET_FIELDS = fieldSet("x", "y");
     private static final Set<String> POLICY_FIELDS =
             fieldSet("visible", "movable", "resizable", "floating", "pinned", "showTerminalButton");
@@ -274,46 +274,38 @@ public final class DockLayoutCodec {
         }
         return true;
     }
+    private static final Set<String> ATTACHMENT_IDS = new LinkedHashSet<String>(Arrays.asList(
+            "upgrade", "crafting_management", "viewcell", "storage", "network_toolkit"));
 
-    public String encode(DockWorkspace workspace) {
-        return GSON.toJson(writeDto(toDto(workspace)));
-    }
-
-    public DecodedLayout decode(String json) throws DockLayoutFormatException {
-        if (json == null || isBlank(json)) {
-            throw new DockLayoutFormatException("layout document is empty");
-        }
-        try {
-            JsonElement parsed = parseJson(json);
-            if (!parsed.isJsonObject()) {
-                throw new DockLayoutFormatException("layout document must be a JSON object");
-            }
-            JsonObject object = parsed.getAsJsonObject();
-            if (object.has("version")) {
-                DockLayoutDto dto = readVersioned(object);
-                Reconciliation reconciliation = reconcile(fromDtoRaw(dto));
-                DockWorkspace workspace = dto.version() == 8 || !wasShell(object, dto.version())
-                        ? shellFit.apply(reconciliation.workspace())
-                        : reconciliation.workspace();
-                if (dto.version() < 7) {
-                    workspace = deriveWindowModes(workspace);
+    private static Map<String, AttachmentOffset> readAttachmentOffsets(JsonObject object) {
+        Map<String, AttachmentOffset> result = new LinkedHashMap<String, AttachmentOffset>();
+        if (object.has("offsets")) {
+            JsonObject offsets = object.getAsJsonObject("offsets");
+            for (String id : ATTACHMENT_IDS) {
+                if (!offsets.has(id)) {
+                    continue;
                 }
-                return new DecodedLayout(
-                        workspace,
-                        dto.version(),
-                        false,
-                        dto.version() != DockLayoutDto.CURRENT_VERSION || reconciliation.changed());
+                JsonObject offset = offsets.getAsJsonObject(id);
+                if (offset == null) {
+                    continue;
+                }
+                int x = offset.has("x") ? offset.get("x").getAsInt() : 0;
+                int y = offset.has("y") ? offset.get("y").getAsInt() : 0;
+                if (x != 0 || y != 0) {
+                    result.put(id, new AttachmentOffset(x, y));
+                }
             }
-            Reconciliation reconciliation = reconcile(migrateV1(object));
-            return new DecodedLayout(
-                    deriveWindowModes(shellFit.apply(reconciliation.workspace())), 1, true, reconciliation.changed());
-        } catch (DockLayoutFormatException e) {
-            throw e;
-        } catch (JsonParseException | ArithmeticException | ClassCastException e) {
-            throw new DockLayoutFormatException("invalid layout JSON", e);
-        } catch (IllegalArgumentException | NullPointerException e) {
-            throw new DockLayoutFormatException("invalid layout: " + e.getMessage(), e);
+            return result;
         }
+        // v11 旧文档只有整组 sideOffset；迁移到每个附件，之后各附件独立拖动。
+        int legacyX = object.has("sideOffsetX") ? object.get("sideOffsetX").getAsInt() : 0;
+        int legacyY = object.has("sideOffsetY") ? object.get("sideOffsetY").getAsInt() : 0;
+        if (legacyX != 0 || legacyY != 0) {
+            for (String id : ATTACHMENT_IDS) {
+                result.put(id, new AttachmentOffset(legacyX, legacyY));
+            }
+        }
+        return result;
     }
 
     public DockLayoutDto toDto(DockWorkspace workspace) {
@@ -420,65 +412,12 @@ public final class DockLayoutCodec {
         return reconcile(workspace).workspace();
     }
 
-    private Reconciliation reconcile(DockWorkspace source) throws DockLayoutFormatException {
-        try {
-            WorkspaceValidator.validateStructure(source);
-        } catch (RuntimeException e) {
-            throw new DockLayoutFormatException("invalid persisted layout structure: " + e.getMessage(), e);
+    public String encode(DockWorkspace workspace) {
+        JsonObject object = writeDto(toDto(workspace));
+        if (workspace.fixedOptions() != null) {
+            object.add("fixed", writeFixedOptions(workspace.fixedOptions()));
         }
-
-        ArrayList<FloatingRoot> retainedRoots = new ArrayList<FloatingRoot>();
-        for (FloatingRoot root : source.roots()) {
-            LayoutNode retained = reconcileNode(root.content());
-            if (retained != null) {
-                retainedRoots.add(root.withContent(retained));
-            }
-        }
-
-        Map<String, ModuleLayoutPolicy> retainedPolicies = new LinkedHashMap<String, ModuleLayoutPolicy>();
-        for (String moduleId : catalog.moduleIds()) {
-            retainedPolicies.put(moduleId, source.policyFor(moduleId));
-        }
-        DockWorkspace result = new DockWorkspace(
-                retainedRoots,
-                retainedPolicies,
-                DockWorkspace.retainRestoreSizes(source.restoreSizes(), retainedRoots),
-                source.contentOffsets());
-        Set<String> usedModules = WorkspaceValidator.validateStructure(result);
-        Set<String> usedIdentifiers = collectIdentifiers(result);
-        int defaultIndex = retainedRoots.size();
-        for (String moduleId : catalog.moduleIds()) {
-            if (usedModules.contains(moduleId)) {
-                continue;
-            }
-            String rootId = uniqueIdentifier(DockWorkspaceDefaults.rootId(moduleId), usedIdentifiers, "root");
-            usedIdentifiers.add(rootId);
-            String leafId = uniqueIdentifier(DockWorkspaceDefaults.leafNodeId(moduleId), usedIdentifiers, "leaf");
-            usedIdentifiers.add(leafId);
-            ModuleDefaults defaults = catalog.metrics(moduleId).defaults();
-            boolean visible = defaults.visible();
-            retainedPolicies.put(moduleId, defaults.policy());
-            retainedRoots.add(new FloatingRoot(
-                    rootId,
-                    DockWorkspaceDefaults.defaultBounds(
-                            moduleId,
-                            migrationContext.defaultRootBounds(catalog.metrics(moduleId), defaultIndex++)),
-                    new LeafNode(leafId, moduleId, visible),
-                    defaults.floating(),
-                    defaults.pinned()));
-        }
-
-        result = new DockWorkspace(
-                retainedRoots,
-                retainedPolicies,
-                DockWorkspace.retainRestoreSizes(source.restoreSizes(), retainedRoots),
-                source.contentOffsets());
-        try {
-            WorkspaceValidator.validateStrict(result, catalog);
-        } catch (RuntimeException e) {
-            throw new DockLayoutFormatException("invalid reconciled layout: " + e.getMessage(), e);
-        }
-        return new Reconciliation(result, !result.equals(source));
+        return GSON.toJson(object);
     }
 
     private LayoutNode reconcileNode(LayoutNode node) {
@@ -608,6 +547,158 @@ public final class DockLayoutCodec {
         object.addProperty("x", offset.x());
         object.addProperty("y", offset.y());
         return object;
+    }
+
+    public DecodedLayout decode(String json) throws DockLayoutFormatException {
+        if (json == null || isBlank(json)) {
+            throw new DockLayoutFormatException("layout document is empty");
+        }
+        try {
+            JsonElement parsed = parseJson(json);
+            if (!parsed.isJsonObject()) {
+                throw new DockLayoutFormatException("layout document must be a JSON object");
+            }
+            JsonObject object = parsed.getAsJsonObject();
+            if (object.has("version")) {
+                DockLayoutDto dto = readVersioned(object);
+                DockWorkspace raw = fromDtoRaw(dto).withFixedOptions(readFixedOptions(object));
+                Reconciliation reconciliation = reconcile(raw);
+                DockWorkspace workspace = dto.version() == 8 || !wasShell(object, dto.version())
+                        ? shellFit.apply(reconciliation.workspace())
+                        : reconciliation.workspace();
+                if (dto.version() < 7) {
+                    workspace = deriveWindowModes(workspace);
+                }
+                return new DecodedLayout(
+                        workspace,
+                        dto.version(),
+                        false,
+                        dto.version() != DockLayoutDto.CURRENT_VERSION || reconciliation.changed());
+            }
+            Reconciliation reconciliation = reconcile(migrateV1(object));
+            return new DecodedLayout(
+                    deriveWindowModes(shellFit.apply(reconciliation.workspace())), 1, true, reconciliation.changed());
+        } catch (DockLayoutFormatException e) {
+            throw e;
+        } catch (JsonParseException | ArithmeticException | ClassCastException e) {
+            throw new DockLayoutFormatException("invalid layout JSON", e);
+        } catch (IllegalArgumentException | NullPointerException e) {
+            throw new DockLayoutFormatException("invalid layout: " + e.getMessage(), e);
+        }
+    }
+
+    private Reconciliation reconcile(DockWorkspace source) throws DockLayoutFormatException {
+        try {
+            WorkspaceValidator.validateStructure(source);
+        } catch (RuntimeException e) {
+            throw new DockLayoutFormatException("invalid persisted layout structure: " + e.getMessage(), e);
+        }
+
+        ArrayList<FloatingRoot> retainedRoots = new ArrayList<FloatingRoot>();
+        for (FloatingRoot root : source.roots()) {
+            LayoutNode retained = reconcileNode(root.content());
+            if (retained != null) {
+                retainedRoots.add(root.withContent(retained));
+            }
+        }
+
+        Map<String, ModuleLayoutPolicy> retainedPolicies = new LinkedHashMap<String, ModuleLayoutPolicy>();
+        for (String moduleId : catalog.moduleIds()) {
+            retainedPolicies.put(moduleId, source.policyFor(moduleId));
+        }
+        DockWorkspace result = new DockWorkspace(
+                retainedRoots,
+                retainedPolicies,
+                DockWorkspace.retainRestoreSizes(source.restoreSizes(), retainedRoots),
+                source.contentOffsets(),
+                source.fixedOptions());
+        Set<String> usedModules = WorkspaceValidator.validateStructure(result);
+        Set<String> usedIdentifiers = collectIdentifiers(result);
+        int defaultIndex = retainedRoots.size();
+        for (String moduleId : catalog.moduleIds()) {
+            if (usedModules.contains(moduleId)) {
+                continue;
+            }
+            String rootId = uniqueIdentifier(DockWorkspaceDefaults.rootId(moduleId), usedIdentifiers, "root");
+            usedIdentifiers.add(rootId);
+            String leafId = uniqueIdentifier(DockWorkspaceDefaults.leafNodeId(moduleId), usedIdentifiers, "leaf");
+            usedIdentifiers.add(leafId);
+            ModuleDefaults defaults = catalog.metrics(moduleId).defaults();
+            boolean visible = defaults.visible();
+            retainedPolicies.put(moduleId, defaults.policy());
+            retainedRoots.add(new FloatingRoot(
+                    rootId,
+                    DockWorkspaceDefaults.defaultBounds(
+                            moduleId,
+                            migrationContext.defaultRootBounds(catalog.metrics(moduleId), defaultIndex++)),
+                    new LeafNode(leafId, moduleId, visible),
+                    defaults.floating(),
+                    defaults.pinned()));
+        }
+
+        result = new DockWorkspace(
+                retainedRoots,
+                retainedPolicies,
+                DockWorkspace.retainRestoreSizes(source.restoreSizes(), retainedRoots),
+                source.contentOffsets(),
+                source.fixedOptions());
+        try {
+            WorkspaceValidator.validateStrict(result, catalog);
+        } catch (RuntimeException e) {
+            throw new DockLayoutFormatException("invalid reconciled layout: " + e.getMessage(), e);
+        }
+        return new Reconciliation(result, !result.equals(source));
+    }
+
+    private JsonObject writeFixedOptions(FixedTerminalOptions options) {
+        JsonObject object = new JsonObject();
+        object.addProperty("listMode", options.listMode().name());
+        object.addProperty("workspace", options.workspace().name());
+        object.addProperty("repoRows", options.repoRows());
+        object.addProperty("interfaceRows", options.interfaceRows());
+        object.addProperty("extraColumns", options.extraColumns());
+        object.addProperty("upgrades", options.upgrades());
+        object.addProperty("viewCells", options.viewCells());
+        object.addProperty("status", options.status());
+        object.addProperty("storage", options.storage());
+        object.addProperty("toolbox", options.toolbox());
+        if (options.mergeSameOutputs()) {
+            object.addProperty("mergeSameOutputs", true);
+        }
+        if (!options.attachmentOffsets().isEmpty()) {
+            JsonObject offsets = new JsonObject();
+            for (Map.Entry<String, AttachmentOffset> entry : options.attachmentOffsets().entrySet()) {
+                JsonObject offset = new JsonObject();
+                offset.addProperty("x", entry.getValue().x());
+                offset.addProperty("y", entry.getValue().y());
+                offsets.add(entry.getKey(), offset);
+            }
+            object.add("offsets", offsets);
+        }
+        return object;
+    }
+
+    private FixedTerminalOptions readFixedOptions(JsonObject document) throws DockLayoutFormatException {
+        if (!document.has("fixed")) {
+            return null;
+        }
+        JsonObject object = objectField(document, "fixed", "document");
+        requireOnlyFields(object, fieldSet("listMode", "workspace", "repoRows", "interfaceRows",
+                "extraColumns", "upgrades", "viewCells", "status", "storage", "toolbox",
+                "sideOffsetX", "sideOffsetY", "mergeSameOutputs", "offsets"), "fixed");
+        return new FixedTerminalOptions(
+                FixedTerminalOptions.ListMode.valueOf(string(object, "listMode", "fixed")),
+                FixedTerminalOptions.WorkspaceMode.valueOf(string(object, "workspace", "fixed")),
+                integer(object, "repoRows", "fixed"),
+                integer(object, "interfaceRows", "fixed"),
+                integer(object, "extraColumns", "fixed"),
+                bool(object, "upgrades", "fixed"),
+                bool(object, "viewCells", "fixed"),
+                bool(object, "status", "fixed"),
+                bool(object, "storage", "fixed"),
+                bool(object, "toolbox", "fixed"),
+                readAttachmentOffsets(object),
+                optionalBoolean(object, "mergeSameOutputs", false, "fixed"));
     }
 
     private JsonObject writeNode(NodeDto node) {

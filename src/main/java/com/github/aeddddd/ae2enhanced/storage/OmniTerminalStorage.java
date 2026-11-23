@@ -80,7 +80,9 @@ public class OmniTerminalStorage {
         this.craftingInventory = new OmniTerminalInventory(SIZE_CRAFTING, persistentChangeListener);
         this.patternInputInventory = new OmniTerminalInventory(SIZE_PATTERN_INPUTS, persistentChangeListener);
         this.patternOutputInventory = new OmniTerminalInventory(SIZE_PATTERN_OUTPUTS, persistentChangeListener);
-        this.rightStorageInventory = new OmniTerminalInventory(SIZE_RIGHT_STORAGE, persistentChangeListener);
+        // 额外存储栏每槽上限 32768（不是 int 上限）：SlotHighCapacity/insertItem/点击都依赖这里。
+        this.rightStorageInventory = new OmniTerminalInventory(SIZE_RIGHT_STORAGE, 32768,
+                persistentChangeListener);
         this.upgradeInventory = new OmniTerminalInventory(SIZE_UPGRADE, persistentChangeListener);
         this.patternInventory = new OmniTerminalInventory(SIZE_PATTERN, persistentChangeListener);
     }

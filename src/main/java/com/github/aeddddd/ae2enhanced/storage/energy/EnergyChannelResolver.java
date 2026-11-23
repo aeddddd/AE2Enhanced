@@ -23,17 +23,25 @@ public final class EnergyChannelResolver {
      * @return 外部 Flux 通道或 AE2E 自有能量通道
      */
     public static IStorageChannel<?> getChannel() {
-        if (ExternalStorageChannels.isAvailable(ExternalStorageChannels.Kind.ENERGY)) {
+        com.github.aeddddd.ae2enhanced.config.BootConfig boot =
+                com.github.aeddddd.ae2enhanced.config.BootConfig.current();
+        if (!boot.channelEnabled("energy")) return null;
+        if (boot.externalChannelAllowed("energy")
+                && ExternalStorageChannels.isAvailable(ExternalStorageChannels.Kind.ENERGY)) {
             return ExternalStorageChannels.channel(ExternalStorageChannels.Kind.ENERGY);
         }
-        return AEApi.instance().storage().getStorageChannel(IEnergyStorageChannel.class);
+        return boot.internalChannelAllowed("energy")
+                ? AEApi.instance().storage().getStorageChannel(IEnergyStorageChannel.class) : null;
     }
 
     /**
      * 判断当前生效的能量通道是否为 Flux_Applied 外部通道.
      */
     public static boolean isFluxChannelActive() {
-        return ExternalStorageChannels.isAvailable(ExternalStorageChannels.Kind.ENERGY);
+        com.github.aeddddd.ae2enhanced.config.BootConfig boot =
+                com.github.aeddddd.ae2enhanced.config.BootConfig.current();
+        return boot.channelEnabled("energy") && boot.externalChannelAllowed("energy")
+                && ExternalStorageChannels.isAvailable(ExternalStorageChannels.Kind.ENERGY);
     }
 
     /**
@@ -47,9 +55,11 @@ public final class EnergyChannelResolver {
      * @return 通道对应的能量堆叠,创建失败时返回 null
      */
     public static IAEStack createStack(long amount) {
-        if (ExternalStorageChannels.isAvailable(ExternalStorageChannels.Kind.ENERGY)) {
+        IStorageChannel<?> active = getChannel();
+        if (active == null) return null;
+        if (isFluxChannelActive() && active == ExternalStorageChannels.channel(ExternalStorageChannels.Kind.ENERGY)) {
             return ExternalStorageChannels.createStack(ExternalStorageChannels.Kind.ENERGY, amount);
         }
-        return AEEnergyStack.create(amount);
+        return active instanceof IEnergyStorageChannel ? AEEnergyStack.create(amount) : null;
     }
 }
