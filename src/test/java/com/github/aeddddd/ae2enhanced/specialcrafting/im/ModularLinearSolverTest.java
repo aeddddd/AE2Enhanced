@@ -4,12 +4,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.io.File;
+import java.io.BufferedReader;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
 
@@ -107,8 +109,15 @@ public class ModularLinearSolverTest {
     }
 
     private static Fixture readFixture() throws Exception {
-        List<String> lines = Files.readAllLines(new File("research/modular-lab/fixtures/real-basis.tsv").toPath(),
-                StandardCharsets.UTF_8);
+        List<String> lines;
+        try (InputStream input = ModularLinearSolverTest.class.getResourceAsStream("/im/real-basis.tsv")) {
+            if (input == null) {
+                throw new IllegalStateException("missing test fixture /im/real-basis.tsv");
+            }
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(input, StandardCharsets.UTF_8))) {
+                lines = reader.lines().collect(Collectors.toList());
+            }
+        }
         int at = 0;
         while (lines.get(at).startsWith("#")) {
             at++;
