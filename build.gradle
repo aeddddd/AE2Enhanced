@@ -132,8 +132,8 @@ dependencies {
     // TII: GitHub Release 上的 1.0.0 构件过旧(缺少 getEmptyContainer 等接口方法),
     // 必须使用 libs/ 下的新版本地构件
     compileOnly files('libs/terminal_interaction_integration-1.0.jar')
-    compileOnly files('libs-unused/FTBLib-5.4.7.2.jar')
-    compileOnly files('libs-unused/FTBUtilities-5.4.1.131.jar')
+    compileOnly 'curse.maven:ftb-library-legacy-forge-237167:2985811'              // FTB Library 5.4.7.2
+    compileOnly 'curse.maven:ftb-utilities-forge-237102:3157548'                   // FTB Utilities 5.4.1.131
 
     // --- 公共 Maven  ---
     compileOnly('vazkii.botania:Botania:r1.10-364.4') { transitive = false }
@@ -528,8 +528,11 @@ sync-chunk-writes=false
             }
         }
         if (providers.gradleProperty('ftbVerification').isPresent()) {
-            ['FTBLib-5.4.7.2.jar', 'FTBUtilities-5.4.1.131.jar'].each { name ->
-                copy { from new File(project.projectDir, "libs-unused/${name}"); into new File(root, 'mods') }
+            copy {
+                from(configurations.compileClasspath.filter { f ->
+                    f.name.startsWith('ftb-library') || f.name.startsWith('ftb-utilities')
+                })
+                into new File(root, 'mods')
             }
         }
         if (providers.gradleProperty('projecteVerification').isPresent()) {
