@@ -1,5 +1,6 @@
 /*
 !/.gitignore
+!/.github/
 !/build.gradle
 !/settings.gradle
 !/gradle.properties
