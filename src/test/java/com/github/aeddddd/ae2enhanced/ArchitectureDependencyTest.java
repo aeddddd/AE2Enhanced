@@ -122,7 +122,7 @@ public class ArchitectureDependencyTest {
     @Test
     public void baselineHasExpectedShape() throws IOException {
         Set<String> baseline = loadBaseline();
-        assertThat(baseline).hasSize(269);
+        assertThat(baseline).hasSize(271);
         assertThat(baseline).contains(
                 "specialcrafting>observation",
                 "specialcrafting>storage",

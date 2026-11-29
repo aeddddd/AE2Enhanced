@@ -8,14 +8,13 @@ import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import com.github.aeddddd.ae2enhanced.client.gui.GuiButtonListHelper;
 import com.github.aeddddd.ae2enhanced.client.gui.planview.CraftingDurationTracker;
 import com.github.aeddddd.ae2enhanced.client.gui.planview.IPlanViewHost;
+import com.github.aeddddd.ae2enhanced.client.gui.planview.PlanSearchField;
 import com.github.aeddddd.ae2enhanced.client.gui.planview.PlanViewHelper;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiScreen;
-import net.minecraft.client.gui.GuiTextField;
 import net.minecraft.client.gui.inventory.GuiContainer;
 import net.minecraft.client.resources.I18n;
 import org.spongepowered.asm.mixin.Mixin;
@@ -61,10 +60,7 @@ public abstract class MixinGuiCraftingCPU implements IPlanViewHost {
     private GuiButton ae2enhanced$sortButton;
 
     @Unique
-    private GuiTextField ae2enhanced$searchField;
-
-    @Unique
-    private String ae2enhanced$searchText = "";
+    private PlanSearchField ae2enhanced$search;
 
     /**
      * 子项持续时间跟踪器: 静态共享, 跨 GUI 会话持久(关闭/重开界面不清零),
@@ -87,7 +83,8 @@ public abstract class MixinGuiCraftingCPU implements IPlanViewHost {
     @Unique
     private void ae2enhanced$refreshView() {
         PlanViewHelper.refreshCpu(this.visual, this.storage, this.active, this.pending,
-                this.ae2enhanced$searchText, PlanViewHelper.cpuMode(), this.ae2enhanced$durations,
+                this.ae2enhanced$search == null ? "" : this.ae2enhanced$search.text(),
+                PlanViewHelper.cpuMode(), this.ae2enhanced$durations,
                 this.ae2enhanced$stats);
         // 原生 setScrollBar 已在重建前执行, 用过滤后的尺寸重设范围(6 行视图)
         ((MixinAEBaseGuiAccessor) this).ae2enhanced$getMyScrollBar()
@@ -110,24 +107,30 @@ public abstract class MixinGuiCraftingCPU implements IPlanViewHost {
             GuiContainer self = (GuiContainer) (Object) this;
             int guiLeft = self.getGuiLeft();
             int guiTop = self.getGuiTop();
-            FontRenderer fr = Minecraft.getMinecraft().fontRenderer;
             GuiButton sortButton;
             if (ae2enhanced$isStatusScreen()) {
                 // GuiCraftingStatus(CPU 选择界面)底行无空位: 排序按钮置于左侧 CPU 面板顶部,
                 // 搜索框收窄避开右上角 tab 按钮(标题截断相应收窄)
                 sortButton = new GuiButton(3092, guiLeft - 85, guiTop + 4, 76, 13, "");
-                this.ae2enhanced$searchField = new GuiTextField(3093, fr, guiLeft + 126, guiTop + 4, 82, 12);
+                ae2enhanced$layoutSearch(guiLeft + 126, guiTop + 4, 82);
             } else {
                 sortButton = new GuiButton(3092, guiLeft + 6, guiTop + 159, 100, 20, "");
-                this.ae2enhanced$searchField = new GuiTextField(3093, fr, guiLeft + 154, guiTop + 4, 78, 12);
+                ae2enhanced$layoutSearch(guiLeft + 154, guiTop + 4, 78);
             }
             // 按钮列表不可访问时置 null, 其余钩子均按 null 跳过
             this.ae2enhanced$sortButton = GuiButtonListHelper.addButton(self, sortButton) ? sortButton : null;
-            this.ae2enhanced$searchField.setMaxStringLength(64);
-            this.ae2enhanced$searchField.setText(this.ae2enhanced$searchText);
             ae2enhanced$updateSortButtonText();
         } catch (Throwable t) {
             AE2Enhanced.LOGGER.warn("[AE2E] 计划视图控件初始化失败, 已跳过", t);
+        }
+    }
+
+    @Unique
+    private void ae2enhanced$layoutSearch(int x, int y, int width) {
+        if (this.ae2enhanced$search == null) {
+            this.ae2enhanced$search = new PlanSearchField(3093, x, y, width);
+        } else {
+            this.ae2enhanced$search.relocate(x, y, width);
         }
     }
 
@@ -151,8 +154,8 @@ public abstract class MixinGuiCraftingCPU implements IPlanViewHost {
     @Inject(method = "func_73863_a", at = @At("TAIL"))
     private void ae2enhanced$onDrawScreen(int mouseX, int mouseY, float partialTicks, CallbackInfo ci) {
         ae2enhanced$updateSortButtonText();
-        if (this.ae2enhanced$searchField != null) {
-            this.ae2enhanced$searchField.drawTextBox();
+        if (this.ae2enhanced$search != null) {
+            this.ae2enhanced$search.draw();
         }
         GuiScreen self = (GuiScreen) (Object) this;
         if (this.ae2enhanced$sortButton != null && ae2enhanced$isHover(this.ae2enhanced$sortButton.x,
@@ -160,10 +163,7 @@ public abstract class MixinGuiCraftingCPU implements IPlanViewHost {
                 this.ae2enhanced$sortButton.height, mouseX, mouseY)) {
             self.drawHoveringText(Collections.singletonList(
                     I18n.format("gui.ae2enhanced.plan_sort.hint")), mouseX, mouseY);
-        } else if (this.ae2enhanced$searchField != null && this.ae2enhanced$searchText.isEmpty()
-                && !this.ae2enhanced$searchField.isFocused()
-                && ae2enhanced$isHover(this.ae2enhanced$searchField.x, this.ae2enhanced$searchField.y,
-                        this.ae2enhanced$searchField.width, this.ae2enhanced$searchField.height, mouseX, mouseY)) {
+        } else if (this.ae2enhanced$search != null && this.ae2enhanced$search.shouldShowHint(mouseX, mouseY)) {
             self.drawHoveringText(Collections.singletonList(
                     I18n.format("gui.ae2enhanced.plan_search.hint")), mouseX, mouseY);
         }
@@ -178,34 +178,21 @@ public abstract class MixinGuiCraftingCPU implements IPlanViewHost {
 
     @Override
     public void ae2enhanced$planMouseClicked(int mouseX, int mouseY, int button) {
-        if (this.ae2enhanced$searchField != null) {
-            this.ae2enhanced$searchField.mouseClicked(mouseX, mouseY, button);
+        if (this.ae2enhanced$search != null) {
+            this.ae2enhanced$search.mouseClicked(mouseX, mouseY, button);
         }
     }
 
     @Override
     public boolean ae2enhanced$planKeyTyped(char typedChar, int keyCode) {
-        if (this.ae2enhanced$searchField == null || !this.ae2enhanced$searchField.isFocused()) {
-            return false;
-        }
-        if (keyCode == 1) {
-            return false; // ESC 放行: 关闭界面
-        }
-        if (keyCode == 28 || keyCode == 156) {
-            this.ae2enhanced$searchField.setFocused(false);
-            return true;
-        }
-        if (this.ae2enhanced$searchField.textboxKeyTyped(typedChar, keyCode)) {
-            this.ae2enhanced$searchText = this.ae2enhanced$searchField.getText();
-            ae2enhanced$refreshView();
-        }
-        return true; // 聚焦时吞掉其余按键, 避免触发界面快捷键
+        return this.ae2enhanced$search != null
+                && this.ae2enhanced$search.keyTyped(typedChar, keyCode, this::ae2enhanced$refreshView);
     }
 
     @Override
     public void ae2enhanced$planUpdateScreen() {
-        if (this.ae2enhanced$searchField != null) {
-            this.ae2enhanced$searchField.updateCursorCounter();
+        if (this.ae2enhanced$search != null) {
+            this.ae2enhanced$search.updateCursor();
         }
     }
 
@@ -248,11 +235,34 @@ public abstract class MixinGuiCraftingCPU implements IPlanViewHost {
         if (hovered == null) return message;
         String result = com.github.aeddddd.ae2enhanced.client.crafting.CraftingResourceTooltip
                 .append(message, hovered);
+        result = ae2enhanced$appendPlanLines(hovered, result);
         IAEItemStack activeStack = this.active.findPrecise(hovered);
         if (activeStack == null || activeStack.getStackSize() <= 0) return result;
         long elapsed = this.ae2enhanced$durations.elapsedMs(hovered);
         return elapsed <= 0 ? result : result + '\n' + "\u00a77" + I18n.format(
                 "gui.ae2enhanced.cpu.item_elapsed", CraftingDurationTracker.format(elapsed));
+    }
+
+    @Unique
+    private String ae2enhanced$appendPlanLines(IAEItemStack hovered, String message) {
+        net.minecraft.item.ItemStack stack = hovered.createItemStack();
+        if (stack == null || stack.isEmpty()) return message;
+        com.github.aeddddd.ae2enhanced.specialcrafting.SpecialPlanInfo info =
+                com.github.aeddddd.ae2enhanced.client.specialcrafting.SpecialPlanClientCache.infoFor(stack);
+        if (info == null) return message;
+        com.github.aeddddd.ae2enhanced.specialcrafting.SpecialPlanInfo.Entry entry = info.entryFor(hovered);
+        if (entry != null) {
+            StringBuilder builder = new StringBuilder(message);
+            for (String line : com.github.aeddddd.ae2enhanced.client.specialcrafting.SpecialPlanTooltip
+                    .tooltipLines(hovered, entry)) {
+                builder.append('\n').append(line);
+            }
+            return builder.toString();
+        }
+        long calls = info.callCountOf(hovered);
+        return calls <= 0 ? message : message + '\n'
+                + com.github.aeddddd.ae2enhanced.client.specialcrafting.SpecialPlanTooltip
+                        .normalDescriptionLine(calls);
     }
 
     @Unique

@@ -199,7 +199,7 @@ public class DEEnergyAdapter implements IEnergyAdapter {
                 }
             }
         }
-        return fallbackReceiveable(cap);
+        return ForgeEnergyFallback.receiveable(cap);
     }
 
     @Override
@@ -226,7 +226,7 @@ public class DEEnergyAdapter implements IEnergyAdapter {
                 }
             }
         }
-        return fallbackInject(cap, amount, simulate);
+        return ForgeEnergyFallback.inject(cap, amount, simulate);
     }
 
     // === 能源存储总线支持:long 级读取与提取(龙球适配) ===
@@ -315,30 +315,4 @@ public class DEEnergyAdapter implements IEnergyAdapter {
         return tile != null && extendedRFStorageClass.isInstance(tile);
     }
 
-    private static long fallbackReceiveable(IEnergyStorage cap) {
-        if (cap == null || !cap.canReceive()) {
-            return 0;
-        }
-        return cap.receiveEnergy(Integer.MAX_VALUE, true);
-    }
-
-    private static long fallbackInject(IEnergyStorage cap, long amount, boolean simulate) {
-        if (cap == null || !cap.canReceive() || amount <= 0) {
-            return 0;
-        }
-        if (simulate) {
-            return cap.receiveEnergy((int) Math.min(amount, Integer.MAX_VALUE), true);
-        }
-        long total = 0;
-        while (amount > 0) {
-            int toReceive = (int) Math.min(amount, Integer.MAX_VALUE);
-            int injected = cap.receiveEnergy(toReceive, false);
-            if (injected <= 0) {
-                break;
-            }
-            total += injected;
-            amount -= injected;
-        }
-        return total;
-    }
 }

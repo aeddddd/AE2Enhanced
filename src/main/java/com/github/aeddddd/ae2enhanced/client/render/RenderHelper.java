@@ -4,6 +4,8 @@ import net.minecraft.client.renderer.BufferBuilder;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.util.math.AxisAlignedBB;
 import org.lwjgl.opengl.GL11;
 
 /**
@@ -140,5 +142,73 @@ public final class RenderHelper {
             buf.pos(0, -height, 0).color(rgb[0], rgb[1], rgb[2], alpha).endVertex();
         }
         tess.draw();
+    }
+
+    /** 玩家上一 tick 与当前 tick 插值后的相机世界坐标 {x, y, z} */
+    public static double[] cameraPosition(EntityPlayer player, float partialTicks) {
+        return new double[]{
+                player.lastTickPosX + (player.posX - player.lastTickPosX) * partialTicks,
+                player.lastTickPosY + (player.posY - player.lastTickPosY) * partialTicks,
+                player.lastTickPosZ + (player.posZ - player.lastTickPosZ) * partialTicks
+        };
+    }
+
+    /** 进入世界空间线框绘制：平移相机、关闭纹理/深度、开启混合 */
+    public static void beginWireframe(double camX, double camY, double camZ, float lineWidth) {
+        GlStateManager.pushMatrix();
+        GlStateManager.translate(-camX, -camY, -camZ);
+        GlStateManager.disableTexture2D();
+        GlStateManager.disableDepth();
+        GlStateManager.enableBlend();
+        GlStateManager.tryBlendFuncSeparate(
+                GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,
+                GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ZERO);
+        GlStateManager.glLineWidth(lineWidth);
+    }
+
+    /** 退出世界空间线框绘制并恢复 GL 状态 */
+    public static void endWireframe() {
+        GlStateManager.glLineWidth(1.0f);
+        GlStateManager.enableDepth();
+        GlStateManager.enableTexture2D();
+        GlStateManager.disableBlend();
+        GlStateManager.popMatrix();
+    }
+
+    /** 绘制一个线框盒的底面、顶面与四条竖线（GL_LINES 顶点流） */
+    public static void drawBoxEdges(BufferBuilder buffer, AxisAlignedBB bb,
+                                    float r, float g, float b, float alpha) {
+        // 底面
+        buffer.pos(bb.minX, bb.minY, bb.minZ).color(r, g, b, alpha).endVertex();
+        buffer.pos(bb.maxX, bb.minY, bb.minZ).color(r, g, b, alpha).endVertex();
+        buffer.pos(bb.maxX, bb.minY, bb.minZ).color(r, g, b, alpha).endVertex();
+        buffer.pos(bb.maxX, bb.minY, bb.maxZ).color(r, g, b, alpha).endVertex();
+        buffer.pos(bb.maxX, bb.minY, bb.maxZ).color(r, g, b, alpha).endVertex();
+        buffer.pos(bb.minX, bb.minY, bb.maxZ).color(r, g, b, alpha).endVertex();
+        buffer.pos(bb.minX, bb.minY, bb.maxZ).color(r, g, b, alpha).endVertex();
+        buffer.pos(bb.minX, bb.minY, bb.minZ).color(r, g, b, alpha).endVertex();
+
+        // 顶面
+        buffer.pos(bb.minX, bb.maxY, bb.minZ).color(r, g, b, alpha).endVertex();
+        buffer.pos(bb.maxX, bb.maxY, bb.minZ).color(r, g, b, alpha).endVertex();
+        buffer.pos(bb.maxX, bb.maxY, bb.minZ).color(r, g, b, alpha).endVertex();
+        buffer.pos(bb.maxX, bb.maxY, bb.maxZ).color(r, g, b, alpha).endVertex();
+        buffer.pos(bb.maxX, bb.maxY, bb.maxZ).color(r, g, b, alpha).endVertex();
+        buffer.pos(bb.minX, bb.maxY, bb.maxZ).color(r, g, b, alpha).endVertex();
+        buffer.pos(bb.minX, bb.maxY, bb.maxZ).color(r, g, b, alpha).endVertex();
+        buffer.pos(bb.minX, bb.maxY, bb.minZ).color(r, g, b, alpha).endVertex();
+
+        // 竖线
+        buffer.pos(bb.minX, bb.minY, bb.minZ).color(r, g, b, alpha).endVertex();
+        buffer.pos(bb.minX, bb.maxY, bb.minZ).color(r, g, b, alpha).endVertex();
+
+        buffer.pos(bb.maxX, bb.minY, bb.minZ).color(r, g, b, alpha).endVertex();
+        buffer.pos(bb.maxX, bb.maxY, bb.minZ).color(r, g, b, alpha).endVertex();
+
+        buffer.pos(bb.maxX, bb.minY, bb.maxZ).color(r, g, b, alpha).endVertex();
+        buffer.pos(bb.maxX, bb.maxY, bb.maxZ).color(r, g, b, alpha).endVertex();
+
+        buffer.pos(bb.minX, bb.minY, bb.maxZ).color(r, g, b, alpha).endVertex();
+        buffer.pos(bb.minX, bb.maxY, bb.maxZ).color(r, g, b, alpha).endVertex();
     }
 }

@@ -33,11 +33,6 @@ public class PacketOmniLayout implements IMessage {
     public PacketOmniLayout(String layoutJson) {
         this.layoutJson = layoutJson == null ? "" : layoutJson;
     }
-
-    public String getLayoutJson() {
-        return layoutJson;
-    }
-
     @Override
     public void fromBytes(ByteBuf buf) {
         this.layoutJson = ByteBufUtils.readUTF8String(buf);
@@ -55,7 +50,7 @@ public class PacketOmniLayout implements IMessage {
             EntityPlayerMP player = ctx.getServerHandler().player;
             player.getServerWorld().addScheduledTask(() -> {
                 if (!(player.openContainer instanceof ContainerSplicedTerm)) {
-                    // 旧终端（GUI 11）与其它容器一律忽略：它们不写 omni_layout
+                    // 只接受可拼接终端；其它容器一律忽略，它们不写 omni_layout
                     return;
                 }
                 String json = message.layoutJson;
@@ -79,5 +74,10 @@ public class PacketOmniLayout implements IMessage {
             });
             return null;
         }
+    }
+
+
+    public String getLayoutJson() {
+        return layoutJson;
     }
 }

@@ -30,34 +30,32 @@ public final class ServerConfig {
     public final Starlight starlight;
     public final EMCInterface emcInterface;
     public final PersonalDimension personalDimension;
-    public final Ring ring;
 
     public ServerConfig(long version) {
         this.version = version;
-        storage = new Storage(AE2EnhancedConfig.storage);
-        blackHole = new BlackHole(AE2EnhancedConfig.blackHole);
-        chamber = new Chamber(AE2EnhancedConfig.chamber);
-        assemblyHub = new AssemblyHub(AE2EnhancedConfig.assemblyHub);
-        crafting = new Crafting(AE2EnhancedConfig.crafting);
-        cpu = new Cpu(AE2EnhancedConfig.cpu);
-        wirelessChannel = new WirelessChannel(AE2EnhancedConfig.wirelessChannel);
-        channelPathing = new ChannelPathing(AE2EnhancedConfig.channelPathing);
-        diagnostics = new Diagnostics(AE2EnhancedConfig.diagnostics);
-        displayWall = new DisplayWall(AE2EnhancedConfig.displayWall);
-        terminal = new Terminal(AE2EnhancedConfig.terminal);
-        omniTool = new OmniTool(AE2EnhancedConfig.omniTool);
-        smartPattern = new SmartPattern(AE2EnhancedConfig.smartPattern);
-        centralInterface = new CentralInterface(AE2EnhancedConfig.centralInterface);
-        memoryCard = new MemoryCard(AE2EnhancedConfig.memoryCard);
-        thaumcraft = new Thaumcraft(AE2EnhancedConfig.thaumcraft);
-        collector = new Collector(AE2EnhancedConfig.collector);
-        recycler = new Recycler(AE2EnhancedConfig.recycler);
-        energy = new Energy(AE2EnhancedConfig.energy);
-        mana = new Mana(AE2EnhancedConfig.mana);
-        starlight = new Starlight(AE2EnhancedConfig.starlight);
-        emcInterface = new EMCInterface(AE2EnhancedConfig.emcInterface);
-        personalDimension = new PersonalDimension(AE2EnhancedConfig.personalDimension);
-        ring = new Ring(AE2EnhancedConfig.ring);
+        storage = new Storage(AE2EnhancedConfig.server.storage);
+        blackHole = new BlackHole(AE2EnhancedConfig.server.blackHole);
+        chamber = new Chamber(AE2EnhancedConfig.server.chamber);
+        assemblyHub = new AssemblyHub(AE2EnhancedConfig.server.assemblyHub);
+        crafting = new Crafting(AE2EnhancedConfig.server.crafting);
+        cpu = new Cpu(AE2EnhancedConfig.server.cpu);
+        wirelessChannel = new WirelessChannel(AE2EnhancedConfig.server.wirelessChannel);
+        channelPathing = new ChannelPathing(AE2EnhancedConfig.server.channelPathing);
+        diagnostics = new Diagnostics(AE2EnhancedConfig.server.diagnostics);
+        displayWall = new DisplayWall(AE2EnhancedConfig.server.displayWall);
+        terminal = new Terminal(AE2EnhancedConfig.server.terminal);
+        omniTool = new OmniTool(AE2EnhancedConfig.server.omniTool);
+        smartPattern = new SmartPattern(AE2EnhancedConfig.server.smartPattern);
+        centralInterface = new CentralInterface(AE2EnhancedConfig.server.centralInterface);
+        memoryCard = new MemoryCard(AE2EnhancedConfig.server.memoryCard);
+        thaumcraft = new Thaumcraft(AE2EnhancedConfig.server.thaumcraft);
+        collector = new Collector(AE2EnhancedConfig.server.collector);
+        recycler = new Recycler(AE2EnhancedConfig.server.recycler);
+        energy = new Energy(AE2EnhancedConfig.server.energy);
+        mana = new Mana(AE2EnhancedConfig.server.mana);
+        starlight = new Starlight(AE2EnhancedConfig.server.starlight);
+        emcInterface = new EMCInterface(AE2EnhancedConfig.server.emcInterface);
+        personalDimension = new PersonalDimension(AE2EnhancedConfig.server.personalDimension);
     }
 
     public static ServerConfig current() {
@@ -137,23 +135,9 @@ public final class ServerConfig {
     }
 
     public static final class Crafting {
-        public final int maxParallel;
-        public final int maxActiveOrders;
         public final boolean specialCrafting;
-        public final AE2EnhancedConfig.DagPlannerMode dagPlannerMode;
-        public final int specialDetectorBudgetMs;
-        public final int nativeCalcBudgetMs;
-        public final int cycleBoundarySolveBudgetMs;
-        public final int dagMaxNodes;
         private Crafting(AE2EnhancedConfig.Crafting source) {
-            maxParallel = source.maxParallel;
-            maxActiveOrders = source.maxActiveOrders;
             specialCrafting = source.specialCrafting;
-            dagPlannerMode = source.dagPlannerMode;
-            specialDetectorBudgetMs = source.specialDetectorBudgetMs;
-            nativeCalcBudgetMs = source.nativeCalcBudgetMs;
-            cycleBoundarySolveBudgetMs = source.cycleBoundarySolveBudgetMs;
-            dagMaxNodes = source.dagMaxNodes;
         }
     }
 
@@ -197,10 +181,8 @@ public final class ServerConfig {
     }
 
     public static final class ChannelPathing {
-        public final boolean fastPathing;
         public final boolean skipRecalcWhenChannelsDisabled;
         private ChannelPathing(AE2EnhancedConfig.ChannelPathing source) {
-            fastPathing = source.fastPathing;
             skipRecalcWhenChannelsDisabled = source.skipRecalcWhenChannelsDisabled;
         }
     }
@@ -221,14 +203,12 @@ public final class ServerConfig {
         public final int modSearchFuzzyThreshold;
         public final int guiSyncFloodThreshold;
         public final int guiSyncFloodIntervalTicks;
-        public final int terminalRebuildDebounceMs;
-        public final int maxRepoColumns;
+        public final boolean pinyinSearch;
         private Terminal(AE2EnhancedConfig.Terminal source) {
             modSearchFuzzyThreshold = source.modSearchFuzzyThreshold;
             guiSyncFloodThreshold = source.guiSyncFloodThreshold;
             guiSyncFloodIntervalTicks = source.guiSyncFloodIntervalTicks;
-            terminalRebuildDebounceMs = source.terminalRebuildDebounceMs;
-            maxRepoColumns = source.maxRepoColumns;
+            pinyinSearch = source.pinyinSearch;
         }
     }
 
@@ -238,13 +218,7 @@ public final class ServerConfig {
         public final double baseAttackDamage;
         public final boolean enableWallPhase;
         public final int maxEnchantmentLevel;
-        public final int forceKillReassertTicks;
-        public final int forceKillMaxPending;
-        public final int forceKillTickBudget;
         public final boolean forceKillSubstituteGuard;
-        public final double forceKillSubstituteRadius;
-        public final int forceKillSubstituteWindowTicks;
-        public final int forceKillPlayerReasserts;
         public final boolean forceKillPlayers;
         private final String[] breakableBlacklist;
         private OmniTool(AE2EnhancedConfig.OmniTool source) {
@@ -254,13 +228,7 @@ public final class ServerConfig {
             enableWallPhase = source.enableWallPhase;
             breakableBlacklist = source.breakableBlacklist.clone();
             maxEnchantmentLevel = source.maxEnchantmentLevel;
-            forceKillReassertTicks = source.forceKillReassertTicks;
-            forceKillMaxPending = source.forceKillMaxPending;
-            forceKillTickBudget = source.forceKillTickBudget;
             forceKillSubstituteGuard = source.forceKillSubstituteGuard;
-            forceKillSubstituteRadius = source.forceKillSubstituteRadius;
-            forceKillSubstituteWindowTicks = source.forceKillSubstituteWindowTicks;
-            forceKillPlayerReasserts = source.forceKillPlayerReasserts;
             forceKillPlayers = source.forceKillPlayers;
         }
         public String[] breakableBlacklist() { return breakableBlacklist.clone(); }
@@ -278,20 +246,14 @@ public final class ServerConfig {
 
     public static final class CentralInterface {
         public final int processingTimeoutTicks;
-        public final int virtualCooldownTargetTicks;
-        public final int virtualCooldownGlobalTicks;
+        public final int virtualCooldownTicks;
         public final double virtualParallelEnergyCost;
-        public final int virtualParticleMaxTargets;
-        public final int virtualParticleCountPerTick;
-        public final int virtualParticleDurationTicks;
+        public final boolean virtualParticles;
         private CentralInterface(AE2EnhancedConfig.CentralInterface source) {
             processingTimeoutTicks = source.processingTimeoutTicks;
-            virtualCooldownTargetTicks = source.virtualCooldownTargetTicks;
-            virtualCooldownGlobalTicks = source.virtualCooldownGlobalTicks;
+            virtualCooldownTicks = source.virtualCooldownTicks;
             virtualParallelEnergyCost = source.virtualParallelEnergyCost;
-            virtualParticleMaxTargets = source.virtualParticleMaxTargets;
-            virtualParticleCountPerTick = source.virtualParticleCountPerTick;
-            virtualParticleDurationTicks = source.virtualParticleDurationTicks;
+            virtualParticles = source.virtualParticles;
         }
     }
 
@@ -340,23 +302,16 @@ public final class ServerConfig {
     }
 
     public static final class Energy {
-        public final boolean creativeRfSourceBoostEnabled;
-        public final String creativeRfSourceBoostAmount;
+        public final double creativeRfSourceBoostAmount;
         public final int rfAccessNodeMaxTransfer;
         private Energy(AE2EnhancedConfig.Energy source) {
-            creativeRfSourceBoostEnabled = source.creativeRfSourceBoostEnabled;
             creativeRfSourceBoostAmount = source.creativeRfSourceBoostAmount;
             rfAccessNodeMaxTransfer = source.rfAccessNodeMaxTransfer;
         }
         public long getParsedBoostAmount() {
-            try {
-                double value = Double.parseDouble(creativeRfSourceBoostAmount.trim());
-                if (value <= 0) return 0;
-                if (value >= Long.MAX_VALUE) return Long.MAX_VALUE;
-                return (long) value;
-            } catch (NumberFormatException exception) {
-                return 1_000_000_000_000L;
-            }
+            if (creativeRfSourceBoostAmount <= 0.0) return 0L;
+            if (creativeRfSourceBoostAmount >= Long.MAX_VALUE) return Long.MAX_VALUE;
+            return (long) creativeRfSourceBoostAmount;
         }
     }
 
@@ -395,57 +350,6 @@ public final class ServerConfig {
             entryY = source.entryY;
             repaintRadiusChunks = source.repaintRadiusChunks;
             repaintChunksPerTick = source.repaintChunksPerTick;
-        }
-    }
-
-    public static final class Ring {
-        public final double tier1CostMultiplier;
-        public final double tier2CostMultiplier;
-        public final double tier3CostMultiplier;
-        public final double ascendedCostMultiplier;
-        public final int deathBlockCooldownTicks;
-        public final int internalBufferSize;
-        public final int networkRechargePerTick;
-        public final int flightCostPerTick;
-        public final int forceFlightCostPerTick;
-        public final int wallPhaseCostPerTick;
-        public final int nightVisionCostPerTick;
-        public final int saturationCostPerTick;
-        public final int healCostPerPoint;
-        public final int healMaxPerTick;
-        public final int potionRemoveCost;
-        public final int blockCostPerOverflowPoint;
-        public final int ascendedBlockCostPerPoint;
-        public final int strongKillBlockCost;
-        public final int healMaxRfPerSecond;
-        public final int blockMaxRfPerSecond;
-        public final double maxReachDistance;
-        public final int maxSpeedPercent;
-        public final int maxJumpPercent;
-        private Ring(AE2EnhancedConfig.Ring source) {
-            tier1CostMultiplier = source.tier1CostMultiplier;
-            tier2CostMultiplier = source.tier2CostMultiplier;
-            tier3CostMultiplier = source.tier3CostMultiplier;
-            ascendedCostMultiplier = source.ascendedCostMultiplier;
-            deathBlockCooldownTicks = source.deathBlockCooldownTicks;
-            internalBufferSize = source.internalBufferSize;
-            networkRechargePerTick = source.networkRechargePerTick;
-            flightCostPerTick = source.flightCostPerTick;
-            forceFlightCostPerTick = source.forceFlightCostPerTick;
-            wallPhaseCostPerTick = source.wallPhaseCostPerTick;
-            nightVisionCostPerTick = source.nightVisionCostPerTick;
-            saturationCostPerTick = source.saturationCostPerTick;
-            healCostPerPoint = source.healCostPerPoint;
-            healMaxPerTick = source.healMaxPerTick;
-            potionRemoveCost = source.potionRemoveCost;
-            blockCostPerOverflowPoint = source.blockCostPerOverflowPoint;
-            ascendedBlockCostPerPoint = source.ascendedBlockCostPerPoint;
-            strongKillBlockCost = source.strongKillBlockCost;
-            healMaxRfPerSecond = source.healMaxRfPerSecond;
-            blockMaxRfPerSecond = source.blockMaxRfPerSecond;
-            maxReachDistance = source.maxReachDistance;
-            maxSpeedPercent = source.maxSpeedPercent;
-            maxJumpPercent = source.maxJumpPercent;
         }
     }
 }

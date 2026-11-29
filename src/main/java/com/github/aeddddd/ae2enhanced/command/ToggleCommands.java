@@ -57,48 +57,9 @@ final class ChannelsCommand implements CommandAdapter {
     }
 }
 
-final class FastPathingCommand implements CommandAdapter {
-    private static void setEnabled(boolean enabled) {
-        AE2EnhancedConfig.channelPathing.fastPathing = enabled;
-        ConfigManager.sync(AE2Enhanced.MOD_ID, Config.Type.INSTANCE);
-        ServerConfig.publish();
-    }
-
-    public String name() { return "fastpathing"; }
-
-    public void execute(net.minecraft.server.MinecraftServer server, ICommandSender sender, String[] args) {
-        if (args.length < 2) { CommandSupport.usage(sender, "Usage: /ae2e fastpathing <enable|disable|status>"); return; }
-        switch (args[1].toLowerCase()) {
-            case "enable":
-                setEnabled(true);
-                sender.sendMessage(new TextComponentString(TextFormatting.GREEN + "[AE2E] Experimental fast channel pathing enabled."));
-                sender.sendMessage(new TextComponentString(TextFormatting.YELLOW + "[AE2E] Existing networks will switch on next repath."));
-                break;
-            case "disable":
-                setEnabled(false);
-                sender.sendMessage(new TextComponentString(TextFormatting.GREEN + "[AE2E] Experimental fast channel pathing disabled."));
-                sender.sendMessage(new TextComponentString(TextFormatting.YELLOW + "[AE2E] Networks will fall back to vanilla AE2-UEL pathing on next repath."));
-                break;
-            case "status":
-                boolean enabled = ServerConfig.current().channelPathing.fastPathing;
-                String status = enabled ? TextFormatting.GREEN + "Enabled (O(N) hierarchical BFS + iterative DFS)"
-                        : TextFormatting.YELLOW + "Disabled (vanilla PathSegment)";
-                sender.sendMessage(new TextComponentString(TextFormatting.AQUA + "[AE2E] Fast channel pathing status: " + status));
-                break;
-            default:
-                CommandSupport.usage(sender, "Usage: /ae2e fastpathing <enable|disable|status>");
-        }
-    }
-
-    public java.util.List<String> tabComplete(net.minecraft.server.MinecraftServer server, ICommandSender sender,
-            String[] args, net.minecraft.util.math.BlockPos targetPos) {
-        return args.length == 2 ? CommandSupport.matching(args, CommandSupport.TOGGLE_OPTIONS) : java.util.Collections.emptyList();
-    }
-}
-
 final class SpecialCraftingCommand implements CommandAdapter {
     private static void setEnabled(boolean enabled) {
-        AE2EnhancedConfig.crafting.specialCrafting = enabled;
+        AE2EnhancedConfig.server.crafting.specialCrafting = enabled;
         ConfigManager.sync(AE2Enhanced.MOD_ID, Config.Type.INSTANCE);
         ServerConfig.publish();
     }

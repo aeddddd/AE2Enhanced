@@ -1,9 +1,9 @@
 package com.github.aeddddd.ae2enhanced.diag.perf;
 
 import com.github.aeddddd.ae2enhanced.diag.DiagSwitch;
-import net.minecraftforge.fml.common.FMLCommonHandler;
-import net.minecraftforge.fml.common.gameevent.TickEvent;
+import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
+import net.minecraftforge.fml.common.gameevent.TickEvent;
 
 import java.util.Arrays;
 import java.util.Locale;
@@ -24,7 +24,15 @@ public final class TpsTracker {
     private static int pos = 0;
     private static int size = 0;
     private static long lastTickNanos = -1L;
-    private static long tickCount = 0L;
+    private static boolean registered;
+
+    /** 只有显式开启 PERF 诊断后才注册；避免默认常驻 tick 回调。 */
+    public static synchronized void ensureRegistered() {
+        if (!registered) {
+            MinecraftForge.EVENT_BUS.register(new TpsTracker());
+            registered = true;
+        }
+    }
 
     @SubscribeEvent
     public void onServerTick(TickEvent.ServerTickEvent event) {
@@ -44,10 +52,6 @@ public final class TpsTracker {
             if (size < RING_CAPACITY) {
                 size++;
             }
-        }
-        // 每分钟驱动一次基准线比对预警（需先 /ae2e perf baseline set）
-        if (++tickCount % PerfAlerts.CHECK_INTERVAL_TICKS == 0) {
-            PerfAlerts.check(FMLCommonHandler.instance().getMinecraftServerInstance());
         }
     }
 

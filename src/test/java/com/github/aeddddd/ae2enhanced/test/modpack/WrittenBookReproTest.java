@@ -2,9 +2,9 @@ package com.github.aeddddd.ae2enhanced.test.modpack;
 
 import appeng.api.storage.data.IAEItemStack;
 import appeng.crafting.CraftingJob;
-import com.github.aeddddd.ae2enhanced.diag.harvest.HarvestSnapshot.StackRef;
 import com.github.aeddddd.ae2enhanced.diag.metrics.Counter;
 import com.github.aeddddd.ae2enhanced.diag.metrics.MetricsRegistry;
+import com.github.aeddddd.ae2enhanced.test.modpack.HarvestSnapshot.StackRef;
 import com.github.aeddddd.ae2enhanced.test.support.PlanView;
 import com.github.aeddddd.ae2enhanced.test.support.ProcessingPatternBuilder;
 import org.junit.jupiter.api.Assumptions;

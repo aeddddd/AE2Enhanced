@@ -47,8 +47,8 @@ public final class DiagSwitch {
         DEFAULTS.put(SPECIAL_CRAFTING, false);
         DEFAULTS.put(VIRTUAL_BATCH, false);
         DEFAULTS.put(BATCH_AGGREGATE, false);
-        // 性能采集开销极低（每 tick 一次 nanoTime 差值 + 1/20 采样埋点），默认开启
-        DEFAULTS.put(PERF, true);
+        // 性能采集不再常驻；显式 /ae2e diag debug perf on 后才开始采样
+        DEFAULTS.put(PERF, false);
         // 计划校验仅在 job 完成时执行一次，开销与合成频率成正比，默认开启
         DEFAULTS.put(PLAN_VERIFY, true);
         // 流体生命周期诊断只在玩家显式开启后才有输出（默认关闭）

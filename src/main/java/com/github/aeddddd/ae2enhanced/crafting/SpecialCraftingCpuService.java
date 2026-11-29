@@ -31,12 +31,19 @@ public final class SpecialCraftingCpuService {
         ISpecialCpuAccess access = cpu.access();
         CraftingCpuExecutionContext context = cpu.context();
         context.specialMarked(true);
+        if (job instanceof com.github.aeddddd.ae2enhanced.specialcrafting.ImCraftingJob
+                && ((com.github.aeddddd.ae2enhanced.specialcrafting.ImCraftingJob) job).unresolvedUnits() > 0) {
+            com.github.aeddddd.ae2enhanced.storage.ResourceKey key =
+                    com.github.aeddddd.ae2enhanced.storage.ResourceKey.from(job.getOutput());
+            long tick = cpu.world() == null ? 0L : cpu.world().getTotalWorldTime();
+            context.resources().recordKey(BlockReason.Code.PLAN_UNRESOLVED, key, tick, null, 0L);
+        }
         Map<ICraftingPatternDetails, Long> totals = new LinkedHashMap<>();
         for (Map.Entry<ICraftingPatternDetails, Object> entry : cpu.tasks().entrySet()) {
             totals.put(entry.getKey(), access.ae2e$taskValue(entry.getValue()));
         }
         SpecialCraftingPorts.get().snapshot(context, totals);
-        AE2Enhanced.LOGGER.info("[特殊配方] 特殊计划已提交到计算核心集群: {}", job.getOutput());
+        AE2Enhanced.LOGGER.info("[特殊配方] 特殊计划已提交到 CPU: {}", job.getOutput());
     }
 
     public static void finished(CraftingCpuAdapter cpu) {
@@ -111,6 +118,10 @@ public final class SpecialCraftingCpuService {
 
     public static CraftingGateResult inject(CraftingCpuAdapter cpu, IAEItemStack input,
             Actionable type, IActionSource source) {
+        HugeCpuJob huge = cpu.context().hugeJob();
+        if (huge != null) {
+            return new CraftingGateResult(true, HugeCpuExecutionService.inject(input, type, huge, source));
+        }
         return SpecialCraftingPorts.get().handleInsert(cpu, input, type, source);
     }
 

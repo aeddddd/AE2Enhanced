@@ -5,9 +5,9 @@ import appeng.client.gui.widgets.MEGuiTextField;
 import appeng.client.me.ItemRepo;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import com.github.aeddddd.ae2enhanced.client.gui.terminal.access.IGuiMEMonitorableAccessor;
-import mezz.jei.api.IJeiRuntime;
-import mezz.jei.api.IIngredientListOverlay;
 import mezz.jei.api.IBookmarkOverlay;
+import mezz.jei.api.IIngredientListOverlay;
+import mezz.jei.api.IJeiRuntime;
 import net.minecraft.client.gui.GuiTextField;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.text.TextFormatting;
@@ -38,7 +38,7 @@ public class JEISearchKeyHandler {
 
     /**
      * 执行 JEI 搜索：将 JEI 悬停物品的名称填入终端搜索栏.
-     * 由 GuiOmniTerm.keyTyped() 和 MixinGuiMEMonitorableKeyHandler 调用.
+     * 由 MixinGuiMEMonitorableKeyHandler 与可拼接终端搜索框调用.
      */
     public static boolean performSearch(GuiMEMonitorable gui) {
         return performSearch(gui, 0, 0);

@@ -22,6 +22,5 @@ The <ItemLink id="computation_core" /> **Supercausal Computation Core** is a mul
 ## Behavior
 
 - Each crafting cluster is created with `Long.MAX_VALUE` available storage and an accelerator of 16384.
-- The parallel cap is set by config `crafting.maxParallel` (default 16384); active order limit is `crafting.maxActiveOrders` (default 8).
 - Auto-splitting keeps an idle CPU cluster available for new jobs.
-- Special crafting plans (self-referencing or cyclic recipes, solved in closed form) are executed on this core; toggle with `/ae2e specialcrafting` or config `crafting.specialCrafting` (see [Commands and Config](systems/commands-config.md)).
+- Special crafting plans (self-referencing or cyclic recipes) may run on any AE2 crafting CPU; toggle with `/ae2e specialcrafting` or config `server.crafting.specialCrafting` (see [Commands and Config](systems/commands-config.md)).

@@ -5,6 +5,7 @@ import com.github.aeddddd.ae2enhanced.container.ContainerRingConfig;
 import com.github.aeddddd.ae2enhanced.network.packet.PacketRingConfig;
 import com.github.aeddddd.ae2enhanced.ring.RingLocator;
 import com.github.aeddddd.ae2enhanced.ring.RingNBT;
+import com.github.aeddddd.ae2enhanced.ring.RingTuning;
 import net.minecraft.client.gui.inventory.GuiContainer;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.resources.I18n;
@@ -120,7 +121,7 @@ public class GuiRingConfig extends GuiContainer {
                 0, 1, tier(0),
                 c -> boolVal(c, RingNBT.NIGHT_VISION, false), (c, v) -> c.setBoolean(RingNBT.NIGHT_VISION, v > 0)),
         new ParamDef(PID_REACH, "gui.ae2enhanced.ring.reach", "gui.ae2enhanced.ring.reach.desc",
-                50, (int) (com.github.aeddddd.ae2enhanced.config.ServerConfig.current().ring.maxReachDistance * 10), tier(0),
+                50, (int) (RingTuning.MAX_REACH_DISTANCE * 10), tier(0),
                 c -> Math.round((c.hasKey(RingNBT.REACH) ? c.getFloat(RingNBT.REACH) : 5.0f) * 10),
                 (c, v) -> c.setFloat(RingNBT.REACH, v / 10f)),
         new ParamDef(PID_WALK_TWEAK, "gui.ae2enhanced.ring.walk_tweak", "gui.ae2enhanced.ring.walk_tweak.desc",
@@ -149,7 +150,7 @@ public class GuiRingConfig extends GuiContainer {
                 0, 1, tier(1),
                 c -> boolVal(c, RingNBT.NO_INERTIA, false), (c, v) -> c.setBoolean(RingNBT.NO_INERTIA, v > 0)),
         new ParamDef(PID_JUMP, "gui.ae2enhanced.ring.jump", "gui.ae2enhanced.ring.jump.desc",
-                100, com.github.aeddddd.ae2enhanced.config.ServerConfig.current().ring.maxJumpPercent, tier(1),
+                100, RingTuning.MAX_JUMP_PERCENT, tier(1),
                 c -> c.hasKey(RingNBT.JUMP_PCT) ? c.getInteger(RingNBT.JUMP_PCT) : 100,
                 (c, v) -> c.setInteger(RingNBT.JUMP_PCT, v)),
         new ParamDef(PID_HEAL_AUTO, "gui.ae2enhanced.ring.heal_auto", "gui.ae2enhanced.ring.heal_auto.desc",
@@ -193,7 +194,7 @@ public class GuiRingConfig extends GuiContainer {
     }
 
     private static int maxSpeedPct() {
-        return com.github.aeddddd.ae2enhanced.config.ServerConfig.current().ring.maxSpeedPercent;
+        return RingTuning.MAX_SPEED_PERCENT;
     }
 
     private static int boolVal(NBTTagCompound c, String key, boolean def) {

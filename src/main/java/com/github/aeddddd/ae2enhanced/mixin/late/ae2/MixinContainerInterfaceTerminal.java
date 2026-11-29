@@ -2,14 +2,14 @@ package com.github.aeddddd.ae2enhanced.mixin.late.ae2;
 
 import appeng.api.networking.IGrid;
 import appeng.api.networking.IGridNode;
-import appeng.container.slot.AppEngSlot;
-import appeng.util.Platform;
 import appeng.container.AEBaseContainer;
 import appeng.container.implementations.ContainerInterfaceTerminal;
+import appeng.container.slot.AppEngSlot;
 import appeng.core.sync.network.NetworkHandler;
 import appeng.core.sync.packets.PacketCompressedNBT;
 import appeng.helpers.InventoryAction;
 import appeng.util.InventoryAdaptor;
+import appeng.util.Platform;
 import appeng.util.helpers.ItemHandlerUtil;
 import appeng.util.inv.AdaptorItemHandler;
 import appeng.util.inv.WrapperCursorItemHandler;
@@ -129,7 +129,8 @@ public class MixinContainerInterfaceTerminal {
                 continue;
             }
 
-            int totalSlots = controller.getPatternSlotCount();
+            int totalSlots = Math.min(controller.getPatternSlotCount(),
+                    controller.getUnlockedPatternRows() * 9);
             int totalRows = (totalSlots + 8) / 9;
             List<AssemblyInterfaceTracker> oldList = this.ae2enhanced$assemblyDiList.get(controller);
 
@@ -196,7 +197,8 @@ public class MixinContainerInterfaceTerminal {
                 continue;
             }
 
-            int totalSlots = controller.getPatternSlotCount();
+            int totalSlots = Math.min(controller.getPatternSlotCount(),
+                    controller.getUnlockedPatternRows() * 9);
             int totalRows = (totalSlots + 8) / 9;
             List<AssemblyInterfaceTracker> list = new ArrayList<>();
             for (int row = 0; row < totalRows; row++) {

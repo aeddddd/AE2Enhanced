@@ -10,6 +10,8 @@ import appeng.api.storage.data.IAEItemStack;
 import appeng.api.storage.data.IItemList;
 import appeng.crafting.MECraftingInventory;
 import appeng.util.item.AEItemStack;
+import com.github.aeddddd.ae2enhanced.storage.HugeCount;
+import com.github.aeddddd.ae2enhanced.storage.ResourceKey;
 import com.github.aeddddd.ae2enhanced.test.util.AE2TestBootstrap;
 import net.minecraft.init.Items;
 import net.minecraft.item.Item;
@@ -47,6 +49,24 @@ class AssemblyBatchSupportTest {
                 .isEqualTo((long) Integer.MAX_VALUE * 2L);
         assertThatThrownBy(() -> AssemblyBatchSupport.checkedAmount(Long.MAX_VALUE, 2))
                 .isInstanceOf(ArithmeticException.class);
+    }
+
+    @Test
+    void hugeCheckedAmountAndScalingPreserveBeyondLong() {
+        HugeCount operations = HugeCount.of(Long.MAX_VALUE).add(5L);
+        assertThat(AssemblyBatchSupport.checkedAmountHuge(3L, operations))
+                .isEqualTo(operations.multiply(3L));
+        IAEItemStack scaled = AssemblyBatchSupport.scaledCopyHuge(stack(Items.IRON_INGOT, 3L), operations);
+        assertThat(scaled.getStackSize()).isEqualTo(Long.MAX_VALUE);
+        assertThatThrownBy(() -> AssemblyBatchSupport.checkedAmountHuge(0L, operations))
+                .isInstanceOf(ArithmeticException.class);
+    }
+
+    @Test
+    void aggregateHugeSumsLongSourcesWithoutOverflow() {
+        java.util.Map<ResourceKey, HugeCount> aggregated = AssemblyBatchSupport.aggregateHuge(
+                Arrays.asList(stack(Items.IRON_INGOT, 3L), stack(Items.IRON_INGOT, 4L)));
+        assertThat(aggregated).containsEntry(ResourceKey.of(new ItemStack(Items.IRON_INGOT)), HugeCount.of(7L));
     }
 
     @Test

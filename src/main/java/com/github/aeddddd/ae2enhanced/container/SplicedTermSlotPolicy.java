@@ -38,19 +38,13 @@ public final class SplicedTermSlotPolicy {
     public static final String MODULE_PATTERN_FEED = "pattern_feed";
 
     /**
-     * 槽位在 shift-click 转移中的角色。
+     * 该槽位能否作为 shift-click 的<strong>目标</strong>。
      *
-     * <p>取值对齐 AE2 原生 {@code AEBaseContainer.func_82846_b}（旧终端的 shift-click 语义）：
-     * 目标集合是"非 {@code SlotFake}/非 {@code SlotCraftingMatrix} 且能装下该物品的槽位"，
-     * 反方向则是"玩家侧槽位"。</p>
+     * <p>只有 {@link TransferRole#BOTH} 可以：合成台矩阵（{@code SOURCE_ONLY}）与合成输出槽、
+     * repo（{@code NONE}）都不接收 shift-click 填充——与 AE2 原生终端 AE2 原生语义一致。</p>
      */
-    public enum TransferRole {
-        /** 既可作为来源也可作为目标（玩家背包、view cell、右侧存储、升级卡槽）。 */
-        BOTH,
-        /** 只能作为来源（合成台矩阵：可以 shift-click 收回，但不会被 shift-click 填充）。 */
-        SOURCE_ONLY,
-        /** 完全不参与槽位转移（合成输出槽由 AE2 的 CRAFT_SHIFT 动作处理；repo 是 ME 展示槽）。 */
-        NONE
+    public boolean canShiftClickInto(Slot slot) {
+        return roleOf(slot) == TransferRole.BOTH;
     }
 
     /**
@@ -169,11 +163,6 @@ public final class SplicedTermSlotPolicy {
         Group group = groups.get(moduleId);
         return group == null ? Collections.<Slot>emptyList() : group.readOnlyView;
     }
-
-    public List<Slot> playerSlots() {
-        return slotsOf(MODULE_PLAYER);
-    }
-
     public List<Slot> viewCellSlots() {
         return slotsOf(MODULE_VIEWCELL);
     }
@@ -218,23 +207,6 @@ public final class SplicedTermSlotPolicy {
     public boolean isViewCellSlot(Slot slot) {
         return MODULE_VIEWCELL.equals(moduleOfSlot.get(slot));
     }
-
-    public boolean isCraftingMatrixSlot(Slot slot) {
-        return MODULE_CRAFTING_MATRIX.equals(moduleOfSlot.get(slot));
-    }
-
-    public boolean isStorageSlot(Slot slot) {
-        return MODULE_STORAGE.equals(moduleOfSlot.get(slot));
-    }
-
-    public boolean isUpgradeSlot(Slot slot) {
-        return MODULE_UPGRADE.equals(moduleOfSlot.get(slot));
-    }
-
-    public boolean isRepoSlot(Slot slot) {
-        return MODULE_REPO.equals(moduleOfSlot.get(slot));
-    }
-
     /** 该槽位当前是否有面板承接（＝允许参与正常交互、不被清扫）。 */
     public boolean isHosted(Slot slot) {
         return moduleOfSlot.containsKey(slot);
@@ -250,13 +222,19 @@ public final class SplicedTermSlotPolicy {
     }
 
     /**
-     * 该槽位能否作为 shift-click 的<strong>目标</strong>。
+     * 槽位在 shift-click 转移中的角色。
      *
-     * <p>只有 {@link TransferRole#BOTH} 可以：合成台矩阵（{@code SOURCE_ONLY}）与合成输出槽、
-     * repo（{@code NONE}）都不接收 shift-click 填充——与旧终端 AE2 原生语义一致。</p>
+     * <p>取值对齐 AE2 原生 {@code AEBaseContainer.func_82846_b}（AE2 原生终端的 shift-click 语义）：
+     * 目标集合是"非 {@code SlotFake}/非 {@code SlotCraftingMatrix} 且能装下该物品的槽位"，
+     * 反方向则是"玩家侧槽位"。</p>
      */
-    public boolean canShiftClickInto(Slot slot) {
-        return roleOf(slot) == TransferRole.BOTH;
+    public enum TransferRole {
+        /** 既可作为来源也可作为目标（玩家背包、view cell、右侧存储、升级卡槽）。 */
+        BOTH,
+        /** 只能作为来源（合成台矩阵：可以 shift-click 收回，但不会被 shift-click 填充）。 */
+        SOURCE_ONLY,
+        /** 完全不参与槽位转移（合成输出槽由 AE2 的 CRAFT_SHIFT 动作处理；repo 是 ME 展示槽）。 */
+        NONE
     }
 
     /**
@@ -313,14 +291,34 @@ public final class SplicedTermSlotPolicy {
         }
         return sb.append(']').toString();
     }
+    /** 当前登记的模块 id 集合（按登记顺序）。 */
+    public Set<String> moduleIds() {
+        return Collections.unmodifiableSet(groups.keySet());
+    }
+
+
+    public List<Slot> playerSlots() {
+        return slotsOf(MODULE_PLAYER);
+    }
+
+    public boolean isCraftingMatrixSlot(Slot slot) {
+        return MODULE_CRAFTING_MATRIX.equals(moduleOfSlot.get(slot));
+    }
+
+    public boolean isStorageSlot(Slot slot) {
+        return MODULE_STORAGE.equals(moduleOfSlot.get(slot));
+    }
+
+    public boolean isUpgradeSlot(Slot slot) {
+        return MODULE_UPGRADE.equals(moduleOfSlot.get(slot));
+    }
+
+    public boolean isRepoSlot(Slot slot) {
+        return MODULE_REPO.equals(moduleOfSlot.get(slot));
+    }
 
     /** 当前所有有面板承接的槽位数（测试/调试用）。 */
     public int hostedCount() {
         return moduleOfSlot.size();
-    }
-
-    /** 当前登记的模块 id 集合（按登记顺序）。 */
-    public Set<String> moduleIds() {
-        return Collections.unmodifiableSet(groups.keySet());
     }
 }

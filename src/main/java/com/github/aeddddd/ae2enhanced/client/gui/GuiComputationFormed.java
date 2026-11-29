@@ -85,11 +85,6 @@ public class GuiComputationFormed extends GuiContainer {
         // Active orders
         int orders = tile.getActiveOrderCount();
         fontRenderer.drawString(I18n.format("gui.ae2enhanced.computation.label.active_orders", orders), x, y, TEXT_BODY);
-        y += lineHeight;
-
-        // Max orders from config
-        int maxOrders = com.github.aeddddd.ae2enhanced.config.ServerConfig.current().crafting.maxActiveOrders;
-        fontRenderer.drawString(I18n.format("gui.ae2enhanced.computation.label.queue_capacity", maxOrders), x, y, TEXT_BODY);
         y += lineHeight + 4;
 
         // Divider

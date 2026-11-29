@@ -18,8 +18,8 @@ import java.util.List;
  * <p><strong>槽位注册顺序冻结</strong>：本类不改动任何槽位的创建顺序、数量与 slotNumber，
  * 也不改 R3 分页协议；坐标（xPos/yPos）是纯客户端概念，服务端逻辑只按索引区间工作。</p>
  *
- * <h3>shift-click 语义（与旧终端对齐）</h3>
- * <p>旧终端的 shift-click 由 AE2 原生 {@code AEBaseContainer.func_82846_b} 处理，其语义是：
+ * <h3>shift-click 语义（与 AE2 原生终端对齐）</h3>
+ * <p>AE2 原生终端的 shift-click 由 AE2 原生 {@code AEBaseContainer.func_82846_b} 处理，其语义是：
  * 玩家侧来源 → 先进 ME 网络，装不下的再进"非 {@code SlotFake}/非 {@code SlotCraftingMatrix}
  * 且能装下该物品的槽位"；非玩家侧来源 → 玩家侧槽位。本类用
  * {@link SplicedTermSlotPolicy#shiftClickTargetsFor(Slot)} 复刻同一语义，但把目标限制在
@@ -255,7 +255,7 @@ public class ContainerSplicedTerm extends ContainerOmniTerm {
         return slotGroups.pattern;
     }
 
-    /** 样板 in/out 槽（角色 BOTH：走槽位转移，与旧终端一致）。 */
+    /** 样板 in/out 槽（角色 BOTH：走槽位转移，与 AE2 原生终端一致）。 */
     public List<Slot> patternFeedSlots() {
         return slotGroups.patternFeed;
     }
@@ -265,24 +265,12 @@ public class ContainerSplicedTerm extends ContainerOmniTerm {
     /** 服务端入口：写入客户端报来的掩码（已归一化）并重算白名单。 */
     public void setPanelMask(int mask) {
         int next = SplicedTermModules.sanitize(mask);
-        if (com.github.aeddddd.ae2enhanced.container.dev.SplicedTermTestHarness.enabled()) {
-            // E2 排障：确认 PanelVisibility 包是否真的到达服务端、以及是否在"值没变"时早退
-            AE2Enhanced.LOGGER.info("[AE2E][HARNESS] NOTE E2-server-mask PacketOmniTermAction 到达：mask=0x{} → sanitize=0x{}，"
-                            + "当前=0x{}，早退={}",
-                    Integer.toHexString(mask), Integer.toHexString(next), Integer.toHexString(this.panelMask),
-                    next == this.panelMask);
-        }
         if (next == this.panelMask) {
             return;
         }
         this.panelMask = next;
         applyPanelMaskToPolicy();
         this.detectAndSendChanges();
-    }
-
-    @Override
-    protected boolean usesLegacySlotCoordinates() {
-        return false;
     }
 
     public List<Slot> networkToolSlots() {
@@ -437,8 +425,6 @@ public class ContainerSplicedTerm extends ContainerOmniTerm {
         int y;
         int z;
         boolean teleport;
-        AE2Enhanced.LOGGER.info("[AE2E][HARNESS] locate value={} playerDim={}",
-                value, player.dimension);
         try {
             dim = Integer.parseInt(parts[0]);
             x = Integer.parseInt(parts[1]);
@@ -465,20 +451,16 @@ public class ContainerSplicedTerm extends ContainerOmniTerm {
                 : null;
         if (host == null || terminalNode == null || targetNode == null
                 || terminalNode.getGrid() == null || terminalNode.getGrid() != targetNode.getGrid()) {
-            AE2Enhanced.LOGGER.info("[AE2E][HARNESS] locate reject not_in_network host={} terminal={} target={}",
-                    host, terminalNode, targetNode);
             failLocate(player, "chat.ae2enhanced.interface_locate.not_in_network");
             return;
         }
         // 传送的授权来自终端升级卡（真实装在升级栏里），不再是服务器权限位；
         // 高亮仍沿用方块权限，因为它不移动玩家。
         if (teleport && !hasInterfaceTeleportCard()) {
-            AE2Enhanced.LOGGER.info("[AE2E][HARNESS] locate reject card_missing pos={}", pos);
             failLocate(player, "chat.ae2enhanced.interface_locate.card_missing");
             return;
         }
         if (!teleport && !appeng.util.Platform.hasPermissions(world, pos, player)) {
-            AE2Enhanced.LOGGER.info("[AE2E][HARNESS] locate reject denied pos={}", pos);
             failLocate(player, "chat.ae2enhanced.interface_locate.denied");
             return;
         }
@@ -488,8 +470,6 @@ public class ContainerSplicedTerm extends ContainerOmniTerm {
         }
         if (teleport) {
             if (!world.isAirBlock(pos.up()) || !world.isAirBlock(pos.up(2))) {
-                AE2Enhanced.LOGGER.info("[AE2E][HARNESS] locate reject teleport_blocked pos={} up={} up2={}",
-                        pos, world.getBlockState(pos.up()), world.getBlockState(pos.up(2)));
                 failLocate(player, "chat.ae2enhanced.interface_locate.teleport_blocked");
                 return;
             }
@@ -499,7 +479,6 @@ public class ContainerSplicedTerm extends ContainerOmniTerm {
             }
             player.sendMessage(new net.minecraft.util.text.TextComponentTranslation(
                     "chat.ae2enhanced.interface_locate.teleported", x, y, z));
-            AE2Enhanced.LOGGER.info("[AE2E][HARNESS] locate teleport success pos={}", pos);
             player.closeScreen();
             return;
         }
@@ -537,10 +516,10 @@ public class ContainerSplicedTerm extends ContainerOmniTerm {
     }
 
     /**
-     * shift-click 转移：与旧终端对齐的自定白名单实现。
+     * shift-click 转移：与 AE2 原生终端对齐的自定白名单实现。
      *
      * <ul>
-     *   <li>玩家背包/快捷栏里的 <strong>view cell</strong> → view cell 槽（与旧终端一致：AE2 原生
+     *   <li>玩家背包/快捷栏里的 <strong>view cell</strong> → view cell 槽（与 AE2 原生终端一致：AE2 原生
      *       {@code ContainerMEMonitorable.func_82846_b} 对 view cell 有专用分支，直接写 view cell
      *       存储，不当作货物塞进 ME 网络）；viewcell 面板不可见时拒收；</li>
      *   <li>玩家背包/快捷栏里的其它物品 → ME 网络（{@code transferStackToContainer}），装不下的再进

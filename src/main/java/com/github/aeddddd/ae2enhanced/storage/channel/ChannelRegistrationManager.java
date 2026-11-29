@@ -54,7 +54,7 @@ public final class ChannelRegistrationManager {
             registeredManaChannel = null;
         }
 
-        if (boot.channelEnabled("starlight") && boot.integrationEnabled("astralsorcery")
+        if (boot.channelEnabled("starlight")
                 && Loader.isModLoaded("astralsorcery")) {
             StarlightStorageChannel channel = new StarlightStorageChannel();
             AEApi.instance().storage().registerStorageChannel(IStarlightStorageChannel.class, channel);

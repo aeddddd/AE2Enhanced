@@ -155,6 +155,9 @@ public abstract class AbstractStorageAdapter<T extends IAEStack<T>, D extends De
             // 聚合视图上报封顶 AE2_VIEW_CAP：AE2 多来源聚合为裸 long 加法，
             // 上报满 long 会与第二个来源回绕为负数（详见 HugeCount.AE2_VIEW_CAP）
             copy.setStackSize(entry.getValue().toLongViewCapped());
+            if (copy instanceof HugeStackView) {
+                ((HugeStackView) copy).ae2e$setHugeCount(entry.getValue());
+            }
             out.add(copy);
         }
         return out;

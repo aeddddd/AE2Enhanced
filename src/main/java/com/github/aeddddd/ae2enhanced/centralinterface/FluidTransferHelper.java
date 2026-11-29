@@ -2,7 +2,7 @@ package com.github.aeddddd.ae2enhanced.centralinterface;
 
 import appeng.api.storage.data.IAEItemStack;
 import com.github.aeddddd.ae2enhanced.item.compat.Ae2fcFluidCompat;
-import com.github.aeddddd.ae2enhanced.item.fakeitem.FakeFluids;
+
 import net.minecraft.inventory.InventoryCrafting;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
@@ -96,7 +96,7 @@ public final class FluidTransferHelper {
                 // 兼容 ae2fc 的 ItemFluidPacket(旧版 fallback)
                 String itemClass = stack.getItem().getClass().getName();
                 if ("com.glodblock.github.common.item.ItemFluidPacket".equals(itemClass)) {
-                    fluid = FakeFluids.unpackAe2fcFluid(stack);
+                    fluid = com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.unpackFluid(stack);
                 }
             }
             if (fluid == null) continue;
@@ -119,7 +119,7 @@ public final class FluidTransferHelper {
                 return false;
             }
 
-            // 从 table 中移除已推送的流体,避免 handler.pushMaterials 再次尝试插入 ItemFluidDrop
+            // 从 table 中移除已推送的流体,避免 handler.pushMaterials 再次尝试插入流体假物品
             table.setInventorySlotContents(i, ItemStack.EMPTY);
         }
         return true;
@@ -341,7 +341,7 @@ public final class FluidTransferHelper {
         }
         String itemClass = stack.getItem().getClass().getName();
         if ("com.glodblock.github.common.item.ItemFluidPacket".equals(itemClass)) {
-            return FakeFluids.unpackAe2fcFluid(stack);
+            return com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.unpackFluid(stack);
         }
         return null;
     }

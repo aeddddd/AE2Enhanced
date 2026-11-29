@@ -68,13 +68,4 @@ public final class FakeMana {
     public static IAEItemStack packMana(IAEManaStack mana) {
         return FakeItemRegister.packAEStackLong(mana, ItemRegistry.MANA_DROP);
     }
-
-    public static IAEManaStack unpackMana(IAEItemStack itemStack) {
-        if (itemStack == null) return null;
-        ItemStack stack = itemStack.createItemStack();
-        if (ItemManaDrop.isManaDrop(stack)) {
-            return FakeItemRegister.getAEStack(itemStack);
-        }
-        return null;
-    }
 }

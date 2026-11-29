@@ -48,17 +48,6 @@ public final class RuntimeIntegrationRegistry {
         }
     }
 
-    public static void serverStopping() {
-        if (isModLoaded("ftblib") && BootConfig.current().integrationEnabled("ftblib")
-                && com.github.aeddddd.ae2enhanced.dimension.dev.PrivateDimensionHarness.enabled()) {
-            try {
-                invokeStatic("com.github.aeddddd.ae2enhanced.integration.ftb.FTBTeamIntegration", "onServerStopping");
-            } catch (Throwable exception) {
-                AE2Enhanced.LOGGER.warn("[AE2E] FTB private harness shutdown failed", exception);
-            }
-        }
-    }
-
     public static void postInit() {
     }
 

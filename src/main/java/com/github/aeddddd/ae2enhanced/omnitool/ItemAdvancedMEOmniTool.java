@@ -2,28 +2,22 @@ package com.github.aeddddd.ae2enhanced.omnitool;
 
 import appeng.api.features.INetworkEncodable;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
-import com.github.aeddddd.ae2enhanced.omnitool.ConformalChargeHandler;
-import com.github.aeddddd.ae2enhanced.omnitool.OmniToolEnchantments;
-import com.github.aeddddd.ae2enhanced.omnitool.OmniToolUpgrades;
+import com.github.aeddddd.ae2enhanced.omnitool.module.OmniToolModules;
 import com.github.aeddddd.ae2enhanced.omnitool.network.SecurityTerminalNetworkLink;
 import com.github.aeddddd.ae2enhanced.omnitool.network.WirelessTransmitterNetworkLink;
-
-import com.github.aeddddd.ae2enhanced.omnitool.module.OmniToolModules;
 import com.github.aeddddd.ae2enhanced.omnitool.placement.SecurityTerminalBindingHelper;
 import com.google.common.collect.HashMultimap;
 import com.google.common.collect.Multimap;
 import net.minecraft.block.Block;
-
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.client.util.ITooltipFlag;
 import net.minecraft.enchantment.Enchantment;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
-import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.ai.attributes.AttributeModifier;
+import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.player.EntityPlayer;
-
 import net.minecraft.inventory.EntityEquipmentSlot;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
@@ -116,31 +110,7 @@ public class ItemAdvancedMEOmniTool extends Item implements INetworkEncodable {
     // ==================== Mode ====================
 
     // AE 坐标绑定已迁移到 WirelessTransmitterNetworkLink；以下方法保留为兼容包装
-    public static boolean isAEBound(ItemStack stack) {
-        return WirelessTransmitterNetworkLink.INSTANCE.isLinked(stack);
-    }
-
-    @Deprecated
-    public static void setAEBound(ItemStack stack, BlockPos pos, int dim) {
-        WirelessTransmitterNetworkLink.setBound(stack, pos, dim);
-    }
-
-    @Deprecated
-    public static BlockPos getAETransmitterPos(ItemStack stack) {
-        return WirelessTransmitterNetworkLink.getTransmitterPos(stack);
-    }
-
-    @Deprecated
-    public static int getAETransmitterDim(ItemStack stack) {
-        return WirelessTransmitterNetworkLink.getTransmitterDim(stack);
-    }
-
     // ==================== Drop Mode ====================
-
-    @Deprecated
-    public static void clearAEBinding(ItemStack stack) {
-        WirelessTransmitterNetworkLink.INSTANCE.clear(stack);
-    }
 
     public static boolean isSilkTouchEnabled(ItemStack stack) {
         return OmniToolUpgrades.isSilkTouchEnabled(stack);
@@ -433,4 +403,8 @@ public class ItemAdvancedMEOmniTool extends Item implements INetworkEncodable {
         return multimap;
     }
 
+
+    public static boolean isAEBound(ItemStack stack) {
+        return WirelessTransmitterNetworkLink.INSTANCE.isLinked(stack);
+    }
 }

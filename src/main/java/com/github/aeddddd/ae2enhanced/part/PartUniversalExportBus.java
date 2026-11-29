@@ -1,5 +1,7 @@
 package com.github.aeddddd.ae2enhanced.part;
 
+
+
 import appeng.api.AEApi;
 import appeng.api.config.Actionable;
 import appeng.api.config.FuzzyMode;
@@ -18,8 +20,8 @@ import appeng.parts.PartModel;
 import appeng.util.InventoryAdaptor;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import com.github.aeddddd.ae2enhanced.guiapi.GuiCatalog;
-import com.github.aeddddd.ae2enhanced.item.fakeitem.FakeFluids;
-import com.github.aeddddd.ae2enhanced.item.fakeitem.FakeGases;
+
+
 import com.github.aeddddd.ae2enhanced.util.ItemPushHelper;
 import com.github.aeddddd.ae2enhanced.util.reflection.GasReflectionHelper;
 import com.google.common.collect.ImmutableList;
@@ -178,7 +180,7 @@ public class PartUniversalExportBus extends PartUniversalBusBase {
         IMEMonitor<IAEFluidStack> inv = this.getProxy().getStorage().getInventory(
                 AEApi.instance().storage().getStorageChannel(IFluidStorageChannel.class));
 
-        IAEFluidStack wanted = FakeFluids.unpackFluid(filter);
+        IAEFluidStack wanted = com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.unpackAe2fcFluid(filter);
         if (wanted == null || wanted.getFluid() == null) return false;
 
         IAEFluidStack toExtract = wanted.copy();
@@ -250,7 +252,7 @@ public class PartUniversalExportBus extends PartUniversalBusBase {
         IMEMonitor<com.mekeng.github.common.me.data.IAEGasStack> inv =
                 (IMEMonitor<com.mekeng.github.common.me.data.IAEGasStack>) rawInv;
 
-        com.mekeng.github.common.me.data.IAEGasStack wanted = FakeGases.unpackGas(filter);
+        com.mekeng.github.common.me.data.IAEGasStack wanted = com.github.aeddddd.ae2enhanced.util.compat.Ae2fcGasHelper.unpackGas(filter);
         if (wanted == null || wanted.getGas() == null) return false;
 
         com.mekeng.github.common.me.data.IAEGasStack toExtract = wanted.copy();

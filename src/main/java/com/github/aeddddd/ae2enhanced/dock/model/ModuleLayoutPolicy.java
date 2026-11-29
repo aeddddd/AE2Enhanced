@@ -82,19 +82,6 @@ public final class ModuleLayoutPolicy {
     public ModuleLayoutPolicy withVisible(boolean visible) {
         return new ModuleLayoutPolicy(visible, movable, resizable, floating, pinned, showTerminalButton);
     }
-
-    public ModuleLayoutPolicy withFloating(boolean floating) {
-        return new ModuleLayoutPolicy(visible, movable, resizable, floating, floating && pinned, showTerminalButton);
-    }
-
-    public ModuleLayoutPolicy withPinned(boolean pinned) {
-        return new ModuleLayoutPolicy(visible, movable, resizable, floating, floating && pinned, showTerminalButton);
-    }
-
-    public ModuleLayoutPolicy withShowTerminalButton(boolean showTerminalButton) {
-        return new ModuleLayoutPolicy(visible, movable, resizable, floating, pinned, showTerminalButton);
-    }
-
     @Override
     public boolean equals(Object o) {
         if (this == o) {
@@ -130,5 +117,18 @@ public final class ModuleLayoutPolicy {
         return "ModuleLayoutPolicy[visible=" + visible + ", movable=" + movable + ", resizable=" + resizable
                 + ", floating=" + floating + ", pinned=" + pinned
                 + ", showTerminalButton=" + showTerminalButton + "]";
+    }
+
+
+    public ModuleLayoutPolicy withFloating(boolean floating) {
+        return new ModuleLayoutPolicy(visible, movable, resizable, floating, floating && pinned, showTerminalButton);
+    }
+
+    public ModuleLayoutPolicy withPinned(boolean pinned) {
+        return new ModuleLayoutPolicy(visible, movable, resizable, floating, floating && pinned, showTerminalButton);
+    }
+
+    public ModuleLayoutPolicy withShowTerminalButton(boolean showTerminalButton) {
+        return new ModuleLayoutPolicy(visible, movable, resizable, floating, pinned, showTerminalButton);
     }
 }

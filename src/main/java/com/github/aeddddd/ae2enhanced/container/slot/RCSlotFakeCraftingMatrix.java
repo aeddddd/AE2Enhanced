@@ -8,32 +8,14 @@ import net.minecraftforge.items.IItemHandler;
  */
 public class RCSlotFakeCraftingMatrix extends SlotFakeCraftingMatrix {
 
-    private final int colOffset;
-    private final int defY;
     public boolean visible = true;
-    private int baseX;
 
-    public RCSlotFakeCraftingMatrix(IItemHandler inv, int idx, int x, int y, int baseX) {
+    public RCSlotFakeCraftingMatrix(IItemHandler inv, int idx, int x, int y) {
         super(inv, idx, x, y);
-        this.baseX = x;
-        this.colOffset = x - baseX;
-        this.defY = y;
     }
 
     @Override
     public boolean shouldDisplay() {
         return this.visible;
-    }
-
-    public int getDefX() {
-        return this.baseX + this.colOffset;
-    }
-
-    public void setDefX(int x) {
-        this.baseX = x;
-    }
-
-    public int getDefY() {
-        return this.defY;
     }
 }

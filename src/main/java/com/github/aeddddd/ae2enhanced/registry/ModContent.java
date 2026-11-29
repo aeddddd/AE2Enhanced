@@ -5,9 +5,7 @@ import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import com.github.aeddddd.ae2enhanced.block.BlockRegistry;
 import com.github.aeddddd.ae2enhanced.item.ItemRegistry;
 import com.github.aeddddd.ae2enhanced.item.fakeitem.FakeEnergies;
-import com.github.aeddddd.ae2enhanced.item.fakeitem.FakeFluids;
 import com.github.aeddddd.ae2enhanced.part.PartRegistry;
-import com.github.aeddddd.ae2enhanced.util.compat.Ae2fcCompat;
 import net.minecraft.item.ItemStack;
 
 /**
@@ -20,19 +18,10 @@ public final class ModContent {
     public static void preInit() {
         com.github.aeddddd.ae2enhanced.config.BootConfig boot =
                 com.github.aeddddd.ae2enhanced.config.BootConfig.current();
-        if (!Ae2fcCompat.AE2FC_LOADED) {
-            FakeFluids.init();
-        }
         if (boot.channelEnabled("energy")) {
             FakeEnergies.init();
         }
 
-        if (!Ae2fcCompat.AE2FC_LOADED && boot.integrationEnabled("mekanism") && boot.channelEnabled("gas")) {
-            tryInitFakeWithExtraCheck(
-                    new String[]{"mekanism", "mekeng"},
-                    "com.github.aeddddd.ae2enhanced.item.fakeitem.FakeGases",
-                    new String[]{"com.mekeng.github.common.me.storage.IGasStorageChannel"});
-        }
         if (boot.integrationEnabled("thaumcraft") && boot.channelEnabled("essentia")) {
             tryInitFakeWithExtraCheck(
                     new String[]{"thaumcraft", "thaumicenergistics"},
@@ -42,7 +31,7 @@ public final class ModContent {
         if (boot.integrationEnabled("botania") && boot.channelEnabled("mana")) {
             tryInitFake(new String[]{"botania"}, "com.github.aeddddd.ae2enhanced.item.fakeitem.FakeMana");
         }
-        if (boot.integrationEnabled("astralsorcery") && boot.channelEnabled("starlight")) {
+        if (boot.channelEnabled("starlight")) {
             tryInitFake(new String[]{"astralsorcery"}, "com.github.aeddddd.ae2enhanced.item.fakeitem.FakeStarlight");
         }
 

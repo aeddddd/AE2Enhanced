@@ -16,10 +16,9 @@ import appeng.me.helpers.MachineSource;
 import appeng.parts.automation.PartUpgradeable;
 import appeng.tile.inventory.AppEngInternalAEInventory;
 import appeng.util.SettingsFrom;
-import com.github.aeddddd.ae2enhanced.item.ItemFluidDrop;
-import com.github.aeddddd.ae2enhanced.item.fakeitem.FakeEssentiaSafe;
-import com.github.aeddddd.ae2enhanced.item.fakeitem.GasFakeItemChecks;
+import com.github.aeddddd.ae2enhanced.item.fakeitem.EssentiaFakeItemChecks;
 import com.github.aeddddd.ae2enhanced.util.CapabilityProbe;
+import com.github.aeddddd.ae2enhanced.util.compat.Ae2fcGasHelper;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
@@ -247,12 +246,12 @@ public abstract class PartUniversalBusBase extends PartUpgradeable implements IG
         if (filter == null) return null;
         ItemStack stack = filter.createItemStack();
         if (stack.isEmpty()) return null;
-        if (ItemFluidDrop.isFluidDrop(stack)) return ResourceType.FLUID;
+        if (com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.isFluidDrop(stack)) return ResourceType.FLUID;
         if (isAeFluidDummy(stack)) return ResourceType.FLUID;
         if (isAe2fcFluidDrop(stack)) return ResourceType.FLUID;
-        if (GasFakeItemChecks.isGasFakeItem(stack)) return ResourceType.GAS;
+        if (Ae2fcGasHelper.isGasFakeItem(stack)) return ResourceType.GAS;
         if (isAe2fcGasDrop(stack)) return ResourceType.GAS;
-        if (FakeEssentiaSafe.isEssentiaFakeItem(stack)) return ResourceType.ESSENTIA;
+        if (EssentiaFakeItemChecks.isEssentiaFakeItem(stack)) return ResourceType.ESSENTIA;
         if (isTheDummyAspect(stack)) return ResourceType.ESSENTIA;
         return ResourceType.ITEM;
     }
@@ -295,10 +294,10 @@ public abstract class PartUniversalBusBase extends PartUpgradeable implements IG
     protected boolean isFakeItemFilter(IAEItemStack filter) {
         if (filter == null) return false;
         ItemStack stack = filter.createItemStack();
-        if (ItemFluidDrop.isFluidDrop(stack)) return true;
+        if (com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.isFluidDrop(stack)) return true;
         if (isAeFluidDummy(stack)) return true;
         if (isAe2fcFluidDrop(stack)) return true;
-        if (GasFakeItemChecks.isGasFakeItem(stack)) return true;
+        if (Ae2fcGasHelper.isGasFakeItem(stack)) return true;
         if (isAe2fcGasDrop(stack)) return true;
         if (com.github.aeddddd.ae2enhanced.item.fakeitem.EssentiaFakeItemChecks.isEssentiaFakeItem(stack)) return true;
         if (isTheDummyAspect(stack)) return true;

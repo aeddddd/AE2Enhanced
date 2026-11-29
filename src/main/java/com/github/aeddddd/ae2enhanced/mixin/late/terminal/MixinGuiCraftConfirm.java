@@ -8,16 +8,15 @@ import appeng.util.ReadableNumberConverter;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import com.github.aeddddd.ae2enhanced.client.gui.GuiButtonListHelper;
 import com.github.aeddddd.ae2enhanced.client.gui.planview.IPlanViewHost;
+import com.github.aeddddd.ae2enhanced.client.gui.planview.PlanSearchField;
 import com.github.aeddddd.ae2enhanced.client.gui.planview.PlanViewHelper;
 import com.github.aeddddd.ae2enhanced.client.specialcrafting.SpecialPlanClientCache;
 import com.github.aeddddd.ae2enhanced.specialcrafting.SpecialPlanInfo;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiScreen;
-import net.minecraft.client.gui.GuiTextField;
 import net.minecraft.client.gui.inventory.GuiContainer;
 import net.minecraft.client.resources.I18n;
 import org.spongepowered.asm.mixin.Mixin;
@@ -62,10 +61,7 @@ public abstract class MixinGuiCraftConfirm implements IPlanViewHost {
     private GuiButton ae2enhanced$sortButton;
 
     @Unique
-    private GuiTextField ae2enhanced$searchField;
-
-    @Unique
-    private String ae2enhanced$searchText = "";
+    private PlanSearchField ae2enhanced$search;
 
     @Unique
     private final PlanViewHelper.ViewStats ae2enhanced$stats = new PlanViewHelper.ViewStats();
@@ -84,7 +80,8 @@ public abstract class MixinGuiCraftConfirm implements IPlanViewHost {
     @Unique
     private void ae2enhanced$refreshView() {
         PlanViewHelper.refreshConfirm(this.visual, this.storage, this.pending, this.missing,
-                this.ae2enhanced$searchText, PlanViewHelper.confirmMode(), this.ae2enhanced$stats);
+                this.ae2enhanced$search == null ? "" : this.ae2enhanced$search.text(),
+                PlanViewHelper.confirmMode(), this.ae2enhanced$stats);
         // 原生 setScrollBar 已在重建前执行, 用过滤后的尺寸重设范围(5 行视图)
         ((MixinAEBaseGuiAccessor) this).ae2enhanced$getMyScrollBar()
                 .setRange(0, (this.visual.size() + 2) / 3 - 5, 1);
@@ -100,15 +97,16 @@ public abstract class MixinGuiCraftConfirm implements IPlanViewHost {
             GuiContainer self = (GuiContainer) (Object) this;
             int guiLeft = self.getGuiLeft();
             int guiTop = self.getGuiTop();
-            FontRenderer fr = Minecraft.getMinecraft().fontRenderer;
             // 底部按钮行空位(Cancel 与 Start 之间)
             GuiButton sortButton = new GuiButton(3090, guiLeft + 60, guiTop + 181, 100, 20, "");
             // 按钮列表不可访问时置 null, 其余钩子均按 null 跳过
             this.ae2enhanced$sortButton = GuiButtonListHelper.addButton(self, sortButton) ? sortButton : null;
             // 宽度收窄至右缘 208: 与 GuiCraftingStatus 一致, 避开右上角(滚动条列 218/窗口右缘 238)
-            this.ae2enhanced$searchField = new GuiTextField(3091, fr, guiLeft + 154, guiTop + 4, 54, 12);
-            this.ae2enhanced$searchField.setMaxStringLength(64);
-            this.ae2enhanced$searchField.setText(this.ae2enhanced$searchText);
+            if (this.ae2enhanced$search == null) {
+                this.ae2enhanced$search = new PlanSearchField(3091, guiLeft + 154, guiTop + 4, 54);
+            } else {
+                this.ae2enhanced$search.relocate(guiLeft + 154, guiTop + 4, 54);
+            }
             ae2enhanced$updateSortButtonText();
         } catch (Throwable t) {
             AE2Enhanced.LOGGER.warn("[AE2E] 计划视图控件初始化失败, 已跳过", t);
@@ -146,8 +144,8 @@ public abstract class MixinGuiCraftConfirm implements IPlanViewHost {
     @Inject(method = "func_73863_a", at = @At("TAIL"))
     private void ae2enhanced$onDrawScreen(int mouseX, int mouseY, float partialTicks, CallbackInfo ci) {
         ae2enhanced$updateSortButtonText();
-        if (this.ae2enhanced$searchField != null) {
-            this.ae2enhanced$searchField.drawTextBox();
+        if (this.ae2enhanced$search != null) {
+            this.ae2enhanced$search.draw();
         }
         GuiScreen self = (GuiScreen) (Object) this;
         if (this.ae2enhanced$sortButton != null && ae2enhanced$isHover(this.ae2enhanced$sortButton.x,
@@ -155,10 +153,7 @@ public abstract class MixinGuiCraftConfirm implements IPlanViewHost {
                 this.ae2enhanced$sortButton.height, mouseX, mouseY)) {
             self.drawHoveringText(Collections.singletonList(
                     I18n.format("gui.ae2enhanced.plan_sort.hint")), mouseX, mouseY);
-        } else if (this.ae2enhanced$searchField != null && this.ae2enhanced$searchText.isEmpty()
-                && !this.ae2enhanced$searchField.isFocused()
-                && ae2enhanced$isHover(this.ae2enhanced$searchField.x, this.ae2enhanced$searchField.y,
-                        this.ae2enhanced$searchField.width, this.ae2enhanced$searchField.height, mouseX, mouseY)) {
+        } else if (this.ae2enhanced$search != null && this.ae2enhanced$search.shouldShowHint(mouseX, mouseY)) {
             self.drawHoveringText(Collections.singletonList(
                     I18n.format("gui.ae2enhanced.plan_search.hint")), mouseX, mouseY);
         }
@@ -173,34 +168,21 @@ public abstract class MixinGuiCraftConfirm implements IPlanViewHost {
 
     @Override
     public void ae2enhanced$planMouseClicked(int mouseX, int mouseY, int button) {
-        if (this.ae2enhanced$searchField != null) {
-            this.ae2enhanced$searchField.mouseClicked(mouseX, mouseY, button);
+        if (this.ae2enhanced$search != null) {
+            this.ae2enhanced$search.mouseClicked(mouseX, mouseY, button);
         }
     }
 
     @Override
     public boolean ae2enhanced$planKeyTyped(char typedChar, int keyCode) {
-        if (this.ae2enhanced$searchField == null || !this.ae2enhanced$searchField.isFocused()) {
-            return false;
-        }
-        if (keyCode == 1) {
-            return false; // ESC 放行: 关闭界面
-        }
-        if (keyCode == 28 || keyCode == 156) {
-            this.ae2enhanced$searchField.setFocused(false);
-            return true;
-        }
-        if (this.ae2enhanced$searchField.textboxKeyTyped(typedChar, keyCode)) {
-            this.ae2enhanced$searchText = this.ae2enhanced$searchField.getText();
-            ae2enhanced$refreshView();
-        }
-        return true; // 聚焦时吞掉其余按键, 避免触发界面快捷键(含原生 Enter -> Start)
+        return this.ae2enhanced$search != null
+                && this.ae2enhanced$search.keyTyped(typedChar, keyCode, this::ae2enhanced$refreshView);
     }
 
     @Override
     public void ae2enhanced$planUpdateScreen() {
-        if (this.ae2enhanced$searchField != null) {
-            this.ae2enhanced$searchField.updateCursorCounter();
+        if (this.ae2enhanced$search != null) {
+            this.ae2enhanced$search.updateCursor();
         }
     }
 

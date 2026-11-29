@@ -10,11 +10,11 @@ import appeng.util.InventoryAdaptor;
 import appeng.util.Platform;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import com.github.aeddddd.ae2enhanced.item.ItemOmniUpgradeCard;
-import com.github.aeddddd.ae2enhanced.item.ItemOmniWirelessTerminal;
+import com.github.aeddddd.ae2enhanced.item.ItemOmniWirelessTerminalBase;
+import com.github.aeddddd.ae2enhanced.omni.OmniTerminalFinder;
 import com.github.aeddddd.ae2enhanced.storage.OmniTerminalData;
 import com.github.aeddddd.ae2enhanced.storage.OmniTerminalInventory;
 import com.github.aeddddd.ae2enhanced.storage.OmniTerminalStorage;
-import com.github.aeddddd.ae2enhanced.omni.OmniTerminalFinder;
 import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
@@ -54,7 +54,7 @@ public class MagnetEventHandler {
             return;
         }
 
-        UUID storageId = ItemOmniWirelessTerminal.ensureStorageId(terminal);
+        UUID storageId = ItemOmniWirelessTerminalBase.ensureStorageId(terminal);
         OmniTerminalStorage storage = OmniTerminalData.get(world).getOrCreate(storageId);
         OmniTerminalInventory upgrades = storage.getUpgradeInventory();
 
@@ -75,11 +75,11 @@ public class MagnetEventHandler {
         WirelessTerminalGuiObject host = null;
         IStorageGrid storageGrid = null;
         if (magnetMode == 2) {
-            String key = ((ItemOmniWirelessTerminal) terminal.getItem()).getEncryptionKey(terminal);
+            String key = ((ItemOmniWirelessTerminalBase) terminal.getItem()).getEncryptionKey(terminal);
             if (key == null || key.isEmpty()) {
                 return;
             }
-            if (!((ItemOmniWirelessTerminal) terminal.getItem()).hasPower(player, 0.5, terminal)) {
+            if (!((ItemOmniWirelessTerminalBase) terminal.getItem()).hasPower(player, 0.5, terminal)) {
                 return;
             }
             appeng.api.features.IWirelessTermHandler handler =

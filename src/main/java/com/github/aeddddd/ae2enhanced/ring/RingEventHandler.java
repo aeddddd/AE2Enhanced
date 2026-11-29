@@ -112,7 +112,7 @@ public class RingEventHandler {
             return;
         }
         long cost = RingEnergyHandler.price(ring,
-                (long) Math.ceil(event.getAmount() * com.github.aeddddd.ae2enhanced.config.ServerConfig.current().ring.ascendedBlockCostPerPoint));
+                (long) Math.ceil(event.getAmount() * RingTuning.ASCENDED_BLOCK_COST_PER_POINT));
         if (RingEnergyHandler.consumeThrottled(player, ring, cost, RingEnergyHandler.Category.BLOCK)) {
             event.setCanceled(true);
         }
@@ -135,7 +135,7 @@ public class RingEventHandler {
         if (RingNBT.isAscended(ring)) {
             // 飞升兜底：LivingAttack 未覆盖的路径(如其他模组直接改 amount)在此归零,无冷却
             long cost = RingEnergyHandler.price(ring,
-                    (long) Math.ceil(amount * com.github.aeddddd.ae2enhanced.config.ServerConfig.current().ring.ascendedBlockCostPerPoint));
+                    (long) Math.ceil(amount * RingTuning.ASCENDED_BLOCK_COST_PER_POINT));
             if (RingEnergyHandler.consumeThrottled(player, ring, cost, RingEnergyHandler.Category.BLOCK)) {
                 event.setCanceled(true);
             }
@@ -148,7 +148,7 @@ public class RingEventHandler {
         if (RingManager.isDeathBlockOnCooldown(player)) return;
         float overflow = amount - health;
         long cost = RingEnergyHandler.price(ring,
-                (long) Math.ceil(overflow * com.github.aeddddd.ae2enhanced.config.ServerConfig.current().ring.blockCostPerOverflowPoint));
+                (long) Math.ceil(overflow * RingTuning.BLOCK_COST_PER_OVERFLOW_POINT));
         if (RingEnergyHandler.consumeThrottled(player, ring, cost, RingEnergyHandler.Category.BLOCK)) {
             event.setCanceled(true);
             RingManager.markDeathBlock(player);

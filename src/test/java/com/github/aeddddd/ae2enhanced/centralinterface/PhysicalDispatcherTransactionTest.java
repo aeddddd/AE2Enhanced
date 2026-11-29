@@ -4,8 +4,6 @@ import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.networking.security.IActionSource;
 import appeng.api.storage.data.IAEItemStack;
 import appeng.me.helpers.AENetworkProxy;
-import com.github.aeddddd.ae2enhanced.item.ItemFluidDrop;
-import com.github.aeddddd.ae2enhanced.item.ItemRegistry;
 import com.github.aeddddd.ae2enhanced.test.util.AE2TestBootstrap;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.init.Blocks;
@@ -17,8 +15,6 @@ import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldProvider;
-import net.minecraftforge.fluids.FluidRegistry;
-import net.minecraftforge.fluids.FluidStack;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -50,9 +46,6 @@ class PhysicalDispatcherTransactionTest {
     static void boot() throws Exception {
         AE2TestBootstrap.boot();
         HandlerRegistryTest.stubLoader();
-        if (ItemRegistry.FLUID_DROP == null) {
-            ItemRegistry.FLUID_DROP = new ItemFluidDrop();
-        }
     }
 
     private static InventoryCrafting crafting(ItemStack stack) {
@@ -140,21 +133,6 @@ class PhysicalDispatcherTransactionTest {
                 .thenThrow(new IllegalStateException("fault after partial push"));
 
         assertPushingFailureConserved();
-    }
-
-    @Test
-    void fluidFakeItemIsRestoredToOriginalTableWhenRealPushFails() {
-        InventoryCrafting original = crafting(ItemFluidDrop.createStack(
-                new FluidStack(FluidRegistry.WATER, 1000)));
-        doReturn(original).when(this.owner).copyInventoryCrafting(original);
-        when(this.world.getTileEntity(TARGET_POS)).thenReturn(mock(TileEntity.class));
-
-        boolean pushed = this.dispatcher.dispatch(this.grid, this.pattern, original, this.target, this.handler);
-
-        assertThat(pushed).isFalse();
-        assertThat(original.getStackInSlot(0).getCount()).isEqualTo(1000);
-        assertThat(ItemFluidDrop.getFluidStack(original.getStackInSlot(0)).amount).isEqualTo(1000);
-        verifyNoNetworkReturn();
     }
 
     @Test

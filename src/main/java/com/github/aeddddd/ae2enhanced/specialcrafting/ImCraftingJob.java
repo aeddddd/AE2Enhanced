@@ -1,15 +1,5 @@
 package com.github.aeddddd.ae2enhanced.specialcrafting;
 
-import java.math.BigInteger;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-
-import javax.annotation.Nullable;
-
-import net.minecraft.world.World;
-
 import appeng.api.networking.IGrid;
 import appeng.api.networking.crafting.ICraftingCallback;
 import appeng.api.networking.crafting.ICraftingGrid;
@@ -21,12 +11,19 @@ import appeng.crafting.CraftingTreeNode;
 import appeng.crafting.CraftingTreeProcess;
 import appeng.crafting.MECraftingInventory;
 import appeng.hooks.TickHandler;
-
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import com.github.aeddddd.ae2enhanced.observation.Observations;
 import com.github.aeddddd.ae2enhanced.specialcrafting.im.IntegerCraftingPlanner;
 import com.github.aeddddd.ae2enhanced.specialcrafting.im.IntegerPlan;
 import com.github.aeddddd.ae2enhanced.specialcrafting.im.SearchBudget;
+import net.minecraft.world.World;
+
+import javax.annotation.Nullable;
+import java.math.BigInteger;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 /** IM 计划 Job；原生树只承载已验证结果，不是备用求解器。 */
 public class ImCraftingJob extends CraftingJob
@@ -217,22 +214,25 @@ public class ImCraftingJob extends CraftingJob
             this.unresolvedUnits = 1;
             return null;
         }
-        try {
-            this.resolvedPlan = ResolvedPlan.of(output, plan, index);
-        } catch (ArithmeticException e) {
-            this.unresolvedReason = "quantity_overflow";
-            this.unresolvedUnits = 1;
-            return null;
-        }
+        this.resolvedPlan = ResolvedPlan.of(output, plan, index);
         CraftingTreeNode root = new CraftingTreeNode(cc, this, output.copy(), null, -1, 0);
-        for (Map.Entry<IAEItemStack, Long> entry : this.resolvedPlan.initialExtractionsView().entrySet()) {
-            IAEItemStack used = entry.getKey().copy();
-            used.setStackSize(entry.getValue());
-            Ae2CraftingReflect.getNodeUsed(root).add(used);
-        }
         this.hasCycleBoundary = this.resolvedPlan.hasCycleBoundary();
-        this.materializationReport = IntegerPlanMaterializer.attach(cc, this, root, this.resolvedPlan);
-        if (!this.materializationReport.committable()) {
+        if (this.resolvedPlan.longProjectionAvailable()) {
+            for (Map.Entry<IAEItemStack, Long> entry : this.resolvedPlan.initialExtractionsView().entrySet()) {
+                IAEItemStack used = entry.getKey().copy();
+                used.setStackSize(entry.getValue());
+                Ae2CraftingReflect.getNodeUsed(root).add(used);
+            }
+            this.materializationReport = IntegerPlanMaterializer.attach(cc, this, root, this.resolvedPlan);
+            if (!this.materializationReport.committable()) {
+                Ae2CraftingReflect.setSimulate(this, true);
+            }
+        } else {
+            /*
+             * 原生 CraftingTreeNode/CraftingTreeProcess 的计数仍是 long，超 long 计划不能物化到原生树。
+             * 计划本身保留（展示与 AE2E CPU Huge 预提/执行链使用），但 Job 明确标记为模拟，
+             * 不允许原生 CPU 把它当成可提交结果。
+             */
             Ae2CraftingReflect.setSimulate(this, true);
         }
         SpecialLog.info("[IM计划] 状态 {}, 执行 {}, 缺料 {}, 节点 {}, 主元 {}, 耗时 {}ms", plan.status,

@@ -5,8 +5,8 @@ import appeng.api.config.Actionable;
 import appeng.api.networking.storage.IStorageGrid;
 import appeng.api.storage.IMEMonitor;
 import appeng.me.helpers.PlayerSource;
-import com.github.aeddddd.ae2enhanced.item.ItemGasDrop;
 import com.github.aeddddd.ae2enhanced.terminal.packet.PacketMEMonitorableAction;
+import com.github.aeddddd.ae2enhanced.util.compat.Ae2fcGasHelper;
 import com.mekeng.github.common.me.data.IAEGasStack;
 import com.mekeng.github.common.me.data.impl.AEGasStack;
 import com.mekeng.github.common.me.storage.IGasStorageChannel;
@@ -109,8 +109,8 @@ public final class PacketMEMonitorableActionGasHelper {
         IAEGasStack extracted = gasStorage.extractItems(AEGasStack.of(gas), Actionable.SIMULATE, source);
         if (extracted == null || extracted.getStackSize() < 1000L) return;
 
-        ItemStack out = ItemGasDrop.createStack(gas);
-        if (out.isEmpty()) return;
+        ItemStack out = Ae2fcGasHelper.packGas2Drops(gas);
+        if (out == null || out.isEmpty()) return;
 
         gasStorage.extractItems(AEGasStack.of(gas), Actionable.MODULATE, source);
 

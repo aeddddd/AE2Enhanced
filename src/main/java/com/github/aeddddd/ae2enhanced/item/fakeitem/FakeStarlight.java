@@ -68,13 +68,4 @@ public final class FakeStarlight {
     public static IAEItemStack packStarlight(IAEStarlightStack starlight) {
         return FakeItemRegister.packAEStackLong(starlight, ItemRegistry.STARLIGHT_DROP);
     }
-
-    public static IAEStarlightStack unpackStarlight(IAEItemStack itemStack) {
-        if (itemStack == null) return null;
-        ItemStack stack = itemStack.createItemStack();
-        if (ItemStarlightDrop.isStarlightDrop(stack)) {
-            return FakeItemRegister.getAEStack(itemStack);
-        }
-        return null;
-    }
 }

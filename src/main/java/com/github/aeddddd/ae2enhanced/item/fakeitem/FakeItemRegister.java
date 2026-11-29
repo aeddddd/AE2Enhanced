@@ -73,12 +73,6 @@ public final class FakeItemRegister {
         FakeItemHandler handler = checkItem(host);
         return handler == null ? null : handler.packAEStackLong(target);
     }
-
-    public static boolean isFakeItem(ItemStack stack) {
-        if (stack == null || stack.isEmpty()) return false;
-        return HANDLERS.containsKey(stack.getItem().getClass());
-    }
-
     private static FakeItemHandler<?, ?> checkItem(Item host) {
         Class<? extends Item> clazz = host.getClass();
         if (HANDLERS.containsKey(clazz)) {

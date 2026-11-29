@@ -11,6 +11,14 @@ import java.util.List;
 /** Late Mixin 加载器；通用兜底与可选联动配置严格分离。 */
 public class LateMixinLoader implements ILateMixinLoader {
 
+    private static boolean loaded(String modId) {
+        try {
+            return Loader.instance() != null && Loader.isModLoaded(modId);
+        } catch (NullPointerException ignored) {
+            return false;
+        }
+    }
+
     private static boolean isMekCeuV10() {
         return com.github.aeddddd.ae2enhanced.integration.BootstrapCapabilities.hasMekCeuV10();
     }
@@ -40,39 +48,39 @@ public class LateMixinLoader implements ILateMixinLoader {
         } else if (Ae2fcCompat.AE2FC_WRAP_CACHE_SUPPORTED) {
             configs.add("mixins.ae2enhanced.late.ae2fc.json");
         }
-        if (Loader.isModLoaded("storagedrawers")) {
+        if (loaded("storagedrawers")) {
             configs.add("mixins.ae2enhanced.late.sd.json");
         }
-        if (Loader.isModLoaded("cells")) {
+        if (loaded("cells")) {
             configs.add("mixins.ae2enhanced.late.cells.json");
         }
-        if (Loader.isModLoaded("thermalexpansion")) {
+        if (loaded("thermalexpansion")) {
             configs.add("mixins.ae2enhanced.late.thermal.json");
         }
-        if (Loader.isModLoaded("mekanism") && boot.integrationEnabled("mekanism")) {
+        if (loaded("mekanism") && boot.integrationEnabled("mekanism")) {
             configs.add(isMekCeuV10()
                     ? "mixins.ae2enhanced.late.mekceuv10.json"
                     : "mixins.ae2enhanced.late.mekanism.json");
         }
-        if (Loader.isModLoaded("techreborn")) {
+        if (loaded("techreborn")) {
             configs.add("mixins.ae2enhanced.late.techreborn.json");
         }
-        if (Loader.isModLoaded("enderio")) {
+        if (loaded("enderio")) {
             configs.add("mixins.ae2enhanced.late.eio.json");
         }
-        if (Loader.isModLoaded("industrialforegoing")) {
+        if (loaded("industrialforegoing")) {
             configs.add("mixins.ae2enhanced.late.industrialforegoing.json");
         }
-        if (Loader.isModLoaded("nuclearcraft")) {
+        if (loaded("nuclearcraft")) {
             configs.add("mixins.ae2enhanced.late.nuclearcraft.json");
         }
-        if (Loader.isModLoaded("thaumcraft") && boot.integrationEnabled("thaumcraft")) {
+        if (loaded("thaumcraft") && boot.integrationEnabled("thaumcraft")) {
             configs.add("mixins.ae2enhanced.late.thaumcraft.json");
         }
-        if (Loader.isModLoaded("botania") && boot.integrationEnabled("botania")) {
+        if (loaded("botania") && boot.integrationEnabled("botania")) {
             configs.add("mixins.ae2enhanced.late.botania.json");
         }
-        if (Loader.isModLoaded("modularmachinery")) {
+        if (loaded("modularmachinery")) {
             configs.add("mixins.ae2enhanced.late.mmce.json");
         }
         return configs;

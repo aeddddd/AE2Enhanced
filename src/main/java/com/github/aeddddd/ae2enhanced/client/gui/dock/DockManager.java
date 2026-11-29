@@ -21,13 +21,13 @@ import java.nio.file.Path;
 import java.util.*;
 
 /**
- * 停靠引擎运行时：投影缓存、手势状态机、Z 序、吸附拼接、分隔条/握把缩放、undo 与持久化编排。
+ * 停靠引擎运行时：固定五区投影缓存、Z 序、渲染/命中、滚动条与附件平移、布局持久化编排。
  *
  * <p>本类是 MEST {@code DockManager}（1.21.1）按 1.12.2 语境的重写：<strong>行为规格</strong>取自
- * 上游（阈值常量、判定顺序、不变量、防抖/revision 语义逐条对应），但去掉了与本阶段无关的部分——
- * 布局编辑器、组合模块 UI、越界 chrome（{@code outsideHit*}/{@code hasJoinableOutsideRail}）、
- * 内容微调（ContentNudge）、预设银行/分享导入导出、偏好文件、快捷栏/工具栏。这些字段或方法在
- * 上游存在，需要在后续阶段补。</p>
+ * 上游（阈值常量、判定顺序、不变量、防抖/revision 语义逐条对应），但产品已收敛为固定五区。
+ * 编辑器、预设分享导入导出、undo、组合模块 UI、内容微调（ContentNudge）与偏好文件已删除；
+ * 非固定宿主的拖拽/拆分/浮动代码仍保留，是否随固定布局 resolver 一起退场见
+ * {@code docs/planning/dock-fixed-layout-migration-2026-11.md}。</p>
  *
  * <p>可测性：手势/几何/持久化路径只依赖 {@link DockHost} 与 model/workspace 包，不触碰 Minecraft；
  * MC 只出现在 {@link #render} / {@link #renderForeground} / 拖拽预览这类渲染方法里。</p>
@@ -83,7 +83,6 @@ public final class DockManager {
     /** 槽位高亮等覆盖层相对所在根的 z 偏移；介于槽位与前景之间。 */
     private static final float OVERLAY_Z = 276.0F;
 
-    private static final int UNDO_LIMIT = 32;
     private static final LayoutStyle LAYOUT_STYLE = new LayoutStyle(DockInsets.NONE, DIVIDER_THICKNESS);
     private static final Logger LOGGER = LogManager.getLogger(DockManager.class);
 
@@ -106,8 +105,6 @@ public final class DockManager {
     private LayoutEngine layoutEngine;
     private LegacyMigrationContext migrationContext;
     private final DockSession dockSession = new DockSession();
-    // --- 布局编辑器（阶段 4b） ---
-    private final LayoutEditingSession layoutEditing = new LayoutEditingSession();
 
     private DockWorkspace viewportWorkspace;
     private LayoutProjection projection;
@@ -118,21 +115,7 @@ public final class DockManager {
     private final PanelLayoutReconciler panelLayoutReconciler = new PanelLayoutReconciler();
     private DockLayoutCodec layoutCodec;
     private Path configDir;
-    /** 编辑态下画布四周的 chrome 内边距（左侧栏/顶栏/属性栏），只在编辑态生效。 */
-    private int editorInsetLeft;
-    private int editorInsetTop;
-    private int editorInsetRight;
-    private int editorInsetBottom;
-    /** 提交编辑后是否把可见窗口重新居中（MEST 的同名偏好；本项目按会话保存）。 */
-    /**
-     * "返回终端时把可见窗口居中"（MEST {@code centerOnReturn} 语义）。
-     *
-     * <p>默认关闭以避免影响无头单测的坐标假设；真实终端在 {@code initGui} 里显式打开
-     * （见 {@code GuiSplicedTerm.initGui} 的 {@code setCenterOnReturn(true)} + {@code centerVisibleWorkspace()}）。</p>
-     */
-    private boolean centerOnReturn = false;
     private int screenHeight;
-    private final WorkspaceUndoHistory undoHistory = new WorkspaceUndoHistory(UNDO_LIMIT);
 
     private DockWorkspace gestureStartWorkspace;
     private DockWorkspace gestureCanonicalWorkspace;
@@ -180,8 +163,6 @@ public final class DockManager {
         return new RootStack(workspace, null, MAX_Z_BAND).isAreaUnobscured(ownerRootId, area);
     }
 
-    // ==================== 布局编辑器（阶段 4b） ====================
-
     private DockWorkspace workspace() {
         return dockSession.workspace();
     }
@@ -195,214 +176,6 @@ public final class DockManager {
         return null;
     }
 
-    /**
-     * 进入布局编辑态。
-     *
-     * <p>快照三样东西供 {@link #cancelLayoutEditing()} 整体还原：当前 workspace、撤销栈、预设银行。
-     * 编辑态下 {@link #clampRectToViewport} 会把视口缩到编辑画布内，画布范围由编辑器每帧通过
-     * {@link #setEditorCanvasInsets} 提供。</p>
-     */
-    public DockWorkspace beginLayoutEditing() {
-        captureActivePreset();
-        layoutEditing.begin(workspace(), undoHistory.snapshot(), presetStore.data());
-        return workspace();
-    }
-
-    /**
-     * 取消编辑：丢弃编辑期间的所有改动（workspace + 撤销点 + 预设槽），恢复进入时的状态。
-     *
-     * <p>与 MEST 的差异：本项目的 {@code hideModule}/{@code setModuleVisible}/{@code setWindowFloating}
-     * 等操作会<strong>即时落盘</strong>，所以取消后必须补一次 {@link #save()}，
-     * 否则物品 NBT 会停在编辑中途的状态。</p>
-     */
-    public void cancelLayoutEditing() {
-        if (!layoutEditing.active()) {
-            return;
-        }
-        // 编辑器可能在手势中途被 Esc 关掉：先把手势/滚动条拖拽收干净，再回滚布局
-        finishPendingGesture();
-        resetGestureState();
-        LayoutPresetBank.Data originalPresets = layoutEditing.originalPresets();
-        if (originalPresets != null) {
-            presetStore.replace(originalPresets);
-            replaceWorkspace(presetStore.data().workspaces()[presetStore.data().active()], true);
-        } else if (layoutEditing.originalWorkspace() != null
-                && !layoutEditing.originalWorkspace().equals(workspace())) {
-            replaceWorkspace(layoutEditing.originalWorkspace(), true);
-        }
-        if (layoutEditing.undoMark() != null) {
-            undoHistory.restore(layoutEditing.undoMark());
-        }
-        layoutEditing.finish();
-        clearEditorCanvasInsets();
-        resetGestureState();
-        save();
-    }
-
-    /** 提交编辑：结束编辑态、按偏好居中可见窗口、把活动槽写回预设银行并落盘。 */
-    public void commitLayoutEditing() {
-        if (!layoutEditing.active()) {
-            return;
-        }
-        finishPendingGesture();
-        clearEditorCanvasInsets();
-        layoutEditing.finish();
-        resetGestureState();
-        if (centerOnReturn) {
-            // MEST 把居中延后到"回到终端后的第一帧"；本编辑器与终端同一屏幕尺寸，直接居中等价
-            centerVisibleWorkspace();
-        }
-        captureActivePreset();
-        savePresetBankQuietly();
-        save();
-    }
-
-    public boolean isEditingLayout() {
-        return layoutEditing.active();
-    }
-
-    /** 当前编辑画布内边距 {@code {left, top, right, bottom}}（测试/调试用）。 */
-    public int[] editorCanvasInsets() {
-        return new int[] { editorInsetLeft, editorInsetTop, editorInsetRight, editorInsetBottom };
-    }
-
-    /**
-     * 编辑态画布内边距：窗口钳制到 {@code [left, top, screenWidth-right, screenHeight-bottom]} 之内，
-     * 标题条不会滑到编辑器 chrome 底下。只在编辑态生效，且不重写工作区（属于投影层钳制）。
-     */
-    public void setEditorCanvasInsets(int left, int top, int right, int bottom) {
-        if (!layoutEditing.active()) {
-            return;
-        }
-        int newLeft = Math.max(0, left);
-        int newTop = Math.max(0, top);
-        int newRight = Math.max(0, right);
-        int newBottom = Math.max(0, bottom);
-        if (editorInsetLeft == newLeft && editorInsetTop == newTop
-                && editorInsetRight == newRight && editorInsetBottom == newBottom) {
-            return;
-        }
-        editorInsetLeft = newLeft;
-        editorInsetTop = newTop;
-        editorInsetRight = newRight;
-        editorInsetBottom = newBottom;
-        viewportWorkspace = fitRootsToViewport(clampWorkspaceToViewport(workspace()));
-        projectionDirty = true;
-    }
-
-    // --- 预设银行 ---------------------------------------------------------------
-
-    public int presetCount() {
-        return LayoutPresetBank.SLOT_COUNT;
-    }
-
-    public void clearEditorCanvasInsets() {
-        if (editorInsetLeft == 0 && editorInsetTop == 0 && editorInsetRight == 0 && editorInsetBottom == 0) {
-            return;
-        }
-        editorInsetLeft = 0;
-        editorInsetTop = 0;
-        editorInsetRight = 0;
-        editorInsetBottom = 0;
-        viewportWorkspace = fitRootsToViewport(clampWorkspaceToViewport(workspace()));
-        projectionDirty = true;
-    }
-
-    /**
-     * 从侧栏"调色板"拖一个模块进画布。
-     *
-     * <p>隐藏模块先显形（否则它没有投影几何可拖）；拼接窗口里的模块先拆成独立窗口，
-     * 之后走与标题栏拖拽完全相同的吸附/拼接路径。返回 false 表示已有手势在跑或模块无法定位。</p>
-     */
-    public boolean startExternalDrag(ModulePanel panel, double mouseX, double mouseY) {
-        ensureProjection();
-        if (panel == null || mode != Mode.NONE) {
-            return false;
-        }
-        LeafNode leaf = leafForPanel(panel);
-        DockWorkspace before = workspace();
-
-        ModuleLayoutPolicy policy = workspace().policyFor(leaf.moduleId());
-        if (!policy.visible()) {
-            replaceWorkspace(editor.setLeafVisible(workspace(), leaf.nodeId(), true, null, null, null), false);
-        }
-
-        FloatingRoot root = rootContainingNode(viewportWorkspace, leaf.nodeId());
-        if (root == null) {
-            return false;
-        }
-        if (!root.content().nodeId().equals(leaf.nodeId())) {
-            // 叶子在拼接窗口里：按当前投影矩形拆成独立窗口，指针相对位置才不会跳
-            DockRect leafBounds = projection.visibleLeaf(leaf.nodeId())
-                    .map(LayoutProjection.LeafPlacement::bounds)
-                    .orElse(null);
-            if (leafBounds == null) {
-                return false;
-            }
-            String newRootId = "root:" + NodeIds.random();
-            DockWorkspace detached = detachAndRestore(workspace(), leaf.nodeId(), newRootId);
-            detached = editor.raiseRoot(detached, newRootId);
-            if (detached.equals(workspace())) {
-                return false;
-            }
-            replaceWorkspace(detached, true);
-            root = rootById(newRootId);
-        } else {
-            List<FloatingRoot> roots = viewportWorkspace.roots();
-            if (!roots.isEmpty() && !roots.get(roots.size() - 1).rootId().equals(root.rootId())) {
-                replaceWorkspace(editor.raiseRoot(workspace(), root.rootId()), false);
-                root = rootById(root.rootId());
-            }
-        }
-        if (root == null) {
-            return false;
-        }
-
-        mode = Mode.DRAG_ROOT;
-        activeRootId = root.rootId();
-        grabOffsetX = mouseX - root.bounds().x();
-        grabOffsetY = mouseY - root.bounds().y();
-        pressX = mouseX;
-        pressY = mouseY;
-        dropCandidate = null;
-        dragHoverBounds = null;
-        gestureStartWorkspace = before;
-        return true;
-    }
-
-    public int activePreset() {
-        return presetStore.data() == null ? 0 : presetStore.data().active();
-    }
-
-    /** 槽位显示名：自定义名优先，否则回落到槽位序号（"1"/"2"/"3"）。 */
-    public String presetName(int index) {
-        int slot = Math.floorMod(index, LayoutPresetBank.SLOT_COUNT);
-        String custom = presetStore.data() == null ? "" : presetStore.data().names()[slot];
-        if (custom != null && !custom.trim().isEmpty()) {
-            return custom;
-        }
-        return String.valueOf(slot + 1);
-    }
-
-    public void setPresetName(int index, String name) {
-        if (presetStore.data() == null) {
-            return;
-        }
-        int slot = Math.floorMod(index, LayoutPresetBank.SLOT_COUNT);
-        String sanitized = LayoutPresetBank.sanitizeName(name, String.valueOf(slot + 1));
-        if (sanitized.equals(presetStore.data().names()[slot])) {
-            return;
-        }
-        presetStore.replace(presetStore.data().withName(slot, sanitized));
-        if (!layoutEditing.active()) {
-            savePresetBankQuietly();
-        }
-    }
-
-    public void cyclePreset() {
-        selectPreset(activePreset() + 1);
-    }
-
     /** 恢复默认布局（用宿主自己的默认拼接布局，而不是 catalog 级联摆放）。 */
     public void resetLayout() {
         if (persistenceCatalog == null || migrationContext == null) {
@@ -411,110 +184,6 @@ public final class DockManager {
         DockWorkspace defaults = host.createDefaultWorkspace(
                 persistenceCatalog, migrationContext, this::fitCompositeRootsToShell);
         applyPresetWorkspace(defaults);
-    }
-
-    // --- 居中 -------------------------------------------------------------------
-
-    public boolean centerOnReturn() {
-        return centerOnReturn;
-    }
-
-    public void setCenterOnReturn(boolean value) {
-        this.centerOnReturn = value;
-    }
-
-    /** 预设银行是否可用（配置目录不可用时为 false：编辑器隐藏预设页签）。 */
-    public boolean hasPresets() {
-        return presetStore.data() != null;
-    }
-
-    // --- 导入 / 导出 -------------------------------------------------------------
-
-    /** 分享/导入结果的轻量返回值：语言键交给界面层本地化（DockManager 不碰 I18n）。 */
-    public static final class LayoutShareResult {
-        private final boolean ok;
-        private final String langKey;
-        private final Path path;
-
-        private LayoutShareResult(boolean ok, String langKey, Path path) {
-            this.ok = ok;
-            this.langKey = langKey;
-            this.path = path;
-        }
-
-        static LayoutShareResult ok(String langKey) {
-            return new LayoutShareResult(true, langKey, null);
-        }
-
-        static LayoutShareResult ok(String langKey, Path path) {
-            return new LayoutShareResult(true, langKey, path);
-        }
-
-        static LayoutShareResult fail(String langKey) {
-            return new LayoutShareResult(false, langKey, null);
-        }
-
-        public boolean ok() {
-            return ok;
-        }
-
-        public String langKey() {
-            return langKey;
-        }
-
-        /** 需要展示给玩家的路径（通常是分享目录），可能为 null。 */
-        public Path path() {
-            return path;
-        }
-    }
-
-    /** 切到某个预设槽：先把当前活动槽存回，再整体替换工作区。 */
-    public void selectPreset(int index) {
-        if (presetStore.data() == null) {
-            return;
-        }
-        int slot = Math.floorMod(index, LayoutPresetBank.SLOT_COUNT);
-        captureActivePreset();
-        if (slot == presetStore.data().active() && presetStore.data().workspaces()[slot].equals(workspace())) {
-            return;
-        }
-        presetStore.replace(presetStore.data().withActive(slot));
-        undoHistory.clear();
-        replaceWorkspace(presetStore.data().workspaces()[slot], true);
-        ensureAnchoredVisible();
-        if (!layoutEditing.active()) {
-            dockSession.allowPersistence();
-            savePresetBankQuietly();
-            save();
-        }
-    }
-
-    /** 把所有可见窗口整体居中到当前视口（编辑提交时用）。 */
-    public void centerVisibleWorkspace() {
-        if (workspace() == null) {
-            return;
-        }
-        ensureProjection();
-        Set<String> movedRootIds = new LinkedHashSet<String>();
-        DockRect union = null;
-        for (FloatingRoot root : workspace().roots()) {
-            if (!hasVisibleLeaf(workspace(), root.content())) {
-                continue;
-            }
-            DockRect part = contentChromeBounds(root);
-            if (part == null || part.width() <= 0 || part.height() <= 0) {
-                continue;
-            }
-            movedRootIds.add(root.rootId());
-            union = union == null ? part : union.union(part);
-        }
-        if (movedRootIds.isEmpty() || union == null) {
-            return;
-        }
-        DockWorkspace next = editor.centerRoots(workspace(), movedRootIds, union, screenWidth, screenHeight);
-        if (!next.equals(workspace())) {
-            replaceWorkspace(next, true);
-        }
     }
 
     /** 剪贴板导出：活动槽的完整文档（含名字与当前工作区）。 */
@@ -528,66 +197,12 @@ public final class DockManager {
         return LayoutPresetBank.encodeSlot(current, name, layoutCodec);
     }
 
-    /**
-     * 剪贴板导入：接受"单份布局文档"或"整包预设文档"，写入预设银行的活动槽。
-     *
-     * <p>只认 {@link LayoutPresetBank#read} 能解析的内容（codec 会做版本迁移 / reconcile /
-     * 解码预算校验），解析失败一律拒绝并保留原状态。</p>
-     */
-    public LayoutShareResult importLayoutJson(String json) {
-        if (presetStore.data() == null || layoutCodec == null) {
-            return LayoutShareResult.fail("gui.ae2enhanced.spliced_editor.import.fail");
-        }
-        if (json == null || json.trim().isEmpty()) {
-            return LayoutShareResult.fail("gui.ae2enhanced.spliced_editor.import.empty");
-        }
-        try {
-            presetStore.replace(LayoutPresetBank.read(json, layoutCodec, presetStore.data()));
-            undoHistory.clear();
-            replaceWorkspace(presetStore.data().workspaces()[presetStore.data().active()], true);
-            ensureAnchoredVisible();
-            if (!layoutEditing.active()) {
-                dockSession.allowPersistence();
-                savePresetBankQuietly();
-                save();
-            }
-            return LayoutShareResult.ok("gui.ae2enhanced.spliced_editor.import.ok");
-        } catch (IOException | RuntimeException e) {
-            LOGGER.warn("Failed to import spliced terminal layout", e);
-            return LayoutShareResult.fail("gui.ae2enhanced.spliced_editor.import.invalid");
-        }
-    }
-
-    // --- 内部 -------------------------------------------------------------------
-
-    public Path shareFolder() {
-        return presetStore.shareFolder();
-    }
-
-    public LayoutShareResult exportToShareFolder() {
-        if (presetStore.data() == null || layoutCodec == null || configDir == null) {
-            return LayoutShareResult.fail("gui.ae2enhanced.spliced_editor.export.fail");
-        }
-        captureActivePreset();
-        try {
-            return LayoutShareResult.ok("gui.ae2enhanced.spliced_editor.export.ok", presetStore.exportShare());
-        } catch (IOException | RuntimeException e) {
-            LOGGER.warn("Failed to export spliced terminal layouts", e);
-            return LayoutShareResult.fail("gui.ae2enhanced.spliced_editor.export.fail");
-        }
-    }
-
     private void applyPresetWorkspace(DockWorkspace target) {
         if (target == null) {
             return;
         }
         if (!target.equals(workspace())) {
-            // W4b 修复：必须在替换之后再记录快照。原来先 remember(workspace()) 再替换，
-            // 而 rememberUndoPoint 的守卫是 snapshot.equals(workspace()) —— 此刻两者是同一个对象，
-            // 于是快照被静默丢弃，编辑器里点"恢复默认"后没有任何撤销点（实机表现为"撤销无反应"）。
-            DockWorkspace before = workspace();
             replaceWorkspace(target, true);
-            rememberUndoPoint(before);
         }
         // 恢复默认是显式修复动作：允许覆盖此前被隔离/损坏的布局
         dockSession.allowPersistence();
@@ -717,7 +332,6 @@ public final class DockManager {
 
         viewportWorkspace = fitRootsToViewport(clampWorkspaceToViewport(workspace()));
         dockSession.initializeRevision(1L, loadedCurrentLayout);
-        undoHistory.clear();
         gestureStartWorkspace = null;
         pendingFocusWorkspace = null;
         mode = Mode.NONE;
@@ -833,12 +447,6 @@ public final class DockManager {
         ensureProjection();
     }
 
-    /** dev harness：transient viewport workspace 快照。 */
-    public DockWorkspace viewportSnapshot() {
-        ensureProjection();
-        return viewportWorkspace;
-    }
-
     public int structureVersion() {
         return structureVersion;
     }
@@ -852,24 +460,6 @@ public final class DockManager {
         return viewportFitter().fit(source);
     }
 
-    /**
-     * 只读的手势状态诊断串（<b>dev 自检 harness 专用</b>，不参与任何逻辑）。
-     *
-     * <p>形如 {@code "mode=DRAG_ROOT root=r1 leaf=repo drag=(12,3) scrollbar=none"}，
-     * 让"按下标题栏后到底进了哪个手势分支"能从日志里直接读出来。</p>
-     */
-    public String diagnoseGesture() {
-        StringBuilder sb = new StringBuilder();
-        sb.append("mode=").append(mode);
-        sb.append(" root=").append(activeRootId == null ? "-" : activeRootId);
-        sb.append(" leaf=").append(activeLeafNodeId == null ? "-" : activeLeafNodeId);
-        sb.append(" split=").append(activeSplitId == null ? "-" : activeSplitId);
-        sb.append(" drop=").append(dropCandidate == null ? "-" : dropCandidate.targetNodeId() + "/" + dropCandidate.edge());
-        sb.append(" scrollbar=").append(scrollbarDragPanel == null ? "-" : scrollbarDragPanel.id());
-        sb.append(" pending=").append(pendingFocusWorkspace == null ? "-" : "yes");
-        return sb.toString();
-    }
-
     /** 当前投影（必要时重建缓存）。渲染与命中测试之外，测试也用它观察"缓存是否被复用"。 */
     public LayoutProjection projection() {
         ensureProjection();
@@ -879,10 +469,7 @@ public final class DockManager {
     // --- 投影缓存 ----------------------------------------------------------------
 
     private ViewportFitter viewportFitter() {
-        DockInsets insets = layoutEditing.active()
-                ? new DockInsets(editorInsetLeft, editorInsetTop, editorInsetRight, editorInsetBottom)
-                : DockInsets.NONE;
-        return new ViewportFitter(screenWidth, screenHeight, insets, editor, layoutEngine);
+        return new ViewportFitter(screenWidth, screenHeight, DockInsets.NONE, editor, layoutEngine);
     }
 
     public DockWorkspace workspaceSnapshot() {
@@ -1026,8 +613,8 @@ public final class DockManager {
             return;
         }
         // Every path into replaceWorkspace is a real user layout edit (move, resize, split,
-        // visibility, detach, snap, or undo). It is therefore the point at which it is safe to
-        // release the post-load-failure write guard.
+        // visibility, detach, snap). It is therefore the point at which it is safe to release the
+        // post-load-failure write guard.
         dockSession.replace(changed);
         viewportWorkspace = clampWorkspaceToViewport(changed);
         dockSession.markUserEdit();
@@ -1143,19 +730,6 @@ public final class DockManager {
         dockSession.save(workspace(), gestureCanonicalWorkspace != null);
     }
 
-    private void rememberUndoPoint(DockWorkspace snapshot) {
-        if (gestureCanonicalWorkspace != null) {
-            // Gesture previews must not enter the undo history; only the committed result does.
-            return;
-        }
-        if (snapshot == null || snapshot.equals(workspace())) {
-            return;
-        }
-        if (undoHistory.remember(snapshot)) {
-            structureVersion++;
-        }
-    }
-
     private DockWorkspace takeInteractionStartWorkspace() {
         DockWorkspace pending = takePendingFocusWorkspace();
         return pending != null ? pending : workspace();
@@ -1168,43 +742,6 @@ public final class DockManager {
     }
 
     private void commitInteraction(DockWorkspace beforeInteraction) {
-        if (beforeInteraction != null && !beforeInteraction.equals(workspace())) {
-            rememberUndoPoint(beforeInteraction);
-        }
-        save();
-    }
-
-    public boolean canUndoLayout() {
-        return !undoHistory.isEmpty();
-    }
-
-    public void undoLayout() {
-        DockWorkspace restore = undoHistory.pop();
-        if (restore == null) {
-            return;
-        }
-        dockSession.allowPersistence();
-        structureVersion++;
-        replaceWorkspace(restore, true);
-        save();
-    }
-
-    /**
-     * 外部（预设/测试/阶段 2 的加载器）直接替换整个工作区：校验结构、维持固定窗口不变量，
-     * 记录一次 undo 并落盘。
-     */
-    public void applyWorkspace(DockWorkspace edited) {
-        if (edited == null) {
-            throw new NullPointerException("edited");
-        }
-        WorkspaceValidator.validateStrict(edited, catalog);
-        if (!hasVisibleAnchored(edited)) {
-            return;
-        }
-        // W4b：同 applyPresetWorkspace —— 快照要在替换之后再记（否则被 equals 守卫静默丢弃）
-        DockWorkspace before = workspace();
-        replaceWorkspace(edited, true);
-        rememberUndoPoint(before);
         save();
     }
 
@@ -1216,34 +753,11 @@ public final class DockManager {
         }
         return workspace().policyFor(panel.id());
     }
-
-    public void setModulePolicy(ModulePanel panel, ModuleLayoutPolicy policy) {
-        if (panel == null || policy == null) {
-            throw new NullPointerException("panel and policy");
-        }
-        LeafNode leaf = leafForPanel(panel);
-        ModuleLayoutPolicy current = workspace().policyFor(panel.id());
-        DockWorkspace next = workspace();
-        if (current.visible() != policy.visible()) {
-            DockRect previousBounds = current.visible() ? projectionBounds(leaf.nodeId()) : null;
-            next = editor.setLeafVisible(
-                    next, leaf.nodeId(), policy.visible(), previousBounds, null, previousBounds);
-        }
-        Map<String, ModuleLayoutPolicy> policies = new LinkedHashMap<String, ModuleLayoutPolicy>(next.policies());
-        policies.put(panel.id(), policy);
-        next = next.withPolicies(policies);
-        if (!hasVisibleAnchored(next)) {
-            return;
-        }
-        replaceWorkspace(next, true);
-    }
-
     public void toggleVisible(ModulePanel panel) {
         LeafNode leaf = leafForPanel(panel);
         boolean currentlyVisible = workspace().policyFor(leaf.moduleId()).visible();
         boolean nextVisible = !currentlyVisible;
         DockRect previousBounds = currentlyVisible ? projectionBounds(leaf.nodeId()) : null;
-        rememberUndoPoint(workspace());
         replaceWorkspace(
                 editor.setLeafVisible(
                         workspace(), leaf.nodeId(), nextVisible, previousBounds, null, previousBounds),
@@ -1262,7 +776,6 @@ public final class DockManager {
         if (!panel.closable()) {
             return;
         }
-        rememberUndoPoint(workspace());
         replaceWorkspace(
                 editor.setLeafVisible(workspace(), leaf.nodeId(), false, null, null, null),
                 false);
@@ -1342,7 +855,6 @@ public final class DockManager {
             }
         }
         DockRect previousBounds = currentlyVisible ? projectionBounds(leaf.nodeId()) : null;
-        rememberUndoPoint(workspace());
         replaceWorkspace(
                 editor.setLeafVisible(workspace(), leaf.nodeId(), visible, previousBounds, null, previousBounds),
                 false);
@@ -1398,7 +910,6 @@ public final class DockManager {
         if (root.floating() == floating) {
             return;
         }
-        rememberUndoPoint(workspace());
         replaceWorkspace(editor.setRootMode(workspace(), root.rootId(), floating, false), true);
         save();
     }
@@ -1406,11 +917,6 @@ public final class DockManager {
     public boolean isFloatingWindow(ModulePanel panel) {
         return panel != null && workspace() != null && rootOf(panel).floating();
     }
-
-    public boolean isJoinedWindow(ModulePanel panel) {
-        return panel != null && workspace() != null && rootOf(panel).content() instanceof SplitNode;
-    }
-
     public boolean isFloatingUnpinned(ModulePanel panel) {
         FloatingRoot root = rootOf(panel);
         return root.floating() && !root.pinned();
@@ -1450,48 +956,6 @@ public final class DockManager {
             }
         }
         throw new IllegalArgumentException("unknown node: " + nodeId);
-    }
-
-    // --- 交互：两段式抬升 ----------------------------------------------------------
-
-    /**
-     * Raises the visible root under the pointer before the host dispatches the click to controls
-     * owned by that panel.
-     *
-     * <p>The change is deliberately left pending. If a child control consumes the click,
-     * {@link #commitPanelInteraction()} records and saves the raise. If dock chrome starts a drag or
-     * resize, {@link #mouseClicked(double, double, int)} takes over the same snapshot so the whole
-     * gesture remains one undoable edit and one save.</p>
-     */
-    public void beginPanelInteraction(double mouseX, double mouseY) {
-        ensureProjection();
-        // 固定五区没有窗口抬升/拖拽：附件是精确矩形，点一下不该改写 root 顺序、
-        // 触发 save/revision 或改变 z 带。旧代码在 fixedLayout 下仍执行 raiseRoot，
-        // 实机表现为“点其他区域后状态异常 / 画面变暗”。
-        if (host.fixedLayout()) {
-            return;
-        }
-        if (mode != Mode.NONE || pendingFocusWorkspace != null) {
-            return;
-        }
-        FloatingRoot root = topRootAt(mouseX, mouseY, null);
-        if (root == null || viewportWorkspace.roots().get(viewportWorkspace.roots().size() - 1)
-                .rootId().equals(root.rootId())) {
-            return;
-        }
-        DockWorkspace beforeInteraction = workspace();
-        replaceWorkspace(editor.raiseRoot(workspace(), root.rootId()), false);
-        if (!beforeInteraction.equals(workspace())) {
-            pendingFocusWorkspace = beforeInteraction;
-        }
-    }
-
-    /** Commits a pre-dispatch root raise when no dock gesture took ownership of it. */
-    public void commitPanelInteraction() {
-        DockWorkspace beforeInteraction = takePendingFocusWorkspace();
-        if (beforeInteraction != null) {
-            commitInteraction(beforeInteraction);
-        }
     }
 
     // --- 交互：点击 / 拖拽 / 释放 --------------------------------------------------
@@ -1636,7 +1100,7 @@ public final class DockManager {
         }
         if (rootRaised) {
             // A plain content click can finish without entering a dock gesture. Raising the root is
-            // still a persistent layout edit and must be independently undoable.
+            // still a persistent layout edit.
             commitInteraction(beforeInteraction);
         }
         return false;
@@ -1757,14 +1221,6 @@ public final class DockManager {
         return scrollbarDragPanel != null;
     }
 
-    /**
-     * 键盘：MEST 此处只处理内容编辑态的 Esc（本阶段不做内容微调），故当前无绑定；宿主仍应转发
-     * {@code keyTyped} 的 keyCode 到这里，以便后续阶段加入快捷键。
-     */
-    public boolean keyPressed(int keyCode) {
-        return false;
-    }
-
     private void finishGesture() {
         DockWorkspace beforeInteraction = gestureStartWorkspace;
         DockWorkspace preview = workspace();
@@ -1796,8 +1252,6 @@ public final class DockManager {
         }
         if (mode != Mode.NONE || gestureCanonicalWorkspace != null) {
             finishGesture();
-        } else {
-            commitPanelInteraction();
         }
     }
 
@@ -2376,12 +1830,6 @@ public final class DockManager {
         // 固定五区的叶子没有自己的标题栏/关闭按钮；这里返回 null 避免与按钮 tooltip 重复。
         return leaf == null || leaf.hosted ? null : leaf.titleBarTooltip(mouseX, mouseY);
     }
-
-    /** Pose-stack Z for the vanilla slot highlight overlay in the same root as the slot. */
-    public float slotHighlightZ(ModulePanel panel) {
-        return paintZOf(panel) + OVERLAY_Z;
-    }
-
     /**
      * 面板所在根的绘制 z。
      *
@@ -2436,21 +1884,6 @@ public final class DockManager {
         String ownerRootId = rootContainingNode(viewportWorkspace, leaf.nodeId()).rootId();
         return rootStack.isAreaUnobscured(ownerRootId, area);
     }
-
-    /**
-     * Whether a press at the point may reach {@code panel}: no root at all covers the point, or the
-     * topmost one is the panel's own.
-     */
-    public boolean isPointReachable(ModulePanel panel, double mouseX, double mouseY) {
-        ensureProjection();
-        FloatingRoot top = topRootAt(mouseX, mouseY, null);
-        if (top == null) {
-            return true;
-        }
-        LeafNode leaf = leafForPanel(panel);
-        return leaf != null && top.rootId().equals(rootContainingNode(viewportWorkspace, leaf.nodeId()).rootId());
-    }
-
     private List<FloatingRoot> paintOrderRoots() {
         ensureProjection();
         return rootStack.roots();
@@ -2893,17 +2326,6 @@ public final class DockManager {
         }
         return new ModuleCatalog(entries);
     }
-
-    /** 供阶段 2/调试使用：当前激活的手势名（无手势时 {@code NONE}）。 */
-    public String activeModeName() {
-        return mode.name();
-    }
-
-    /** 供阶段 2/宿主使用：正在被拖动的根 id（无则为 null）。 */
-    public String activeRootId() {
-        return activeRootId;
-    }
-
     /** 供宿主使用：拖拽预览高亮的根叶子 bounds（无则为 null）。 */
     public DockRect dragHoverBounds() {
         return dragHoverBounds;

@@ -68,7 +68,6 @@ public final class PersonalDimensionManager {
                 false
         );
         typeRegistered = true;
-        com.github.aeddddd.ae2enhanced.dimension.dev.PrivateDimensionHarness.registerFloorStyle();
         AE2Enhanced.LOGGER.info("[AE2E] Registered personal dimension type with id {}", typeId);
     }
 

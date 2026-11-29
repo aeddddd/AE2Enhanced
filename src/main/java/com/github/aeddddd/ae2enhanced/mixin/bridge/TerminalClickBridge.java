@@ -10,7 +10,6 @@ import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import com.github.aeddddd.ae2enhanced.container.ContainerOmniTerm;
 import com.github.aeddddd.ae2enhanced.item.ItemRegistry;
 import com.github.aeddddd.ae2enhanced.item.fakeitem.EssentiaFakeItemChecks;
-import com.github.aeddddd.ae2enhanced.item.fakeitem.FakeItemRegister;
 import com.github.aeddddd.ae2enhanced.network.packet.PacketPickerAction;
 import com.github.aeddddd.ae2enhanced.terminal.UnifiedResourceTerminalBridge;
 import com.github.aeddddd.ae2enhanced.terminal.packet.PacketMEMonitorableAction;
@@ -77,23 +76,6 @@ public final class TerminalClickBridge {
 
         // 手持物品左键点击
         if (!mouseItem.isEmpty() && mouseButton == 0) {
-            if (!Ae2fcCompat.AE2FC_LOADED) {
-                boolean isFluid = s.getAEStack() != null && s.getAEStack().getItem() == ItemRegistry.FLUID_DROP;
-                boolean hasFluidCap = mouseItem.hasCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null);
-                boolean hasFluidInHand = hasFluidCap && getFluidFromItem(mouseItem) != null;
-
-                if (hasFluidCap && (isFluid || hasFluidInHand)) {
-                    FluidStack fluid = isFluid ? FakeItemRegister.getStack(s.getAEStack()) : null;
-                    NBTTagCompound nbt = fluid != null ? fluid.writeToNBT(new NBTTagCompound()) : new NBTTagCompound();
-                    AE2Enhanced.network.sendToServer(new PacketMEMonitorableAction(PacketMEMonitorableAction.FLUID_WORK, nbt));
-                    return true;
-                }
-
-                if (ItemRegistry.GAS_DROP != null && handleGasMouseClick(s, mouseItem)) {
-                    return true;
-                }
-            }
-
             // 源质容器(安瓿/源质罐)点击:ae2fc 不处理源质,不受 AE2FC_LOADED 影响
             if (ItemRegistry.ESSENTIA_DROP != null && handleEssentiaMouseClick(s, mouseItem)) {
                 return true;
@@ -106,28 +88,13 @@ public final class TerminalClickBridge {
 
         // 空手持假物品点击
         if (s.getAEStack() != null) {
-            boolean isFluidOrGas = false;
-            if (!Ae2fcCompat.AE2FC_LOADED) {
-                isFluidOrGas = s.getAEStack().getItem() == ItemRegistry.FLUID_DROP
-                        || (ItemRegistry.GAS_DROP != null && s.getAEStack().getItem() == ItemRegistry.GAS_DROP);
-            }
-            boolean isEssentia = ItemRegistry.ESSENTIA_DROP != null && s.getAEStack().getItem() == ItemRegistry.ESSENTIA_DROP;
-
-            if ((isFluidOrGas || isEssentia)
+            boolean isEssentia = ItemRegistry.ESSENTIA_DROP != null
+                    && s.getAEStack().getItem() == ItemRegistry.ESSENTIA_DROP;
+            if (isEssentia
                     && mouseButton != 2
                     && (!s.getAEStack().isCraftable()
                         || mouseButton != 0
                         || (s.getAEStack().getStackSize() != 0L && !GuiScreen.isCtrlKeyDown()))) {
-
-                if (!Ae2fcCompat.AE2FC_LOADED && s.getAEStack().getItem() == ItemRegistry.FLUID_DROP) {
-                    NBTTagCompound nbt = s.getAEStack().getDefinition().writeToNBT(new NBTTagCompound());
-                    nbt.setBoolean("shift", GuiScreen.isShiftKeyDown());
-                    AE2Enhanced.network.sendToServer(new PacketMEMonitorableAction(PacketMEMonitorableAction.FLUID_OPERATE, nbt));
-                } else if (!Ae2fcCompat.AE2FC_LOADED && ItemRegistry.GAS_DROP != null && s.getAEStack().getItem() == ItemRegistry.GAS_DROP) {
-                    NBTTagCompound nbt = s.getAEStack().getDefinition().writeToNBT(new NBTTagCompound());
-                    nbt.setBoolean("shift", GuiScreen.isShiftKeyDown());
-                    AE2Enhanced.network.sendToServer(new PacketMEMonitorableAction(PacketMEMonitorableAction.GAS_OPERATE, nbt));
-                }
                 return true;
             }
         }
@@ -157,25 +124,6 @@ public final class TerminalClickBridge {
         }
         AE2Enhanced.network.sendToServer(new PacketMEMonitorableAction(PacketMEMonitorableAction.ESSENTIA_WORK, nbt));
         return true;
-    }
-
-    private static boolean handleGasMouseClick(SlotME s, ItemStack mouseItem) {
-        boolean isGas = s.getAEStack() != null && s.getAEStack().getItem() == ItemRegistry.GAS_DROP;
-        if (isGas || getGasFromItem(mouseItem) != null) {
-            Object gas = isGas ? FakeItemRegister.getStack(s.getAEStack()) : null;
-            NBTTagCompound nbt = new NBTTagCompound();
-            if (gas != null) {
-                try {
-                    nbt = (NBTTagCompound) com.github.aeddddd.ae2enhanced.integration.RuntimeIntegrationRegistry
-                            .method(gas.getClass(), "write", NBTTagCompound.class).invoke(gas, new NBTTagCompound());
-                } catch (Exception e) {
-                    AE2Enhanced.LOGGER.warn("[AE2E] Failed to serialize gas NBT in GUI click", e);
-                }
-            }
-            AE2Enhanced.network.sendToServer(new PacketMEMonitorableAction(PacketMEMonitorableAction.GAS_WORK, nbt));
-            return true;
-        }
-        return false;
     }
 
     private static FluidStack getFluidFromItem(ItemStack stack) {

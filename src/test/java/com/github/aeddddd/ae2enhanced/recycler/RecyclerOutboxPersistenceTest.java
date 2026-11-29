@@ -1,7 +1,6 @@
 package com.github.aeddddd.ae2enhanced.recycler;
 
 import appeng.api.AEApi;
-import appeng.api.config.Actionable;
 import appeng.api.networking.IGrid;
 import appeng.api.networking.storage.IStorageGrid;
 import appeng.api.storage.IMEMonitor;
@@ -10,37 +9,26 @@ import appeng.api.storage.channels.IItemStorageChannel;
 import appeng.api.storage.data.IAEFluidStack;
 import appeng.api.storage.data.IAEItemStack;
 import appeng.me.helpers.AENetworkProxy;
-import com.github.aeddddd.ae2enhanced.config.AE2EnhancedConfig;
-import com.github.aeddddd.ae2enhanced.item.ItemFluidDrop;
-import com.github.aeddddd.ae2enhanced.item.ItemRegistry;
 import com.github.aeddddd.ae2enhanced.runtime.RuntimeScopes;
 import com.github.aeddddd.ae2enhanced.test.util.AE2TestBootstrap;
 import com.github.aeddddd.ae2enhanced.tile.TileAENetworkBase;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.item.EntityItem;
-import net.minecraft.init.Items;
-import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldProvider;
 import net.minecraftforge.common.util.Constants;
-import net.minecraftforge.fluids.FluidRegistry;
-import net.minecraftforge.fluids.FluidStack;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
-import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class RecyclerOutboxPersistenceTest {
 
@@ -122,74 +110,6 @@ class RecyclerOutboxPersistenceTest {
         assertThat(outbox.getInteger("Version")).isEqualTo(1);
         assertThat(outbox.getTagList("Items", Constants.NBT.TAG_COMPOUND).tagCount()).isZero();
         assertThat(outbox.getTagList("Fluids", Constants.NBT.TAG_COMPOUND).tagCount()).isZero();
-    }
-
-    @Test
-    void reloadUnloadPartialInjectionAndBreakConserveExactItemAndFluidRemainder() throws Exception {
-        boolean oldForce = AE2EnhancedConfig.recycler.forceHyperdimensionalStorage;
-        AE2EnhancedConfig.recycler.forceHyperdimensionalStorage = false;
-        ItemFluidDrop oldDrop = ItemRegistry.FLUID_DROP;
-        ItemRegistry.FLUID_DROP = new ItemFluidDrop();
-        try {
-            TileMENetworkRecycler original = new TileMENetworkRecycler();
-            ItemStack apples = new ItemStack(Items.APPLE, 10);
-            apples.setTagInfo("quality", new net.minecraft.nbt.NBTTagString("persistent"));
-            FluidStack water = new FluidStack(FluidRegistry.WATER, 1000);
-            water.tag = new NBTTagCompound();
-            water.tag.setString("origin", "persistent");
-            items(original).add(apples);
-            fluids(original).add(water);
-            NBTTagCompound firstSave = original.writeToNBT(new NBTTagCompound());
-            assertThat(firstSave.getCompoundTag("RecyclerOutbox").getInteger("Version")).isEqualTo(1);
-
-            TileMENetworkRecycler restored = new TileMENetworkRecycler();
-            NetworkFixture fixture = new NetworkFixture(restored);
-            restored.readFromNBT(firstSave);
-            restored.onChunkUnload();
-            restored.onLoad();
-            assertThat(items(restored).snapshot()).extracting(IAEItemStack::getStackSize).containsExactly(10L);
-            assertThat(fluids(restored).snapshot()).extracting(IAEFluidStack::getStackSize).containsExactly(1000L);
-            when(fixture.itemMonitor.injectItems(any(), eq(Actionable.MODULATE), any()))
-                    .thenAnswer(invocation -> itemRemainder(invocation.getArgument(0), 6));
-            when(fixture.fluidMonitor.injectItems(any(), eq(Actionable.MODULATE), any()))
-                    .thenAnswer(invocation -> fluidRemainder(invocation.getArgument(0), 600));
-
-            flush(itemHandler(restored));
-            flush(fluidHandler(restored));
-
-            NBTTagCompound secondSave = restored.writeToNBT(new NBTTagCompound());
-            NBTTagCompound secondOutbox = secondSave.getCompoundTag("RecyclerOutbox");
-            assertThat(secondOutbox.getTagList("Items", Constants.NBT.TAG_COMPOUND)
-                    .getCompoundTagAt(0).getLong("Cnt")).isEqualTo(6);
-            NBTTagCompound savedFluid = secondOutbox.getTagList("Fluids", Constants.NBT.TAG_COMPOUND)
-                    .getCompoundTagAt(0);
-            assertThat(savedFluid.getLong("Cnt")).isEqualTo(600);
-            assertThat(savedFluid.getCompoundTag("Tag").getString("origin")).isEqualTo("persistent");
-
-            TileMENetworkRecycler reloadedAfterPartial = new TileMENetworkRecycler();
-            NetworkFixture finalFixture = new NetworkFixture(reloadedAfterPartial);
-            reloadedAfterPartial.readFromNBT(secondSave);
-            assertThat(items(reloadedAfterPartial).snapshot())
-                    .extracting(IAEItemStack::getStackSize).containsExactly(6L);
-            assertThat(fluids(reloadedAfterPartial).snapshot())
-                    .extracting(IAEFluidStack::getStackSize).containsExactly(600L);
-            reloadedAfterPartial.dropContents();
-
-            ArgumentCaptor<Entity> spawned = ArgumentCaptor.forClass(Entity.class);
-            verify(finalFixture.world, org.mockito.Mockito.times(2)).spawnEntity(spawned.capture());
-            List<Entity> drops = spawned.getAllValues();
-            ItemStack itemDrop = ((EntityItem) drops.get(0)).getItem();
-            assertThat(itemDrop.getCount()).isEqualTo(6);
-            assertThat(itemDrop.getTagCompound().getString("quality")).isEqualTo("persistent");
-            FluidStack fluidDrop = ItemFluidDrop.getFluidStack(((EntityItem) drops.get(1)).getItem());
-            assertThat(fluidDrop.amount).isEqualTo(600);
-            assertThat(fluidDrop.tag.getString("origin")).isEqualTo("persistent");
-            assertThat(items(reloadedAfterPartial).isEmpty()).isTrue();
-            assertThat(fluids(reloadedAfterPartial).isEmpty()).isTrue();
-        } finally {
-            ItemRegistry.FLUID_DROP = oldDrop;
-            AE2EnhancedConfig.recycler.forceHyperdimensionalStorage = oldForce;
-        }
     }
 
     @Test

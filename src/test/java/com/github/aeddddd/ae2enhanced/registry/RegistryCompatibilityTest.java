@@ -16,7 +16,7 @@ import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** 声明清单与 116 项注册兼容基线的棘轮；不替代真实 Forge 注册验证。 */
+/** 声明清单与 115 项注册兼容基线的棘轮；不替代真实 Forge 注册验证。 */
 class RegistryCompatibilityTest {
 
     private static final Pattern CONTENT = Pattern.compile(
@@ -37,15 +37,13 @@ class RegistryCompatibilityTest {
         return result;
     }
 
-    private static Set<String> aliasRows(String method, String kind) {
-        assertThat(method).contains("mapping.remap(target)");
-        Set<String> aliases = new HashSet<>();
+    private static Set<String> legacyNames(String method) {
+        Set<String> names = new HashSet<>();
         Matcher matcher = ALIAS.matcher(method);
         while (matcher.find()) {
-            aliases.add(kind + "->ae2enhanced:network_access_node|ae2enhanced:" + matcher.group(1));
+            names.add(matcher.group(1));
         }
-        assertThat(aliases).hasSize(3);
-        return aliases;
+        return names;
     }
 
     private static List<Entry> loadBaseline() throws IOException {
@@ -121,10 +119,10 @@ class RegistryCompatibilityTest {
     }
 
     @Test
-    void contentFieldsAndDefinitionsMatchAll117BaselineEntries() throws IOException {
+    void contentFieldsAndDefinitionsMatchAll115BaselineEntries() throws IOException {
         List<Entry> baseline = loadBaseline();
-        assertThat(baseline).hasSize(117);
-        assertThat(baseline).filteredOn(e -> !e.kind.equals("alias")).hasSize(111);
+        assertThat(baseline).hasSize(115);
+        assertThat(baseline).filteredOn(e -> !e.kind.equals("alias")).hasSize(108);
         Map<String, String> definitions = contentDefinitions();
 
         for (String kind : new String[]{"block", "item", "part"}) {
@@ -165,18 +163,18 @@ class RegistryCompatibilityTest {
     void registryCountsConditionsAndModelMetadataAreFrozen() throws IOException {
         List<Entry> baseline = loadBaseline();
         assertThat(count(baseline, "block")).isEqualTo(32);
-        assertThat(count(baseline, "item")).isEqualTo(55);
+        assertThat(count(baseline, "item")).isEqualTo(52);
         assertThat(count(baseline, "part")).isEqualTo(4);
         assertThat(count(baseline, "tile")).isEqualTo(20);
-        assertThat(count(baseline, "alias")).isEqualTo(6);
-        assertThat(baseline).filteredOn(e -> !e.condition.equals("always")).hasSize(13);
+        assertThat(count(baseline, "alias")).isEqualTo(7);
+        assertThat(baseline).filteredOn(e -> !e.condition.equals("always")).hasSize(12);
 
         String definitions = definitionSource();
         assertThat(definitions).contains(
-                "Condition.THAUMCRAFT", "Condition.GAS", "Condition.BOTANIA",
+                "Condition.THAUMCRAFT", "Condition.BOTANIA",
                 "Condition.ASTRAL_SORCERY", "Condition.EMC_INTERFACE",
                 "ModelType.PART", "ModelType.UPGRADE_CARD", "ModelType.ESSENTIA_DROP",
-                "ModelType.FLUID_DROP", "ModelType.GAS_DROP", "ModelType.STARLIGHT_DROP",
+                "ModelType.STARLIGHT_DROP",
                 "ModelType.VIRTUAL_PARALLEL_CARD", "ModelType.OMNI_TOOL", "ModelType.OMNI_UPGRADE_CARD",
                 "\"upgrade_card_upload\"", "\"upgrade_card_efficiency\"", "\"virtual_parallel_card_8\"",
                 "\"me_omni_tool_mode3\"", "\"omni_upgrade_card_picker\"");
@@ -197,25 +195,29 @@ class RegistryCompatibilityTest {
     }
 
     @Test
-    void missingMappingsRemapExactlyThreeLegacyNamesForBlockAndItem() throws IOException {
-        List<Entry> baseline = loadBaseline();
-        Set<String> expected = new HashSet<>();
-        for (Entry entry : baseline) {
-            if (entry.kind.equals("alias")) {
-                expected.add(entry.holder + "|" + entry.name);
-            }
-        }
-        assertThat(expected).hasSize(6);
-        Set<String> expectedBlocks = new HashSet<>();
-        Set<String> expectedItems = new HashSet<>();
-        for (String entry : expected) {
-            (entry.startsWith("block->") ? expectedBlocks : expectedItems).add(entry);
-        }
+    void missingMappingsRemapLegacyAccessNodesAndTheRetiredOmniTerminal() throws IOException {
         String manager = managerSource();
-        assertThat(aliasRows(section(manager, "public static void onMissingBlockMappings",
-                "public static void onMissingItemMappings"), "block")).isEqualTo(expectedBlocks);
-        int itemMappings = manager.indexOf("public static void onMissingItemMappings");
-        assertThat(aliasRows(manager.substring(itemMappings), "item")).isEqualTo(expectedItems);
+        String blockMappings = section(manager, "public static void onMissingBlockMappings",
+                "public static void onMissingItemMappings");
+        assertThat(blockMappings).contains("mapping.remap(target)");
+        assertThat(legacyNames(blockMappings))
+                .containsExactlyInAnyOrder("rf_access_node", "mana_access_node", "starlight_access_node");
+
+        String itemMappings = manager.substring(manager.indexOf("public static void onMissingItemMappings"));
+        assertThat(itemMappings)
+                .contains("Item omniTerminal = ItemRegistry.OMNI_WIRELESS_TERMINAL_II;")
+                .contains("mapping.remap(omniTerminal)")
+                .contains("mapping.remap(accessNode)");
+        assertThat(legacyNames(itemMappings)).containsExactlyInAnyOrder(
+                "rf_access_node", "mana_access_node", "starlight_access_node", "omni_wireless_terminal");
+
+        Set<String> aliasRows = new HashSet<>();
+        for (Entry entry : loadBaseline()) {
+            if (entry.kind.equals("alias")) aliasRows.add(entry.holder + "|" + entry.name);
+        }
+        assertThat(aliasRows).hasSize(7);
+        assertThat(aliasRows).contains(
+                "item->ae2enhanced:omni_wireless_terminal_ii|ae2enhanced:omni_wireless_terminal");
     }
 
     private static final class Entry {

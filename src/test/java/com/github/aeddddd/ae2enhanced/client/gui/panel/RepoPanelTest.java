@@ -94,8 +94,8 @@ class RepoPanelTest {
     void configuredColumnLimitIsUsable() {
         int max = RepoPanel.maxRepoColumns();
         assertTrue(max >= RepoPanel.MIN_COLUMNS && max <= 26, "unexpected maxRepoColumns: " + max);
-        assertEquals(26, AE2EnhancedConfig.Terminal.REPO_MAX_COLUMNS);
-        assertEquals(9, AE2EnhancedConfig.Terminal.REPO_MIN_COLUMNS);
+        assertEquals(26, AE2EnhancedConfig.ClientTerminal.REPO_MAX_COLUMNS);
+        assertEquals(9, AE2EnhancedConfig.ClientTerminal.REPO_MIN_COLUMNS);
     }
 
     @Test

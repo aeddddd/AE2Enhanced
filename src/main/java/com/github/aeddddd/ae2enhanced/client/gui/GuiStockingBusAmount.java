@@ -2,6 +2,7 @@ package com.github.aeddddd.ae2enhanced.client.gui;
 
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import com.github.aeddddd.ae2enhanced.network.packet.PacketStockingBusConfig;
+import com.github.aeddddd.ae2enhanced.util.AmountParser;
 import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.gui.GuiTextField;
@@ -116,28 +117,11 @@ public class GuiStockingBusAmount extends GuiScreen {
     }
 
     /**
-     * 解析输入文本.优先尝试 AE2 的 MathExpressionParser(支持 64*4+1 等表达式),
-     * 失败时回退到纯 Long 解析.
+     * 解析输入文本：与合成/终端数量输入共用 {@link AmountParser}，
+     * 支持 64*4+1、2k 等表达式，无法解析时按 0 处理.
      */
     private static long parseAmount(String text) {
-        try {
-            Class<?> parserClass = Class.forName("appeng.client.gui.MathExpressionParser");
-            java.lang.reflect.Method parseMethod = parserClass.getMethod("parse", String.class);
-            double result = (Double) parseMethod.invoke(null, text);
-            if (Double.isNaN(result) || result <= 0) {
-                return 0;
-            }
-            java.lang.reflect.Method roundMethod = parserClass.getMethod("round", double.class, int.class);
-            double rounded = (Double) roundMethod.invoke(null, result, 0);
-            return (long) rounded;
-        } catch (Exception ignored) {
-            // 回退到纯数字解析
-        }
-
-        try {
-            return Long.parseLong(text);
-        } catch (NumberFormatException e) {
-            return 0;
-        }
+        long amount = AmountParser.parseLong(text, 0L);
+        return amount < 0 ? 0 : amount;
     }
 }

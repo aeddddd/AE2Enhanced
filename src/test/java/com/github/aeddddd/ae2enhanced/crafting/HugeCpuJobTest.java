@@ -1,0 +1,303 @@
+package com.github.aeddddd.ae2enhanced.crafting;
+
+import appeng.api.config.Actionable;
+import appeng.api.networking.crafting.ICraftingMedium;
+import appeng.api.networking.crafting.ICraftingPatternDetails;
+import appeng.api.networking.energy.IEnergyGrid;
+import appeng.api.networking.security.IActionSource;
+import appeng.api.storage.data.IAEItemStack;
+import appeng.util.item.AEItemStack;
+import com.github.aeddddd.ae2enhanced.craftingapi.CraftingGridAccess;
+import com.github.aeddddd.ae2enhanced.craftingapi.HugeCpuHost;
+import com.github.aeddddd.ae2enhanced.craftingapi.HugeCpuPlan;
+import com.github.aeddddd.ae2enhanced.craftingapi.HugeCpuPlanBuilder;
+import com.github.aeddddd.ae2enhanced.specialcrafting.HugeCpuPlanCodec;
+import com.github.aeddddd.ae2enhanced.storage.HugeCount;
+import com.github.aeddddd.ae2enhanced.storage.HugeStockSource;
+import com.github.aeddddd.ae2enhanced.storage.ResourceKey;
+import com.github.aeddddd.ae2enhanced.test.util.AE2TestBootstrap;
+import net.minecraft.init.Items;
+import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+import java.math.BigInteger;
+import java.util.*;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+class HugeCpuJobTest {
+
+    private static final BigInteger OVER_LONG = BigInteger.valueOf(Long.MAX_VALUE).add(BigInteger.valueOf(5L));
+
+    @BeforeAll
+    static void boot() {
+        AE2TestBootstrap.boot();
+    }
+
+    private static Fixture fixture(HugeCount count) {
+        IAEItemStack iron = stack(Items.IRON_INGOT, 1L);
+        IAEItemStack gold = stack(Items.GOLD_INGOT, 1L);
+        ICraftingPatternDetails pattern = mock(ICraftingPatternDetails.class);
+        when(pattern.getInputs()).thenReturn(new IAEItemStack[] {iron});
+        when(pattern.getCondensedOutputs()).thenReturn(new IAEItemStack[] {gold});
+        when(pattern.getPattern()).thenReturn(new ItemStack(Items.PAPER));
+        Map<IAEItemStack, Long> perCraft = new LinkedHashMap<>();
+        perCraft.put(iron, 1L);
+        List<IAEItemStack> slots = new ArrayList<>();
+        slots.add(iron);
+        HugeCpuPlan plan = HugeCpuPlanBuilder.of(gold.copy(), Collections.emptyMap(),
+                Collections.singletonList(HugeCpuPlanBuilder.step(pattern, count.toBigInteger(), perCraft, slots)));
+        return new Fixture(plan, pattern, iron, gold, new HugeCpuInventory());
+    }
+
+    private static CraftingGridAccess access(ICraftingPatternDetails pattern, IAEItemStack output) {
+        Map<IAEItemStack, List<ICraftingPatternDetails>> snapshot = new LinkedHashMap<>();
+        snapshot.put(output.copy(), Collections.singletonList(pattern));
+        return new CraftingGridAccess() {
+            @Override
+            public Set<IAEItemStack> ae2enhanced$craftableKeys() {
+                return Collections.emptySet();
+            }
+
+            @Override
+            public Map<IAEItemStack, List<ICraftingPatternDetails>> ae2enhanced$craftableSnapshot() {
+                return snapshot;
+            }
+
+            @Override
+            public boolean ae2enhanced$canEmit(IAEItemStack canonKey) {
+                return false;
+            }
+
+            @Override
+            public Object ae2enhanced$patternIndex() {
+                return null;
+            }
+
+            @Override
+            public boolean ae2enhanced$hasAssemblyHub() {
+                return false;
+            }
+
+            @Override
+            public List<ICraftingMedium> ae2enhanced$getMediumsMemo(ICraftingPatternDetails details) {
+                return Collections.emptyList();
+            }
+        };
+    }
+
+    private static IAEItemStack stack(net.minecraft.item.Item item, long count) {
+        IAEItemStack stack = AEItemStack.fromItemStack(new ItemStack(item));
+        stack.setStackSize(count);
+        return stack;
+    }
+
+    @Test
+    void overLongRemainingSurvivesPushAndReject() {
+        Fixture fixture = fixture(HugeCount.of(OVER_LONG));
+        fixture.inventory.injectStock(fixture.iron, HugeCount.of(100L), null);
+        HugeCpuJob job = HugeCpuJob.begin(fixture.plan, fixture.inventory);
+
+        HugeCpuJob.PushAttempt attempt = job.preparePush(null);
+        assertThat(attempt).isNotNull();
+        job.acceptPush(attempt);
+
+        assertThat(job.remaining(0)).isEqualTo(HugeCount.of(OVER_LONG.subtract(BigInteger.ONE)));
+        assertThat(job.inventory().stock(fixture.iron)).isEqualTo(HugeCount.of(99L));
+        assertThat(job.pendingOutputs())
+                .containsEntry(ResourceKey.of(new ItemStack(Items.GOLD_INGOT)), HugeCount.of(1L));
+        job.recordInjected(fixture.gold.copy(), null);
+        assertThat(job.pendingOutputs()).isEmpty();
+        assertThat(job.finished()).isFalse();
+
+        HugeCpuJob.PushAttempt rejected = job.preparePush(null);
+        assertThat(rejected).isNotNull();
+        job.rejectPush(rejected);
+        assertThat(job.inventory().stock(fixture.iron)).isEqualTo(HugeCount.of(99L));
+    }
+
+    @Test
+    void refundMovesWholeInventoryAndReportsRejectedRemainder() {
+        Fixture fixture = fixture(HugeCount.of(2L));
+        fixture.inventory.injectStock(fixture.iron, HugeCount.of(2L), null);
+        HugeCpuJob job = HugeCpuJob.begin(fixture.plan, fixture.inventory);
+        FakeSource source = new FakeSource();
+
+        Map<ResourceKey, HugeCount> rejected = HugeCpuExecutionService.refund(job,
+                Collections.singletonList(source), null);
+
+        assertThat(rejected).isEmpty();
+        assertThat(job.inventory().snapshot()).isEmpty();
+        assertThat(source.stock(fixture.iron)).isEqualTo(HugeCount.of(2L));
+    }
+
+    @Test
+    void serviceSubmitTickInjectFinishEndToEnd() {
+        Fixture fixture = fixture(HugeCount.of(1L));
+        FakeSource source = new FakeSource();
+        source.injectStock(fixture.iron, HugeCount.of(1L), null);
+        HugeCpuPlan plan = HugeCpuPlanBuilder.of(fixture.gold.copy(),
+                Collections.singletonMap(fixture.iron.copy(), BigInteger.ONE),
+                fixture.plan.steps());
+
+        HugeCpuExecutionService.SubmitResult submitted = HugeCpuExecutionService.submit(plan,
+                Collections.singletonList(source), null);
+        assertThat(submitted.started()).isTrue();
+        HugeCpuJob job = submitted.job();
+        assertThat(job.inventory().stock(fixture.iron)).isEqualTo(HugeCount.of(1L));
+
+        FakeHost host = new FakeHost();
+        assertThat(HugeCpuExecutionService.tick(host, job)).isFalse();
+        assertThat(host.pushed).isEqualTo(1);
+
+        assertThat(HugeCpuExecutionService.inject(fixture.gold.copy(), Actionable.MODULATE, job, null)).isNull();
+        assertThat(HugeCpuExecutionService.tick(host, job)).isTrue();
+        assertThat(host.delivered).isNotNull();
+        assertThat(host.delivered.getStackSize()).isEqualTo(1L);
+    }
+
+    @Test
+    void serviceSubmitPrefetchesOverLongExtraction() {
+        Fixture fixture = fixture(HugeCount.of(1L));
+        BigInteger required = OVER_LONG;
+        FakeSource source = new FakeSource();
+        source.injectStock(fixture.iron, HugeCount.of(required), null);
+        HugeCpuPlan plan = HugeCpuPlanBuilder.of(fixture.gold.copy(),
+                Collections.singletonMap(fixture.iron.copy(), required), fixture.plan.steps());
+
+        HugeCpuExecutionService.SubmitResult submitted = HugeCpuExecutionService.submit(plan,
+                Collections.singletonList(source), null);
+        assertThat(submitted.started()).isTrue();
+        assertThat(submitted.job().inventory().stock(fixture.iron)).isEqualTo(HugeCount.of(required));
+        assertThat(source.stock(fixture.iron)).isEqualTo(HugeCount.ZERO);
+    }
+
+    @Test
+    void codecRoundTripRestoresRemainingStepsAndInventory() {
+        Fixture fixture = fixture(HugeCount.of(OVER_LONG));
+        fixture.inventory.injectStock(fixture.iron, HugeCount.of(7L), null);
+        HugeCpuJob job = HugeCpuJob.begin(fixture.plan, fixture.inventory);
+        HugeCpuJob.PushAttempt attempt = job.preparePush(null);
+        job.acceptPush(attempt);
+
+        NBTTagCompound data = HugeCpuJobCodec.write(job);
+        assertThat(HugeCpuJobCodec.present(data)).isTrue();
+        HugeCpuInventory inventory = HugeCpuJobCodec.readInventory(data);
+        assertThat(inventory).isNotNull();
+        HugeCpuPlan restored = HugeCpuPlanCodec.read(data, access(fixture.pattern, fixture.gold));
+        assertThat(restored).isNotNull();
+
+        HugeCpuJob resumed = HugeCpuJob.begin(restored, inventory);
+        assertThat(resumed.remaining(0)).isEqualTo(HugeCount.of(OVER_LONG.subtract(BigInteger.ONE)));
+        assertThat(resumed.inventory().stock(fixture.iron)).isEqualTo(HugeCount.of(6L));
+        assertThat(resumed.nextStep()).isZero();
+    }
+
+    private static final class Fixture {
+        private final HugeCpuPlan plan;
+        private final ICraftingPatternDetails pattern;
+        private final IAEItemStack iron;
+        private final IAEItemStack gold;
+        private final HugeCpuInventory inventory;
+
+        private Fixture(HugeCpuPlan plan, ICraftingPatternDetails pattern, IAEItemStack iron, IAEItemStack gold,
+                HugeCpuInventory inventory) {
+            this.plan = plan;
+            this.pattern = pattern;
+            this.iron = iron;
+            this.gold = gold;
+            this.inventory = inventory;
+        }
+    }
+
+    private static final class FakeHost implements HugeCpuHost {
+        private final List<net.minecraft.inventory.InventoryCrafting> tables = new ArrayList<>();
+        private final IEnergyGrid energy = mock(IEnergyGrid.class);
+        private int pushed;
+        private IAEItemStack delivered;
+        private String failure;
+
+        private FakeHost() {
+            when(this.energy.extractAEPower(org.mockito.ArgumentMatchers.anyDouble(),
+                    org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any())).thenReturn(1.0d);
+        }
+
+        @Override
+        public IActionSource actionSource() {
+            return null;
+        }
+
+        @Override
+        public int operationBudget() {
+            return 4;
+        }
+
+        @Override
+        public IEnergyGrid energy() {
+            return this.energy;
+        }
+
+        @Override
+        public boolean push(ICraftingPatternDetails details, net.minecraft.inventory.InventoryCrafting table) {
+            this.tables.add(table);
+            this.pushed++;
+            return true;
+        }
+
+        @Override
+        public void markCpuDirty() {
+        }
+
+        @Override
+        public void deliverFinal(IAEItemStack stack) {
+            this.delivered = stack;
+        }
+
+        @Override
+        public void rejectHuge(String reason) {
+            this.failure = reason;
+        }
+    }
+
+    private static final class FakeSource implements HugeStockSource {
+        private final Map<ResourceKey, HugeCount> contents = new TreeMap<>();
+
+        @Override
+        public HugeCount stock(IAEItemStack template) {
+            ResourceKey key = ResourceKey.from(template);
+            return key == null ? HugeCount.ZERO : this.contents.getOrDefault(key, HugeCount.ZERO);
+        }
+
+        @Override
+        public HugeCount extractStock(IAEItemStack template, HugeCount amount,
+                appeng.api.config.Actionable mode, appeng.api.networking.security.IActionSource source) {
+            ResourceKey key = ResourceKey.from(template);
+            if (key == null) {
+                return HugeCount.ZERO;
+            }
+            HugeCount current = this.contents.getOrDefault(key, HugeCount.ZERO);
+            HugeCount extracted = current.min(amount);
+            HugeCount left = current.subtract(extracted);
+            if (left.isZero()) {
+                this.contents.remove(key);
+            } else {
+                this.contents.put(key, left);
+            }
+            return extracted;
+        }
+
+        @Override
+        public HugeCount injectStock(IAEItemStack template, HugeCount amount,
+                appeng.api.networking.security.IActionSource source) {
+            ResourceKey key = ResourceKey.from(template);
+            if (key != null && amount != null && !amount.isZero()) {
+                this.contents.merge(key, amount, HugeCount::add);
+            }
+            return HugeCount.ZERO;
+        }
+    }
+}

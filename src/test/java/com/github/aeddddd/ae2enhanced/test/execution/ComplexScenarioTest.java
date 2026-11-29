@@ -1,26 +1,21 @@
 package com.github.aeddddd.ae2enhanced.test.execution;
 
-import static com.github.aeddddd.ae2enhanced.test.support.SimulationEnv.block;
-import static com.github.aeddddd.ae2enhanced.test.support.SimulationEnv.item;
-import static com.github.aeddddd.ae2enhanced.test.support.SimulationEnv.mult;
-import static com.github.aeddddd.ae2enhanced.test.support.PlanAssert.assertThatPlan;
-import static org.assertj.core.api.Assertions.assertThat;
-
-import java.util.LinkedHashMap;
-import java.util.Map;
-
-import org.junit.jupiter.api.Test;
-
-import net.minecraft.init.Blocks;
-import net.minecraft.init.Items;
-
 import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.storage.data.IAEItemStack;
-
 import com.github.aeddddd.ae2enhanced.specialcrafting.SpecialPlanMarker;
 import com.github.aeddddd.ae2enhanced.test.support.PlanView;
 import com.github.aeddddd.ae2enhanced.test.support.ProcessingPatternBuilder;
 import com.github.aeddddd.ae2enhanced.test.support.SimulationEnv;
+import net.minecraft.init.Blocks;
+import net.minecraft.init.Items;
+import org.junit.jupiter.api.Test;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+import static com.github.aeddddd.ae2enhanced.test.support.PlanAssert.assertThatPlan;
+import static com.github.aeddddd.ae2enhanced.test.support.SimulationEnv.*;
+import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * H 组:复杂组合场景(1.12.2 移植版)——自引用与循环链并存、环外输入子合成、
@@ -212,9 +207,11 @@ public class ComplexScenarioTest {
         huge.setStackSize(Long.MAX_VALUE - 1);
         com.github.aeddddd.ae2enhanced.specialcrafting.ImCraftingJob job =
                 (com.github.aeddddd.ae2enhanced.specialcrafting.ImCraftingJob) env.runIm(huge);
+        // 超 long 不再标记 quantity_overflow：计划保留，原生树不物化。
         assertThat(PlanView.of(job).simulation()).isTrue();
-        assertThat(job.unresolvedReason()).isEqualTo("quantity_overflow");
-        assertThat(job.resolvedPlan()).isNull();
+        assertThat(job.unresolvedReason()).isNull();
+        assertThat(job.resolvedPlan()).isNotNull();
+        assertThat(job.resolvedPlan().longProjectionAvailable()).isFalse();
     }
 
     /** H12:广义自引用候选迭代——第一个候选种子不足,第二个可解(主产出均为请求物). */

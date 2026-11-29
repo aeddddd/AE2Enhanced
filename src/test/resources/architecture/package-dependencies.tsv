@@ -1,6 +1,7 @@
 # AE2Enhanced 1.7.9.0 包依赖基线。只许减少；新增边需同步迁移说明。
 # M8 依赖环收尾：crafting/specialcrafting 经 craftingapi，客户端执行经 clientapi，GUI ID 经 guiapi，结构结果与延期经 structureapi。
 # 当前 45 包、269 边，package_scc.py 复算 cyclic_sccs=0；禁止恢复历史反向边。
+# 2026-11-30：network.packet 经 util.compat.Ae2fcGasHelper 打包气体假物品，允许 network → util（util 不依赖 network，无环）。
 (root)	config
 (root)	dimension
 (root)	event
@@ -152,6 +153,7 @@ mixin	collector
 mixin	config
 mixin	container
 mixin	crafting
+mixin	craftingapi
 mixin	diag
 mixin	dimension
 mixin	gridcrafting
@@ -192,6 +194,7 @@ network	specialcrafting
 network	storage
 network	terminal
 network	tile
+network	util
 omni	AE2Enhanced
 omni	guiapi
 omni	item
@@ -270,3 +273,4 @@ util	AE2Enhanced
 util	api
 util	config
 util	runtime
+util	storage

@@ -1,5 +1,7 @@
 package com.github.aeddddd.ae2enhanced.part;
 
+
+
 import appeng.api.AEApi;
 import appeng.api.config.*;
 import appeng.api.networking.IGridNode;
@@ -29,11 +31,11 @@ import appeng.util.SettingsFrom;
 import appeng.util.item.AEItemStack;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import com.github.aeddddd.ae2enhanced.guiapi.GuiCatalog;
-import com.github.aeddddd.ae2enhanced.item.ItemFluidDrop;
+
 import com.github.aeddddd.ae2enhanced.item.fakeitem.EssentiaFakeItemChecks;
-import com.github.aeddddd.ae2enhanced.item.fakeitem.FakeFluids;
-import com.github.aeddddd.ae2enhanced.item.fakeitem.FakeGases;
-import com.github.aeddddd.ae2enhanced.item.fakeitem.GasFakeItemChecks;
+
+
+import com.github.aeddddd.ae2enhanced.util.compat.Ae2fcGasHelper;
 import com.github.aeddddd.ae2enhanced.util.essentia.EssentiaChannelAccessor;
 import com.github.aeddddd.ae2enhanced.util.reflection.GasReflectionHelper;
 import com.google.common.collect.ImmutableList;
@@ -244,10 +246,10 @@ public class PartStockingBus extends PartUpgradeable implements IGridTickable {
 
     private ResourceType getSlotType(IAEItemStack filter) {
         ItemStack stack = filter.createItemStack();
-        if (ItemFluidDrop.isFluidDrop(stack)) return ResourceType.FLUID;
+        if (com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.isFluidDrop(stack)) return ResourceType.FLUID;
         if (isAeFluidDummy(stack)) return ResourceType.FLUID;
         if (isAe2fcFluidDrop(stack)) return ResourceType.FLUID;
-        if (GasFakeItemChecks.isGasFakeItem(stack)) return ResourceType.GAS;
+        if (Ae2fcGasHelper.isGasFakeItem(stack)) return ResourceType.GAS;
         if (isAe2fcGasDrop(stack)) return ResourceType.GAS;
         if (EssentiaFakeItemChecks.isEssentiaFakeItem(stack)) return ResourceType.ESSENTIA;
         if (isTheDummyAspect(stack)) return ResourceType.ESSENTIA;
@@ -421,40 +423,31 @@ public class PartStockingBus extends PartUpgradeable implements IGridTickable {
 
     // === Fluid Stocking ===
 
-    private class FluidStockingHandler implements StockingHandler {
-        @Override
-        public long handle(TileEntity target, EnumFacing opposite, IAEItemStack filter,
-                           long targetAmount, long maxWork) throws GridAccessException {
-            IFluidHandler fhRaw = target.getCapability(CapabilityFluidHandler.FLUID_HANDLER_CAPABILITY, opposite);
-            final IFluidHandler fh = (fhRaw != null) ? fhRaw
-                    : (target instanceof IFluidHandler) ? (IFluidHandler) target : null;
-            if (fh == null) return 0;
+    private long supplyFluid(IFluidHandler fh, IMEMonitor<IAEFluidStack> inv, IAEFluidStack fluidFilter, long amount) {
+        if (amount <= 0) return 0;
 
-            IMEMonitor<IAEFluidStack> inv = PartStockingBus.this.getProxy().getStorage().getInventory(
-                    AEApi.instance().storage().getStorageChannel(IFluidStorageChannel.class));
+        FluidStack filterStack = fluidFilter.getFluidStack();
+        if (filterStack == null) return 0;
+        filterStack = com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.canonicalizeFluidStack(filterStack);
 
-            IAEFluidStack fluidFilter = FakeFluids.unpackFluid(filter);
-            if (fluidFilter == null || fluidFilter.getFluid() == null) {
-                AE2Enhanced.LOGGER.warn("[AE2E] FluidStockingHandler: unpackFluid failed for filter {} (item={})",
-                        filter, filter != null ? filter.getItem() : "null");
-                return 0;
-            }
-            Fluid targetFluid = fluidFilter.getFluid();
+        IAEFluidStack aeWanted = AEFluidStack.fromFluidStack(filterStack);
+        if (aeWanted == null) return 0;
+        aeWanted.setStackSize(amount);
 
-            try {
-                long actual = countFluids(fh, targetFluid);
-                long scaledMaxWork = maxWork * 1000;
-                long consumedMb = runStocking(actual, targetAmount, scaledMaxWork,
-                        toSupply -> supplyFluid(fh, inv, fluidFilter, toSupply),
-                        toRecover -> recoverFluid(fh, inv, fluidFilter, toRecover));
-                return consumedMb > 0 ? Math.max(1, consumedMb / 1000) : 0;
-            } catch (GridAccessException e) {
-                throw e;
-            } catch (Exception e) {
-                AE2Enhanced.LOGGER.error("[AE2E] Fluid stocking failed for {}", targetFluid.getName(), e);
-                return 0;
-            }
-        }
+        IAEFluidStack extracted = inv.extractItems(aeWanted, Actionable.SIMULATE, this.source);
+        long canExtract = extracted != null ? extracted.getStackSize() : 0;
+        if (canExtract <= 0) return 0;
+
+        FluidStack toFill = filterStack.copy();
+        toFill.amount = (int) canExtract;
+        int filled = fh.fill(toFill, false);
+        if (filled <= 0) return 0;
+
+        toFill.amount = filled;
+        IAEFluidStack aeExtract = AEFluidStack.fromFluidStack(toFill);
+        inv.extractItems(aeExtract, Actionable.MODULATE, this.source);
+        fh.fill(toFill, true);
+        return filled;
     }
 
     private long countFluids(IFluidHandler fh, Fluid targetFluid) {
@@ -501,75 +494,49 @@ public class PartStockingBus extends PartUpgradeable implements IGridTickable {
         ESSENTIA_STOCK_METHOD = stockMethod;
     }
 
-    private long supplyFluid(IFluidHandler fh, IMEMonitor<IAEFluidStack> inv, IAEFluidStack fluidFilter, long amount) {
+    private long recoverFluid(IFluidHandler fh, IMEMonitor<IAEFluidStack> inv, IAEFluidStack fluidFilter, long amount) {
         if (amount <= 0) return 0;
+        FluidStack toDrain = fluidFilter.getFluidStack();
+        if (toDrain == null) return 0;
+        toDrain = toDrain.copy();
+        toDrain.amount = (int) Math.min(amount, Integer.MAX_VALUE);
+        toDrain = com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.canonicalizeFluidStack(toDrain);
 
-        FluidStack filterStack = fluidFilter.getFluidStack();
-        if (filterStack == null) return 0;
-        filterStack = com.github.aeddddd.ae2enhanced.item.fakeitem.FakeFluids.canonicalizeFluidStack(filterStack);
+        FluidStack drained = fh.drain(toDrain, false);
+        if (drained == null || drained.amount <= 0) {
+            return 0;
+        }
+        drained = com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.canonicalizeFluidStack(drained);
 
-        IAEFluidStack aeWanted = AEFluidStack.fromFluidStack(filterStack);
-        if (aeWanted == null) return 0;
-        aeWanted.setStackSize(amount);
+        IAEFluidStack aeDrained = AEFluidStack.fromFluidStack(drained);
+        if (aeDrained == null) {
+            return 0;
+        }
 
-        IAEFluidStack extracted = inv.extractItems(aeWanted, Actionable.SIMULATE, this.source);
-        long canExtract = extracted != null ? extracted.getStackSize() : 0;
-        if (canExtract <= 0) return 0;
+        IAEFluidStack notInserted = inv.injectItems(aeDrained, Actionable.SIMULATE, this.source);
+        long canInsert = aeDrained.getStackSize() - (notInserted != null ? notInserted.getStackSize() : 0);
+        if (canInsert <= 0) return 0;
 
-        FluidStack toFill = filterStack.copy();
-        toFill.amount = (int) canExtract;
-        int filled = fh.fill(toFill, false);
-        if (filled <= 0) return 0;
-
-        toFill.amount = filled;
-        IAEFluidStack aeExtract = AEFluidStack.fromFluidStack(toFill);
-        inv.extractItems(aeExtract, Actionable.MODULATE, this.source);
-        fh.fill(toFill, true);
-        return filled;
+        toDrain.amount = (int) canInsert;
+        FluidStack actualDrain = fh.drain(toDrain, true);
+        if (actualDrain != null && actualDrain.amount > 0) {
+            actualDrain = com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.canonicalizeFluidStack(actualDrain);
+            inv.injectItems(AEFluidStack.fromFluidStack(actualDrain), Actionable.MODULATE, this.source);
+            return actualDrain.amount;
+        }
+        return 0;
     }
 
     // === Gas Stocking ===
 
-    @SuppressWarnings("unchecked")
-    private class GasStockingHandler implements StockingHandler {
-        @Override
-        public long handle(TileEntity target, EnumFacing opposite, IAEItemStack filter,
-                           long targetAmount, long maxWork) throws GridAccessException {
-            if (!GasReflectionHelper.isAvailable()) return 0;
-            Object gasHandler = GasReflectionHelper.getGasHandler(target, opposite);
-            if (gasHandler == null) return 0;
-
-            IMEMonitor<?> rawInv = null;
-            try {
-                rawInv = GasReflectionHelper.getGasInventory(PartStockingBus.this.getProxy().getGrid());
-            } catch (Exception e) {
-                return 0;
-            }
-            if (rawInv == null) return 0;
-            IMEMonitor<com.mekeng.github.common.me.data.IAEGasStack> inv = 
-                    (IMEMonitor<com.mekeng.github.common.me.data.IAEGasStack>) rawInv;
-
-            com.mekeng.github.common.me.data.IAEGasStack wanted = FakeGases.unpackGas(filter);
-            if (wanted == null || wanted.getGas() == null) {
-                AE2Enhanced.LOGGER.warn("[AE2E] GasStockingHandler: unpackGas failed for filter {} (item={})",
-                        filter, filter != null ? filter.getItem() : "null");
-                return 0;
-            }
-
-            try {
-                long actual = countGas(gasHandler, opposite, wanted);
-                long scaledMaxWork = maxWork * 1000;
-                long consumedMb = runStocking(actual, targetAmount, scaledMaxWork,
-                        toSupply -> supplyGas(gasHandler, opposite, inv, wanted, toSupply),
-                        toRecover -> recoverGas(gasHandler, opposite, inv, wanted, toRecover));
-                return consumedMb > 0 ? Math.max(1, consumedMb / 1000) : 0;
-            } catch (GridAccessException e) {
-                throw e;
-            } catch (Exception e) {
-                AE2Enhanced.LOGGER.error("[AE2E] Gas stocking failed", e);
-                return 0;
-            }
-        }
+    private long getDefaultTargetAmount(ItemStack stack) {
+        if (stack.isEmpty()) return 1;
+        if (com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.isFluidDrop(stack)) return 1000;
+        if (isAeFluidDummy(stack)) return 1000;
+        if (isAe2fcFluidDrop(stack)) return 1000;
+        if (Ae2fcGasHelper.isGasFakeItem(stack)) return 1000;
+        if (isAe2fcGasDrop(stack)) return 1000;
+        return 1;
     }
 
     private long countGas(Object gasHandler, EnumFacing opposite,
@@ -656,37 +623,40 @@ public class PartStockingBus extends PartUpgradeable implements IGridTickable {
     // 源质 stocking 反射缓存：静态初始化一次，加载失败则源质 stocking 静默禁用
     private static final java.lang.reflect.Method ESSENTIA_STOCK_METHOD;
 
-    private long recoverFluid(IFluidHandler fh, IMEMonitor<IAEFluidStack> inv, IAEFluidStack fluidFilter, long amount) {
-        if (amount <= 0) return 0;
-        FluidStack toDrain = fluidFilter.getFluidStack();
-        if (toDrain == null) return 0;
-        toDrain = toDrain.copy();
-        toDrain.amount = (int) Math.min(amount, Integer.MAX_VALUE);
-        toDrain = com.github.aeddddd.ae2enhanced.item.fakeitem.FakeFluids.canonicalizeFluidStack(toDrain);
+    private class FluidStockingHandler implements StockingHandler {
+        @Override
+        public long handle(TileEntity target, EnumFacing opposite, IAEItemStack filter,
+                           long targetAmount, long maxWork) throws GridAccessException {
+            IFluidHandler fhRaw = target.getCapability(CapabilityFluidHandler.FLUID_HANDLER_CAPABILITY, opposite);
+            final IFluidHandler fh = (fhRaw != null) ? fhRaw
+                    : (target instanceof IFluidHandler) ? (IFluidHandler) target : null;
+            if (fh == null) return 0;
 
-        FluidStack drained = fh.drain(toDrain, false);
-        if (drained == null || drained.amount <= 0) {
-            return 0;
+            IMEMonitor<IAEFluidStack> inv = PartStockingBus.this.getProxy().getStorage().getInventory(
+                    AEApi.instance().storage().getStorageChannel(IFluidStorageChannel.class));
+
+            IAEFluidStack fluidFilter = com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.unpackAe2fcFluid(filter);
+            if (fluidFilter == null || fluidFilter.getFluid() == null) {
+                AE2Enhanced.LOGGER.warn("[AE2E] FluidStockingHandler: unpackFluid failed for filter {} (item={})",
+                        filter, filter != null ? filter.getItem() : "null");
+                return 0;
+            }
+            Fluid targetFluid = fluidFilter.getFluid();
+
+            try {
+                long actual = countFluids(fh, targetFluid);
+                long scaledMaxWork = maxWork * 1000;
+                long consumedMb = runStocking(actual, targetAmount, scaledMaxWork,
+                        toSupply -> supplyFluid(fh, inv, fluidFilter, toSupply),
+                        toRecover -> recoverFluid(fh, inv, fluidFilter, toRecover));
+                return consumedMb > 0 ? Math.max(1, consumedMb / 1000) : 0;
+            } catch (GridAccessException e) {
+                throw e;
+            } catch (Exception e) {
+                AE2Enhanced.LOGGER.error("[AE2E] Fluid stocking failed for {}", targetFluid.getName(), e);
+                return 0;
+            }
         }
-        drained = com.github.aeddddd.ae2enhanced.item.fakeitem.FakeFluids.canonicalizeFluidStack(drained);
-
-        IAEFluidStack aeDrained = AEFluidStack.fromFluidStack(drained);
-        if (aeDrained == null) {
-            return 0;
-        }
-
-        IAEFluidStack notInserted = inv.injectItems(aeDrained, Actionable.SIMULATE, this.source);
-        long canInsert = aeDrained.getStackSize() - (notInserted != null ? notInserted.getStackSize() : 0);
-        if (canInsert <= 0) return 0;
-
-        toDrain.amount = (int) canInsert;
-        FluidStack actualDrain = fh.drain(toDrain, true);
-        if (actualDrain != null && actualDrain.amount > 0) {
-            actualDrain = com.github.aeddddd.ae2enhanced.item.fakeitem.FakeFluids.canonicalizeFluidStack(actualDrain);
-            inv.injectItems(AEFluidStack.fromFluidStack(actualDrain), Actionable.MODULATE, this.source);
-            return actualDrain.amount;
-        }
-        return 0;
     }
 
     private class EssentiaStockingHandler implements StockingHandler {
@@ -918,14 +888,46 @@ public class PartStockingBus extends PartUpgradeable implements IGridTickable {
         }
     }
 
-    private long getDefaultTargetAmount(ItemStack stack) {
-        if (stack.isEmpty()) return 1;
-        if (ItemFluidDrop.isFluidDrop(stack)) return 1000;
-        if (isAeFluidDummy(stack)) return 1000;
-        if (isAe2fcFluidDrop(stack)) return 1000;
-        if (GasFakeItemChecks.isGasFakeItem(stack)) return 1000;
-        if (isAe2fcGasDrop(stack)) return 1000;
-        return 1;
+    @SuppressWarnings("unchecked")
+    private class GasStockingHandler implements StockingHandler {
+        @Override
+        public long handle(TileEntity target, EnumFacing opposite, IAEItemStack filter,
+                           long targetAmount, long maxWork) throws GridAccessException {
+            if (!GasReflectionHelper.isAvailable()) return 0;
+            Object gasHandler = GasReflectionHelper.getGasHandler(target, opposite);
+            if (gasHandler == null) return 0;
+
+            IMEMonitor<?> rawInv = null;
+            try {
+                rawInv = GasReflectionHelper.getGasInventory(PartStockingBus.this.getProxy().getGrid());
+            } catch (Exception e) {
+                return 0;
+            }
+            if (rawInv == null) return 0;
+            IMEMonitor<com.mekeng.github.common.me.data.IAEGasStack> inv =
+                    (IMEMonitor<com.mekeng.github.common.me.data.IAEGasStack>) rawInv;
+
+            com.mekeng.github.common.me.data.IAEGasStack wanted = com.github.aeddddd.ae2enhanced.util.compat.Ae2fcGasHelper.unpackGas(filter);
+            if (wanted == null || wanted.getGas() == null) {
+                AE2Enhanced.LOGGER.warn("[AE2E] GasStockingHandler: unpackGas failed for filter {} (item={})",
+                        filter, filter != null ? filter.getItem() : "null");
+                return 0;
+            }
+
+            try {
+                long actual = countGas(gasHandler, opposite, wanted);
+                long scaledMaxWork = maxWork * 1000;
+                long consumedMb = runStocking(actual, targetAmount, scaledMaxWork,
+                        toSupply -> supplyGas(gasHandler, opposite, inv, wanted, toSupply),
+                        toRecover -> recoverGas(gasHandler, opposite, inv, wanted, toRecover));
+                return consumedMb > 0 ? Math.max(1, consumedMb / 1000) : 0;
+            } catch (GridAccessException e) {
+                throw e;
+            } catch (Exception e) {
+                AE2Enhanced.LOGGER.error("[AE2E] Gas stocking failed", e);
+                return 0;
+            }
+        }
     }
 
     @Override

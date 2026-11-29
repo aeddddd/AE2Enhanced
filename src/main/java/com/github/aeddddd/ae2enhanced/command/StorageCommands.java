@@ -8,20 +8,15 @@ import appeng.api.storage.data.IAEItemStack;
 import appeng.hooks.TickHandler;
 import appeng.me.Grid;
 import appeng.me.cache.GridStorageCache;
-import appeng.me.helpers.MachineSource;
 import appeng.me.helpers.PlayerSource;
 import appeng.util.item.AEItemStack;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import com.github.aeddddd.ae2enhanced.block.BlockRegistry;
-import com.github.aeddddd.ae2enhanced.item.ItemFluidDrop;
 import com.github.aeddddd.ae2enhanced.item.compat.Ae2fcFluidCompat;
-import com.github.aeddddd.ae2enhanced.storage.ItemStorageAdapter;
-import com.github.aeddddd.ae2enhanced.tile.TileHyperdimensionalController;
 import com.github.aeddddd.ae2enhanced.util.compat.Ae2fcCompat;
 import net.minecraft.command.ICommandSender;
-import net.minecraft.enchantment.Enchantment;
 import net.minecraft.entity.player.EntityPlayerMP;
-import net.minecraft.item.*;
+import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.text.TextComponentString;
@@ -134,96 +129,6 @@ final class RecoverHdCommand implements CommandAdapter {
     }
 }
 
-final class TestHdCommand implements CommandAdapter {
-    private static final List<Item> GEAR_CACHE = new ArrayList<>();
-
-    private static ItemStack generateRandomGear(Random random) {
-        ItemStack stack = new ItemStack(GEAR_CACHE.get(random.nextInt(GEAR_CACHE.size())));
-        int enchantCount = random.nextInt(6);
-        if (enchantCount > 0) {
-            List<Enchantment> possible = new ArrayList<>();
-            for (Enchantment enchantment : Enchantment.REGISTRY) {
-                if (enchantment != null && enchantment.canApply(stack)) possible.add(enchantment);
-            }
-            if (!possible.isEmpty()) {
-                Collections.shuffle(possible, random);
-                for (int i = 0; i < Math.min(enchantCount, possible.size()); i++) {
-                    Enchantment enchantment = possible.get(i);
-                    stack.addEnchantment(enchantment, 1 + random.nextInt(enchantment.getMaxLevel()));
-                }
-            }
-        }
-        return stack;
-    }
-
-    public String name() { return "testhd"; }
-
-    public List<String> tabComplete(MinecraftServer server, ICommandSender sender, String[] args,
-            net.minecraft.util.math.BlockPos targetPos) {
-        return args.length == 2 ? CommandSupport.matching(args, StorageCommandSupport.collectUuids(server)) : Collections.emptyList();
-    }
-
-    public void execute(MinecraftServer server, ICommandSender sender, String[] args) {
-        if (args.length < 3) { CommandSupport.usage(sender, "Usage: /ae2e testhd <uuid> <count>"); return; }
-        UUID uuid;
-        try { uuid = UUID.fromString(args[1]); } catch (IllegalArgumentException exception) {
-            sender.sendMessage(new TextComponentString(TextFormatting.RED + "[AE2E] Invalid UUID: " + args[1])); return;
-        }
-        int count;
-        try {
-            count = Integer.parseInt(args[2]);
-            if (count <= 0 || count > 100_000) {
-                sender.sendMessage(new TextComponentString(TextFormatting.RED + "Count must be between 1 and 100000.")); return;
-            }
-        } catch (NumberFormatException exception) {
-            sender.sendMessage(new TextComponentString(TextFormatting.RED + "Invalid count: " + args[2])); return;
-        }
-        TileHyperdimensionalController controller = null;
-        for (WorldServer world : server.worlds) {
-            if (world == null) continue;
-            for (net.minecraft.tileentity.TileEntity tile : world.loadedTileEntityList) {
-                if (tile instanceof TileHyperdimensionalController) {
-                    TileHyperdimensionalController candidate = (TileHyperdimensionalController) tile;
-                    if (candidate.isFormed() && uuid.equals(candidate.getNexusId())) { controller = candidate; break; }
-                }
-            }
-            if (controller != null) break;
-        }
-        if (controller == null) {
-            sender.sendMessage(new TextComponentString(TextFormatting.RED + "[AE2E] No formed hyperdimensional controller found with UUID " + uuid + ".")); return;
-        }
-        ItemStorageAdapter adapter = controller.getItemAdapter();
-        if (adapter == null) {
-            sender.sendMessage(new TextComponentString(TextFormatting.RED + "[AE2E] Controller found but item adapter is not initialized.")); return;
-        }
-        synchronized (GEAR_CACHE) {
-            if (GEAR_CACHE.isEmpty()) {
-                for (Item item : Item.REGISTRY) {
-                    if (item instanceof ItemSword || item instanceof ItemTool || item instanceof ItemArmor || item instanceof ItemBow) GEAR_CACHE.add(item);
-                }
-            }
-        }
-        if (GEAR_CACHE.isEmpty()) {
-            sender.sendMessage(new TextComponentString(TextFormatting.RED + "[AE2E] No gear items found in registry.")); return;
-        }
-        IActionSource source = sender instanceof EntityPlayerMP ? new PlayerSource((EntityPlayerMP) sender, null) : new MachineSource(controller);
-        Random random = new Random();
-        for (int i = 0; i < count; i++) {
-            ItemStack stack = generateRandomGear(random);
-            if (stack.isEmpty()) continue;
-            IAEItemStack aeStack = AEApi.instance().storage().getStorageChannel(IItemStorageChannel.class).createStack(stack);
-            if (aeStack == null) continue;
-            long amount = Math.abs(random.nextLong());
-            if (amount <= 0) amount = 1;
-            IAEItemStack injected = aeStack.copy();
-            injected.setStackSize(amount);
-            adapter.injectItems(injected, Actionable.MODULATE, source);
-        }
-        sender.sendMessage(new TextComponentString(TextFormatting.GREEN + "[AE2E] Injected " + count
-                + " random enchanted gear type(s) into controller " + uuid + "."));
-    }
-}
-
 final class MigrateFluidsCommand implements CommandAdapter {
     public String name() { return "migratefluids"; }
 
@@ -249,8 +154,8 @@ final class MigrateFluidsCommand implements CommandAdapter {
                 for (IAEItemStack stack : list) {
                     if (stack == null || stack.getStackSize() <= 0) continue;
                     ItemStack mcStack = stack.createItemStack();
-                    if (!ItemFluidDrop.isFluidDrop(mcStack)) continue;
-                    FluidStack fluid = ItemFluidDrop.getFluidStack(mcStack);
+                    if (!com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.isFluidDrop(mcStack)) continue;
+                    FluidStack fluid = com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.unpackFluid(mcStack);
                     if (fluid == null || fluid.getFluid() == null) continue;
                     IAEItemStack notExtracted = monitor.extractItems(stack.copy(), Actionable.MODULATE, source);
                     long extracted = stack.getStackSize() - (notExtracted != null ? notExtracted.getStackSize() : 0);

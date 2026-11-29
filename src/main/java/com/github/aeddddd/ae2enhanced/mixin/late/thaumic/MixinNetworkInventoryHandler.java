@@ -11,8 +11,8 @@ import appeng.api.storage.data.IAEItemStack;
 import appeng.api.storage.data.IAEStack;
 import appeng.me.cache.SecurityCache;
 import appeng.me.storage.NetworkInventoryHandler;
+import com.github.aeddddd.ae2enhanced.item.fakeitem.EssentiaFakeItemChecks;
 import com.github.aeddddd.ae2enhanced.item.reflection.EssentiaBusHelper;
-import com.github.aeddddd.ae2enhanced.item.fakeitem.FakeEssentiaSafe;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -54,7 +54,7 @@ public class MixinNetworkInventoryHandler {
         if (!(request instanceof IAEItemStack)) return;
 
         IAEItemStack itemStack = (IAEItemStack) request;
-        if (!FakeEssentiaSafe.isEssentiaFakeItem(itemStack.createItemStack())) return;
+        if (!EssentiaFakeItemChecks.isEssentiaFakeItem(itemStack.createItemStack())) return;
 
         IAEEssentiaStack essentiaRequest = EssentiaBusHelper.unpackEssentia(itemStack);
         if (essentiaRequest == null) {
@@ -82,7 +82,7 @@ public class MixinNetworkInventoryHandler {
         if (!(input instanceof IAEItemStack)) return;
 
         IAEItemStack itemStack = (IAEItemStack) input;
-        if (!FakeEssentiaSafe.isEssentiaFakeItem(itemStack.createItemStack())) return;
+        if (!EssentiaFakeItemChecks.isEssentiaFakeItem(itemStack.createItemStack())) return;
 
         IAEEssentiaStack essentiaInput = EssentiaBusHelper.unpackEssentia(itemStack);
         if (essentiaInput == null) {

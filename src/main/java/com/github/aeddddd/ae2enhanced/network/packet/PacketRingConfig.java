@@ -2,6 +2,7 @@ package com.github.aeddddd.ae2enhanced.network.packet;
 
 import com.github.aeddddd.ae2enhanced.ring.RingLocator;
 import com.github.aeddddd.ae2enhanced.ring.RingNBT;
+import com.github.aeddddd.ae2enhanced.ring.RingTuning;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
@@ -60,9 +61,9 @@ public class PacketRingConfig implements IMessage {
             if (ring.isEmpty()) return;
             NBTTagCompound tag = RingNBT.mutableTag(ring);
 
-            int maxPct = com.github.aeddddd.ae2enhanced.config.ServerConfig.current().ring.maxSpeedPercent;
-            int maxJump = com.github.aeddddd.ae2enhanced.config.ServerConfig.current().ring.maxJumpPercent;
-            float maxReach = (float) com.github.aeddddd.ae2enhanced.config.ServerConfig.current().ring.maxReachDistance;
+            int maxPct = RingTuning.MAX_SPEED_PERCENT;
+            int maxJump = RingTuning.MAX_JUMP_PERCENT;
+            float maxReach = (float) RingTuning.MAX_REACH_DISTANCE;
             boolean tier1 = RingNBT.tierAtLeast(ring, 1);
             boolean tier2 = RingNBT.tierAtLeast(ring, 2);
 

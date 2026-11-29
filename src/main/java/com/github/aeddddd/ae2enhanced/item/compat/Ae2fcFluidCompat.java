@@ -2,8 +2,8 @@ package com.github.aeddddd.ae2enhanced.item.compat;
 
 import appeng.api.storage.data.IAEItemStack;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
-import com.github.aeddddd.ae2enhanced.item.ItemFluidDrop;
-import com.github.aeddddd.ae2enhanced.item.fakeitem.FakeFluids;
+
+
 import com.github.aeddddd.ae2enhanced.util.compat.Ae2fcCompat;
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.fluids.FluidStack;
@@ -16,7 +16,7 @@ import java.lang.reflect.Method;
  * <p>当 ae2fc 已安装时,所有流体假物品的创建与解析均走 ae2fc 的 {@code ItemFluidDrop},
  * 让 ae2fc 的 FakeMonitor 体系接管注入/提取,避免 AE2E 自己维护一套流体回收逻辑.</p>
  *
- * <p>ae2fc 未安装时,回退到 AE2E 自己的 {@link ItemFluidDrop}.</p>
+ * <p>ae2fc 未安装时流体集成关闭，不再回退到 AE2E 自己的假物品实现.</p>
  *
  * <p><b>安装检测不得使用 {@code Loader.isModLoaded}.</b> 该方法要求 FML {@code Loader}
  * 已装载;在未装载 Loader 的 JVM(无头单测/离线工具)里,{@code Loader.instance()} 为 null,
@@ -27,7 +27,7 @@ import java.lang.reflect.Method;
  * 资源探测判据:它只依赖 classpath,Loader 未装载时自然返回"未安装"。</p>
  *
  * <p>初始化本身也被完整保护:{@code ae2fc} 存在但反射失败时,退化为
- * "未加载 → 全部能力为 null/false / 回退 {@link ItemFluidDrop}",绝不抛出。</p>
+ * "未加载 → 全部能力为 null/false",绝不抛出。</p>
  */
 public final class Ae2fcFluidCompat {
 
@@ -90,15 +90,14 @@ public final class Ae2fcFluidCompat {
      * 判断 ItemStack 是否为 AE2E 或 ae2fc 的流体假物品。
      */
     public static boolean isAnyFluidFakeItem(ItemStack stack) {
-        return ItemFluidDrop.isFluidDrop(stack) || isAe2fcFluidFakeItem(stack);
+        return com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.isFluidDrop(stack) || isAe2fcFluidFakeItem(stack);
     }
 
     /**
      * 创建表示指定流体的假物品堆叠.
      *
-     * <p>ae2fc 未安装时回退到 AE2E 自己的 {@link ItemFluidDrop}；
-     * ae2fc 已安装时优先使用 ae2fc 的 ItemFluidDrop，若反射失败则返回空栈，
-     * 避免 AE2E 的 ItemFluidDrop 在 ae2fc 加载时残留在物品网络。</p>
+     * <p>ae2fc 已安装时使用 ae2fc 的 ItemFluidDrop；未安装或反射失败时返回空栈，
+     * 不再创建 AE2E 自有流体假物品。</p>
      *
      * @param fluid 流体及数量
      * @return 流体假物品；若失败则返回空栈
@@ -108,7 +107,7 @@ public final class Ae2fcFluidCompat {
             return ItemStack.EMPTY;
         }
         if (!AE2FC_LOADED) {
-            return ItemFluidDrop.createStack(fluid);
+            return com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.packFluid2Drops(fluid);
         }
         try {
             IAEItemStack result = (IAEItemStack) PACK_FLUID_TO_AE_DROP.invoke(null, fluid);
@@ -128,9 +127,9 @@ public final class Ae2fcFluidCompat {
      * 从 ItemStack 中提取 FluidStack.
      *
      * <p>优先使用 ae2fc 的 {@code Util.getFluidFromItem} 处理流体容器；
-     * 对 ae2fc 的 {@code ItemFluidDrop}/{@code ItemFluidPacket} 使用 AE2E 的
-     * {@link FakeFluids#unpackAe2fcFluid} 解析（ae2fc 的 FluidDrop 没有
-     * {@code FLUID_HANDLER_ITEM_CAPABILITY}，且 NBT 键与 AE2E 不同）。</p>
+     * 对 ae2fc 的 {@code ItemFluidDrop}/{@code ItemFluidPacket} 使用
+     * {@link com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper#unpackFluid(ItemStack)}
+     * 解析（ae2fc 的 FluidDrop 没有 {@code FLUID_HANDLER_ITEM_CAPABILITY}）。</p>
      *
      * @param stack 可能是流体假物品或流体容器的 ItemStack
      * @return 提取出的 FluidStack；若无法解析则返回 null
@@ -138,10 +137,10 @@ public final class Ae2fcFluidCompat {
     public static FluidStack getFluidStack(ItemStack stack) {
         if (stack.isEmpty()) return null;
         if (isAe2fcFluidFakeItem(stack)) {
-            return FakeFluids.unpackAe2fcFluid(stack);
+            return com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.unpackFluid(stack);
         }
-        if (ItemFluidDrop.isFluidDrop(stack)) {
-            return ItemFluidDrop.getFluidStack(stack);
+        if (com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.isFluidDrop(stack)) {
+            return com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.unpackFluid(stack);
         }
         if (AE2FC_LOADED) {
             try {

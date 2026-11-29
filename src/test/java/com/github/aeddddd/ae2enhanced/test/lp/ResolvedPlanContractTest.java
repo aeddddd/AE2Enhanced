@@ -34,7 +34,7 @@ public class ResolvedPlanContractTest {
 
         assertThat(plan).isNotNull();
         assertThat(plan.executions()).hasSize(1);
-        assertThat(plan.executions().get(0).count()).isEqualTo(10L);
+        assertThat(plan.executions().get(0).longCount()).isEqualTo(10L);
         assertThatThrownBy(() -> plan.executions().clear()).isInstanceOf(UnsupportedOperationException.class);
         assertThatThrownBy(() -> plan.initialExtractions().clear()).isInstanceOf(UnsupportedOperationException.class);
         assertThatThrownBy(() -> plan.missing().clear()).isInstanceOf(UnsupportedOperationException.class);

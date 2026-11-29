@@ -6,8 +6,8 @@ import appeng.core.sync.packets.PacketSwitchGuis;
 import appeng.helpers.WirelessTerminalGuiObject;
 import appeng.util.Platform;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
-import com.github.aeddddd.ae2enhanced.item.ItemOmniWirelessTerminal;
-import com.github.aeddddd.ae2enhanced.omni.OmniTerminalResolver;
+import com.github.aeddddd.ae2enhanced.guiapi.GuiCatalog;
+import com.github.aeddddd.ae2enhanced.item.ItemOmniWirelessTerminalBase;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.inventory.Container;
 import net.minecraft.item.ItemStack;
@@ -35,9 +35,8 @@ public class MixinPacketSwitchGuis {
             Object target = ((AEBaseContainer) c).getTarget();
             if (target instanceof WirelessTerminalGuiObject) {
                 ItemStack stack = ((WirelessTerminalGuiObject) target).getItemStack();
-                if (stack.getItem() instanceof ItemOmniWirelessTerminal) {
-                    // 分发收口:旧物品回旧 GUI(11),可拼接终端回新 GUI(15)
-                    player.openGui(AE2Enhanced.instance, OmniTerminalResolver.resolveOmniGuiId(stack),
+                if (stack.getItem() instanceof ItemOmniWirelessTerminalBase) {
+                    player.openGui(AE2Enhanced.instance, GuiCatalog.GUI_SPLICED_TERMINAL,
                             player.world, slot, isBauble ? 1 : 0, 0);
                     return;
                 }

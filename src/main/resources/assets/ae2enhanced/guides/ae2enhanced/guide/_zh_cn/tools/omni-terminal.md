@@ -28,7 +28,7 @@ item_ids: [omni_wireless_terminal, omni_wireless_terminal_ii, omni_upgrade_card]
 
 ## 旧版终端
 
-旧版 <ItemLink id="omni_wireless_terminal" /> 已弃用但仍可使用。原主配方现在产出终端 II。通过旧→新转换配方可保留网络绑定、`storageId`、库存、升级和布局 NBT。
+旧版终端物品已完整移除。旧存档中的旧终端在加载时会自动转换为终端 II，网络绑定、`storageId`、电量、升级与布局 NBT 都原样保留。
 
 ## 升级与搜索
 

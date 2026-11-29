@@ -7,13 +7,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
-import com.github.aeddddd.ae2enhanced.diag.harvest.HarvestSnapshot;
 
 /** 可入版本库的整合包回放清单；所有缺失与格式错误均直接失败。 */
 final class ModpackFixtureManifest {

@@ -21,7 +21,7 @@ public final class ResourceTerminalHandlerRegistry {
         if (boot.channelEnabled("mana") && boot.integrationEnabled("botania")) {
             register(new ManaTerminalHandler());
         }
-        if (boot.channelEnabled("starlight") && boot.integrationEnabled("astralsorcery")) {
+        if (boot.channelEnabled("starlight")) {
             register(new StarlightTerminalHandler());
         }
     }

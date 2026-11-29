@@ -10,8 +10,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * 为所有 AE2 标准终端(GuiMEMonitorable 及其子类,不含覆盖 keyTyped 的 GuiOmniTerm)
- * 添加 F 键 JEI 搜索支持.
+ * 为所有 AE2 标准终端(GuiMEMonitorable 及其子类)添加 F 键 JEI 搜索支持.
  *
  * <p>可拼接终端(GuiSplicedTerm,继承 AEBaseGui)不在本 mixin 的目标类里,它需要自己的
  * 搜索框与 repo 绑定,阶段 2b 接入 repo 面板时在 GuiSplicedTerm.keyTyped 内直接调用

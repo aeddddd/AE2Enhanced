@@ -1,0 +1,109 @@
+package com.github.aeddddd.ae2enhanced.craftingapi;
+
+import appeng.api.networking.crafting.ICraftingPatternDetails;
+import appeng.api.storage.data.IAEItemStack;
+
+import java.math.BigInteger;
+import java.util.*;
+
+/** {@link HugeCpuPlan} 的不可变实现工厂；specialcrafting 与恢复解码共用。 */
+public final class HugeCpuPlanBuilder {
+
+    private HugeCpuPlanBuilder() {
+    }
+
+    public static HugeCpuPlan of(IAEItemStack rootOutput, Map<IAEItemStack, BigInteger> initialExtractions,
+            List<HugeCpuPlan.Step> steps) {
+        return new Plan(rootOutput, initialExtractions, steps);
+    }
+
+    public static HugeCpuPlan.Step step(ICraftingPatternDetails pattern, BigInteger count,
+            Map<IAEItemStack, Long> perCraftInputs, List<IAEItemStack> inputSlots) {
+        return new Step(pattern, count, perCraftInputs, inputSlots);
+    }
+
+    private static final class Plan implements HugeCpuPlan {
+        private final IAEItemStack rootOutput;
+        private final Map<IAEItemStack, BigInteger> initialExtractions;
+        private final List<Step> steps;
+
+        private Plan(IAEItemStack rootOutput, Map<IAEItemStack, BigInteger> initialExtractions,
+                List<HugeCpuPlan.Step> steps) {
+            this.rootOutput = rootOutput.copy();
+            Map<IAEItemStack, BigInteger> initial = new LinkedHashMap<>();
+            for (Map.Entry<IAEItemStack, BigInteger> entry : initialExtractions.entrySet()) {
+                IAEItemStack key = entry.getKey().copy();
+                key.setStackSize(1L);
+                initial.put(key, entry.getValue());
+            }
+            this.initialExtractions = Collections.unmodifiableMap(initial);
+            List<Step> copy = new ArrayList<>(steps.size());
+            for (HugeCpuPlan.Step step : steps) {
+                copy.add((Step) step);
+            }
+            this.steps = Collections.unmodifiableList(copy);
+        }
+
+        @Override
+        public IAEItemStack rootOutput() {
+            return this.rootOutput.copy();
+        }
+
+        @Override
+        public Map<IAEItemStack, BigInteger> initialExtractions() {
+            Map<IAEItemStack, BigInteger> copy = new LinkedHashMap<>();
+            for (Map.Entry<IAEItemStack, BigInteger> entry : this.initialExtractions.entrySet()) {
+                IAEItemStack key = entry.getKey().copy();
+                key.setStackSize(1L);
+                copy.put(key, entry.getValue());
+            }
+            return Collections.unmodifiableMap(copy);
+        }
+
+        @Override
+        public List<Step> steps() {
+            return this.steps;
+        }
+    }
+
+    private static final class Step implements HugeCpuPlan.Step {
+        private final ICraftingPatternDetails pattern;
+        private final BigInteger count;
+        private final Map<IAEItemStack, Long> perCraftInputs;
+        private final List<IAEItemStack> inputSlots;
+
+        private Step(ICraftingPatternDetails pattern, BigInteger count, Map<IAEItemStack, Long> perCraftInputs,
+                List<IAEItemStack> inputSlots) {
+            this.pattern = pattern;
+            this.count = count;
+            Map<IAEItemStack, Long> inputs = new LinkedHashMap<>();
+            for (Map.Entry<IAEItemStack, Long> entry : perCraftInputs.entrySet()) {
+                IAEItemStack key = entry.getKey().copy();
+                key.setStackSize(1L);
+                inputs.put(key, entry.getValue());
+            }
+            this.perCraftInputs = Collections.unmodifiableMap(inputs);
+            this.inputSlots = inputSlots == null ? null : Collections.unmodifiableList(new ArrayList<>(inputSlots));
+        }
+
+        @Override
+        public ICraftingPatternDetails pattern() {
+            return this.pattern;
+        }
+
+        @Override
+        public BigInteger count() {
+            return this.count;
+        }
+
+        @Override
+        public Map<IAEItemStack, Long> perCraftInputs() {
+            return this.perCraftInputs;
+        }
+
+        @Override
+        public List<IAEItemStack> inputSlots() {
+            return this.inputSlots;
+        }
+    }
+}

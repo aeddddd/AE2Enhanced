@@ -1,8 +1,12 @@
 package com.github.aeddddd.ae2enhanced.gui;
 
-import static org.assertj.core.api.Assertions.assertThat;
+import com.github.aeddddd.ae2enhanced.guiapi.GuiCatalog;
+import org.junit.jupiter.api.Test;
 
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.nio.charset.StandardCharsets;
@@ -12,8 +16,7 @@ import java.nio.file.Paths;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import org.junit.jupiter.api.Test;
-import com.github.aeddddd.ae2enhanced.guiapi.GuiCatalog;
+import static org.assertj.core.api.Assertions.assertThat;
 
 /** 普通 GUI、Assembly 位段和 Part 位段的 M0 兼容基线。 */
 class GuiCompatibilityTest {
@@ -26,32 +29,31 @@ class GuiCompatibilityTest {
         return count;
     }
 
-    private static String nameForLowId(int id) {
-        String[] names = { "GUI_ASSEMBLY_CONTROLLER", "GUI_ASSEMBLY_PATTERN",
-                "GUI_HYPERDIMENSIONAL_NEXUS", "GUI_HYPERDIMENSIONAL_UNFORMED",
-                "GUI_COMPUTATION_FORMED", "GUI_COMPUTATION_UNFORMED",
-                "GUI_UNIVERSAL_IMPORT_BUS", "GUI_UNIVERSAL_EXPORT_BUS", "GUI_STOCKING_BUS",
-                "GUI_WIRELESS_CHANNEL_TRANSMITTER", "GUI_UNIVERSAL_MEMORY_CARD", "GUI_OMNI_TERMINAL",
-                "GUI_CENTRAL_ME_INTERFACE", "GUI_SMART_PATTERN_INTERFACE", "GUI_ENERGY_STORAGE_BUS",
-                "GUI_SPLICED_TERMINAL" };
-        return names[id];
+    private static Map<String, Integer> loadGuiIds() throws IOException {
+        InputStream input = GuiCompatibilityTest.class.getResourceAsStream("/architecture/gui-ids-v1.tsv");
+        assertThat(input).as("缺少 gui-ids-v1.tsv").isNotNull();
+        Map<String, Integer> result = new LinkedHashMap<>();
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(input, StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                line = line.trim();
+                if (line.isEmpty() || line.startsWith("#") || line.startsWith("name\t")) {
+                    continue;
+                }
+                String[] columns = line.split("\\t", -1);
+                assertThat(columns).as("非法 GUI ID 基线行: " + line).hasSize(2);
+                assertThat(result.put(columns[0], Integer.parseInt(columns[1])))
+                        .as("重复 GUI ID: " + columns[0]).isNull();
+            }
+        }
+        return result;
     }
 
     @Test
-    void allGuiConstantsAreFrozen() {
-        Map<String, Integer> expected = new LinkedHashMap<>();
-        for (int id = 0; id <= 15; id++) {
-            expected.put(nameForLowId(id), id);
-        }
-        expected.put("GUI_OMNI_TOOL_CONFIG", 26);
-        expected.put("GUI_ADVANCED_ME_COLLECTOR", 27);
-        expected.put("GUI_ME_NETWORK_RECYCLER", 28);
-        expected.put("GUI_EMC_INTERFACE", 29);
-        expected.put("GUI_PERSONAL_DIMENSION_CONFIG", 30);
-        expected.put("GUI_DISPLAY_WALL", 31);
-        expected.put("GUI_SINGULARITY_CHAMBER", 32);
-        expected.put("GUI_RING_CONFIG", 33);
-        expected.put("GUI_CHUNK_POWER_NODE", 34);
+    void allGuiConstantsAreFrozen() throws IOException {
+        Map<String, Integer> expected = loadGuiIds();
+        assertThat(expected).hasSize(25);
 
         Map<String, Integer> actual = new LinkedHashMap<>();
         for (Field field : GuiHandler.class.getFields()) {
@@ -96,7 +98,7 @@ class GuiCompatibilityTest {
     }
 
     @Test
-    void endpointsKeepAssemblyAndPartMasksSeparateAndHandleBothOmniIds() throws IOException {
+    void endpointsKeepAssemblyAndPartMasksSeparateAndRouteOnlyTheSplicedTerminal() throws IOException {
         Path root = Paths.get(System.getProperty("ae2e.projectDir", ""))
                 .resolve("src/main/java/com/github/aeddddd/ae2enhanced");
         String server = new String(Files.readAllBytes(root.resolve("gui/GuiServerEndpoint.java")),
@@ -107,10 +109,12 @@ class GuiCompatibilityTest {
             assertThat(count(text, "int baseId = assemblyBaseId(ID);")).isEqualTo(1);
             assertThat(count(text, "int baseId = partBaseId(ID);")).isEqualTo(1);
             assertThat(count(text, "AEPartLocation.fromOrdinal(partSideOrdinal(ID))")).isEqualTo(4);
-            assertThat(count(text, "if (isOmniTerminal(ID))")).isEqualTo(1);
+            assertThat(count(text, "if (ID == GUI_SPLICED_TERMINAL)")).isEqualTo(1);
             assertThat(count(text, "OmniTerminalFinder.findExactSlot(player, x, y)")).isEqualTo(1);
+            assertThat(text).doesNotContain("GuiOmniTerm").doesNotContain("ContainerOmniTerm(");
         }
-        assertThat(GuiCatalog.isOmniTerminal(GuiCatalog.GUI_OMNI_TERMINAL)).isTrue();
+        assertThat(GuiCatalog.GUI_OMNI_TERMINAL).isEqualTo(11);
+        assertThat(GuiCatalog.isOmniTerminal(GuiCatalog.GUI_OMNI_TERMINAL)).isFalse();
         assertThat(GuiCatalog.isOmniTerminal(GuiCatalog.GUI_SPLICED_TERMINAL)).isTrue();
     }
 }

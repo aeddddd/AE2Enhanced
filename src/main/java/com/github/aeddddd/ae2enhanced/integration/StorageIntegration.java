@@ -31,7 +31,7 @@ public final class StorageIntegration {
             NetworkResourcePort.register(NetworkResourcePort.Kind.MANA,
                     com.github.aeddddd.ae2enhanced.storage.NetworkResourceHandlers.MANA);
         }
-        if (boot.channelEnabled("starlight") && boot.integrationEnabled("astralsorcery")) {
+        if (boot.channelEnabled("starlight")) {
             NetworkResourcePort.register(NetworkResourcePort.Kind.STARLIGHT,
                     com.github.aeddddd.ae2enhanced.storage.NetworkResourceHandlers.STARLIGHT);
         }

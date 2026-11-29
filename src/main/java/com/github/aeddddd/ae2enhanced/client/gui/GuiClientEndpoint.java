@@ -6,7 +6,7 @@ import appeng.api.util.AEPartLocation;
 import com.github.aeddddd.ae2enhanced.client.gui.terminal.GuiSplicedTerm;
 import com.github.aeddddd.ae2enhanced.collector.TileAdvancedMECollector;
 import com.github.aeddddd.ae2enhanced.container.*;
-import com.github.aeddddd.ae2enhanced.item.ItemOmniWirelessTerminal;
+import com.github.aeddddd.ae2enhanced.item.ItemOmniWirelessTerminalBase;
 import com.github.aeddddd.ae2enhanced.omni.OmniTerminalFinder;
 import com.github.aeddddd.ae2enhanced.part.PartStockingBus;
 import com.github.aeddddd.ae2enhanced.part.PartUniversalExportBus;
@@ -34,9 +34,9 @@ public final class GuiClientEndpoint implements IGuiHandler {
 
     @Override
     public Object getClientGuiElement(int ID, EntityPlayer player, World world, int x, int y, int z) {
-        if (isOmniTerminal(ID)) {
+        if (ID == GUI_SPLICED_TERMINAL) {
             ItemStack held = OmniTerminalFinder.findExactSlot(player, x, y);
-            if (held.getItem() instanceof ItemOmniWirelessTerminal) {
+            if (held.getItem() instanceof ItemOmniWirelessTerminalBase) {
                 appeng.api.features.IWirelessTermHandler handler =
                         appeng.api.AEApi.instance().registries().wireless().getWirelessTerminalHandler(held);
                 if (handler == null) {
@@ -46,9 +46,7 @@ public final class GuiClientEndpoint implements IGuiHandler {
                 }
                 appeng.helpers.WirelessTerminalGuiObject host =
                         new appeng.helpers.WirelessTerminalGuiObject(handler, held, player, world, x, y, 0);
-                return ID == GUI_SPLICED_TERMINAL
-                        ? new GuiSplicedTerm(player.inventory, host)
-                        : new GuiOmniTerm(player.inventory, host);
+                return new GuiSplicedTerm(player.inventory, host);
             }
             return null;
         }

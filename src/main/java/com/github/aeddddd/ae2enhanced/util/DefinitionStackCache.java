@@ -44,6 +44,7 @@ public final class DefinitionStackCache {
         return CACHE.size();
     }
 
+
     /** 仅供单元测试隔离用：清空缓存。 */
     public static void clearForTest() {
         CACHE.clear();

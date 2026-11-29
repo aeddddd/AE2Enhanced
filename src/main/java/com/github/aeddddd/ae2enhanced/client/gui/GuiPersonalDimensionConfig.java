@@ -144,20 +144,6 @@ public final class GuiPersonalDimensionConfig extends GuiContainer {
             buttonList.add(apply);
         }
     }
-
-    /** dev harness：按页签 id 触发与真实按钮点击相同的 actionPerformed。 */
-    public void harnessClickTab(int tab) {
-        for (GuiButton button : this.buttonList) {
-            if (button.id == 100 + tab) {
-                try {
-                    actionPerformed(button);
-                } catch (IOException ignored) {
-                }
-                return;
-            }
-        }
-    }
-
     @Override
     protected void actionPerformed(GuiButton button) throws IOException {
         if (button.id >= 100 && button.id <= 102) {
@@ -395,83 +381,6 @@ public final class GuiPersonalDimensionConfig extends GuiContainer {
         super.mouseReleased(mouseX, mouseY, state);
         if (dragParam == 0 || dragParam == 1) submitRules();
         dragParam = -1;
-    }
-
-    // ==================== dev harness：真实动作入口 ====================
-
-    /** 触发与真实按钮点击相同的 actionPerformed（找不到 id 返回 false）。 */
-    public boolean harnessClickButton(int id) {
-        for (GuiButton button : this.buttonList) {
-            if (button.id == id) {
-                try {
-                    actionPerformed(button);
-                } catch (IOException ignored) {
-                }
-                return true;
-            }
-        }
-        return false;
-    }
-
-    public int harnessTab() {
-        return tab;
-    }
-
-    public boolean harnessRuleValue(int index) {
-        return ruleValue(index);
-    }
-
-    /** 与鼠标拖动滑条相同的计算路径；param 0=时间 1=速度 2=道路 3=楼层数。 */
-    public void harnessDragSlider(int param, int localX) {
-        dragParam = param;
-        updateSlider(guiLeft + Math.max(0, Math.min(224, localX)));
-        if (param == 0 || param == 1) {
-            submitRules();
-        }
-        dragParam = -1;
-    }
-
-    public long harnessTimeValue() {
-        return rules.timeValue;
-    }
-
-    public int harnessSpeedPercent() {
-        return Math.round(rules.movementSpeed * 100);
-    }
-
-    public int harnessRoadChunks() {
-        return layout.roadChunks;
-    }
-
-    public int harnessFloorCount() {
-        return layout.floorCount;
-    }
-
-    public boolean harnessRoadEnabled() {
-        return layout.roadEnabled;
-    }
-
-    public int harnessSubmitCount() {
-        return submitCount;
-    }
-
-    public int harnessRepaintPending() {
-        return ClientPersonalDimensionRules.repaintPending();
-    }
-
-    /** 预览实际使用的调色板（十六进制），顺序与 stateList 的调色板一致。 */
-    public java.util.List<Integer> harnessPreviewPalette() {
-        FloorPreset preset = FloorStyleRegistry.resolve(definition(), layout);
-        java.util.List<Integer> colors = new java.util.ArrayList<Integer>();
-        for (IBlockState state : preset.palette) {
-            colors.add(previewColor(state) & 0xFFFFFF);
-        }
-        return colors;
-    }
-
-    /** 预览区在屏幕上的矩形 {x,y,w,h}（像素断言用）。 */
-    public int[] harnessPreviewRect() {
-        return new int[] {guiLeft + 133, guiTop + 67, 98, 98};
     }
 
     private final class PdimButton extends GuiButton {

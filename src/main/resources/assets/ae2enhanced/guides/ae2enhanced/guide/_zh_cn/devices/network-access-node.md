@@ -20,4 +20,4 @@ item_ids: [network_access_node]
 
 ## 创造 RF 能量源调整
 
-相邻存在龙之进化创造 RF 源时, 节点会向网络注入能量. 由配置文件中的 `energy.creativeRfSourceBoostEnabled` (默认开) 与 `energy.creativeRfSourceBoostAmount` (默认 1.0E12) 控制.
+相邻存在龙之进化创造 RF 源时, 节点会向网络注入能量. 由 `server.energy.creativeRfSourceBoostAmount` 控制 (默认 1.0E12, 设为 0 关闭).

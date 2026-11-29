@@ -1,31 +1,22 @@
 package com.github.aeddddd.ae2enhanced.test.modpack;
 
-import java.io.File;
-import java.io.IOException;
-import java.util.Arrays;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Map;
-import java.util.Set;
-
-import javax.annotation.Nullable;
-
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-
-import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.storage.data.IAEItemStack;
 import appeng.util.item.AEItemStack;
-
-import com.github.aeddddd.ae2enhanced.diag.harvest.HarvestSnapshot;
-import com.github.aeddddd.ae2enhanced.diag.harvest.HarvestSnapshot.CraftEntry;
-import com.github.aeddddd.ae2enhanced.diag.harvest.HarvestSnapshot.FurnaceEntry;
-import com.github.aeddddd.ae2enhanced.diag.harvest.HarvestSnapshot.MachineEntry;
-import com.github.aeddddd.ae2enhanced.diag.harvest.HarvestSnapshot.StackRef;
 import com.github.aeddddd.ae2enhanced.specialcrafting.RecursiveCraftingHelper;
+import com.github.aeddddd.ae2enhanced.test.modpack.HarvestSnapshot.CraftEntry;
+import com.github.aeddddd.ae2enhanced.test.modpack.HarvestSnapshot.FurnaceEntry;
+import com.github.aeddddd.ae2enhanced.test.modpack.HarvestSnapshot.MachineEntry;
+import com.github.aeddddd.ae2enhanced.test.modpack.HarvestSnapshot.StackRef;
 import com.github.aeddddd.ae2enhanced.test.support.ProcessingPatternBuilder;
 import com.github.aeddddd.ae2enhanced.test.support.ReusePatternBuilder;
 import com.github.aeddddd.ae2enhanced.test.support.SimulationEnv;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
+
+import javax.annotation.Nullable;
+import java.io.File;
+import java.io.IOException;
+import java.util.*;
 
 /**
  * 整合包配方快照 → 虚拟测试环境（对应工作流规划文档阶段 2）.

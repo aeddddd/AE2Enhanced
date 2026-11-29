@@ -8,37 +8,22 @@ public final class BootConfig {
     private static volatile BootConfig earlySnapshot;
 
     public final boolean emcInterfaceEnabled;
-    public final boolean chaosCoreUpgradeRecipe;
-    public final boolean bedrockBreakerUpgradeRecipe;
-    public final boolean ringAscendRecipe;
-    public final boolean ringTierRecipes;
     public final Integrations integrations;
     public final StorageChannels storageChannels;
 
-    public BootConfig(boolean emcInterfaceEnabled, boolean chaosCoreUpgradeRecipe,
-            boolean bedrockBreakerUpgradeRecipe, boolean ringAscendRecipe, boolean ringTierRecipes) {
-        this(emcInterfaceEnabled, chaosCoreUpgradeRecipe, bedrockBreakerUpgradeRecipe,
-                ringAscendRecipe, ringTierRecipes, new Integrations(), new StorageChannels());
+    public BootConfig(boolean emcInterfaceEnabled) {
+        this(emcInterfaceEnabled, new Integrations(), new StorageChannels());
     }
 
-    public BootConfig(boolean emcInterfaceEnabled, boolean chaosCoreUpgradeRecipe,
-            boolean bedrockBreakerUpgradeRecipe, boolean ringAscendRecipe, boolean ringTierRecipes,
+    public BootConfig(boolean emcInterfaceEnabled,
             Integrations integrations, StorageChannels storageChannels) {
         this.emcInterfaceEnabled = emcInterfaceEnabled;
-        this.chaosCoreUpgradeRecipe = chaosCoreUpgradeRecipe;
-        this.bedrockBreakerUpgradeRecipe = bedrockBreakerUpgradeRecipe;
-        this.ringAscendRecipe = ringAscendRecipe;
-        this.ringTierRecipes = ringTierRecipes;
         this.integrations = integrations;
         this.storageChannels = storageChannels;
     }
 
     public static BootConfig capture() {
-        return new BootConfig(AE2EnhancedConfig.emcInterface.enabled,
-                AE2EnhancedConfig.omniTool.enableChaosCoreUpgrade,
-                AE2EnhancedConfig.omniTool.enableBedrockBreakerUpgrade,
-                AE2EnhancedConfig.ring.enableAscendRecipe,
-                AE2EnhancedConfig.ring.enableTierRecipes,
+        return new BootConfig(AE2EnhancedConfig.server.emcInterface.enabled,
                 Integrations.capture(), StorageChannels.capture());
     }
 
@@ -68,14 +53,8 @@ public final class BootConfig {
             case "thaumcraft":
             case "thaumicenergistics":
                 return integrations.thaumcraft;
-            case "fluxapplied":
-                return integrations.fluxApplied;
             case "botania":
                 return integrations.botania;
-            case "botaniaapplie":
-                return integrations.botaniaApplie;
-            case "astralsorcery":
-                return integrations.astralSorcery;
             case "projecte":
                 return integrations.projecte;
             case "tii":
@@ -103,7 +82,7 @@ public final class BootConfig {
     }
 
     public boolean externalChannelAllowed(String channel) {
-        return provider(channel) != ChannelProvider.INTERNAL && externalIntegrationEnabled(channel);
+        return provider(channel) != ChannelProvider.INTERNAL;
     }
 
     public boolean internalChannelAllowed(String channel) {
@@ -112,14 +91,6 @@ public final class BootConfig {
 
     public boolean externalChannelRequired(String channel) {
         return provider(channel) == ChannelProvider.EXTERNAL;
-    }
-
-    private boolean externalIntegrationEnabled(String channel) {
-        switch (channel.toLowerCase(Locale.ROOT)) {
-            case "energy": return integrationEnabled("fluxapplied");
-            case "mana": return integrationEnabled("botaniaapplie");
-            default: return true;
-        }
     }
 
     private ChannelProvider provider(String channel) {
@@ -143,28 +114,21 @@ public final class BootConfig {
     public static final class Integrations {
         public final boolean mekanism;
         public final boolean thaumcraft;
-        public final boolean fluxApplied;
         public final boolean botania;
-        public final boolean botaniaApplie;
-        public final boolean astralSorcery;
         public final boolean projecte;
         public final boolean tii;
         public final boolean ftb;
         public final boolean crafttweaker;
 
         public Integrations() {
-            this(true, true, true, true, true, true, true, true, true, true);
+            this(true, true, true, true, true, true, true);
         }
 
-        public Integrations(boolean mekanism, boolean thaumcraft, boolean fluxApplied, boolean botania,
-                boolean botaniaApplie, boolean astralSorcery, boolean projecte,
-                boolean tii, boolean ftb, boolean crafttweaker) {
+        public Integrations(boolean mekanism, boolean thaumcraft, boolean botania,
+                boolean projecte, boolean tii, boolean ftb, boolean crafttweaker) {
             this.mekanism = mekanism;
             this.thaumcraft = thaumcraft;
-            this.fluxApplied = fluxApplied;
             this.botania = botania;
-            this.botaniaApplie = botaniaApplie;
-            this.astralSorcery = astralSorcery;
             this.projecte = projecte;
             this.tii = tii;
             this.ftb = ftb;
@@ -172,9 +136,9 @@ public final class BootConfig {
         }
 
         private static Integrations capture() {
-            AE2EnhancedConfig.Integrations c = AE2EnhancedConfig.integrations;
-            return new Integrations(c.mekanism, c.thaumcraft, c.fluxApplied, c.botania, c.botaniaApplie,
-                    c.astralSorcery, c.projecte, c.tii, c.ftb, c.crafttweaker);
+            AE2EnhancedConfig.Integrations c = AE2EnhancedConfig.compatibility.integrations;
+            return new Integrations(c.mekanism, c.thaumcraft, c.botania,
+                    c.projecte, c.tii, c.ftb, c.crafttweaker);
         }
     }
 
@@ -205,7 +169,7 @@ public final class BootConfig {
         }
 
         private static StorageChannels capture() {
-            AE2EnhancedConfig.StorageChannels c = AE2EnhancedConfig.storageChannels;
+            AE2EnhancedConfig.StorageChannels c = AE2EnhancedConfig.compatibility.storageChannels;
             return new StorageChannels(c.energy, c.mana, c.starlight, c.gas, c.essentia, c.emc,
                     ChannelProvider.parse(c.energyProvider), ChannelProvider.parse(c.manaProvider));
         }

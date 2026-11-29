@@ -28,7 +28,7 @@ public final class JeiSearchHelper {
     /**
      * 读取 HEI/JEI 搜索框当前文本（不可用时返回 {@code null}）。
      *
-     * <p>AE2 的 {@code SearchBoxMode.JEI_*} 语义就是"终端搜索框与 JEI 搜索同步"：旧终端在
+     * <p>AE2 的 {@code SearchBoxMode.JEI_*} 语义就是"终端搜索框与 JEI 搜索同步"：AE2 原生终端在
      * {@code GuiMEMonitorable.initGui} 里用 {@code Integrations.jei().getSearchText()} 把 JEI 的
      * 搜索词写进 {@code memoryText}，KEEP 模式下再套用到搜索框与 repo。本方法给可拼接终端
      * 提供同一条读取路径（走反射，JEI 不在场时返回 null 而不是抛错）。</p>

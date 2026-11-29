@@ -11,8 +11,7 @@ import java.util.List;
 /**
  * 合成置顶行的绘制：底图高亮 + 每个在合成物品的动态描边。
  *
- * <p>从旧 {@code GuiOmniTerm.drawBG} 原样抽出，供旧终端与可拼接终端的 repo 面板共用，
- * 避免两处各写一份。几何约定：{@code left/top} 是<strong>单元格原点</strong>
+ * <p>供可拼接终端的 repo 面板使用。几何约定：{@code left/top} 是<strong>单元格原点</strong>
  * （＝槽位 16×16 图标位置减 1），一格 18×18。</p>
  */
 public final class CraftingHighlight {

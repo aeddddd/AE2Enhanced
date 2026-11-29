@@ -40,7 +40,7 @@ public class TiiMixinPlugin implements IMixinConfigPlugin {
             return boot.channelEnabled("mana") && boot.integrationEnabled("botania");
         }
         if (mixinClassName.contains(".starlight.")) {
-            return boot.channelEnabled("starlight") && boot.integrationEnabled("astralsorcery");
+            return boot.channelEnabled("starlight");
         }
         return true;
     }

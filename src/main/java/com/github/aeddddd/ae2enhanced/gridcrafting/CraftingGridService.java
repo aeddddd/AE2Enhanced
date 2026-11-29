@@ -9,8 +9,6 @@ import appeng.api.networking.security.IActionSource;
 import appeng.api.storage.data.IAEItemStack;
 import appeng.crafting.CraftingLink;
 import appeng.me.cluster.implementations.CraftingCPUCluster;
-import com.github.aeddddd.ae2enhanced.AE2Enhanced;
-import com.github.aeddddd.ae2enhanced.config.ServerConfig;
 import com.github.aeddddd.ae2enhanced.craftingapi.SpecialCraftingPorts;
 import com.github.aeddddd.ae2enhanced.tile.TileAssemblyController;
 import com.github.aeddddd.ae2enhanced.tile.TileComputationCore;
@@ -149,10 +147,6 @@ public final class CraftingGridService {
                     || !SpecialCraftingPorts.get().isEnabled()) {
                 return null;
             }
-            com.github.aeddddd.ae2enhanced.config.AE2EnhancedConfig.DagPlannerMode mode = ServerConfig.current().crafting.dagPlannerMode;
-            if (mode == null || mode == com.github.aeddddd.ae2enhanced.config.AE2EnhancedConfig.DagPlannerMode.OFF) {
-                return null;
-            }
             return SpecialCraftingPorts.get().beginJob(pool, world, grid, source, slotItem, callback);
         } catch (Throwable throwable) {
             throw new IllegalStateException("LP 计划路由失败，禁止自动退回原生计算", throwable);
@@ -168,7 +162,7 @@ public final class CraftingGridService {
             return RouteResult.handled(null);
         }
         if (target != null) {
-            if (target instanceof CraftingCPUCluster && isCoreCluster(context, (CraftingCPUCluster) target)) {
+            if (target instanceof CraftingCPUCluster) {
                 CraftingCPUCluster cluster = (CraftingCPUCluster) target;
                 if (cluster.isActive() && !cluster.isBusy()) {
                     return RouteResult.handled(cluster.submitJob(grid, job, source, requester));
@@ -184,8 +178,8 @@ public final class CraftingGridService {
                 }
             }
         }
-        AE2Enhanced.LOGGER.warn("[特殊配方] 特殊计划无可用计算核心,提交失败: {}", job.getOutput());
-        return RouteResult.handled(null);
+        // 没有计算核心时交回原生 submitJob，让普通 CPU 也能执行普通/循环计划。
+        return RouteResult.pass();
     }
 
     public static RouteResult submitFallback(CraftingGridExecutionContext context, IGrid grid,

@@ -1,17 +1,7 @@
 package com.github.aeddddd.ae2enhanced.integration.ftb;
 
-import com.feed_the_beast.ftblib.events.team.ForgeTeamDataEvent;
-import com.feed_the_beast.ftblib.events.team.ForgeTeamDeletedEvent;
-import com.feed_the_beast.ftblib.events.team.ForgeTeamLoadedEvent;
-import com.feed_the_beast.ftblib.events.team.ForgeTeamOwnerChangedEvent;
-import com.feed_the_beast.ftblib.events.team.ForgeTeamPlayerJoinedEvent;
-import com.feed_the_beast.ftblib.events.team.ForgeTeamPlayerLeftEvent;
-import com.feed_the_beast.ftblib.lib.data.ForgePlayer;
-import com.feed_the_beast.ftblib.lib.data.ForgeTeam;
-import com.feed_the_beast.ftblib.lib.data.NBTDataStorage;
-import com.feed_the_beast.ftblib.lib.data.TeamData;
-import com.feed_the_beast.ftblib.lib.data.TeamType;
-import com.feed_the_beast.ftblib.lib.data.Universe;
+import com.feed_the_beast.ftblib.events.team.*;
+import com.feed_the_beast.ftblib.lib.data.*;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import com.github.aeddddd.ae2enhanced.dimension.PersonalDimensionManager;
 import com.github.aeddddd.ae2enhanced.dimension.team.TeamDimensionAccess;
@@ -26,25 +16,14 @@ import java.util.UUID;
 /** 仅在 FTBLib 存在且联动开启时加载的 FTB 团队适配器。 */
 public final class FTBTeamIntegration {
     private static final String DATA_ID = "ae2enhanced";
-    private static FTBPrivateDimensionHarness privateHarness;
 
     private FTBTeamIntegration() {
-    }
-
-    public static void onServerStopping() {
-        if (privateHarness != null) {
-            privateHarness.onServerStopping();
-        }
     }
 
     public static void init() {
         registerRankDefaults();
         TeamDimensionAccess.setProvider(new FTBProvider());
         MinecraftForge.EVENT_BUS.register(new Listener());
-        if (com.github.aeddddd.ae2enhanced.dimension.dev.PrivateDimensionHarness.enabled()) {
-            privateHarness = new FTBPrivateDimensionHarness();
-            MinecraftForge.EVENT_BUS.register(privateHarness);
-        }
         AE2Enhanced.LOGGER.info("[AE2E] FTB player-team dimensions enabled");
     }
 

@@ -7,9 +7,14 @@ import appeng.api.storage.IMEInventory;
 import appeng.api.storage.channels.IItemStorageChannel;
 import appeng.api.storage.data.IAEItemStack;
 import appeng.api.storage.data.IItemList;
+import com.github.aeddddd.ae2enhanced.storage.HugeCount;
+import com.github.aeddddd.ae2enhanced.storage.HugeStackView;
+import com.github.aeddddd.ae2enhanced.storage.ResourceKey;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 
 public final class AssemblyBatchSupport {
 
@@ -21,6 +26,51 @@ public final class AssemblyBatchSupport {
             throw new ArithmeticException("Batch operands must be positive");
         }
         return Math.multiplyExact(perOperation, operations);
+    }
+
+    /** 批次总量按 Huge 计算；任一操作数非正时拒绝，不做饱和掩盖。 */
+    public static HugeCount checkedAmountHuge(long perOperation, HugeCount operations) {
+        if (perOperation <= 0L) {
+            throw new ArithmeticException("Batch operands must be positive");
+        }
+        return checkedAmountHuge(HugeCount.of(perOperation), operations);
+    }
+
+    public static HugeCount checkedAmountHuge(HugeCount perOperation, HugeCount operations) {
+        if (perOperation == null || perOperation.isZero() || operations == null || operations.isZero()) {
+            throw new ArithmeticException("Batch operands must be positive");
+        }
+        return perOperation.multiply(operations);
+    }
+
+    /** 按 Huge 批次缩放；超出 long 的部分保留在载体上，不参与 long 计算。 */
+    public static IAEItemStack scaledCopyHuge(IAEItemStack template, HugeCount operations) {
+        HugeCount amount = checkedAmountHuge(HugeCount.of(template.getStackSize()), operations);
+        IAEItemStack result = template.copy();
+        result.setStackSize(amount.toLongSaturated());
+        if (result instanceof HugeStackView) {
+            ((HugeStackView) result).ae2e$setHugeCount(amount);
+        }
+        return result;
+    }
+
+    /** 把请求按资源身份汇集成 Huge 总量；缺少资源身份的条目会被拒绝。 */
+    public static Map<ResourceKey, HugeCount> aggregateHuge(Iterable<IAEItemStack> requests) {
+        Map<ResourceKey, HugeCount> aggregated = new TreeMap<>();
+        for (IAEItemStack request : requests) {
+            if (request == null || request.getStackSize() <= 0L) {
+                continue;
+            }
+            ResourceKey key = ResourceKey.from(request);
+            if (key == null) {
+                throw new IllegalArgumentException("Batch request lacks resource identity: " + request);
+            }
+            HugeCount exact = request instanceof HugeStackView
+                    ? ((HugeStackView) request).ae2e$hugeCount() : null;
+            HugeCount amount = exact != null ? exact : HugeCount.of(request.getStackSize());
+            aggregated.merge(key, amount, HugeCount::add);
+        }
+        return aggregated;
     }
 
     public static IAEItemStack scaledCopy(IAEItemStack template, long operations) {

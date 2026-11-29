@@ -1,13 +1,12 @@
 package com.github.aeddddd.ae2enhanced.test.modpack;
 
-import static org.assertj.core.api.Assertions.assertThat;
-
-import java.io.File;
-
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import com.github.aeddddd.ae2enhanced.diag.harvest.HarvestSnapshot;
+import java.io.File;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
 
 /**
  * 快照序列化 round-trip:采集端写出的 JSON 必须能被 Fixture 侧无损读回

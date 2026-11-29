@@ -26,9 +26,7 @@ import java.util.Random;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.*;
 
 class MixinCustomElectricMachineConservationTest {
 
@@ -71,14 +69,14 @@ class MixinCustomElectricMachineConservationTest {
         setFinal(world, "isRemote", false);
         recycler = mock(RecyclerNetworkHandler.class);
         RecyclerBindingRegistry.getInstance().register(ref, recycler, null);
-        oldRedirect = AE2EnhancedConfig.recycler.machineOutputRedirect;
-        AE2EnhancedConfig.recycler.machineOutputRedirect = true;
+        oldRedirect = AE2EnhancedConfig.server.recycler.machineOutputRedirect;
+        AE2EnhancedConfig.server.recycler.machineOutputRedirect = true;
     }
 
     @AfterEach
     void cleanup() {
         RecyclerBindingRegistry.getInstance().unregister(ref);
-        AE2EnhancedConfig.recycler.machineOutputRedirect = oldRedirect;
+        AE2EnhancedConfig.server.recycler.machineOutputRedirect = oldRedirect;
         RuntimeScopes.closeServer();
         RuntimeScopes.releaseServer();
     }

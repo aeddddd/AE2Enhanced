@@ -15,7 +15,7 @@ import thaumicenergistics.integration.appeng.AEEssentiaStack;
  * Thaumic Energistics 类型(IAEEssentiaStack 等).因此本类<strong>只能</strong>
  * 在 Thaumic Energistics 已安装时被加载(由 AE2Enhanced.preInit() 控制).</p>
  *
- * <p>无需 Thaumic Energistics 的安全方法已移至 {@link FakeEssentiaSafe},
+ * <p>无需 Thaumic Energistics 的安全方法已移至 {@link EssentiaFakeItemChecks},
  * 可供无条件加载的类安全导入.</p>
  */
 public class FakeEssentias {
@@ -86,7 +86,7 @@ public class FakeEssentias {
     public static IAEEssentiaStack unpackEssentia(IAEItemStack itemStack) {
         if (itemStack == null) return null;
         ItemStack stack = itemStack.createItemStack();
-        if (FakeEssentiaSafe.isEssentiaFakeItem(stack)) {
+        if (EssentiaFakeItemChecks.isEssentiaFakeItem(stack)) {
             return FakeItemRegister.getAEStack(itemStack);
         }
         // 兼容 Thaumic Energistics 的 ItemDummyAspect

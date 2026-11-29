@@ -283,7 +283,6 @@ gui.ae2enhanced.umc.msg.deselect=§e▸ Выбор отменён
 gui.ae2enhanced.umc.msg.select_part=§a▸ Часть выбрана
 gui.ae2enhanced.umc.msg.select_tile=§a▸ Выбрано §e%d§a похожих блоков
 gui.ae2enhanced.umc.msg.select_block=§a▸ Блок выбран
-item.ae2enhanced.omni_wireless_terminal.name=Универсальный беспроводной терминал
 gui.ae2enhanced.omni_terminal.title=Универсальный терминал
 gui.ae2enhanced.omni_terminal.inventory=Инвентарь
 tile.ae2enhanced.network_access_node.name=Узел сетевого доступа

@@ -77,9 +77,7 @@ public final class GameRegistryManager {
 
     @SubscribeEvent
     public static void registerRecipes(RegistryEvent.Register<net.minecraft.item.crafting.IRecipe> event) {
-        com.github.aeddddd.ae2enhanced.config.BootConfig boot =
-                com.github.aeddddd.ae2enhanced.config.BootConfig.current();
-        if (Loader.isModLoaded("draconicevolution") && boot.chaosCoreUpgradeRecipe) {
+        if (Loader.isModLoaded("draconicevolution")) {
             Item chaoticCore = Item.REGISTRY.getObject(new ResourceLocation("draconicevolution", "chaotic_core"));
             if (chaoticCore != null) {
                 event.getRegistry().register(new RecipeOmniToolUpgrade(
@@ -96,45 +94,35 @@ public final class GameRegistryManager {
                 new ItemStack(ItemRegistry.ME_OMNI_TOOL), new ItemStack(Items.ENCHANTED_BOOK)
         ).setRegistryName(AE2Enhanced.MOD_ID, "omni_tool_enchanted_book_upgrade"));
 
-        if (boot.bedrockBreakerUpgradeRecipe) {
-            Item bedrockItem = Item.getItemFromBlock(Blocks.BEDROCK);
-            if (bedrockItem != null && bedrockItem != Items.AIR) {
-                event.getRegistry().register(new RecipeOmniToolUpgrade(
-                        new ResourceLocation(AE2Enhanced.MOD_ID, "omni_tool_bedrock_upgrade"),
-                        new ItemStack(ItemRegistry.ME_OMNI_TOOL), "bedrock",
-                        new ItemStack(ItemRegistry.ME_OMNI_TOOL), new ItemStack(bedrockItem)
-                ).setRegistryName(AE2Enhanced.MOD_ID, "omni_tool_bedrock_upgrade"));
-            }
+        Item bedrockItem = Item.getItemFromBlock(Blocks.BEDROCK);
+        if (bedrockItem != null && bedrockItem != Items.AIR) {
+            event.getRegistry().register(new RecipeOmniToolUpgrade(
+                    new ResourceLocation(AE2Enhanced.MOD_ID, "omni_tool_bedrock_upgrade"),
+                    new ItemStack(ItemRegistry.ME_OMNI_TOOL), "bedrock",
+                    new ItemStack(ItemRegistry.ME_OMNI_TOOL), new ItemStack(bedrockItem)
+            ).setRegistryName(AE2Enhanced.MOD_ID, "omni_tool_bedrock_upgrade"));
         }
 
         event.getRegistry().register(new com.github.aeddddd.ae2enhanced.item.crafting.RecipeSmartPatternMerge()
                 .setRegistryName(AE2Enhanced.MOD_ID, "smart_pattern_merge"));
 
-        event.getRegistry().register(new com.github.aeddddd.ae2enhanced.crafting.RecipeOmniTerminalV2Conversion(
-                new ResourceLocation(AE2Enhanced.MOD_ID, "omni_wireless_terminal_v2_conversion"),
-                ItemRegistry.OMNI_WIRELESS_TERMINAL_II, ItemRegistry.OMNI_WIRELESS_TERMINAL)
-                .setRegistryName(AE2Enhanced.MOD_ID, "omni_wireless_terminal_v2_conversion"));
         event.getRegistry().register(new com.github.aeddddd.ae2enhanced.ring.crafting.RecipeRingModuleInstall(
                 new ResourceLocation(AE2Enhanced.MOD_ID, "ring_module_install"),
                 ItemRegistry.ME_OMNI_TOOL, ItemRegistry.NETWORK_LINK_CREDENTIAL)
                 .setRegistryName(AE2Enhanced.MOD_ID, "ring_module_install"));
 
-        if (boot.ringAscendRecipe) {
-            event.getRegistry().register(new com.github.aeddddd.ae2enhanced.ring.crafting.RecipeRingAscend(
-                    new ResourceLocation(AE2Enhanced.MOD_ID, "ring_ascend")));
-        }
+        event.getRegistry().register(new com.github.aeddddd.ae2enhanced.ring.crafting.RecipeRingAscend(
+                new ResourceLocation(AE2Enhanced.MOD_ID, "ring_ascend")));
 
-        if (boot.ringTierRecipes) {
-            event.getRegistry().register(new com.github.aeddddd.ae2enhanced.ring.crafting.RecipeRingTierUpgrade(
-                    new ResourceLocation(AE2Enhanced.MOD_ID, "ring_tier_2"), 0,
-                    ItemRegistry.STABLE_SPACETIME_MANIFOLD, 4,
-                    ItemRegistry.DIFFERENTIAL_FORM_STABILIZER, 2,
-                    ItemRegistry.CONFORMAL_CHARGE, 2));
-            event.getRegistry().register(new com.github.aeddddd.ae2enhanced.ring.crafting.RecipeRingTierUpgrade(
-                    new ResourceLocation(AE2Enhanced.MOD_ID, "ring_tier_3"), 1,
-                    ItemRegistry.DIFFERENTIAL_FORM_STABILIZER, 4,
-                    ItemRegistry.CONFORMAL_CHARGE, 4));
-        }
+        event.getRegistry().register(new com.github.aeddddd.ae2enhanced.ring.crafting.RecipeRingTierUpgrade(
+                new ResourceLocation(AE2Enhanced.MOD_ID, "ring_tier_2"), 0,
+                ItemRegistry.STABLE_SPACETIME_MANIFOLD, 4,
+                ItemRegistry.DIFFERENTIAL_FORM_STABILIZER, 2,
+                ItemRegistry.CONFORMAL_CHARGE, 2));
+        event.getRegistry().register(new com.github.aeddddd.ae2enhanced.ring.crafting.RecipeRingTierUpgrade(
+                new ResourceLocation(AE2Enhanced.MOD_ID, "ring_tier_3"), 1,
+                ItemRegistry.DIFFERENTIAL_FORM_STABILIZER, 4,
+                ItemRegistry.CONFORMAL_CHARGE, 4));
     }
 
     @SubscribeEvent
@@ -153,14 +141,22 @@ public final class GameRegistryManager {
 
     @SubscribeEvent
     public static void onMissingItemMappings(RegistryEvent.MissingMappings<Item> event) {
-        Item target = Item.getItemFromBlock(BlockRegistry.NETWORK_ACCESS_NODE);
-        if (target == null || target == Items.AIR) return;
+        Item accessNode = Item.getItemFromBlock(BlockRegistry.NETWORK_ACCESS_NODE);
+        Item omniTerminal = ItemRegistry.OMNI_WIRELESS_TERMINAL_II;
         for (RegistryEvent.MissingMappings.Mapping<Item> mapping : event.getAllMappings()) {
             ResourceLocation key = mapping.key;
             if (!AE2Enhanced.MOD_ID.equals(key.getNamespace())) continue;
             String path = key.getPath();
-            if ("rf_access_node".equals(path) || "mana_access_node".equals(path) || "starlight_access_node".equals(path)) {
-                mapping.remap(target);
+            if ("omni_wireless_terminal".equals(path)) {
+                // 旧一代终端整体退役：存档里的旧物品按 alias 解析到第二代，NBT 原样保留。
+                if (omniTerminal != null && omniTerminal != Items.AIR) {
+                    mapping.remap(omniTerminal);
+                }
+            } else if ("rf_access_node".equals(path) || "mana_access_node".equals(path)
+                    || "starlight_access_node".equals(path)) {
+                if (accessNode != null && accessNode != Items.AIR) {
+                    mapping.remap(accessNode);
+                }
             }
         }
     }

@@ -12,90 +12,158 @@ import net.minecraftforge.items.CapabilityItemHandler;
 import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.SlotItemHandler;
 
+import javax.annotation.Nonnull;
+
+/**
+ * 装配枢纽统一容器：升级 6 槽 + 9×6 样板窗口 + 玩家背包.
+ */
 public class ContainerAssemblyFormed extends Container {
 
-    private static final int UPGRADE_X = 8;
-    private static final int UPGRADE_Y = 8;
-    private static final int INV_X = 8;
-    private static final int INV_Y = 84;
-    private static final int HOTBAR_Y = 142;
+    public static final int UPGRADE_SLOTS = TileAssemblyController.UPGRADE_SLOTS;
+    public static final int PATTERN_START = UPGRADE_SLOTS;
+    public static final int PATTERN_END = PATTERN_START + PatternWindowHandler.WINDOW_SLOTS;
+    public static final int PLAYER_START = PATTERN_END;
+    public static final int PLAYER_END = PLAYER_START + 36;
+
+    private static final int UPGRADE_X = 208;
+    private static final int UPGRADE_Y = 23;
+    private static final int PATTERN_X = 26;
+    private static final int PATTERN_Y = 37;
+    private static final int INV_X = 26;
+    private static final int INV_Y = 159;
+    private static final int HOTBAR_Y = 217;
 
     private final TileAssemblyController tile;
+    private final PatternWindowHandler window;
+    private int baseRow;
 
     public ContainerAssemblyFormed(IInventory playerInv, TileAssemblyController tile) {
         this.tile = tile;
-        IItemHandler handler = tile.getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, null);
+        this.window = new PatternWindowHandler(tile);
+        IItemHandler resolved = tile.getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, null);
+        if (resolved == null) {
+            resolved = tile.getItemHandler();
+        }
+        final IItemHandler handler = resolved;
 
-        // 升级槽：2行×3列,槽位 0~5,每种升级卡对应固定槽位
-        for (int row = 0; row < 2; ++row) {
-            for (int col = 0; col < 3; ++col) {
-                final int index = row * 3 + col;
-                this.addSlotToContainer(new SlotItemHandler(handler, index,
+        // 升级槽 0-5: 2×3
+        for (int index = 0; index < UPGRADE_SLOTS; index++) {
+            final int slotIndex = index;
+            int col = index % 2;
+            int row = index / 2;
+            this.addSlotToContainer(new SlotItemHandler(handler, index,
                     UPGRADE_X + col * 18, UPGRADE_Y + row * 18) {
-                    @Override
-                    public boolean isItemValid(ItemStack stack) {
-                        // 原生升级卡：metadata 与槽位一一对应
-                        if (stack.getItem() instanceof ItemUpgradeCard && stack.getMetadata() == index) {
+                @Override
+                public boolean isItemValid(ItemStack stack) {
+                    if (stack.getItem() instanceof ItemUpgradeCard
+                            && stack.getMetadata() == slotIndex) {
+                        return true;
+                    }
+                    AssemblyHubUpgradeRegistry.UpgradeDefinition def =
+                            AssemblyHubUpgradeRegistry.findFor(stack);
+                    if (def != null) {
+                        if (slotIndex == 0
+                                && def.type == AssemblyHubUpgradeRegistry.UpgradeType.PARALLEL) {
                             return true;
                         }
-                        // 注册表中的自定义升级卡
-                        AssemblyHubUpgradeRegistry.UpgradeDefinition def = AssemblyHubUpgradeRegistry.findFor(stack);
-                        if (def != null) {
-                            if (index == 0 && def.type == AssemblyHubUpgradeRegistry.UpgradeType.PARALLEL) return true;
-                            if (index == 1 && def.type == AssemblyHubUpgradeRegistry.UpgradeType.SPEED) return true;
+                        if (slotIndex == 1
+                                && def.type == AssemblyHubUpgradeRegistry.UpgradeType.SPEED) {
+                            return true;
                         }
-                        return false;
                     }
+                    return false;
+                }
 
-                    @Override
-                    public int getItemStackLimit(ItemStack stack) {
-                        // 注册表自定义堆叠上限
-                        int custom = AssemblyHubUpgradeRegistry.getCustomMaxStack(stack);
-                        if (custom > 0) return custom;
-                        return ItemUpgradeCard.getMaxStackForMeta(index);
-                    }
+                @Override
+                public int getItemStackLimit(ItemStack stack) {
+                    int custom = AssemblyHubUpgradeRegistry.getCustomMaxStack(stack);
+                    if (custom > 0) return custom;
+                    return ItemUpgradeCard.getMaxStackForMeta(slotIndex);
+                }
 
-                    @Override
-                    public int getSlotStackLimit() {
-                        // 优先以当前槽位中已有物品决定上限
-                        ItemStack current = handler.getStackInSlot(index);
-                        int custom = AssemblyHubUpgradeRegistry.getCustomMaxStack(current);
-                        if (custom > 0) return custom;
-                        return ItemUpgradeCard.getMaxStackForMeta(index);
-                    }
+                @Override
+                public int getSlotStackLimit() {
+                    ItemStack current = handler.getStackInSlot(slotIndex);
+                    int custom = AssemblyHubUpgradeRegistry.getCustomMaxStack(current);
+                    if (custom > 0) return custom;
+                    return ItemUpgradeCard.getMaxStackForMeta(slotIndex);
+                }
 
-                    @Override
-                    public boolean canTakeStack(EntityPlayer playerIn) {
-                        // 扩容升级：如果扩展页面留有样板,禁止取出
-                        if (index == ItemUpgradeCard.META_CAPACITY) {
-                            ItemStack stack = handler.getStackInSlot(index);
-                            int newCount = Math.max(0, stack.getCount() - 1);
-                            return tile.canReduceCapacity(newCount);
-                        }
-                        return super.canTakeStack(playerIn);
+                @Override
+                public boolean canTakeStack(EntityPlayer playerIn) {
+                    if (slotIndex == ItemUpgradeCard.META_CAPACITY) {
+                        ItemStack stack = handler.getStackInSlot(slotIndex);
+                        int newCount = Math.max(0, stack.getCount() - 1);
+                        return tile.canReduceCapacity(newCount);
                     }
-                });
-            }
+                    return super.canTakeStack(playerIn);
+                }
+            });
         }
 
-        // 玩家背包 3行×9列
-        for (int row = 0; row < 3; ++row) {
-            for (int col = 0; col < 9; ++col) {
+        // 样板窗口 9×6
+        for (int index = 0; index < PatternWindowHandler.WINDOW_SLOTS; index++) {
+            int col = index % PatternWindowHandler.COLUMNS;
+            int row = index / PatternWindowHandler.COLUMNS;
+            final int absoluteRowOffset = row;
+            this.addSlotToContainer(new SlotItemHandler(window, index,
+                    PATTERN_X + col * 18, PATTERN_Y + row * 18) {
+                @Override
+                public boolean isItemValid(@Nonnull ItemStack stack) {
+                    return isEnabled() && TileAssemblyController.isValidPattern(stack);
+                }
+
+                @Override
+                public int getSlotStackLimit() {
+                    return 1;
+                }
+
+                @Override
+                public boolean isEnabled() {
+                    return baseRow + absoluteRowOffset < tile.getUnlockedPatternRows();
+                }
+            });
+        }
+
+        // 玩家背包 3×9 + 快捷栏
+        for (int row = 0; row < 3; row++) {
+            for (int col = 0; col < 9; col++) {
                 this.addSlotToContainer(new Slot(playerInv, col + row * 9 + 9,
-                    INV_X + col * 18, INV_Y + row * 18));
+                        INV_X + col * 18, INV_Y + row * 18));
             }
         }
-
-        // 玩家快捷栏
-        for (int col = 0; col < 9; ++col) {
+        for (int col = 0; col < 9; col++) {
             this.addSlotToContainer(new Slot(playerInv, col,
-                INV_X + col * 18, HOTBAR_Y));
+                    INV_X + col * 18, HOTBAR_Y));
         }
+    }
+
+    public TileAssemblyController getTile() {
+        return tile;
+    }
+
+    public int getBaseRow() {
+        return baseRow;
+    }
+
+    public void setBaseRow(int row) {
+        this.baseRow = Math.max(0, Math.min(maxBaseRow(), row));
+        this.window.setBaseSlot(baseRow * PatternWindowHandler.COLUMNS);
+    }
+
+    public int maxBaseRow() {
+        int rows = Math.min(tile.getPatternRowCount(), tile.getUnlockedPatternRows());
+        return Math.max(0, rows - PatternWindowHandler.ROWS);
+    }
+
+    public void scrollRows(int delta) {
+        setBaseRow(baseRow + delta);
     }
 
     @Override
     public boolean canInteractWith(EntityPlayer playerIn) {
-        return tile.getWorld().getTileEntity(tile.getPos()) == tile
+        return tile.getWorld() != null
+                && tile.getWorld().getTileEntity(tile.getPos()) == tile
                 && playerIn.getDistanceSq(tile.getPos()) <= 64.0;
     }
 
@@ -103,43 +171,43 @@ public class ContainerAssemblyFormed extends Container {
     public ItemStack transferStackInSlot(EntityPlayer playerIn, int index) {
         ItemStack itemstack = ItemStack.EMPTY;
         Slot slot = this.inventorySlots.get(index);
-        if (slot != null && slot.getHasStack()) {
-            ItemStack itemstack1 = slot.getStack();
-            itemstack = itemstack1.copy();
+        if (slot == null || !slot.getHasStack()) {
+            return ItemStack.EMPTY;
+        }
+        ItemStack stack = slot.getStack();
+        itemstack = stack.copy();
 
-            int upgradeStart = 0;
-            int upgradeEnd = TileAssemblyController.UPGRADE_SLOTS;
-            int playerStart = upgradeEnd;
-            int playerEnd = playerStart + 36;
-
-            if (index < upgradeEnd) {
-                // 从升级槽移到玩家背包
-                if (!this.mergeItemStack(itemstack1, playerStart, playerEnd, true)) {
+        if (index >= PLAYER_START) {
+            if (stack.getItem() instanceof ItemUpgradeCard) {
+                int meta = stack.getMetadata();
+                if (meta < 0 || meta >= UPGRADE_SLOTS
+                        || !this.mergeItemStack(stack, meta, meta + 1, false)) {
+                    return ItemStack.EMPTY;
+                }
+            } else if (TileAssemblyController.isValidPattern(stack)) {
+                if (!this.mergeItemStack(stack, PATTERN_START, PATTERN_END, false)) {
                     return ItemStack.EMPTY;
                 }
             } else {
-                // 从玩家背包移到对应升级槽(按 metadata 一一对应)
-                if (itemstack1.getItem() instanceof ItemUpgradeCard) {
-                    int meta = itemstack1.getMetadata();
-                    if (meta >= 0 && meta < TileAssemblyController.UPGRADE_SLOTS) {
-                        if (!this.mergeItemStack(itemstack1, meta, meta + 1, false)) {
-                            return ItemStack.EMPTY;
-                        }
-                    } else {
-                        return ItemStack.EMPTY;
-                    }
-                } else {
+                return ItemStack.EMPTY;
+            }
+        } else {
+            if (index == ItemUpgradeCard.META_CAPACITY) {
+                int newCount = Math.max(0, slot.getStack().getCount() - 1);
+                if (!tile.canReduceCapacity(newCount)) {
                     return ItemStack.EMPTY;
                 }
             }
-
-            if (itemstack1.isEmpty()) {
-                slot.putStack(ItemStack.EMPTY);
-            } else {
-                slot.onSlotChanged();
+            if (!this.mergeItemStack(stack, PLAYER_START, PLAYER_END, true)) {
+                return ItemStack.EMPTY;
             }
+        }
+
+        if (stack.isEmpty()) {
+            slot.putStack(ItemStack.EMPTY);
+        } else {
+            slot.onSlotChanged();
         }
         return itemstack;
     }
-
 }

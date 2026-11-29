@@ -83,15 +83,6 @@ public final class RingNBT {
     public static NBTTagCompound snapshot(ItemStack stack) {
         return read(stack).copy();
     }
-
-    public static String getNetworkEncryptionKey(ItemStack stack) {
-        return read(stack).getString("encryptionKey");
-    }
-
-    public static void setNetworkEncryptionKey(ItemStack stack, String key) {
-        tag(stack).setString("encryptionKey", key == null ? "" : key);
-    }
-
     // ---- 能量 ----
 
     public static int getEnergy(ItemStack stack) {
@@ -218,4 +209,13 @@ public final class RingNBT {
     public static void setFeedMode(ItemStack stack, int value) { tag(stack).setInteger(FEED_MODE, value); }
     public static void setHealThreshold(ItemStack stack, int value) { tag(stack).setInteger(HEAL_PCT, value); }
     public static void setPotionMode(ItemStack stack, int value) { tag(stack).setInteger(POTION_MODE, value); }
+
+
+    public static String getNetworkEncryptionKey(ItemStack stack) {
+        return read(stack).getString("encryptionKey");
+    }
+
+    public static void setNetworkEncryptionKey(ItemStack stack, String key) {
+        tag(stack).setString("encryptionKey", key == null ? "" : key);
+    }
 }

@@ -1,6 +1,5 @@
 package com.github.aeddddd.ae2enhanced.tile;
 
-import com.github.aeddddd.ae2enhanced.config.ServerConfig;
 import com.github.aeddddd.ae2enhanced.structureapi.StructureDeferral;
 import com.github.aeddddd.ae2enhanced.structureapi.StructureValidationResult;
 import net.minecraft.block.Block;
@@ -998,10 +997,10 @@ public class SupercausalStructure {
     }
 
     /**
-     * 返回配置的并行合成上限(默认 16384).
+     * 返回计算核心的实际并行合成上限（协处理器固定为 {@link TileComputationCore#MAX_PARALLEL}）。
      */
     public static int computeParallel() {
-        return ServerConfig.current().crafting.maxParallel;
+        return TileComputationCore.MAX_PARALLEL;
     }
 
     public static void assemble(World world, BlockPos controllerPos) {

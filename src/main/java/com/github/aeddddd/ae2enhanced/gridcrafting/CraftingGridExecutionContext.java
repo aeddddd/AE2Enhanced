@@ -25,11 +25,6 @@ public final class CraftingGridExecutionContext {
     public IdentityHashMap<ICraftingPatternDetails, List<ICraftingMedium>> mediumsMemo() {
         return mediumsMemo;
     }
-
-    public int assemblyHubCount() {
-        return assemblyHubCount;
-    }
-
     public void assemblyHubAdded() {
         assemblyHubCount++;
     }
@@ -66,5 +61,10 @@ public final class CraftingGridExecutionContext {
 
     public void emitterSnapshot(Set<IAEItemStack> value) {
         emitterSnapshot = value;
+    }
+
+
+    public int assemblyHubCount() {
+        return assemblyHubCount;
     }
 }

@@ -1,5 +1,6 @@
 package com.github.aeddddd.ae2enhanced.ring;
 
+import com.github.aeddddd.ae2enhanced.util.TeleportWhitelist;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
@@ -37,7 +38,7 @@ public final class RingProtection {
         if (!(entity instanceof EntityPlayer) || entity.world.isRemote) return false;
         ItemStack ring = getRing(entity);
         if (ring.isEmpty() || !RingNBT.isAscended(ring)) return false;
-        long cost = RingEnergyHandler.price(ring, com.github.aeddddd.ae2enhanced.config.ServerConfig.current().ring.strongKillBlockCost);
+        long cost = RingEnergyHandler.price(ring, RingTuning.STRONG_KILL_BLOCK_COST);
         return RingEnergyHandler.consumeThrottled(
                 (EntityPlayer) entity, ring, cost, RingEnergyHandler.Category.BLOCK);
     }
@@ -72,7 +73,7 @@ public final class RingProtection {
             // 客户端无能量判定能力,按模式镜像(能量耗尽时可能有短暂表现差异)
             return true;
         }
-        long cost = RingEnergyHandler.price(ring, com.github.aeddddd.ae2enhanced.config.ServerConfig.current().ring.potionRemoveCost);
+        long cost = RingEnergyHandler.price(ring, RingTuning.POTION_REMOVE_COST);
         return RingEnergyHandler.consumeFully((EntityPlayer) entity, ring, cost);
     }
 

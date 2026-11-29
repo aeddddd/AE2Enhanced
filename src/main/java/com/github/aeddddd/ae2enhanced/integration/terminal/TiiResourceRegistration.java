@@ -38,7 +38,7 @@ public class TiiResourceRegistration {
                 || (boot.externalChannelAllowed("mana") && BotaniaApplieCompat.isLoaded()))) {
             registry.accept(new ManaResourceProvider());
         }
-        if (boot.channelEnabled("starlight") && boot.integrationEnabled("astralsorcery")
+        if (boot.channelEnabled("starlight")
                 && Loader.isModLoaded("astralsorcery")) {
             registry.accept(new StarlightResourceProvider());
         }

@@ -251,7 +251,6 @@ gui.ae2enhanced.umc.msg.no_selections=§c▸ メモリーカードに対象が�
 gui.ae2enhanced.umc.msg.bind_success=§a▸ §e%d§a個の対象をバインドました
 gui.ae2enhanced.umc.msg.clear_bindings=§a▸ §e%d§a個のバインド対象をクリアしました
 
-item.ae2enhanced.omni_wireless_terminal.name=万能無線ターミナル
 gui.ae2enhanced.omni_terminal.title=万能ターミナル
 gui.ae2enhanced.omni_terminal.inventory=インベントリ
 

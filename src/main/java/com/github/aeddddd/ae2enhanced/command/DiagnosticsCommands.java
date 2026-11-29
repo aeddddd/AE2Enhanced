@@ -5,7 +5,7 @@ import com.github.aeddddd.ae2enhanced.diag.DiagSwitch;
 import com.github.aeddddd.ae2enhanced.diag.check.CheckResult;
 import com.github.aeddddd.ae2enhanced.diag.check.DiagChecks;
 import com.github.aeddddd.ae2enhanced.diag.check.SystemCheck;
-import com.github.aeddddd.ae2enhanced.diag.harvest.RecipeHarvester;
+import com.github.aeddddd.ae2enhanced.diag.perf.TpsTracker;
 import net.minecraft.command.ICommandSender;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.text.ITextComponent;
@@ -19,11 +19,11 @@ import java.util.Collections;
 import java.util.List;
 
 final class DiagCommand implements CommandAdapter {
-    private static final String[] ACTIONS = {"check", "report"};
+    private static final String[] ACTIONS = {"check", "report", "debug", "perf", "plan"};
     private static final String[] SYSTEMS = {"all", "storage", "channels", "recipes", "grid", "personaldim"};
 
     private static void usage(ICommandSender sender) {
-        CommandSupport.usage(sender, "Usage: /ae2e diag <check [system]|report>");
+        CommandSupport.usage(sender, "Usage: /ae2e diag <check [system]|report|debug|perf|plan>");
     }
 
     private static void check(MinecraftServer server, ICommandSender sender, String[] args) {
@@ -78,10 +78,23 @@ final class DiagCommand implements CommandAdapter {
 
     public String name() { return "diag"; }
 
+    private static String[] subArgs(String[] args, String name) {
+        String[] out = new String[Math.max(1, args.length - 1)];
+        out[0] = name;
+        for (int i = 2; i < args.length; i++) out[i - 1] = args[i];
+        return out;
+    }
+
+    public Permission permission() { return Permission.ANALYSIS; }
+
     public void execute(MinecraftServer server, ICommandSender sender, String[] args) {
         if (args.length < 2) { usage(sender); return; }
-        if ("check".equalsIgnoreCase(args[1])) check(server, sender, args);
-        else if ("report".equalsIgnoreCase(args[1])) report(server, sender);
+        String action = args[1].toLowerCase();
+        if ("check".equals(action)) check(server, sender, args);
+        else if ("report".equals(action)) report(server, sender);
+        else if ("debug".equals(action)) new DebugCommand().execute(server, sender, subArgs(args, "debug"));
+        else if ("perf".equals(action)) new PerfCommand().execute(server, sender, subArgs(args, "perf"));
+        else if ("plan".equals(action)) new PlanCommand().execute(server, sender, subArgs(args, "plan"));
         else usage(sender);
     }
 
@@ -89,6 +102,12 @@ final class DiagCommand implements CommandAdapter {
             net.minecraft.util.math.BlockPos targetPos) {
         if (args.length == 2) return CommandSupport.matching(args, ACTIONS);
         if (args.length == 3 && "check".equalsIgnoreCase(args[1])) return CommandSupport.matching(args, SYSTEMS);
+        if (args.length >= 3) {
+            String action = args[1].toLowerCase();
+            if ("debug".equals(action)) return new DebugCommand().tabComplete(server, sender, subArgs(args, "debug"), targetPos);
+            if ("perf".equals(action)) return new PerfCommand().tabComplete(server, sender, subArgs(args, "perf"), targetPos);
+            if ("plan".equals(action)) return new PlanCommand().tabComplete(server, sender, subArgs(args, "plan"), targetPos);
+        }
         return Collections.emptyList();
     }
 }
@@ -123,6 +142,7 @@ final class DebugCommand implements CommandAdapter {
         switch (args[2].toLowerCase()) {
             case "on":
                 DiagSwitch.setOverride(name, true);
+                if (DiagSwitch.PERF.equals(name)) TpsTracker.ensureRegistered();
                 sender.sendMessage(CommandSupport.msg(TextFormatting.GREEN, "chat.ae2enhanced.debug.on", name));
                 break;
             case "off":
@@ -134,7 +154,7 @@ final class DebugCommand implements CommandAdapter {
                 sender.sendMessage(CommandSupport.msg(TextFormatting.GREEN, "chat.ae2enhanced.debug.reset", name));
                 break;
             default:
-                CommandSupport.usage(sender, "Usage: /ae2e debug " + name + " <on|off|reset|status>");
+                CommandSupport.usage(sender, "Usage: /ae2e diag debug " + name + " <on|off|reset|status>");
         }
     }
 
@@ -147,16 +167,5 @@ final class DebugCommand implements CommandAdapter {
         }
         if (args.length == 3 && DiagSwitch.isKnown(args[1].toLowerCase())) return CommandSupport.matching(args, ACTIONS);
         return Collections.emptyList();
-    }
-}
-
-final class HarvestCommand implements CommandAdapter {
-    public String name() { return "harvest"; }
-
-    public void execute(MinecraftServer server, ICommandSender sender, String[] args) {
-        sender.sendMessage(CommandSupport.msg(TextFormatting.AQUA, "chat.ae2enhanced.harvest.start"));
-        File file = RecipeHarvester.harvest();
-        if (file == null) sender.sendMessage(CommandSupport.msg(TextFormatting.RED, "chat.ae2enhanced.harvest.failed"));
-        else sender.sendMessage(CommandSupport.msg(TextFormatting.GREEN, "chat.ae2enhanced.harvest.done", file.getPath()));
     }
 }

@@ -8,7 +8,6 @@
     "accessor.IContainerListenersAccessor",
     "ae2.MixinInventoryPlayer",
     "ae2.MixinPlatformCraftExtract",
-    "dev.MixinNetHandlerPlayServerClickTrace",
     "entity.MixinEntityDataManager",
     "entity.MixinEntityLivingBase",
     "world.MixinBlockSpawnAsEntity",
@@ -19,7 +18,7 @@
     "world.MixinWorldSpawnEntity"
   ],
   "client": [
-    "dev.MixinPlayerControllerMPClickTrace",
+    "terminal.MixinGuiContainerHugeTooltip",
     "terminal.MixinGuiContainerPlanHooks",
     "terminal.MixinGuiContainerTooltip",
     "terminal.MixinGuiScreenPlanHooks",

@@ -23,7 +23,7 @@ import java.util.List;
 
 /**
  * 将 PR #8285 的快速频道路径算法接入 PathGridCache.
- * fastPathing 开启且网络有合法 Controller 时, 直接执行 O(N) 的 EnhancedPathingCalculation,
+ * 网络有合法 Controller 时直接执行 O(N) 的 EnhancedPathingCalculation,
  * 不再使用原版的 PathSegment 多 tick 扩散.
  * skipRecalcWhenChannelsDisabled 开启且频道特性被禁用时, usedChannels 不影响设备激活,
  * 跳过原版的频道分配 BFS、逐节点 MENetworkChannelChanged 事件与 ticksUntilReady 倒计时.
@@ -110,10 +110,6 @@ public abstract class MixinPathGridCache {
             this.ticksUntilReady = 0;
             this.booting = false;
             ci.cancel();
-            return;
-        }
-
-        if (!com.github.aeddddd.ae2enhanced.config.ServerConfig.current().channelPathing.fastPathing) {
             return;
         }
 

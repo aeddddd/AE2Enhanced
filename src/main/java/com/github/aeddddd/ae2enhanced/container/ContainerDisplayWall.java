@@ -4,7 +4,7 @@ import appeng.container.AEBaseContainer;
 import appeng.container.slot.SlotFake;
 import appeng.helpers.InventoryAction;
 import appeng.util.Platform;
-import com.github.aeddddd.ae2enhanced.item.ItemFluidDrop;
+
 import com.github.aeddddd.ae2enhanced.tile.TileDisplayPanel;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
@@ -70,7 +70,7 @@ public class ContainerDisplayWall extends AEBaseContainer {
             if (fh != null) {
                 FluidStack drained = fh.drain(Integer.MAX_VALUE, false);
                 if (drained != null && drained.amount > 0) {
-                    return ItemFluidDrop.createStack(drained);
+                    return com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.packFluid2Drops(drained);
                 }
             }
         }

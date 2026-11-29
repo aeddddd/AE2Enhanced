@@ -1,41 +1,27 @@
 package com.github.aeddddd.ae2enhanced.centralinterface;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.doNothing;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.spy;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
-
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.List;
-
-import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
-
 import appeng.api.storage.data.IAEItemStack;
 import appeng.me.helpers.AENetworkProxy;
 import appeng.util.item.AEItemStack;
+import com.github.aeddddd.ae2enhanced.test.util.AE2TestBootstrap;
 import net.minecraft.init.Blocks;
-import net.minecraft.init.Items;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
-import net.minecraftforge.fluids.FluidRegistry;
-import net.minecraftforge.fluids.FluidStack;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
-import com.github.aeddddd.ae2enhanced.item.ItemFluidDrop;
-import com.github.aeddddd.ae2enhanced.item.ItemRegistry;
-import com.github.aeddddd.ae2enhanced.test.util.AE2TestBootstrap;
+import java.util.Arrays;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.Mockito.*;
 
 /** 网络部分注入与拆方块的资源守恒测试，直接执行 Duality/VirtualBatchEngine 生产路径。 */
 class DualityResourceTransactionTest {
@@ -47,9 +33,6 @@ class DualityResourceTransactionTest {
     @BeforeAll
     static void boot() {
         AE2TestBootstrap.boot();
-        if (ItemRegistry.FLUID_DROP == null) {
-            ItemRegistry.FLUID_DROP = new ItemFluidDrop();
-        }
     }
 
     private static void assertStack(ItemStack stack, Item item, int count) {
@@ -106,31 +89,6 @@ class DualityResourceTransactionTest {
         assertStack(stashed.get(0), Item.getItemFromBlock(Blocks.STONE), 1);
         assertStack(stashed.get(1), Item.getItemFromBlock(Blocks.GRASS), 5);
         assertThat(this.owner.pendingProducts.isEmpty()).isTrue();
-    }
-
-    @Test
-    void clearContentsDropsPendingProductsAndBufferedFluidWithoutActiveGrid() {
-        this.owner.pendingProducts.addAll(Collections.singletonList(new ItemStack(Items.DIAMOND, 2)));
-        this.owner.fluidBuffer().add(new FluidStack(FluidRegistry.WATER, 750));
-        when(this.grid.isActive()).thenReturn(false);
-        doAnswer(invocation -> this.grid).when(this.owner).gridConnection();
-        List<ItemStack> drops = new ArrayList<>();
-        doAnswer(invocation -> {
-            List<ItemStack> batch = invocation.getArgument(2);
-            for (ItemStack stack : batch) {
-                drops.add(stack.copy());
-            }
-            return null;
-        }).when(this.owner).dropItems(any(), any(), anyList());
-
-        this.owner.clearContents();
-
-        assertThat(this.owner.pendingProducts.isEmpty()).isTrue();
-        assertThat(this.owner.fluidBuffer().isEmpty()).isTrue();
-        assertThat(drops.stream().filter(s -> s.getItem() == Items.DIAMOND).mapToInt(ItemStack::getCount).sum())
-                .isEqualTo(2);
-        assertThat(drops.stream().filter(ItemFluidDrop::isFluidDrop)
-                .mapToInt(s -> ItemFluidDrop.getFluidStack(s).amount).sum()).isEqualTo(750);
     }
 
     private void stubNetworkInjection() {

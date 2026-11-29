@@ -34,6 +34,9 @@ public class ItemStorageAdapter extends AbstractStorageAdapter<IAEItemStack, Ite
         IAEItemStack result = ((IItemStorageChannel) channel).createStack(request.createItemStack());
         if (result == null) return null;
         result.setStackSize(amount.toLongSaturated());
+        if (result instanceof HugeStackView) {
+            ((HugeStackView) result).ae2e$setHugeCount(amount);
+        }
         return result;
     }
 

@@ -255,8 +255,7 @@ public final class HyperdimensionalStorageManager {
             if (manaAdapter != null) file.setManaStorageRef(manaAdapter.getStorageMap());
 
             if (Loader.isModLoaded("astralsorcery")
-                    && BootConfig.current().channelEnabled("starlight")
-                    && BootConfig.current().integrationEnabled("astralsorcery")) {
+                    && BootConfig.current().channelEnabled("starlight")) {
                 this.starlightAdapter = new StarlightStorageAdapter(file);
                 file.setStarlightStorageRef(starlightAdapter.getStorageMap());
             } else {

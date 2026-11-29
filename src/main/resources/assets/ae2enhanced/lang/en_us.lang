@@ -76,7 +76,6 @@ gui.ae2enhanced.resource.cooldown_ticks=Push failure cooldown: %s ticks remainin
 gui.ae2enhanced.resource.more_tasks= (+%s more tasks)
 gui.ae2enhanced.special_plan.initial_extract=Initial extract: %s
 gui.ae2enhanced.special_plan.dup_desc=%s crafts
-gui.ae2enhanced.special_plan.rounds_desc=~%s dispatch rounds
 gui.ae2enhanced.special_plan.normal_calls=%s calls
 gui.ae2enhanced.plan_sort.button=Sort: %s
 gui.ae2enhanced.plan_sort.hint=Click: next mode | Shift+Click: previous mode
@@ -333,7 +332,6 @@ gui.ae2enhanced.umc.msg.no_selections=§c▸ No targets selected on memory card
 gui.ae2enhanced.umc.msg.bind_success=§a▸ Bound §e%d§a targets
 gui.ae2enhanced.umc.msg.clear_bindings=§a▸ Cleared §e%d§a bound targets
 
-item.ae2enhanced.omni_wireless_terminal.name=Omni Wireless Terminal
 gui.ae2enhanced.omni_terminal.title=Omni Terminal
 gui.ae2enhanced.omni_terminal.inventory=Inventory
 
@@ -858,9 +856,6 @@ chat.ae2enhanced.diag.header=[AE2E-Diag] === %s (%s) ===
 chat.ae2enhanced.diag.report_generating=[AE2E-Diag] Generating diagnostic report...
 chat.ae2enhanced.diag.report_failed=[AE2E-Diag] Failed to write report, see server log.
 chat.ae2enhanced.diag.report_done=[AE2E-Diag] Report written to: %s
-chat.ae2enhanced.harvest.start=[AE2E-Harvest] Harvesting final recipe registries...
-chat.ae2enhanced.harvest.failed=[AE2E-Harvest] Failed to write snapshot, see server log.
-chat.ae2enhanced.harvest.done=[AE2E-Harvest] Snapshot written to: %s
 
 chat.ae2enhanced.debug.switches=[AE2E-Debug] Diagnostic switches:
 chat.ae2enhanced.debug.unknown=[AE2E-Debug] Unknown switch: %s (available: %s)
@@ -953,28 +948,6 @@ chat.ae2enhanced.perf.metrics_counter=  [counter] %s = %d
 chat.ae2enhanced.perf.metrics_timer=  [timer] %s %s
 chat.ae2enhanced.perf.metrics_gauge=  [gauge] %s = %s
 chat.ae2enhanced.perf.metrics_empty=  (no registered metrics)
-chat.ae2enhanced.perf.baseline_no_data=[AE2E-Perf] Insufficient TPS data (server up less than 1 minute), try again later.
-chat.ae2enhanced.perf.baseline_set=[AE2E-Perf] Baseline established: avgTick=%sms gridTotal=%s machines=%d multiplier=%s
-chat.ae2enhanced.perf.baseline_save_failed=[AE2E-Perf] Failed to write baseline, see server log.
-chat.ae2enhanced.perf.baseline_none=[AE2E-Perf] No baseline yet, use /ae2e perf baseline set.
-chat.ae2enhanced.perf.baseline_show_header=[AE2E-Perf] Current baseline:
-chat.ae2enhanced.perf.baseline_created=  Created at: %s
-chat.ae2enhanced.perf.baseline_summary=  avgTick: %sms  gridTotal: %s  multiplier: %s
-chat.ae2enhanced.perf.baseline_machine=  %s: %s
-chat.ae2enhanced.perf.baseline_cleared=[AE2E-Perf] Baseline cleared, alerts disabled.
-chat.ae2enhanced.perf.baseline_not_exist=[AE2E-Perf] Baseline does not exist.
-chat.ae2enhanced.perf.export_failed=[AE2E-Perf] Export failed, see server log.
-chat.ae2enhanced.perf.export_done=[AE2E-Perf] Exported: %s
-chat.ae2enhanced.perf.alert_current=[AE2E-Perf] Current alert multiplier: %s
-chat.ae2enhanced.perf.alert_no_baseline=no baseline (alerts disabled)
-chat.ae2enhanced.perf.alert_need_baseline=[AE2E-Perf] Run /ae2e perf baseline set first.
-chat.ae2enhanced.perf.alert_set=[AE2E-Perf] Alert multiplier set to %s
-chat.ae2enhanced.perf.alert.header=[AE2E-Perf] Performance anomaly alert:
-chat.ae2enhanced.perf.alert.line=  %s
-chat.ae2enhanced.perf.alert.hint=  Use /ae2e perf top / slow to locate the source, /ae2e perf baseline set to rebuild the baseline
-chat.ae2enhanced.perf.alert.tick=Avg tick time %sms exceeds %sx baseline %sms
-chat.ae2enhanced.perf.alert.grid_total=Total grid tick time %s exceeds %sx baseline %s
-chat.ae2enhanced.perf.alert.machine=Machine class %s time %s exceeds %sx baseline %s
 
 chat.ae2enhanced.plan.stats_header=[AE2E-Plan] Plan path stats (conservation check: %s):
 chat.ae2enhanced.plan.stats_line=  %s: count=%d compute avg=%sms max=%sms p95=%sms
@@ -1119,7 +1092,6 @@ gui.ae2enhanced.omni_amount.title=Select amount
 gui.ae2enhanced.omni_amount.confirm=Confirm
 gui.ae2enhanced.omni_amount.cancel=Cancel
 
-tooltip.ae2enhanced.omni_wireless_terminal.deprecated=Deprecated: convert this terminal to Omni Wireless Terminal II to use the spliced interface.
 
 tooltip.ae2enhanced.network_link_credential.deprecated=Deprecated: install this credential into the Advanced ME Omni Tool as a global ring module.
 item.ae2enhanced.omni_upgrade_card.teleport.name=Interface Teleport Card
@@ -1135,3 +1107,4 @@ gui.ae2enhanced.spliced_term.transfer.hint_crafting=§7JEI [+]: transfer to craf
 gui.ae2enhanced.spliced_term.transfer.hint_encoding=§7JEI [+]: transfer to pattern encoding
 gui.ae2enhanced.spliced_term.settings.module.network_toolkit_unavailable=No network tool
 chat.ae2enhanced.interface_locate.card_missing=§cInstall the Interface Teleport Card in this terminal first.
+gui.ae2enhanced.huge_exact=Exact amount: %s

@@ -22,6 +22,7 @@ public final class CraftingCpuExecutionContext
     private Map<ICraftingPatternDetails, Long> remainingSnapshot;
     private Set<ICraftingPatternDetails> vetoedThisTick;
     private boolean specialMarked;
+    private HugeCpuJob hugeJob;
     private Map<ICraftingPatternDetails, Long> specialTotals;
     private Object specialQuota;
     private long executeStartNanos = -1L;
@@ -37,11 +38,6 @@ public final class CraftingCpuExecutionContext
     private final CraftingResourceTracker resourceTracker = new CraftingResourceTracker();
     private final com.github.aeddddd.ae2enhanced.craftingapi.SeedSpace seedSpace =
             new com.github.aeddddd.ae2enhanced.craftingapi.SeedSpace();
-
-    public com.github.aeddddd.ae2enhanced.craftingapi.SeedSpace seedSpace() {
-        return this.seedSpace;
-    }
-
     public CraftingResourceTracker resources() {
         return resourceTracker;
     }
@@ -68,11 +64,6 @@ public final class CraftingCpuExecutionContext
     public void beginTick() {
         dirtyMarkedThisTick = false;
     }
-
-    public boolean dirtyMarkedThisTick() {
-        return dirtyMarkedThisTick;
-    }
-
     public IdentityHashMap<ICraftingMedium, Long> batchCeilings() {
         return batchCeilings;
     }
@@ -131,6 +122,15 @@ public final class CraftingCpuExecutionContext
 
     public boolean specialMarked() {
         return specialMarked;
+    }
+
+    /** 当前 AE2E CPU 的 Huge 作业；非空时原生 long 任务表不参与执行。 */
+    public HugeCpuJob hugeJob() {
+        return hugeJob;
+    }
+
+    public void hugeJob(HugeCpuJob job) {
+        this.hugeJob = job;
     }
 
     public void specialMarked(boolean value) {
@@ -230,5 +230,14 @@ public final class CraftingCpuExecutionContext
 
     public void lastStuckWarning(long value) {
         lastStuckWarning = value;
+    }
+
+
+    public com.github.aeddddd.ae2enhanced.craftingapi.SeedSpace seedSpace() {
+        return this.seedSpace;
+    }
+
+    public boolean dirtyMarkedThisTick() {
+        return dirtyMarkedThisTick;
     }
 }

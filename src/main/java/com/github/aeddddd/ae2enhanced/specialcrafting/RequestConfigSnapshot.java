@@ -8,7 +8,6 @@ public final class RequestConfigSnapshot {
     public final long serverConfigVersion;
     public final String solverMode;
     public final boolean specialCrafting;
-    public final int nativeCalcBudgetMs;
     public final int imNodeBudget;
     public final int imPivotBudget;
     public final long imTableauCellBudget;
@@ -16,12 +15,11 @@ public final class RequestConfigSnapshot {
     public final boolean imDebug;
 
     public RequestConfigSnapshot(long serverConfigVersion, String solverMode, boolean specialCrafting,
-            int nativeCalcBudgetMs, int imNodeBudget, int imPivotBudget, long imTableauCellBudget, long imFuseMs,
+            int imNodeBudget, int imPivotBudget, long imTableauCellBudget, long imFuseMs,
             boolean imDebug) {
         this.serverConfigVersion = serverConfigVersion;
         this.solverMode = canonicalSolverMode(solverMode);
         this.specialCrafting = specialCrafting;
-        this.nativeCalcBudgetMs = nativeCalcBudgetMs;
         this.imNodeBudget = imNodeBudget;
         this.imPivotBudget = imPivotBudget;
         this.imTableauCellBudget = imTableauCellBudget;
@@ -35,7 +33,7 @@ public final class RequestConfigSnapshot {
 
     public static RequestConfigSnapshot capture(ServerConfig serverConfig) {
         return new RequestConfigSnapshot(serverConfig.version, System.getProperty("ae2e.lpSolver", "current"),
-                serverConfig.crafting.specialCrafting, serverConfig.crafting.nativeCalcBudgetMs,
+                serverConfig.crafting.specialCrafting,
                 Integer.getInteger("ae2e.imNodeBudget", 20000), Integer.getInteger("ae2e.imPivotBudget", 100000),
                 Long.getLong("ae2e.imTableauCellBudget", 1000000L), Long.getLong("ae2e.imFuseMs", 0L),
                 Boolean.getBoolean("ae2e.imDebug"));

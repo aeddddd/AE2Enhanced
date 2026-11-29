@@ -3,12 +3,14 @@ package com.github.aeddddd.ae2enhanced.client.network;
 import com.github.aeddddd.ae2enhanced.chamber.packet.PacketChamberSync;
 import com.github.aeddddd.ae2enhanced.client.ClientPersonalDimensionRules;
 import com.github.aeddddd.ae2enhanced.client.gui.GuiSingularityChamber;
+import com.github.aeddddd.ae2enhanced.client.gui.HugeStackLabels;
 import com.github.aeddddd.ae2enhanced.client.render.ChunkPowerHighlightRenderer;
 import com.github.aeddddd.ae2enhanced.client.specialcrafting.SpecialPlanClientCache;
 import com.github.aeddddd.ae2enhanced.clientapi.ClientPacketHandlers;
 import com.github.aeddddd.ae2enhanced.dimension.PersonalDimensionRules;
 import com.github.aeddddd.ae2enhanced.display.packet.PacketDisplayTick;
 import com.github.aeddddd.ae2enhanced.network.packet.PacketChunkPowerHighlight;
+import com.github.aeddddd.ae2enhanced.network.packet.PacketTerminalHugeResult;
 import com.github.aeddddd.ae2enhanced.specialcrafting.packet.PacketSpecialPlanInfo;
 import com.github.aeddddd.ae2enhanced.tile.TileDisplayPanel;
 import com.github.aeddddd.ae2enhanced.tile.TileSingularityChamber;
@@ -72,6 +74,19 @@ public final class ClientPacketHandlerRegistration {
                         com.github.aeddddd.ae2enhanced.client.crafting.CraftingResourceClientCache.accept(
                                 (com.github.aeddddd.ae2enhanced.network.packet.PacketCraftingResourceSync) value);
                     }
+                }));
+        ClientPacketHandlers.register(ClientPacketHandlers.TERMINAL_HUGE, value ->
+                Minecraft.getMinecraft().addScheduledTask(() -> {
+                    PacketTerminalHugeResult message = (PacketTerminalHugeResult) value;
+                    if (Minecraft.getMinecraft().player == null
+                            || Minecraft.getMinecraft().player.openContainer == null) {
+                        return;
+                    }
+                    if (Minecraft.getMinecraft().player.openContainer.windowId != message.getWindowId()) {
+                        return;
+                    }
+                    HugeStackLabels.acceptSession(
+                            message.getWindowId(), message.getEntries());
                 }));
         ClientPacketHandlers.register(ClientPacketHandlers.GUIDE_SYNC, value -> {
             com.github.aeddddd.ae2enhanced.network.packet.PacketGuideSync message =

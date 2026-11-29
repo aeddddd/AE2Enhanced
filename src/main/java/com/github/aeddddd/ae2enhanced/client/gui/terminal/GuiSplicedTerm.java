@@ -7,7 +7,6 @@ import appeng.api.config.Settings;
 import appeng.api.storage.ITerminalHost;
 import appeng.api.util.IConfigManager;
 import appeng.api.util.IConfigurableObject;
-import appeng.client.ActionKey;
 import appeng.client.gui.AEBaseGui;
 import appeng.client.gui.GuiNull;
 import appeng.client.gui.widgets.GuiImgButton;
@@ -17,7 +16,6 @@ import appeng.client.me.InternalSlotME;
 import appeng.container.interfaces.IJEIGhostIngredients;
 import appeng.core.AEConfig;
 import appeng.core.AELog;
-import appeng.core.AppEng;
 import appeng.core.localization.GuiText;
 import appeng.core.sync.GuiBridge;
 import appeng.core.sync.network.NetworkHandler;
@@ -40,6 +38,7 @@ import com.github.aeddddd.ae2enhanced.client.gui.terminal.access.IGuiMEMonitorab
 import com.github.aeddddd.ae2enhanced.client.gui.widget.Ae2TextField;
 import com.github.aeddddd.ae2enhanced.client.gui.widget.ModernImgButton;
 import com.github.aeddddd.ae2enhanced.client.gui.widget.ModernTabButton;
+import com.github.aeddddd.ae2enhanced.client.gui.widget.TerminalSearchKeys;
 import com.github.aeddddd.ae2enhanced.client.me.OmniItemRepo;
 import com.github.aeddddd.ae2enhanced.container.ContainerSplicedTerm;
 import com.github.aeddddd.ae2enhanced.container.SplicedTermModules;
@@ -120,11 +119,9 @@ public class GuiSplicedTerm extends GuiNull
      * 这些槽位，否则所有窗口的物品都会被重画在所有窗口 chrome 之上（层级全错）。</p>
      */
     private boolean drawingRootSlots;
-    /** 统计用：压平通道里被跳过的终端槽位次数（harness 用它证明接管生效）。 */
-    private int flatPassSkipped;
 
     private static final int SEARCH_FIELD_HEIGHT = 11;
-    /** 搜索框记忆最大长度（与旧终端一致）。 */
+    /** 搜索框记忆最大长度（沿用原终端值）。 */
     private static final int SEARCH_FIELD_MAX_LENGTH = 35;
 
     private final ContainerSplicedTerm omniContainer;
@@ -177,10 +174,6 @@ public class GuiSplicedTerm extends GuiNull
     private ModernImgButton mergeOutputsEnabledBtn;
     private ModernImgButton mergeOutputsDisabledBtn;
     private boolean settingsOpen;
-    /** dev harness：tooltip 探针期间记录 drawHoveringText 调用次数与文本。 */
-    private boolean harnessTooltipProbe;
-    private int harnessTooltipDraws;
-    private String harnessTooltipText = "";
     private int settingsOffsetX;
     private int settingsOffsetY;
     private boolean settingsDragging;
@@ -195,13 +188,8 @@ public class GuiSplicedTerm extends GuiNull
     private int currentMouseX;
     private int currentMouseY;
 
-    // dev harness 专用：强制修饰键状态（null = 用真实键盘）。正常玩家路径永远为 null。
-    private Boolean harnessAltOverride;
-    private Boolean harnessControlOverride;
-    private Boolean harnessShiftOverride;
-
     public GuiSplicedTerm(InventoryPlayer inventoryPlayer, ITerminalHost host) {
-        // 与 GuiOmniTerm:96-109 相同的构造模式：客户端自建容器并持有其引用
+        // 客户端自建容器并持有其引用
         super(new ContainerSplicedTerm(inventoryPlayer, host));
         this.omniContainer = (ContainerSplicedTerm) this.inventorySlots;
         this.configSrc = ((IConfigurableObject) this.omniContainer).getConfigManager();
@@ -374,12 +362,6 @@ public class GuiSplicedTerm extends GuiNull
                 == FixedTerminalOptions.WorkspaceMode.PATTERN_PROCESSING;
         AE2Enhanced.network.sendToServer(new PacketOmniTermAction("CraftMode", processing ? "1" : "0"));
     }
-
-    /** dev harness：走与设置面板相同的固定工作区切换路径。 */
-    public void harnessSetWorkspace(FixedTerminalOptions.WorkspaceMode mode) {
-        applyFixedOptions(this.fixedOptions.withWorkspace(mode));
-    }
-
     private DockRect settingsRect() {
         int x = 8;
         int y = 32;
@@ -556,7 +538,7 @@ public class GuiSplicedTerm extends GuiNull
                 .setTooltip(I18n.format("gui.ae2enhanced.spliced_term.interface_terminal.auto_collapse"));
         this.buttonList.add(this.autoCollapseBtn);
 
-        // 合成台：清空（旧终端的 Clear 按钮，动作名 ClearCrafting）
+        // 合成台：清空（沿用原终端 Clear 按钮的动作名 ClearCrafting）
         this.clearCraftBtn = new ModernImgButton(0, 0, Settings.ACTIONS, ActionItems.CLOSE);
         this.clearCraftBtn.setHalfSize(true);
         this.buttonList.add(this.clearCraftBtn);
@@ -627,7 +609,7 @@ public class GuiSplicedTerm extends GuiNull
         }
         dock.finishPendingGesture();
         dock.save();
-        // 与旧终端共用 GuiMEMonitorable 的 static memoryText，让搜索词在两种终端间保持
+        // 与 AE2 GuiMEMonitorable 共用 static memoryText，让搜索词在终端间保持
         IGuiMEMonitorableAccessor.ae2e$setMemoryText(this.searchField.getText());
         Keyboard.enableRepeatEvents(false);
         super.onGuiClosed();
@@ -732,13 +714,6 @@ public class GuiSplicedTerm extends GuiNull
         }
         return null;
     }
-
-    public String harnessInterfaceReport() {
-        return "providers=" + this.interfaceTerminalPanel.harnessProviderCount()
-                + " slots=" + this.interfaceTerminalPanel.harnessDynamicSlotCount()
-                + " patterns=" + this.interfaceTerminalPanel.harnessEncodedPatternCount();
-    }
-
     @Override
     public void actionPerformed(GuiButton button) throws IOException {
         if (button == this.craftingStatusBtn) {
@@ -885,7 +860,7 @@ public class GuiSplicedTerm extends GuiNull
      * <p>AE2 的 final 实现会先把 {@code drawBG} 调回来（所以这里照常生效），再替"需要 AE2 代画底图"
      * 的 {@code IOptionalSlot}（{@code isRenderDisabled() == true}）与 {@code GuiCustomSlot} 补底图。
      * 本终端不受影响：{@code ContainerOmniTerm.setupPatternArea} 对 {@code RCSlotPatternOutputs}
-     * 调了 {@code setRenderDisabled(false)}（与旧终端 {@code GuiOmniTerm} 完全一致），
+     * 调了 {@code setRenderDisabled(false)}，
      * 其余槽位都由各模块自绘（{@code PlayerInvPanel.drawSlotBand} 等），{@code guiSlots} 为空。</p>
      */
     @Override
@@ -979,7 +954,6 @@ public class GuiSplicedTerm extends GuiNull
      */
     public void drawSlot(net.minecraft.inventory.Slot slot) {   // overrides GuiContainer.drawSlot via AE2's AT
         if (!drawingRootSlots && dockOwnsSlot(slot)) {
-            flatPassSkipped++;
             return;
         }
         drawSlotContents(slot);
@@ -994,98 +968,6 @@ public class GuiSplicedTerm extends GuiNull
         }
         return false;
     }
-
-    /** harness：压平通道里被跳过的终端槽位次数（> 0 证明 per-root 槽位接管真的生效）。 */
-    public int harnessFlatPassSkippedSlots() {
-        return flatPassSkipped;
-    }
-
-    /** harness：设置搜索框文本（走与手输完全相同的 pushRepoQuery 路径）。 */
-    public void harnessSetSearchText(String text) {
-        if (this.searchField == null) {
-            return;
-        }
-        this.searchField.setText(text == null ? "" : text);
-        pushRepoQuery();
-    }
-
-    /** harness：当前搜索框文本。 */
-    public String harnessSearchText() {
-        return this.searchField == null ? "" : this.searchField.getText();
-    }
-
-    /** harness：搜索模式设置名（用于核对 JEI 系模式的取词/记忆行为）。 */
-    public String harnessSearchModeName() {
-        Enum mode = searchBoxMode();
-        return mode == null ? "null" : mode.name();
-    }
-
-    /** harness：本次打开时是否处于 JEI 系搜索模式。 */
-    public boolean harnessSearchModeIsJei() {
-        return isSearchModeJei(searchBoxMode());
-    }
-
-    /** harness：共用搜索记忆（GuiMEMonitorable 的 static memoryText）。 */
-    public String harnessMemoryText() {
-        return IGuiMEMonitorableAccessor.ae2e$getMemoryText();
-    }
-
-    /**
-     * harness：各面板"承接的槽位数 / 交给 dock 绘制的槽位数" + 供电状态。
-     *
-     * <p>这两个数必须一致：压平通道按 {@code ownsSlot} 判断归属，per-root 通道按
-     * {@code slotsToRender()} 取槽，两者不一致的槽位会彻底不渲染（修 RepoPanel 前实测：ME 槽
-     * owned=140 而渲染=0 → 仓库整片空白）。</p>
-     */
-    public String harnessSlotRenderReport() {
-        StringBuilder sb = new StringBuilder();
-        sb.append("repo.hasPower=").append(this.repo.hasPower())
-                .append(" container.isPowered=").append(this.omniContainer.isPowered());
-        for (ModulePanel panel : this.dockPanels) {
-            int owned = 0;
-            for (net.minecraft.inventory.Slot slot : this.omniContainer.inventorySlots) {
-                if (panel.ownsSlot(slot)) {
-                    owned++;
-                }
-            }
-            sb.append(" | ").append(panel.id()).append(panel.visible ? "" : "(hidden)")
-                    .append(" owned=").append(owned)
-                    .append(" render=").append(panel.renderedSlotCount());
-        }
-        return sb.toString();
-    }
-
-    /** harness：某个模块所在根的绘制 z（重叠带 × ROOT_LAYER_Z）。 */
-    public float harnessRootZ(String moduleId) {
-        ModulePanel panel = harnessPanel(moduleId);
-        return panel == null ? -1.0F : this.dock.paintZOf(panel);
-    }
-
-    public String harnessCraftingSlotReport() {
-        ModulePanel panel = panelById(CraftingPanel.MODULE_ID);
-        StringBuilder report = new StringBuilder(panel == null ? "panel=missing"
-                : "content=" + panel.contentLeft() + "," + panel.contentTop());
-        List<Slot> slots = this.omniContainer.craftingMatrixSlots();
-        for (int index = 0; index < slots.size(); index++) {
-            Slot slot = slots.get(index);
-            report.append(' ').append(index).append(':').append(slot.xPos).append(',').append(slot.yPos)
-                    .append('=').append(slot.getStack().isEmpty() ? "empty"
-                            : slot.getStack().getItem().getRegistryName() + "x" + slot.getStack().getCount());
-        }
-        Slot output = this.omniContainer.craftingOutputSlot();
-        report.append(" output=").append(output == null || output.getStack().isEmpty() ? "empty"
-                : output.getStack().getItem().getRegistryName() + "x" + output.getStack().getCount());
-        return report.toString();
-    }
-
-    public boolean harnessNativeButtonLayersValid() {
-        ModulePanel crafting = panelById(CraftingPanel.MODULE_ID);
-        return this.sortByBtn.paintZ() > dock.paintZOf(this.repoPanel)
-                && this.craftingStatusBtn.paintZ() > dock.paintZOf(this.repoPanel)
-                && this.encodeBtn.paintZ() > dock.paintZOf(this.patternPanel)
-                && this.clearCraftBtn.paintZ() > dock.paintZOf(crafting);
-    }
-
     @Override
     public void updateScreen() {
         super.updateScreen();
@@ -1110,37 +992,6 @@ public class GuiSplicedTerm extends GuiNull
         layoutSearchField();
         syncPanelMask();
     }
-
-    /**
-     * harness：按 JEI 看到的"GUI 本体矩形"口径重算一遍并输出（面板并集 + 各面板矩形）。
-     *
-     * <p>这里不引用 JEI 的 {@code IGuiProperties}（那会让验收 harness 依赖 JEI 才能加载），
-     * 只是把同一份并集算出来，方便和截图里的 HEI 物品列表/书签位置对照。</p>
-     */
-    public String harnessJeiGuiRectReport() {
-        java.util.List<java.awt.Rectangle> areas = getJEIExclusionArea();
-        if (areas.isEmpty()) {
-            return "GUI 矩形=无可见面板 排除区=0";
-        }
-        int left = Integer.MAX_VALUE;
-        int top = Integer.MAX_VALUE;
-        int right = Integer.MIN_VALUE;
-        int bottom = Integer.MIN_VALUE;
-        for (java.awt.Rectangle area : areas) {
-            left = Math.min(left, (int) area.getMinX());
-            top = Math.min(top, (int) area.getMinY());
-            right = Math.max(right, (int) area.getMaxX());
-            bottom = Math.max(bottom, (int) area.getMaxY());
-        }
-        int x = Math.max(0, Math.min(left, Math.max(0, this.width - 1)));
-        int y = Math.max(0, Math.min(top, Math.max(0, this.height - 1)));
-        int w = Math.max(1, Math.min(right, this.width) - x);
-        int h = Math.max(1, Math.min(bottom, this.height) - y);
-        return "GUI 矩形=[" + x + "," + y + " " + w + "x" + h + "]"
-                + "（物品列表应落在 x=" + (x + w + 2) + " 右侧、书签区宽 " + Math.max(0, x - 4) + "）"
-                + " 排除区=" + areas.size() + " 块 屏=" + this.width + "x" + this.height;
-    }
-
     @Override
     public void drawFG(int offsetX, int offsetY, int mouseX, int mouseY) {
         dock.renderForeground(mouseX, mouseY, 0.0F, DOCK_Z);
@@ -1219,20 +1070,17 @@ public class GuiSplicedTerm extends GuiNull
         if (this.repoPanel.visible) {
             this.searchField.mouseClicked(mouseX, mouseY, mouseButton);
             if (mouseButton == 1 && this.searchField.isMouseIn(mouseX, mouseY)) {
-                // 右键清空搜索（与旧终端一致）
+                // 右键清空搜索（与 AE2 原生终端一致）
                 this.searchField.setText("");
                 this.repo.setSearchString("");
                 refreshRepoScrollRange();
             }
         }
 
-        // 两段式：先抬升光标下的窗口（待提交），再交给 dock 手势或原生槽位/按钮
-        dock.beginPanelInteraction(mouseX, mouseY);
         boolean consumed = dock.mouseClicked(mouseX, mouseY, mouseButton);
         if (!consumed && !nativeButtonCoveredAt(mouseX, mouseY)) {
             super.mouseClicked(mouseX, mouseY, mouseButton);
         }
-        dock.commitPanelInteraction();
         dock.flushPanelLayouts();
         layoutPanelButtons();
         layoutSearchField();
@@ -1289,12 +1137,6 @@ public class GuiSplicedTerm extends GuiNull
     public void postUpdate(net.minecraft.nbt.NBTTagCompound data) {
         this.interfaceTerminalPanel.postUpdate(data);
     }
-
-    /** dev harness 专用：累计收到多少次服务端"存储变化"通知（{@code PacketOmniUpdateNotify}，R3 增量更新）。 */
-    public int harnessUpdateNotifyCount() {
-        return this.repoQuery.updateNotifyCount();
-    }
-
     private void pushRepoQuery() {
         this.repoQuery.pushQuery();
     }
@@ -1347,39 +1189,16 @@ public class GuiSplicedTerm extends GuiNull
         if (this.interfaceTerminalPanel.keyTyped(typedChar, keyCode)) {
             return;
         }
-        if (dock.keyPressed(keyCode)) {
-            return;
-        }
         if (!checkHotbarKeys(keyCode)) {
-            // F 键：把 JEI/HEI 悬停物品的名称填入搜索框（旧终端同款行为）
-            if (keyCode == Keyboard.KEY_F && !this.searchField.isFocused()) {
-                JEISearchKeyHandler.performSearch(this.searchField, this.repo, this::afterExternalSearch,
-                        this.currentMouseX, this.currentMouseY);
-                return;
-            }
-            if (AppEng.proxy.isActionKey(ActionKey.TOGGLE_FOCUS, keyCode)) {
-                this.searchField.setFocused(!this.searchField.isFocused());
-                return;
-            }
-            if (this.searchField.isFocused() && keyCode == 28) {
-                this.searchField.setFocused(false);
-                return;
-            }
-            if (typedChar == ' ' && this.searchField.getText().isEmpty()) {
-                return;
-            }
             boolean mouseInRepo = this.repoPanel.visible
                     && this.repoPanel.contains(this.currentMouseX, this.currentMouseY);
-            boolean wasFocused = this.searchField.isFocused();
-            if (this.repoQuery.autoFocusSearch() && !wasFocused && mouseInRepo) {
-                this.searchField.setFocused(true);
-            }
-            if (this.searchField.textboxKeyTyped(typedChar, keyCode)) {
-                pushSearchText();
+            boolean handled = TerminalSearchKeys.handle(typedChar, keyCode, this.searchField,
+                    this.repoQuery.autoFocusSearch(), mouseInRepo,
+                    () -> JEISearchKeyHandler.performSearch(this.searchField, this.repo,
+                            this::afterExternalSearch, this.currentMouseX, this.currentMouseY),
+                    this::pushSearchText);
+            if (handled) {
                 return;
-            }
-            if (!wasFocused) {
-                this.searchField.setFocused(false);
             }
         }
         super.keyTyped(typedChar, keyCode);
@@ -1592,49 +1411,6 @@ public class GuiSplicedTerm extends GuiNull
         super.handleMouseInput();
     }
 
-    @Override
-    protected void drawHoveringText(java.util.List<String> lines, int x, int y,
-            net.minecraft.client.gui.FontRenderer font) {
-        if (this.harnessTooltipProbe) {
-            this.harnessTooltipDraws++;
-            this.harnessTooltipText = String.join(" / ", lines);
-        }
-        super.drawHoveringText(lines, x, y, font);
-    }
-
-    /**
-     * dev harness：在给定坐标调用真实的 {@link #renderHoveredToolTip(int, int)}，
-     * 返回 {自绘 tooltip 帧数, 仍会走 AEBaseGui 原生 ITooltip 通道的悬停按钮数, 文本}。
-     *
-     * <p>正确状态应为 {@code 1|native=0}：我们的漏斗只画一帧，且所有 {@code GuiImgButton}/
-     * {@code GuiTabButton} 子类的 {@code ITooltip.isVisible()} 都已关闭。</p>
-     */
-    public String harnessProbeTooltip(int mouseX, int mouseY) {
-        int nativeHovered = 0;
-        for (GuiButton button : this.buttonList) {
-            if (!(button instanceof appeng.client.gui.widgets.ITooltip) || !button.visible) {
-                continue;
-            }
-            appeng.client.gui.widgets.ITooltip tooltip = (appeng.client.gui.widgets.ITooltip) button;
-            if (!tooltip.isVisible()) {
-                continue;
-            }
-            if (mouseX >= button.x && mouseY >= button.y
-                    && mouseX < button.x + button.width && mouseY < button.y + button.height) {
-                nativeHovered++;
-            }
-        }
-        this.harnessTooltipProbe = true;
-        this.harnessTooltipDraws = 0;
-        this.harnessTooltipText = "";
-        try {
-            renderHoveredToolTip(mouseX, mouseY);
-        } finally {
-            this.harnessTooltipProbe = false;
-        }
-        return this.harnessTooltipDraws + "|native=" + nativeHovered + "|" + this.harnessTooltipText;
-    }
-
     /**
      * 唯一的按钮 tooltip 出口。
      *
@@ -1700,20 +1476,6 @@ public class GuiSplicedTerm extends GuiNull
         // 这里改为：只有落在所有可见窗口之外的空桌面才算界外。
         return this.dock.topPanelAt(mouseX, mouseY) == null;
     }
-
-    public int[] harnessInterfaceSlotPos(boolean encodedPattern) {
-        for (Slot slot : this.inventorySlots.inventorySlots) {
-            if (!(slot instanceof appeng.client.me.SlotDisconnected) || slot.xPos < 0 || slot.yPos < 0) {
-                continue;
-            }
-            boolean encoded = slot.getStack().getItem() instanceof appeng.items.misc.ItemEncodedPattern;
-            if (encoded == encodedPattern) {
-                return new int[] {slot.xPos + 8, slot.yPos + 8};
-            }
-        }
-        return null;
-    }
-
     @Override
     public List<Rectangle> getJEIExclusionArea() {
         // 每个可见窗口单独上报（取代旧 GUI 手算的固定矩形），repo/背包/view cell 都覆盖到
@@ -1726,25 +1488,6 @@ public class GuiSplicedTerm extends GuiNull
         }
         return areas;
     }
-
-    /**
-     * dev harness 专用：聚焦搜索框后逐字符走真实 {@link #keyTyped} 链路输入。
-     *
-     * <p>与 {@link #harnessSetSearch} 的区别是经过 {@code textboxKeyTyped}，
-     * 覆盖"玩家真的敲键盘"这条路径（含 autoFocus、按键消费判断）。</p>
-     */
-    public void harnessTypeSearch(String text) {
-        this.searchField.setText("");
-        this.searchField.setFocused(true);
-        for (char typed : (text == null ? "" : text).toCharArray()) {
-            try {
-                keyTyped(typed, 0);
-            } catch (java.io.IOException e) {
-                throw new IllegalStateException(e);
-            }
-        }
-    }
-
     /** 模块开关的悬浮提示（名称 + 当前状态 + 点击后果）。 */
     private boolean renderModuleSwitchTooltip(int mouseX, int mouseY) {
         if (!this.repoPanel.visible) {
@@ -1775,11 +1518,6 @@ public class GuiSplicedTerm extends GuiNull
         return this.repoPanel.meSlots();
     }
 
-    /** 供阶段 2b/调试使用：当前 dock 运行时。 */
-    public DockManager dock() {
-        return this.dock;
-    }
-
     // ==================== ISortSource ====================
 
     @Override
@@ -1795,1054 +1533,6 @@ public class GuiSplicedTerm extends GuiNull
     @Override
     public Enum getSortDisplay() {
         return this.configSrc.getSetting(Settings.VIEW_MODE);
-    }
-
-    // ==================== dev 自检 harness 入口 ====================
-    // 仅供 SplicedTermTestHarness 在配置开关（splicedTerminalTestHarness）打开时调用，
-    // 用于在无鼠标键盘的环境下驱动 GUI。玩家正常操作路径完全不经过这些方法。
-
-    /**
-     * dev harness 专用：模拟在搜索框里输入文本。
-     *
-     * <p>走与 {@code keyTyped} 完全相同的收尾路径（{@link #pushSearchText()}），
-     * 因此触发的服务端分页请求与真实输入一致。</p>
-     */
-    public void harnessSetSearch(String text) {
-        this.searchField.setText(text == null ? "" : text);
-        pushSearchText();
-    }
-
-    /** dev harness：像点击视图按钮一样切换视图模式（触发真实的 updateSetting→pushRepoQuery）。 */
-    public void harnessSetViewMode(appeng.api.config.ViewItems mode) {
-        this.configSrc.putSetting(Settings.VIEW_MODE, mode);
-    }
-
-    /** dev harness：当前缓存页里数量 0 且可合成的条目数（原生 Craft 标记来源）。 */
-    public int harnessRepoCraftableZeroCount() {
-        return ((com.github.aeddddd.ae2enhanced.client.me.OmniItemRepo) this.repo)
-                .harnessCraftableZeroCount();
-    }
-
-    /** dev harness：上述条目的第一个样例名。 */
-    public String harnessRepoCraftableZeroSample() {
-        return ((com.github.aeddddd.ae2enhanced.client.me.OmniItemRepo) this.repo)
-                .harnessCraftableZeroSample();
-    }
-
-    /** dev harness：SORT_BY 按钮中心（tooltip 单路径探针用）。 */
-    public int[] harnessSortButtonPoint() {
-        return this.sortByBtn != null && this.sortByBtn.visible
-                ? new int[] {this.sortByBtn.x + this.sortByBtn.width / 2,
-                        this.sortByBtn.y + this.sortByBtn.height / 2}
-                : null;
-    }
-
-    /**
-     * dev harness 专用：模拟滚轮滚动物品仓库（正数 = 向下）。
-     *
-     * <p>{@link GuiScrollbar#wheel(int)} 会把增量夹成 ±1 个 pageSize，所以逐格调用，
-     * 每次都走面板监听器 {@link #applyRepoScroll()}，与真实滚轮一致。</p>
-     *
-     * @return 滚动后的滚动条位置
-     */
-    public int harnessScroll(int notches) {
-        for (int i = 0; i < Math.abs(notches); i++) {
-            this.repoScrollBar.wheel(notches > 0 ? -1 : 1);
-            applyRepoScroll();
-        }
-        return this.repoScrollBar.getCurrentScroll();
-    }
-
-    /** dev harness 专用：一页能显示多少格（仓库面板列数 × 行数）。 */
-    public int harnessPageCapacity() {
-        return this.repoPanel.columns() * this.repoPanel.rows();
-    }
-
-    /** dev harness 专用：当前列表需要多少行滚动（0 = 一页放得下，滚动不可用）。 */
-    public int harnessMaxScrollRows() {
-        boolean pinned = !this.omniContainer.getClientActiveCrafting().isEmpty();
-        return RepoPanel.maxScrollRows(this.repo.size(), this.repoPanel.columns(), this.repoPanel.rows(), pinned);
-    }
-
-    /**
-     * dev harness 专用：模拟点击排序按钮一次（走真实 {@code PacketValueConfig} 链路）。
-     *
-     * @return {@code "旧值 -> 新值"} 形式的描述
-     */
-
-    /** dev harness：标题栏合成状态页签中心（GuiTabButton 的 ITooltip 通道也必须关闭）。 */
-    public int[] harnessCraftingStatusPoint() {
-        return this.craftingStatusBtn != null && this.craftingStatusBtn.visible
-                ? new int[] {this.craftingStatusBtn.x + this.craftingStatusBtn.width / 2,
-                        this.craftingStatusBtn.y + this.craftingStatusBtn.height / 2}
-                : null;
-    }
-
-    public void harnessToggleSettings() {
-        if (this.settingsBtn != null) {
-            try {
-                actionPerformed(this.settingsBtn);
-            } catch (IOException e) {
-                AELog.debug(e);
-            }
-        }
-    }
-
-    public String harnessCycleSort() {
-        if (this.sortByBtn == null) {
-            return "n/a";
-        }
-        String before = String.valueOf(this.sortByBtn.getCurrentValue());
-        try {
-            actionPerformed(this.sortByBtn);
-        } catch (IOException e) {
-            AELog.debug(e);
-            return before + " -> (failed)";
-        }
-        return before + " -> " + this.sortByBtn.getCurrentValue();
-    }
-
-    /** dev harness 专用：服务端已确认的仓库总数（搜索过滤后的条数）。 */
-    public int harnessRepoSize() {
-        return this.repo.size();
-    }
-
-    public String harnessQueryState() {
-        return this.repo.harnessQueryState();
-    }
-
-    /** dev harness 专用：终端物品 NBT 上的 {@code omni_layout}（服务端写入后经容器同步回客户端的副本）。 */
-    public String harnessTerminalItemLayoutJson() {
-        return com.github.aeddddd.ae2enhanced.container.OmniTerminalLayoutNbt.read(terminalItemStack());
-    }
-
-    /**
-     * dev harness 专用：仓库面板里第一个匹配关键字的 ME 展示槽。
-     *
-     * @return {@code {槽位号, 点击中心 x, 点击中心 y}}；找不到返回 {@code null}
-     */
-    public int[] harnessRepoSlotPos(String keyword) {
-        for (appeng.client.me.SlotME slot : this.repoPanel.slotObjects()) {
-            if (matchesItemName(slot.getStack(), keyword)) {
-                return new int[] {slot.slotNumber, slot.xPos + 8, slot.yPos + 8};
-            }
-        }
-        return null;
-    }
-
-    /** dev harness 专用：仓库面板第一个非空 ME 展示槽的注册名与 metadata（分页/排序换页的观测点）。 */
-    public String harnessRepoFirstItem() {
-        for (appeng.client.me.SlotME slot : this.repoPanel.slotObjects()) {
-            ItemStack stack = slot.getStack();
-            if (!stack.isEmpty() && stack.getItem().getRegistryName() != null) {
-                return stack.getItem().getRegistryName().toString() + "@" + stack.getMetadata()
-                        + " x" + stack.getCount();
-            }
-        }
-        return "空";
-    }
-
-    /** dev harness 专用：玩家快捷栏第 {@code hotbarIndex} 格（0~8）的槽位号，找不到返回 -1。 */
-    public int harnessHotbarSlotNumber(int hotbarIndex) {
-        for (Slot slot : this.inventorySlots.inventorySlots) {
-            if (slot instanceof appeng.container.slot.SlotPlayerHotBar && slot.getSlotIndex() == hotbarIndex) {
-                return slot.slotNumber;
-            }
-        }
-        return -1;
-    }
-
-    /**
-     * dev harness 专用：任意槽位的点击中心（屏幕坐标）。
-     *
-     * <p>本终端是全屏对话框（{@code guiLeft = guiTop = 0}），所以槽位坐标就是屏幕坐标。</p>
-     *
-     * @return {@code {x, y}}；槽位号不存在返回 {@code null}
-     */
-    public int[] harnessSlotPos(int slotNumber) {
-        for (Slot slot : this.inventorySlots.inventorySlots) {
-            if (slot.slotNumber == slotNumber) {
-                return new int[] {slot.xPos + 8, slot.yPos + 8};
-            }
-        }
-        return null;
-    }
-
-    private static boolean matchesItemName(ItemStack stack, String keyword) {
-        if (stack == null || stack.isEmpty() || stack.getItem().getRegistryName() == null) {
-            return false;
-        }
-        return stack.getItem().getRegistryName().getPath().contains(keyword);
-    }
-
-    // ==================== dev harness 专用：合成输入注入 ====================
-    // 这些方法把"合成事件"送进与真实鼠标/键盘完全相同的处理链
-    // （mouseClicked / mouseClickMove / mouseReleased / keyTyped），因此能连同
-    // GuiSplicedTerm 的事件转发一起验证，而不是绕过 GUI 直接调 dock。
-
-    /** dev harness 专用：合成一次鼠标按下（走 {@code GuiSplicedTerm.mouseClicked}）。 */
-    public void harnessMousePressed(int mouseX, int mouseY, int button) {
-        try {
-            mouseClicked(mouseX, mouseY, button);
-        } catch (IOException e) {
-            AELog.debug(e);
-        }
-    }
-
-    /** dev harness 专用：合成一次拖拽中间帧（走 {@code GuiSplicedTerm.mouseClickMove}）。 */
-    public void harnessMouseDragged(int mouseX, int mouseY, long sinceLastEventMs) {
-        mouseClickMove(mouseX, mouseY, 0, sinceLastEventMs);
-    }
-
-    /** dev harness 专用：合成一次鼠标松开（走 {@code GuiSplicedTerm.mouseReleased}）。 */
-    public void harnessMouseReleased(int mouseX, int mouseY, int button) {
-        mouseReleased(mouseX, mouseY, button);
-    }
-
-    /** dev harness 专用：合成一次按键（走 {@code GuiSplicedTerm.keyTyped}）。 */
-    public void harnessKeyTyped(char typedChar, int keyCode) {
-        try {
-            keyTyped(typedChar, keyCode);
-        } catch (IOException e) {
-            AELog.debug(e);
-        }
-    }
-
-    /** dev harness 专用：合成一次 GUI 内左键点击（按下+松开，同一坐标）。 */
-    public void harnessClick(int mouseX, int mouseY) {
-        harnessMousePressed(mouseX, mouseY, 0);
-        harnessMouseReleased(mouseX, mouseY, 0);
-    }
-
-    /**
-     * dev harness 专用：对指定槽位做一次 shift-click（走 {@code handleMouseClick} 的 QUICK_MOVE 分支，
-     * 与真实 shift+左键完全同路）。
-     *
-     * @return 是否找到了该槽位
-     */
-    public boolean harnessShiftClickSlot(int slotIndex) {
-        for (Slot slot : this.inventorySlots.inventorySlots) {
-            if (slot.slotNumber == slotIndex) {
-                handleMouseClick(slot, slot.slotNumber, 0, ClickType.QUICK_MOVE);
-                return true;
-            }
-        }
-        return false;
-    }
-
-    public long harnessInterfaceProviderId() {
-        for (Slot slot : this.inventorySlots.inventorySlots) {
-            if (slot instanceof appeng.client.me.SlotDisconnected) {
-                return ((appeng.client.me.SlotDisconnected) slot).getSlot().getId();
-            }
-        }
-        return 0L;
-    }
-
-    public boolean harnessShiftClickAt(int mouseX, int mouseY) {
-        Slot slot = getSlot(mouseX, mouseY);
-        if (slot == null) {
-            return false;
-        }
-        handleMouseClick(slot, slot.slotNumber, 0, ClickType.QUICK_MOVE);
-        return true;
-    }
-
-    /** dev harness 专用：panelMask 同步的内部状态（本地/远端/上次推送/在途/等待 tick）。 */
-    public String harnessMaskSyncState() {
-        return "local=0x" + Integer.toHexString(localPanelMask())
-                + " remote=0x" + Integer.toHexString(SplicedTermModules.sanitize(this.omniContainer.getPanelMask()))
-                + this.panelMaskSync.diagnose();
-    }
-
-    /** dev harness 专用：等同点击"合成状态"按钮（走 {@code actionPerformed} → PacketSwitchGuis）。 */
-    public void harnessClickCraftingStatus() {
-        if (this.craftingStatusBtn == null) {
-            return;
-        }
-        try {
-            actionPerformed(this.craftingStatusBtn);
-        } catch (IOException e) {
-            AELog.debug(e);
-        }
-    }
-
-    public boolean harnessSettingsOpen() {
-        return this.settingsOpen;
-    }
-
-    /** dev harness：设置小面板的当前矩形（面板会随行/列变化重新居中）。 */
-    public int[] harnessSettingsRect() {
-        DockRect rect = settingsRect();
-        return new int[] {rect.x(), rect.y(), rect.width(), rect.height()};
-    }
-
-    /**
-     * dev harness：设置面板内某个控件的点击中心。
-     * 0/1=行数减/加，2/3=列数减/加，4=LIST 切换，5=工作区切换，6..10=附件开关。
-     */
-    public int[] harnessSettingsControl(int control) {
-        DockRect rect = settingsRect();
-        switch (control) {
-            case 0:
-                return new int[] {rect.x() + 108, rect.y() + 32};
-            case 1:
-                return new int[] {rect.x() + 128, rect.y() + 32};
-            case 2:
-                return new int[] {rect.x() + 108, rect.y() + 56};
-            case 3:
-                return new int[] {rect.x() + 128, rect.y() + 56};
-            case 4:
-                return new int[] {rect.x() + 88, rect.y() + 82};
-            case 5:
-                return new int[] {rect.x() + 88, rect.y() + 104};
-            default:
-                int index = Math.max(0, Math.min(4, control - 6));
-                return new int[] {rect.x() + 13 + (index % 2) * 84,
-                        rect.y() + 125 + (index / 2) * 14};
-        }
-    }
-
-    /** dev harness：附件顶部边框上的拖动点。 */
-    public int[] harnessSideDragPoint(String moduleId) {
-        ModulePanel panel = panelById(moduleId);
-        if (panel == null || !panel.visible) {
-            return null;
-        }
-        return new int[] {panel.x + Math.min(5, panel.width - 1), panel.y + 2};
-    }
-
-    /** dev harness：从编码工作区返回直接合成的按钮中心。 */
-    public int[] harnessWorkspaceReturnCraftPoint() {
-        return this.workspaceReturnCraftBtn != null && this.workspaceReturnCraftBtn.visible
-                ? new int[] {this.workspaceReturnCraftBtn.x + 11, this.workspaceReturnCraftBtn.y + 11}
-                : null;
-    }
-
-    /** dev harness：模式工作区的“返回直接合成”页签矩形（{x,y,w,h}）。 */
-    public int[] harnessWorkspaceReturnTabBounds() {
-        return this.workspaceReturnCraftBtn != null && this.workspaceReturnCraftBtn.visible
-                ? new int[] {this.workspaceReturnCraftBtn.x, this.workspaceReturnCraftBtn.y,
-                        this.workspaceReturnCraftBtn.width, this.workspaceReturnCraftBtn.height}
-                : null;
-    }
-
-    /** dev harness：直接合成页签的矩形（{x,y,w,h}），不可见返回 null。 */
-    public int[] harnessWorkspaceCraftTabBounds() {
-        return this.workspaceCraftTabBtn != null && this.workspaceCraftTabBtn.visible
-                ? new int[] {this.workspaceCraftTabBtn.x, this.workspaceCraftTabBtn.y,
-                        this.workspaceCraftTabBtn.width, this.workspaceCraftTabBtn.height}
-                : null;
-    }
-
-    public int[] harnessMergePoint() {
-        if (this.mergeOutputsEnabledBtn != null && this.mergeOutputsEnabledBtn.visible) {
-            return new int[] {this.mergeOutputsEnabledBtn.x + 4, this.mergeOutputsEnabledBtn.y + 4};
-        }
-        if (this.mergeOutputsDisabledBtn != null && this.mergeOutputsDisabledBtn.visible) {
-            return new int[] {this.mergeOutputsDisabledBtn.x + 4, this.mergeOutputsDisabledBtn.y + 4};
-        }
-        return null;
-    }
-
-    /** dev harness：直接写入附件偏移（与拖动 commit 走同一 applyFixedOptions 路径）。 */
-    public void harnessSetAttachmentOffset(String moduleId, int x, int y) {
-        applyFixedOptions(this.fixedOptions.withAttachmentOffset(moduleId, x, y));
-    }
-
-    public int[] harnessAttachmentOffset(String moduleId) {
-        AttachmentOffset offset = this.fixedOptions.offset(moduleId);
-        return new int[] {offset.x(), offset.y()};
-    }
-
-    public void harnessLoadRecipe(byte mode, boolean crafting, int gridSize,
-            java.util.Map<Integer, ItemStack> inputs, java.util.Map<Integer, ItemStack> outputs) {
-        AE2Enhanced.network.sendToServer(new com.github.aeddddd.ae2enhanced.network.packet.PacketLoadOmniRecipe(
-                mode, crafting, gridSize, inputs, outputs));
-    }
-
-    public int harnessPatternInputCount() {
-        int count = 0;
-        for (net.minecraft.inventory.Slot slot : this.omniContainer.patternSlots()) {
-            if (slot instanceof RCSlotFakeCraftingMatrix && !slot.getStack().isEmpty()) {
-                count++;
-            }
-        }
-        return count;
-    }
-
-    public int harnessPatternOutputCount() {
-        int count = 0;
-        for (int group = 0; group < 9; group++) {
-            for (RCSlotPatternOutputs slot : this.omniContainer.getPatternOutputGroup(group)) {
-                if (!slot.getStack().isEmpty()) {
-                    count++;
-                }
-            }
-        }
-        return count;
-    }
-
-    public boolean harnessMergeSameOutputs() {
-        return this.fixedOptions.mergeSameOutputs();
-    }
-
-    public boolean harnessPatternCraftMode() {
-        return this.omniContainer.isPatternCraftMode();
-    }
-
-    public void harnessToggleMergeOutputs() {
-        applyFixedOptions(this.fixedOptions.withMergeSameOutputs(!this.fixedOptions.mergeSameOutputs()));
-    }
-
-    public int[] harnessListSwitchPoint() {
-        return this.listSwitchBtn != null && this.listSwitchBtn.visible
-                ? new int[] {this.listSwitchBtn.x + 8, this.listSwitchBtn.y + 8}
-                : null;
-    }
-
-    public int[] harnessAutoCollapsePoint() {
-        return this.autoCollapseBtn != null && this.autoCollapseBtn.visible
-                ? new int[] {this.autoCollapseBtn.x + 8, this.autoCollapseBtn.y + 8}
-                : null;
-    }
-
-    public boolean harnessAutoCollapse() {
-        return this.interfaceTerminalPanel.isAutoCollapse();
-    }
-
-    public int[] harnessInterfaceSearchPoint() {
-        return this.interfaceTerminalPanel.visible ? this.interfaceTerminalPanel.harnessSearchPoint() : null;
-    }
-
-    public int[] harnessInterfaceProviderPoint() {
-        return this.interfaceTerminalPanel.visible
-                ? this.interfaceTerminalPanel.harnessFirstProviderHeader() : null;
-    }
-
-    public String harnessInterfaceSearchText() {
-        return this.interfaceTerminalPanel.harnessSearchText();
-    }
-
-    public void harnessSetInterfaceSearch(String text) {
-        this.interfaceTerminalPanel.harnessSetSearchText(text);
-    }
-
-    public void harnessSetInterfaceSearchScope(String scope) {
-        this.interfaceTerminalPanel.harnessSetSearchScope(scope);
-    }
-
-    public String harnessInterfaceSearchScope() {
-        return this.interfaceTerminalPanel.harnessSearchScope();
-    }
-
-    public int harnessInterfaceVisibleProviders() {
-        return this.interfaceTerminalPanel.harnessVisibleProviderCount();
-    }
-
-    public String harnessInterfaceProviderNames() {
-        return this.interfaceTerminalPanel.harnessProviderNames();
-    }
-
-    /** dev harness：指定 provider 名称的标题行点击点。 */
-    public int[] harnessInterfaceProviderPoint(String name) {
-        return this.interfaceTerminalPanel.harnessProviderHeaderPoint(name);
-    }
-
-    /** dev harness：编码按钮中心（转移提示 tooltip 探针用）；不可见返回 null。 */
-    public int[] harnessEncodeButtonPoint() {
-        return this.encodeBtn != null && this.encodeBtn.visible && this.encodeBtn.enabled
-                ? new int[] {this.encodeBtn.x + this.encodeBtn.width / 2,
-                        this.encodeBtn.y + this.encodeBtn.height / 2} : null;
-    }
-
-    /** dev harness：合成输出槽中心（转移提示 tooltip 探针用）；不可见返回 null。 */
-    public int[] harnessCraftingOutputPoint() {
-        net.minecraft.inventory.Slot output = this.omniContainer.craftingOutputSlot();
-        if (output == null || output.xPos < 0 || output.yPos < 0 || !isSlotReachable(output)) {
-            return null;
-        }
-        return new int[] {output.xPos + 8, output.yPos + 8};
-    }
-
-    /** dev harness：两个转移目标的提示文本（与 GUI 实际绘制/提示共用同一批 lang key）。 */
-    public String harnessTransferHints() {
-        return I18n.format("gui.ae2enhanced.spliced_term.transfer.hint_crafting")
-                + " || " + I18n.format("gui.ae2enhanced.spliced_term.transfer.hint_encoding");
-    }
-
-    /** dev harness：NAE2 是否在场（不在场时 Ctrl 合成请求走本终端 mode 2）。 */
-    public boolean harnessNae2Available() {
-        return com.github.aeddddd.ae2enhanced.integration.nae2.Nae2CraftIntegration.isAvailable();
-    }
-
-    /** dev harness：provider 标题行“显示位置”按钮中心。 */
-    public int[] harnessInterfaceLocatePoint(String name) {
-        return this.interfaceTerminalPanel.visible
-                ? this.interfaceTerminalPanel.harnessProviderLocatePoint(name) : null;
-    }
-
-    /** dev harness：provider 标题行“传送”按钮中心。 */
-    public int[] harnessInterfaceTeleportPoint(String name) {
-        return this.interfaceTerminalPanel.visible
-                ? this.interfaceTerminalPanel.harnessProviderTeleportPoint(name) : null;
-    }
-
-    /** dev harness：终端升级栏里是否真的装了接口传送卡。 */
-    public boolean harnessHasTeleportCard() {
-        return this.omniContainer.hasInterfaceTeleportCard();
-    }
-
-    /** dev harness：向指定面板派发真实滚轮（正数 = 向上/回到前页，负数 = 向下）。 */
-    public boolean harnessScrollPanel(String moduleId, int notches) {
-        ModulePanel panel = harnessPanel(moduleId);
-        if (panel == null || !panel.visible || notches == 0) {
-            return false;
-        }
-        return panel.mouseScrolled(panel.x + panel.width / 2, panel.y + panel.height / 2, -notches);
-    }
-
-    /** dev harness：额外存储栏的 36 个真实槽位。 */
-    public java.util.List<net.minecraft.inventory.Slot> harnessStorageSlots() {
-        return this.omniContainer.storageSlots();
-    }
-
-    /** dev harness：额外存储栏两个 8px 动作按钮中心（提取到物品栏、存入 AE）。 */
-    public int[][] harnessStorageActionPoints() {
-        java.util.List<int[]> rects = this.storagePanel().harnessActionButtons();
-        int[][] points = new int[rects.size()][];
-        for (int index = 0; index < rects.size(); index++) {
-            int[] rect = rects.get(index);
-            points[index] = new int[] {rect[0] + rect[2] / 2, rect[1] + rect[2] / 2};
-        }
-        return points;
-    }
-
-    private com.github.aeddddd.ae2enhanced.client.gui.panel.StoragePanel storagePanel() {
-        return (com.github.aeddddd.ae2enhanced.client.gui.panel.StoragePanel) harnessPanel("storage");
-    }
-
-    /** dev harness：背包里真实网络工具的槽位数（0 = 工具栏应当隐藏）。 */
-    public int harnessNetworkToolSlotCount() {
-        return this.omniContainer.networkToolSlots().size();
-    }
-
-    /** dev harness：容器认定的玩家背包槽位（36 个，含快捷栏）。 */
-    public java.util.List<net.minecraft.inventory.Slot> harnessPlayerInventorySlots() {
-        return this.omniContainer.playerInventorySlots();
-    }
-
-    /** dev harness：升级栏前 N 个可见槽位的中心点（不可见返回 null）。 */
-    public java.util.List<int[]> harnessUpgradeSlotPoints() {
-        java.util.List<int[]> points = new java.util.ArrayList<int[]>();
-        for (net.minecraft.inventory.Slot slot : this.omniContainer.upgradeSlots()) {
-            if (slot.xPos < 0 || slot.yPos < 0 || !isSlotReachable(slot)) {
-                continue;
-            }
-            points.add(new int[] {slot.xPos + 8, slot.yPos + 8});
-        }
-        return points;
-    }
-
-    /** dev harness：指定 provider 的方块位置 {@code [dim,x,y,z]}；未知返回 null（传送落点断言用）。 */
-    public int[] harnessInterfaceProviderBlock(String name) {
-        return this.interfaceTerminalPanel.harnessProviderBlock(name);
-    }
-
-    /** dev harness：provider 列表滚动偏移（服务端/客户端布局对拍用）。 */
-    public int harnessInterfaceScrollOffset() {
-        return this.interfaceTerminalPanel.harnessScrollOffset();
-    }
-
-    /** dev harness：当前过滤结果里的 provider 名（不是全部 provider）。 */
-    public String harnessInterfaceVisibleNames() {
-        return this.interfaceTerminalPanel.harnessVisibleProviderNames();
-    }
-
-    /** dev harness：指定 provider 的真实样板库存摘要（动态改写前后对比用）。 */
-    public String harnessInterfaceProviderDigest(String name) {
-        return this.interfaceTerminalPanel.harnessProviderPatternDigest(name);
-    }
-
-    /** dev harness：可见 provider 槽位的真实位置快照（名@x,y）。 */
-    public String harnessInterfaceSlotLayout() {
-        return this.interfaceTerminalPanel.harnessProviderSlotLayout();
-    }
-
-    /** dev harness：指定 provider/样板槽的中心点；不可见返回 null。 */
-    public int[] harnessInterfaceProviderSlotPoint(String providerName, int slotIndex) {
-        return this.interfaceTerminalPanel.harnessProviderSlotPoint(providerName, slotIndex);
-    }
-
-    /** dev harness：对指定 provider 的样板槽做真实 shift-click（按槽对象，不用可能为 0 的 slotNumber）。 */
-    public boolean harnessShiftClickProviderSlot(String providerName, int slotIndex) {
-        int[] point = this.interfaceTerminalPanel.harnessProviderSlotPoint(providerName, slotIndex);
-        if (point == null) {
-            return false;
-        }
-        net.minecraft.inventory.Slot slot = getSlot(point[0], point[1]);
-        if (!(slot instanceof appeng.client.me.SlotDisconnected)) {
-            return false;
-        }
-        handleMouseClick(slot, slot.slotNumber, 0, net.minecraft.inventory.ClickType.QUICK_MOVE);
-        return true;
-    }
-
-    /** dev harness：指定 provider/样板槽的容器槽位号。 */
-    public int harnessInterfaceProviderSlotNumber(String providerName, int slotIndex) {
-        return this.interfaceTerminalPanel.harnessProviderSlotNumber(providerName, slotIndex);
-    }
-
-    /** dev harness：逐槽的 provider 归属/物品/ClientDCInternalInv 身份 dump。 */
-    public String harnessInterfaceSlotDump() {
-        return this.interfaceTerminalPanel.harnessProviderSlotDump();
-    }
-
-    public String harnessInterfaceSlotDump(String providerName) {
-        return this.interfaceTerminalPanel.harnessProviderSlotDump(providerName);
-    }
-
-    /** dev harness：接口搜索的真实命中（provider 名 + 命中样板槽数）。 */
-    public String harnessInterfaceSearchResult() {
-        return "visible=" + this.interfaceTerminalPanel.harnessVisibleProviderCount()
-                + " names=" + this.interfaceTerminalPanel.harnessVisibleProviderNames()
-                + " matchedSlots=" + this.interfaceTerminalPanel.harnessMatchedSlotCount();
-    }
-
-    public String harnessInterfaceSearchDebug() {
-        return this.interfaceTerminalPanel.harnessSearchDebug();
-    }
-
-    /** dev harness：玩家背包槽位坐标/间隔报告（对齐 19.x 纹理用）。 */
-    public String harnessPlayerSlotReport() {
-        ModulePanel player = panelById(PlayerInvPanel.MODULE_ID);
-        if (player == null || !player.visible) {
-            return "hidden";
-        }
-        java.util.List<net.minecraft.inventory.Slot> slots = this.omniContainer.playerInventorySlots();
-        if (slots.isEmpty()) {
-            return "empty";
-        }
-        StringBuilder sb = new StringBuilder();
-        for (int index : new int[] {0, 9, 18, 27, 35}) {
-            if (index >= slots.size()) {
-                continue;
-            }
-            net.minecraft.inventory.Slot slot = slots.get(index);
-            if (sb.length() > 0) {
-                sb.append(" | ");
-            }
-            sb.append(index).append('=').append(slot.xPos).append(',').append(slot.yPos);
-        }
-        return sb.toString();
-    }
-
-    /** dev harness：当前固定五区配置。 */
-    public FixedTerminalOptions fixedOptionsForHarness() {
-        return this.fixedOptions;
-    }
-
-    /** dev harness：右栏附件几何快照（用于断言精确尺寸与互不重叠）。 */
-    public String harnessRightRailReport() {
-        String[] ids = {"upgrade", "crafting_management", "viewcell", "storage", "network_toolkit"};
-        StringBuilder sb = new StringBuilder();
-        for (String id : ids) {
-            ModulePanel panel = panelById(id);
-            if (panel == null) {
-                continue;
-            }
-            if (sb.length() > 0) {
-                sb.append(" | ");
-            }
-            sb.append(id).append(panel.visible ? "" : "(hidden)")
-                    .append('=').append(panel.x).append(',').append(panel.y)
-                    .append(' ').append(panel.width).append('x').append(panel.height);
-        }
-        return sb.toString();
-    }
-
-    /** dev harness 专用：某个侧栏附件的滚动条轨道几何 {x, y, height}；不可见返回 null。 */
-    public int[] harnessPanelScrollbarTrack(String moduleId) {
-        ModulePanel panel = panelById(moduleId);
-        if (panel == null || !panel.visible) {
-            return null;
-        }
-        if (panel instanceof StoragePanel) {
-            return ((StoragePanel) panel).harnessScrollbarTrack();
-        }
-        if (panel instanceof UpgradePanel) {
-            return ((UpgradePanel) panel).harnessScrollbarTrack();
-        }
-        if (panel instanceof CraftingManagementPanel) {
-            return ((CraftingManagementPanel) panel).harnessScrollbarTrack();
-        }
-        return null;
-    }
-
-    /** dev harness 专用：等同点击"编码"按钮（走 {@code actionPerformed} → PacketOmniTermAction）。 */
-    public void harnessClickEncode() {
-        if (this.encodeBtn == null) {
-            return;
-        }
-        try {
-            actionPerformed(this.encodeBtn);
-        } catch (IOException e) {
-            AELog.debug(e);
-        }
-    }
-
-    /** dev harness 专用：强制 Alt 状态（{@code null} = 回落到真实键盘）。 */
-    public void harnessSetAltOverride(Boolean down) {
-        this.harnessAltOverride = down;
-    }
-
-    /** dev harness 专用：强制 Ctrl 状态（{@code null} = 回落到真实键盘）。 */
-    public void harnessSetControlOverride(Boolean down) {
-        this.harnessControlOverride = down;
-    }
-
-    /** dev harness 专用：强制 Shift 状态（{@code null} = 回落到真实键盘）。 */
-    public void harnessSetShiftOverride(Boolean down) {
-        this.harnessShiftOverride = down;
-    }
-
-    /** dev harness 专用：dock 的面板列表（几何断言用；面板 x/y/width/height 与投影一致）。 */
-    public List<com.github.aeddddd.ae2enhanced.client.gui.dock.ModulePanel> harnessPanels() {
-        return this.dock.panels();
-    }
-
-    /** dev harness 专用：按 id 找面板（找不到返回 null）。 */
-    public com.github.aeddddd.ae2enhanced.client.gui.dock.ModulePanel harnessPanel(String moduleId) {
-        for (com.github.aeddddd.ae2enhanced.client.gui.dock.ModulePanel panel : this.dock.panels()) {
-            if (panel.id().equals(moduleId)) {
-                return panel;
-            }
-        }
-        return null;
-    }
-
-    /**
-     * dev harness 专用：某个槽位当前是否"可达"。
-     *
-     * <p>与点击漏斗（{@link #handleMouseClick} → {@link #isSlotReachable}）同一判据：
-     * 面板可见且没有被更高层窗口盖住。被盖住的槽位客户端会直接丢弃点击（不发包），
-     * 所以验收里遇到"点了没反应"时先看这个值。</p>
-     */
-    public boolean harnessSlotReachable(int slotNumber) {
-        for (Slot slot : this.inventorySlots.inventorySlots) {
-            if (slot.slotNumber == slotNumber) {
-                return isSlotReachable(slot);
-            }
-        }
-        return false;
-    }
-
-    /** dev harness 专用：某个侧栏附件当前的滚动偏移；不支持/不可见返回 -1。 */
-    public int harnessPanelScrollOffset(String moduleId) {
-        ModulePanel panel = panelById(moduleId);
-        if (panel == null) {
-            return -1;
-        }
-        if (panel instanceof StoragePanel) {
-            return ((StoragePanel) panel).harnessScrollOffset();
-        }
-        if (panel instanceof UpgradePanel) {
-            return ((UpgradePanel) panel).harnessScrollOffset();
-        }
-        if (panel instanceof CraftingManagementPanel) {
-            return ((CraftingManagementPanel) panel).harnessScrollOffset();
-        }
-        return -1;
-    }
-
-    /** dev harness 专用：某个侧栏附件的最大滚动量；不支持/不可见返回 -1。 */
-    public int harnessPanelMaxScroll(String moduleId) {
-        ModulePanel panel = panelById(moduleId);
-        if (panel == null) {
-            return -1;
-        }
-        if (panel instanceof StoragePanel) {
-            return ((StoragePanel) panel).harnessMaxScroll();
-        }
-        if (panel instanceof UpgradePanel) {
-            return ((UpgradePanel) panel).harnessMaxScroll();
-        }
-        if (panel instanceof CraftingManagementPanel) {
-            return ((CraftingManagementPanel) panel).harnessMaxScroll();
-        }
-        return -1;
-    }
-
-    /** dev harness 专用：合成状态面板里的真实任务快照（名称/剩余/开始/ratio）。 */
-    public String harnessCraftingJobReport() {
-        StringBuilder report = new StringBuilder();
-        java.util.List<com.github.aeddddd.ae2enhanced.container.CraftingStatus> jobs =
-                this.omniContainer.getClientActiveCrafting();
-        for (com.github.aeddddd.ae2enhanced.container.CraftingStatus job : jobs) {
-            if (report.length() > 0) {
-                report.append('|');
-            }
-            report.append(job.output == null ? "?"
-                            : job.output.getDefinition().getDisplayName())
-                    .append(" remaining=").append(job.remaining)
-                    .append(" start=").append(job.start)
-                    .append(" ratio=").append(String.format(java.util.Locale.ROOT, "%.3f", job.getRatio()));
-        }
-        return report.length() == 0 ? "none" : report.toString();
-    }
-
-    /** dev harness 专用：合成状态面板第 N 行可见任务中心点；无任务返回 null。 */
-    public int[] harnessCraftingJobPoint(int row) {
-        ModulePanel panel = panelById(CraftingManagementPanel.MODULE_ID);
-        if (!(panel instanceof CraftingManagementPanel) || !panel.visible) {
-            return null;
-        }
-        int index = ((CraftingManagementPanel) panel).harnessScrollOffset() + row;
-        if (index >= this.omniContainer.getClientActiveCrafting().size()) {
-            return null;
-        }
-        return new int[] {panel.contentLeft() + 8, panel.contentTop() + row * 18 + 8};
-    }
-
-    /** dev harness：切换“自动折叠空 provider”并返回新状态。 */
-    public boolean harnessToggleAutoCollapse() {
-        this.interfaceTerminalPanel.toggleAutoCollapse();
-        return this.interfaceTerminalPanel.isAutoCollapse();
-    }
-
-    /** dev harness：接口面板滚轮（真实 mouseScrolled 路径），返回滚动后的可见 provider 与槽 dump。 */
-    public String harnessInterfaceScroll(int notches) {
-        this.interfaceTerminalPanel.mouseScrolled(
-                this.interfaceTerminalPanel.x + 20, this.interfaceTerminalPanel.y + 40, notches);
-        return "names=" + this.interfaceTerminalPanel.harnessVisibleProviderNames()
-                + " dump=" + this.interfaceTerminalPanel.harnessProviderSlotDump();
-    }
-
-    /** dev harness 专用：用给定坐标真实调用 dock.renderForeground，捕获面板自绘 tooltip。 */
-    public String harnessProbePanelTooltip(int mouseX, int mouseY) {
-        this.harnessTooltipProbe = true;
-        this.harnessTooltipDraws = 0;
-        this.harnessTooltipText = "";
-        try {
-            this.dock.renderForeground(mouseX, mouseY, 0.0F, DOCK_Z);
-        } finally {
-            this.harnessTooltipProbe = false;
-        }
-        return this.harnessTooltipDraws + "|" + this.harnessTooltipText;
-    }
-
-    /** dev harness：真实设置路径设置模块可见性（写入 FixedTerminalOptions 并重排）。 */
-    public boolean harnessSetModuleOption(String moduleId, boolean visible) {
-        applyFixedOptions(this.fixedOptions.withModule(moduleId, visible));
-        return harnessModuleVisible(moduleId);
-    }
-
-    /** dev harness：真实设置路径同时设置 interfaceRows 并切到接口列表。 */
-    public void harnessSetInterfaceLayout(int rows) {
-        applyFixedOptions(this.fixedOptions.withRows(rows)
-                .withListMode(FixedTerminalOptions.ListMode.INTERFACE));
-    }
-
-    /** dev harness 专用：按真实用户路径切换 listMode（REPO/INTERFACE 互斥）。 */
-    public void harnessSetListMode(String mode) {
-        applyFixedOptions(this.fixedOptions.withListMode(
-                "INTERFACE".equalsIgnoreCase(mode)
-                        ? FixedTerminalOptions.ListMode.INTERFACE
-                        : FixedTerminalOptions.ListMode.REPO));
-    }
-
-    /** dev harness：所有 root 的 hidden/bounds/leaf policy 快照。 */
-    public String harnessRootReport() {
-        StringBuilder report = new StringBuilder();
-        for (com.github.aeddddd.ae2enhanced.dock.model.FloatingRoot root
-                : this.dock.viewportSnapshot().roots()) {
-            if (report.length() > 0) {
-                report.append('|');
-            }
-            report.append(root.rootId()).append(root.hidden() ? "(hidden)" : "")
-                    .append('[').append(root.bounds().x()).append(',').append(root.bounds().y())
-                    .append(' ').append(root.bounds().width()).append('x')
-                    .append(root.bounds().height()).append("]{");
-            for (com.github.aeddddd.ae2enhanced.dock.model.LeafNode leaf
-                    : com.github.aeddddd.ae2enhanced.dock.model.LayoutTrees.leaves(root.content())) {
-                report.append(leaf.moduleId()).append('=')
-                        .append(this.dock.viewportSnapshot().policyFor(leaf.moduleId()).visible())
-                        .append(',');
-            }
-            report.append('}');
-        }
-        return report.toString();
-    }
-
-    /** dev harness：fixed-main 根窗口矩形 {x,y,w,h}；找不到返回 null。 */
-    public int[] harnessFixedMainBounds() {
-        for (com.github.aeddddd.ae2enhanced.dock.model.FloatingRoot root
-                : this.dock.viewportSnapshot().roots()) {
-            if ("fixed-main".equals(root.rootId())) {
-                return new int[] {root.bounds().x(), root.bounds().y(),
-                        root.bounds().width(), root.bounds().height()};
-            }
-        }
-        return null;
-    }
-
-    /** dev harness：某个模块面板的矩形 {x,y,w,h}；不可见返回 null。 */
-    public int[] harnessPanelBounds(String moduleId) {
-        ModulePanel panel = panelById(moduleId);
-        if (panel == null || !panel.visible) {
-            return null;
-        }
-        return new int[] {panel.x, panel.y, panel.width, panel.height};
-    }
-
-    /** dev harness：接口面板的可见动态槽是否全部落在面板矩形内。 */
-    public boolean harnessInterfaceSlotsInsidePanel() {
-        return this.interfaceTerminalPanel.harnessSlotsInsidePanel();
-    }
-
-    /** dev harness：接口面板第一个空槽中心（用于 framebuffer 槽井取色）；没有返回 null。 */
-    public int[] harnessInterfaceEmptySlotPoint() {
-        return this.interfaceTerminalPanel.harnessFirstEmptySlotPoint();
-    }
-
-    /** dev harness：模块面板字段是否可见（投影层，不是 policy 层）。 */
-    public boolean harnessPanelVisible(String moduleId) {
-        com.github.aeddddd.ae2enhanced.client.gui.dock.ModulePanel panel = harnessPanel(moduleId);
-        return panel != null && panel.visible;
-    }
-
-    /** dev harness 专用：包含指定模块的 root 的右下握把点（{@code {x, y}}，找不到返回 null）。 */
-    public int[] harnessRootCornerOf(String moduleId) {
-        for (com.github.aeddddd.ae2enhanced.dock.model.FloatingRoot root
-                : this.dock.viewportSnapshot().roots()) {
-            for (com.github.aeddddd.ae2enhanced.dock.model.LeafNode leaf
-                    : com.github.aeddddd.ae2enhanced.dock.model.LayoutTrees.leaves(root.content())) {
-                if (leaf.moduleId().equals(moduleId)) {
-                    com.github.aeddddd.ae2enhanced.dock.model.DockRect b = root.bounds();
-                    return new int[] { b.right() - 4, b.bottom() - 4 };
-                }
-            }
-        }
-        return null;
-    }
-
-    /** dev harness 专用：某个模块当前是否可见（dock 策略层，等于 panelMask 的服务端视图）。 */
-    public boolean harnessModuleVisible(String moduleId) {
-        return this.dock.isModuleVisible(moduleId);
-    }
-
-    public String harnessRootBoundsOf(String moduleId) {
-        for (com.github.aeddddd.ae2enhanced.dock.model.FloatingRoot root
-                : this.dock.viewportSnapshot().roots()) {
-            for (com.github.aeddddd.ae2enhanced.dock.model.LeafNode leaf
-                    : com.github.aeddddd.ae2enhanced.dock.model.LayoutTrees.leaves(root.content())) {
-                if (leaf.moduleId().equals(moduleId)) {
-                    com.github.aeddddd.ae2enhanced.dock.model.DockRect b = root.bounds();
-                    return b.x() + "," + b.y() + " " + b.width() + "x" + b.height();
-                }
-            }
-        }
-        return "none";
-    }
-
-    /** dev harness 专用：容器上的 panelMask（{@code @GuiSync(90)} 服务端权威，回同步到客户端）。 */
-    public int harnessPanelMask() {
-        return this.omniContainer.getPanelMask();
-    }
-
-    /** dev harness 专用：本机按面板可见性算出的 mask（与 panelMask 同步前的本地值）。 */
-    public int harnessLocalPanelMask() {
-        return localPanelMask();
-    }
-
-    /** dev harness 专用：当前打开的根窗口数量。 */
-    public int harnessRootCount() {
-        return this.dock.workspaceSnapshot().roots().size();
-    }
-
-    /** dev harness 专用：当前 workspace 的 root/leaf id 快照（排障 A22 布局回滚用）。 */
-    public String harnessRootIds() {
-        StringBuilder sb = new StringBuilder();
-        for (FloatingRoot root : this.dock.workspaceSnapshot().roots()) {
-            sb.append(root.rootId()).append('{');
-            for (LeafNode leaf : LayoutTrees.leaves(root.content())) {
-                sb.append(leaf.moduleId()).append('=').append(leaf.nodeId()).append(' ');
-            }
-            sb.append("} ");
-        }
-        return sb.toString();
-    }
-
-    /** dev harness 专用：dock 手态势诊断串（调试布局手势用，见 DockManager#diagnoseGesture）。 */
-    public String harnessGestureState() {
-        return this.dock.diagnoseGesture();
-    }
-
-    /** dev harness 专用：当前 root 的 bounds（多个 root 时返回最上层那个）。 */
-    public String harnessTopRootBounds() {
-        List<com.github.aeddddd.ae2enhanced.dock.model.FloatingRoot> roots =
-                this.dock.workspaceSnapshot().roots();
-        if (roots.isEmpty()) {
-            return "none";
-        }
-        com.github.aeddddd.ae2enhanced.dock.model.FloatingRoot root = roots.get(roots.size() - 1);
-        com.github.aeddddd.ae2enhanced.dock.model.DockRect b = root.bounds();
-        return b.x() + "," + b.y() + " " + b.width() + "x" + b.height();
-    }
-
-    /** dev harness 专用：包含某个模块的 root 的 bounds（{@code "x,y wxh"}；找不到返回 {@code "none"}）。 */
-
-    /** dev harness：{@code fixed-footer} 根窗口矩形（{x,y,w,h}），找不到返回 null。 */
-    public int[] harnessFooterRootBounds() {
-        for (com.github.aeddddd.ae2enhanced.dock.model.FloatingRoot root
-                : this.dock.viewportSnapshot().roots()) {
-            if ("fixed-footer".equals(root.rootId())) {
-                com.github.aeddddd.ae2enhanced.dock.model.DockRect b = root.bounds();
-                return new int[] {b.x(), b.y(), b.width(), b.height()};
-            }
-        }
-        return null;
-    }
-
-    /**
-     * dev harness 专用：同一 tick 的模块可见性链路快照。
-     *
-     * <p>可见性要经过四层才落到屏幕上：canonical workspace policy →
-     * viewport workspace policy → root/leaf 投影 → 面板字段。任一层不同步都会出现
-     * "policy=true 但 panel.visible=false"，只打印 canonical root 看不出断点，所以这里
-     * 把四层连同 {@link FixedTerminalOptions} 一起打出来。</p>
-     */
-    public String harnessModuleGateReport(String moduleId) {
-        DockWorkspace canonical = this.dock.workspaceSnapshot();
-        DockWorkspace viewport = this.dock.viewportSnapshot();
-        boolean workspacePolicy = canonical != null && canonical.policyFor(moduleId).visible();
-        boolean viewportPolicy = viewport.policyFor(moduleId).visible();
-        String rootId = "none";
-        boolean rootHidden = true;
-        String nodeId = "none";
-        boolean projectionLeaf = false;
-        for (FloatingRoot root : viewport.roots()) {
-            for (LeafNode leaf : LayoutTrees.leaves(root.content())) {
-                if (!leaf.moduleId().equals(moduleId)) {
-                    continue;
-                }
-                rootId = root.rootId();
-                rootHidden = root.hidden();
-                nodeId = leaf.nodeId();
-                projectionLeaf = this.dock.projection().visibleLeaf(leaf.nodeId()).isPresent();
-            }
-        }
-        com.github.aeddddd.ae2enhanced.client.gui.dock.ModulePanel panel = harnessPanel(moduleId);
-        return "module=" + moduleId
-                + " options=" + this.fixedOptions.moduleVisible(moduleId)
-                + " workspacePolicy=" + workspacePolicy
-                + " viewportPolicy=" + viewportPolicy
-                + " root=" + rootId + " rootHidden=" + rootHidden
-                + " node=" + nodeId + " projectionLeaf=" + projectionLeaf
-                + " panelVisible=" + (panel != null && panel.visible)
-                + " panel=" + harnessPanelRect(moduleId)
-                + " listMode=" + this.fixedOptions.listMode()
-                + " viewport=" + this.width + "x" + this.height;
     }
 
     /** repo 面板上的模块开关（最小显隐入口；布局编辑器留给阶段 4）。 */
@@ -2943,16 +1633,6 @@ public class GuiSplicedTerm extends GuiNull
             return panel != null ? panel.title() : moduleId;
         }
     }
-
-    /** dev harness 专用：某个模块在投影里的矩形（{@code "x,y wxh"}，不可见返回 {@code "hidden"}）。 */
-    public String harnessPanelRect(String moduleId) {
-        com.github.aeddddd.ae2enhanced.client.gui.dock.ModulePanel panel = harnessPanel(moduleId);
-        if (panel == null) {
-            return "missing";
-        }
-        return panel.x + "," + panel.y + " " + panel.width + "x" + panel.height;
-    }
-
     /** 宿主的 dock 适配层：MC 单例只出现在这里。 */
     private final class TerminalDockHost implements DockHost {
         @Override
@@ -2984,22 +1664,19 @@ public class GuiSplicedTerm extends GuiNull
          */
         @Override
         public boolean altDown() {
-            return harnessAltOverride != null ? harnessAltOverride
-                    : Keyboard.isKeyDown(Keyboard.KEY_LMENU) || Keyboard.isKeyDown(Keyboard.KEY_RMENU);
+            return Keyboard.isKeyDown(Keyboard.KEY_LMENU) || Keyboard.isKeyDown(Keyboard.KEY_RMENU);
         }
 
         /** Ctrl：拖标题条时移动整个窗口（而不是把分片拖出去）。 */
         @Override
         public boolean controlDown() {
-            return harnessControlOverride != null ? harnessControlOverride
-                    : Keyboard.isKeyDown(Keyboard.KEY_LCONTROL) || Keyboard.isKeyDown(Keyboard.KEY_RCONTROL);
+            return Keyboard.isKeyDown(Keyboard.KEY_LCONTROL) || Keyboard.isKeyDown(Keyboard.KEY_RCONTROL);
         }
 
         /** Shift：拖动右下握把时按比例缩放窗口。 */
         @Override
         public boolean shiftDown() {
-            return harnessShiftOverride != null ? harnessShiftOverride
-                    : Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT);
+            return Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT);
         }
 
         /**
@@ -3021,7 +1698,7 @@ public class GuiSplicedTerm extends GuiNull
         @Override
         public DockLayoutPersistence createPersistence(DockLayoutCodec codec) {
             // 物品 NBT 是权威；本地崩溃兜底与预设也按终端身份隔离，禁止跨终端继承布局。
-            java.util.UUID storageId = com.github.aeddddd.ae2enhanced.item.ItemOmniWirelessTerminal
+            java.util.UUID storageId = com.github.aeddddd.ae2enhanced.item.ItemOmniWirelessTerminalBase
                     .getStorageId(terminalItemStack());
             AtomicFileDockLayoutStore backup = storageId.getMostSignificantBits() == 0L
                     && storageId.getLeastSignificantBits() == 0L ? null
@@ -3036,7 +1713,7 @@ public class GuiSplicedTerm extends GuiNull
         }
 
         private File terminalWorkspaceDir() {
-            java.util.UUID storageId = com.github.aeddddd.ae2enhanced.item.ItemOmniWirelessTerminal
+            java.util.UUID storageId = com.github.aeddddd.ae2enhanced.item.ItemOmniWirelessTerminalBase
                     .getStorageId(terminalItemStack());
             String identity = storageId.getMostSignificantBits() == 0L && storageId.getLeastSignificantBits() == 0L
                     ? "unassigned-" + Integer.toHexString(System.identityHashCode(terminalItemStack()))
@@ -3050,71 +1727,5 @@ public class GuiSplicedTerm extends GuiNull
                 UnaryOperator<DockWorkspace> shellFit) {
             return buildDefaultLayout(catalog, geometry, shellFit);
         }
-    }
-
-    /** dev harness 专用：布局 JSON（断言持久化/结构用）。 */
-    public String harnessLayoutJson() {
-        return this.dock.exportLayoutJson();
-    }
-
-    /**
-     * dev harness 专用：描述某个屏幕坐标上的 chrome 命中情况（布局手势排障用，只读）。
-     *
-     * <p>把"这一点到底被谁吃掉了"一次性说清楚：原生按钮、面板矩形、标题栏/标题栏控件/关闭按钮，
-     * 以及 dock 当前的手势状态。</p>
-     */
-    public String harnessDescribeHit(int x, int y) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("screen=").append(this.width).append('x').append(this.height);
-        sb.append(" nativeButton=").append(isOverNativeButton(x, y));
-        for (GuiButton button : this.buttonList) {
-            if (!button.enabled || !button.visible) {
-                continue;
-            }
-            if (x >= button.x && x < button.x + button.width && y >= button.y && y < button.y + button.height) {
-                sb.append(" hitBtn=#").append(button.id).append('/').append(button.displayString);
-            }
-        }
-        com.github.aeddddd.ae2enhanced.client.gui.dock.ModulePanel panel = null;
-        for (com.github.aeddddd.ae2enhanced.client.gui.dock.ModulePanel candidate : this.dock.panels()) {
-            if (!candidate.visible) {
-                continue;
-            }
-            if (x >= candidate.x && x < candidate.x + candidate.width
-                    && y >= candidate.y && y < candidate.y + candidate.height) {
-                panel = candidate;
-            }
-        }
-        if (panel == null) {
-            sb.append(" panel=none");
-        } else {
-            sb.append(" panel=").append(panel.id()).append('[').append(panel.x).append(',').append(panel.y)
-                    .append(' ').append(panel.width).append('x').append(panel.height).append(']');
-            sb.append(" titleBar=").append(panel.inTitleBar(x, y));
-            sb.append(" titleControls=").append(panel.inTitleBarControls(x, y));
-            sb.append(" close=").append(panel.inCloseButton(x, y));
-            sb.append(" pin=").append(panel.inPinButton(x, y));
-            sb.append(" float=").append(panel.inFloatButton(x, y));
-            sb.append(" resizeHandle=").append(panel.inResizeHandle(x, y));
-            sb.append(" content=").append(panel.containsContent(x, y));
-        }
-        sb.append(" gesture=").append(this.dock.diagnoseGesture());
-        return sb.toString();
-    }
-
-    /** dev harness 专用：标题栏里"可拖动安全区"的一个点（避开标题栏控件与原生按钮）。 */
-    public int[] harnessTitleDragPoint(String moduleId) {
-        com.github.aeddddd.ae2enhanced.client.gui.dock.ModulePanel panel = harnessPanel(moduleId);
-        if (panel == null) {
-            return null;
-        }
-        // 标题栏左侧（标题文字附近）永远是安全区：控件都在右端，原生按钮也在右侧
-        int y = panel.y + com.github.aeddddd.ae2enhanced.client.gui.dock.ModulePanel.TITLE_BAR_HEIGHT / 2;
-        for (int candidateX = panel.x + 4; candidateX < panel.x + panel.width; candidateX += 4) {
-            if (panel.inTitleBar(candidateX, y) && !isOverNativeButton(candidateX, y)) {
-                return new int[] {candidateX, y};
-            }
-        }
-        return null;
     }
 }

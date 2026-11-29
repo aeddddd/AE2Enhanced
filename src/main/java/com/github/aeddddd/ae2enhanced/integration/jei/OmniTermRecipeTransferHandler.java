@@ -83,9 +83,7 @@ public class OmniTermRecipeTransferHandler implements IRecipeTransferHandler<Con
         }
 
         boolean isAlt = Keyboard.isKeyDown(Keyboard.KEY_LMENU) || Keyboard.isKeyDown(Keyboard.KEY_RMENU);
-        Boolean ctrlOverride = com.github.aeddddd.ae2enhanced.container.dev.SplicedTermTestHarness.ctrlOverride();
-        boolean isCtrl = ctrlOverride != null ? ctrlOverride
-                : net.minecraft.client.gui.GuiScreen.isCtrlKeyDown();
+        boolean isCtrl = net.minecraft.client.gui.GuiScreen.isCtrlKeyDown();
         // 固定五区同一时刻只显示一个工作区：请求的目标不可见时收敛到当前可见的那个，
         // 否则服务端 adjustRecipeTransferMode 会整包拒绝，用户看到的就是“+ 完全没反应”。
         boolean patternVisible = true;

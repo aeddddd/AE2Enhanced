@@ -1,22 +1,15 @@
 package com.github.aeddddd.ae2enhanced.specialcrafting.im;
 
-import java.math.BigInteger;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.IdentityHashMap;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.TreeMap;
-
 import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.storage.data.IAEItemStack;
-
 import com.github.aeddddd.ae2enhanced.specialcrafting.NetworkPatternIndex;
 import com.github.aeddddd.ae2enhanced.specialcrafting.RecipeMathematics;
 import com.github.aeddddd.ae2enhanced.specialcrafting.RecursiveCraftingHelper;
 import com.github.aeddddd.ae2enhanced.specialcrafting.StableOrder;
+import com.github.aeddddd.ae2enhanced.storage.ResourceKey;
+
+import java.math.BigInteger;
+import java.util.*;
 
 /** 从原始配方构造 Leontief 主活动、产出链接、库存来源和一次性种子激活。 */
 public final class IntegerModelBuilder {
@@ -293,16 +286,68 @@ public final class IntegerModelBuilder {
             lower.add(BigInteger.ZERO);
             upper.add(infiniteSupply[row] ? BigInteger.ZERO : null);
         }
+        Map<ResourceKey, Integer> depth = depths(patterns, variantsByPattern, demands.keySet());
+        int maxDepth = 0;
+        for (int value : depth.values()) {
+            maxDepth = Math.max(maxDepth, value);
+        }
         BigInteger[] cost = new BigInteger[columns.size()];
         java.util.Arrays.fill(cost, BigInteger.ZERO);
         for (int row = 0; row < deficitCol.length; row++) {
             if (!infiniteSupply[row]) {
-                cost[deficitCol[row]] = BigInteger.ONE;
+                ResourceKey key = ResourceKey.from(allKeys.get(row));
+                int value = key == null ? maxDepth : depth.getOrDefault(key, maxDepth);
+                int weight = maxDepth - value + 1;
+                cost[deficitCol[row]] = BigInteger.valueOf(Math.max(1, weight));
             }
         }
         return new IntegerModel(IntegerModel.resourceSnapshots(allKeys), allKeys, variables, structural, kindArray,
                 columns, links, seeds, auxiliary, b, cost, lower.toArray(new BigInteger[0]),
                 upper.toArray(new BigInteger[0]), deficitCol, sourceColumns, infiniteSupply, internalRaw.size());
+    }
+
+    /** 资源到根需求的最短样板深度；缺料越接近根，权重越大。 */
+    private static Map<ResourceKey, Integer> depths(List<ICraftingPatternDetails> patterns,
+            Map<ICraftingPatternDetails, List<Map<IAEItemStack, Long>>> variantsByPattern,
+            Set<IAEItemStack> roots) {
+        Map<ResourceKey, Set<ResourceKey>> edges = new HashMap<>();
+        for (ICraftingPatternDetails pattern : patterns) {
+            IAEItemStack[] outputs = pattern.getCondensedOutputs();
+            if (outputs == null) continue;
+            for (Map<IAEItemStack, Long> variant : variantsByPattern.getOrDefault(pattern,
+                    Collections.<Map<IAEItemStack, Long>>emptyList())) {
+                for (IAEItemStack input : RecipeMathematics.condensedInputs(pattern, variant).keySet()) {
+                    ResourceKey from = ResourceKey.from(input);
+                    if (from == null) continue;
+                    for (IAEItemStack output : outputs) {
+                        ResourceKey to = ResourceKey.from(output);
+                        if (to != null) {
+                            edges.computeIfAbsent(to, ignored -> new java.util.LinkedHashSet<>()).add(from);
+                        }
+                    }
+                }
+            }
+        }
+        Map<ResourceKey, Integer> depth = new LinkedHashMap<>();
+        ArrayDeque<ResourceKey> queue = new ArrayDeque<>();
+        for (IAEItemStack root : roots) {
+            ResourceKey key = ResourceKey.from(root);
+            if (key != null && !depth.containsKey(key)) {
+                depth.put(key, 0);
+                queue.add(key);
+            }
+        }
+        while (!queue.isEmpty()) {
+            ResourceKey current = queue.removeFirst();
+            int next = depth.get(current) + 1;
+            for (ResourceKey child : edges.getOrDefault(current, Collections.<ResourceKey>emptySet())) {
+                if (!depth.containsKey(child)) {
+                    depth.put(child, next);
+                    queue.addLast(child);
+                }
+            }
+        }
+        return depth;
     }
 
     private static Map<Integer, BigInteger> remapColumns(Map<Integer, BigInteger> source, int[] columnMap) {

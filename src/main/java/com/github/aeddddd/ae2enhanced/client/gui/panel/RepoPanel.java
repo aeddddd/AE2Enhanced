@@ -66,7 +66,7 @@ public final class RepoPanel extends ModulePanel {
     public static final int CRAFT_STATUS_HEIGHT = 20;
     /** 模块开关小按钮的边长与间距（与搜索框同一行，右对齐）。 */
     public static final int MODULE_SWITCH_SIZE = 16;
-    /** 配置缺失时的兜底列数上限（与 {@code AE2EnhancedConfig.Terminal.REPO_MAX_COLUMNS} 一致）。 */
+    /** 配置缺失时的兜底列数上限（与 {@code AE2EnhancedConfig.ClientTerminal.REPO_MAX_COLUMNS} 一致）。 */
     private static final int FALLBACK_MAX_COLUMNS = 26;
 
     private final ContainerSplicedTerm container;
@@ -152,7 +152,7 @@ public final class RepoPanel extends ModulePanel {
 
     /** 配置里的列数上限（配置尚未初始化时回退到兜底值）。 */
     public static int maxRepoColumns() {
-        int configured = com.github.aeddddd.ae2enhanced.config.ServerConfig.current().terminal.maxRepoColumns;
+        int configured = com.github.aeddddd.ae2enhanced.config.ClientPreferences.current().terminal.maxRepoColumns;
         return Math.max(MIN_COLUMNS, Math.min(FALLBACK_MAX_COLUMNS, configured));
     }
 
@@ -290,26 +290,8 @@ public final class RepoPanel extends ModulePanel {
         this.moduleSwitchHost = host;
     }
 
-    // --- dev harness 专用：开关行的可枚举视图（正常运行路径走 moduleSwitchAt 命中测试） ---
-
-    /** dev harness 专用：开关行里有多少个开关。 */
-    public int moduleSwitchCount() {
-        return moduleSwitchHost == null ? 0 : moduleSwitchHost.switchCount();
-    }
-
-    /** dev harness 专用：第 index 个开关对应哪个模块（与 {@link #moduleSwitchX(int)} 同序）。 */
-    public String moduleSwitchModuleId(int index) {
-        return com.github.aeddddd.ae2enhanced.container.SplicedTermModules.moduleIdAt(index);
-    }
-
     /** 开关行最左侧"编辑布局"入口的边长（与开关同尺寸）。 */
     public static final int MODULE_SWITCH_EDITOR_SIZE = MODULE_SWITCH_SIZE;
-
-    /** 开关按钮上的两字符缩写（AE2 面板名首两字母，可辨认且不溢出）。 */
-    public int moduleSwitchLabelWidth() {
-        return MODULE_SWITCH_SIZE - 4;
-    }
-
     /** 入口按钮是否显示。 */
     private boolean hasEditorButton() {
         return moduleSwitchHost != null && moduleSwitchHost.hasEditorButton();
@@ -428,17 +410,6 @@ public final class RepoPanel extends ModulePanel {
     public int craftStatusControlTop() {
         return y - CRAFT_STATUS_RAISE;
     }
-
-    public int craftStatusControlX() {
-        return titleControlsLeft();
-    }
-
-    /** 第 {@code index} 个设置按钮的屏幕 X（0 = SORT_BY，依次往右）。 */
-    public int settingControlX(int index) {
-        return titleControlsLeft() + CRAFT_STATUS_WIDTH + TITLE_CONTROL_GAP
-                + index * (TITLE_CONTROL_SIZE + TITLE_CONTROL_GAP);
-    }
-
     @Override
     public boolean inTitleBarControls(double mx, double my) {
         if (super.inTitleBarControls(mx, my)) {
@@ -718,5 +689,21 @@ public final class RepoPanel extends ModulePanel {
         if (scrollListener != null) {
             scrollListener.run();
         }
+    }
+
+
+    /** 开关按钮上的两字符缩写（AE2 面板名首两字母，可辨认且不溢出）。 */
+    public int moduleSwitchLabelWidth() {
+        return MODULE_SWITCH_SIZE - 4;
+    }
+
+    public int craftStatusControlX() {
+        return titleControlsLeft();
+    }
+
+    /** 第 {@code index} 个设置按钮的屏幕 X（0 = SORT_BY，依次往右）。 */
+    public int settingControlX(int index) {
+        return titleControlsLeft() + CRAFT_STATUS_WIDTH + TITLE_CONTROL_GAP
+                + index * (TITLE_CONTROL_SIZE + TITLE_CONTROL_GAP);
     }
 }

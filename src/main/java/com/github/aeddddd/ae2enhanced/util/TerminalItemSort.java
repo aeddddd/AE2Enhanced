@@ -5,6 +5,8 @@ import appeng.api.config.SortOrder;
 import appeng.api.storage.data.IAEItemStack;
 import appeng.util.ItemSorters;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
+import com.github.aeddddd.ae2enhanced.storage.HugeCount;
+import com.github.aeddddd.ae2enhanced.storage.HugeStackView;
 
 import java.util.Comparator;
 import java.util.List;
@@ -44,14 +46,46 @@ public final class TerminalItemSort {
         try {
             ItemSorters.setDirection(dir == SortDir.DESCENDING ? SortDir.DESCENDING : SortDir.ASCENDING);
             ItemSorters.init();
-            list.sort(aeComparator(sortBy));
+            Comparator<IAEItemStack> comparator = aeComparator(sortBy);
+            if (sortBy == SortOrder.AMOUNT) {
+                comparator = amountWithHuge(comparator, dir == SortDir.DESCENDING);
+            }
+            list.sort(comparator);
         } catch (Throwable t) {
             if (!warned) {
                 warned = true;
                 AE2Enhanced.LOGGER.warn("[AE2E] AE2 ItemSorters 不可用（{}），终端分页改用回退比较器（名字/注册名 + 数量）", t.toString());
             }
-            list.sort(fallbackComparator(sortBy, dir));
+            Comparator<IAEItemStack> fallback = fallbackComparator(sortBy, dir);
+            if (sortBy == SortOrder.AMOUNT) {
+                fallback = amountWithHuge(fallback, dir == SortDir.DESCENDING);
+            }
+            list.sort(fallback);
         }
+    }
+
+    /**
+     * 数量排序优先使用精确载体；只有双方都没有载体或精确值相等时才回落到 AE2 比较器，
+     * 保证普通物品的原序与稳定性不变。
+     */
+    private static Comparator<IAEItemStack> amountWithHuge(Comparator<IAEItemStack> base, boolean descending) {
+        return (left, right) -> {
+            HugeCount leftCount = exactCount(left);
+            HugeCount rightCount = exactCount(right);
+            if (leftCount == null && rightCount == null) {
+                return base.compare(left, right);
+            }
+            int comparison = (leftCount == null ? HugeCount.of(left.getStackSize()) : leftCount)
+                    .compareTo(rightCount == null ? HugeCount.of(right.getStackSize()) : rightCount);
+            if (comparison != 0) {
+                return descending ? -comparison : comparison;
+            }
+            return base.compare(left, right);
+        };
+    }
+
+    private static HugeCount exactCount(IAEItemStack stack) {
+        return stack instanceof HugeStackView ? ((HugeStackView) stack).ae2e$hugeCount() : null;
     }
 
     private static Comparator<IAEItemStack> aeComparator(SortOrder sortBy) {

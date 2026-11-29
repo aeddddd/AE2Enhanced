@@ -1,5 +1,6 @@
 package com.github.aeddddd.ae2enhanced.ring;
 
+import com.github.aeddddd.ae2enhanced.util.TeleportWhitelist;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 

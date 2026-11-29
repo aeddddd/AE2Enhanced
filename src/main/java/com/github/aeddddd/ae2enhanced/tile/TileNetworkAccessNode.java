@@ -13,7 +13,6 @@ import appeng.api.util.AECableType;
 import appeng.api.util.AEPartLocation;
 import appeng.me.GridAccessException;
 import appeng.me.helpers.MachineSource;
-import com.github.aeddddd.ae2enhanced.config.AE2EnhancedConfig;
 import com.github.aeddddd.ae2enhanced.storage.energy.EnergyChannelResolver;
 import com.github.aeddddd.ae2enhanced.storage.mana.AEManaStack;
 import com.github.aeddddd.ae2enhanced.storage.mana.IAEManaStack;
@@ -195,7 +194,6 @@ public class TileNetworkAccessNode extends TileAENetworkBase
 
     @SuppressWarnings({"rawtypes", "unchecked"})
     private void doCreativeBoostTick() {
-        if (!com.github.aeddddd.ae2enhanced.config.ServerConfig.current().energy.creativeRfSourceBoostEnabled) return;
         if (creativeBoostCooldown-- > 0) return;
         creativeBoostCooldown = 20;
 

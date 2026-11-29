@@ -1,23 +1,13 @@
 package com.github.aeddddd.ae2enhanced.specialcrafting;
 
 import appeng.api.networking.crafting.ICraftingGrid;
-import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.storage.data.IAEItemStack;
 import appeng.crafting.CraftingJob;
 import appeng.crafting.CraftingTreeNode;
 import appeng.crafting.CraftingTreeProcess;
 import com.github.aeddddd.ae2enhanced.specialcrafting.ResolvedPlan.ExecutionRecord;
 
-import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.IdentityHashMap;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 
 /** 将不可变 IM 整数计划物化为原生树，并给出可机器检查的提交契约。 */
 public final class IntegerPlanMaterializer {
@@ -28,6 +18,10 @@ public final class IntegerPlanMaterializer {
     public static Report attach(ICraftingGrid cc, CraftingJob job, CraftingTreeNode rootNode,
             ResolvedPlan plan) {
         List<String> reasons = new ArrayList<>();
+        if (!plan.longProjectionAvailable()) {
+            reasons.add("计划数量超出 long，不能物化原生树");
+            return new Report(plan, reasons, new ArrayList<>(reasons), new IdentityHashMap<>());
+        }
         Map<CraftingTreeProcess, ExecutionRecord> expectedProcesses = new IdentityHashMap<>();
         try {
             attachProcesses(cc, job, rootNode, plan, expectedProcesses, reasons);
@@ -89,7 +83,7 @@ public final class IntegerPlanMaterializer {
                     CraftingTreeProcess process = new CraftingTreeProcess(cc, job, exec.pattern(), node, 1);
                     addProcessInputs(cc, job, process, exec);
                     Ae2CraftingReflect.addProcessToNode(node, process);
-                    Ae2CraftingReflect.setProcessCrafts(process, exec.count());
+                    Ae2CraftingReflect.setProcessCrafts(process, exec.longCount());
                     expectedProcesses.put(process, exec);
                     for (CraftingTreeNode child : Ae2CraftingReflect.sortedProcessNodes(process)) {
                         IAEItemStack childWhat = Ae2CraftingReflect.getNodeWhat(child);
@@ -99,7 +93,7 @@ public final class IntegerPlanMaterializer {
                         IAEItemStack childKey = RecursiveCraftingHelper.canon(childWhat);
                         firstSlotByKey.putIfAbsent(childKey, child);
                         long perCraft = Ae2CraftingReflect.getProcessNodes(process).getLong(child);
-                        requests.put(child, SaturatedMath.multiply(perCraft, exec.count()));
+                        requests.put(child, SaturatedMath.multiply(perCraft, exec.longCount()));
                         queue.add(child);
                     }
                 }
@@ -186,7 +180,7 @@ public final class IntegerPlanMaterializer {
                     reasons.add("同一 process 重复出现: " + expected.pattern());
                 }
                 executionsSeen.merge(expected, 1, Integer::sum);
-                if (crafts != expected.count()) {
+                if (crafts != expected.longCount()) {
                     reasons.add("执行次数不一致: " + expected.pattern() + " plan=" + expected.count()
                             + ", tree=" + crafts);
                 }
@@ -228,12 +222,9 @@ public final class IntegerPlanMaterializer {
             return;
         }
         IAEItemStack[] slots = exec.pattern().getInputs();
-        IAEItemStack[] selected = new IAEItemStack[slots.length];
-        Map<IAEItemStack, Long> remaining = new LinkedHashMap<>(
-                RecipeMathematics.condensedInputs(exec.pattern(), variantInputs));
-        if (!selectVariantInputs(exec.pattern(), slots, selected, remaining, 0)) {
-            throw new IllegalStateException("IM 替代变体无法还原到原生样板槽位: " + variantInputs
-                    + ", 净输入=" + remaining);
+        IAEItemStack[] selected = PatternSlotFiller.fillSlots(exec.pattern(), variantInputs);
+        if (selected == null) {
+            throw new IllegalStateException("IM 替代变体无法还原到原生样板槽位: " + variantInputs);
         }
 
         Map<IAEItemStack, IAEItemStack> merged = new LinkedHashMap<>();
@@ -259,49 +250,6 @@ public final class IntegerPlanMaterializer {
                     firstSlots.get(entry.getKey()), 2);
             Ae2CraftingReflect.getProcessNodes(process).put(child, input.getStackSize());
         }
-    }
-
-    private static boolean selectVariantInputs(ICraftingPatternDetails pattern, IAEItemStack[] slots,
-            IAEItemStack[] selected, Map<IAEItemStack, Long> remaining, int slot) {
-        if (slot == slots.length) {
-            return true;
-        }
-        IAEItemStack encodedStack = slots[slot];
-        if (encodedStack == null || encodedStack.getStackSize() <= 0) {
-            return selectVariantInputs(pattern, slots, selected, remaining, slot + 1);
-        }
-        IAEItemStack encoded = RecursiveCraftingHelper.canon(encodedStack);
-        Set<IAEItemStack> candidateSet = new HashSet<>();
-        List<IAEItemStack> substitutes = pattern.getSubstituteInputs(slot);
-        if (substitutes != null) {
-            for (IAEItemStack substitute : substitutes) {
-                if (substitute != null) {
-                    candidateSet.add(RecursiveCraftingHelper.canon(substitute));
-                }
-            }
-        }
-        List<IAEItemStack> candidates = new ArrayList<>();
-        candidates.add(encoded);
-        for (IAEItemStack candidate : StableOrder.sortedKeys(candidateSet)) {
-            if (!candidate.equals(encoded)) {
-                candidates.add(candidate);
-            }
-        }
-        long amount = encodedStack.getStackSize();
-        for (IAEItemStack candidate : candidates) {
-            long available = remaining.getOrDefault(candidate, 0L);
-            if (available < amount) {
-                continue;
-            }
-            remaining.put(candidate, available - amount);
-            selected[slot] = candidate;
-            if (selectVariantInputs(pattern, slots, selected, remaining, slot + 1)) {
-                return true;
-            }
-            remaining.put(candidate, available);
-            selected[slot] = null;
-        }
-        return false;
     }
 
     /** 物化结果；失败原因是提交门禁数据，不是可忽略的日志。 */

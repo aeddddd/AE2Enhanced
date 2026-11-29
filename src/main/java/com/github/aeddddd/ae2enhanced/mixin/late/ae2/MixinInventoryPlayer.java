@@ -15,8 +15,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(value = InventoryPlayer.class, remap = false)
 public class MixinInventoryPlayer {
 
-    private static final String FLUID_DROP_CLASS = "com.github.aeddddd.ae2enhanced.item.ItemFluidDrop";
-    private static final String GAS_DROP_CLASS = "com.github.aeddddd.ae2enhanced.item.ItemGasDrop";
     private static final String ESSENTIA_DROP_CLASS = "com.github.aeddddd.ae2enhanced.item.ItemEssentiaDrop";
     private static final String ENERGY_DROP_CLASS = "com.github.aeddddd.ae2enhanced.item.ItemEnergyDrop";
     private static final String MANA_DROP_CLASS = "com.github.aeddddd.ae2enhanced.item.ItemManaDrop";
@@ -27,8 +25,8 @@ public class MixinInventoryPlayer {
         if (stack.isEmpty()) return;
 
         String className = stack.getItem().getClass().getName();
-        if (FLUID_DROP_CLASS.equals(className)
-                || GAS_DROP_CLASS.equals(className)
+        if (com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.isFluidDrop(stack)
+                || com.github.aeddddd.ae2enhanced.util.compat.Ae2fcGasHelper.isGasFakeItem(stack)
                 || ESSENTIA_DROP_CLASS.equals(className)
                 || ENERGY_DROP_CLASS.equals(className)
                 || MANA_DROP_CLASS.equals(className)

@@ -76,7 +76,6 @@ gui.ae2enhanced.resource.cooldown_ticks=推送失败冷却:剩余 %s tick
 gui.ae2enhanced.resource.more_tasks=(另有 %s 项)
 gui.ae2enhanced.special_plan.initial_extract=初始提取: %s
 gui.ae2enhanced.special_plan.dup_desc=调用 %s 次
-gui.ae2enhanced.special_plan.rounds_desc=约 %s 轮发配
 gui.ae2enhanced.special_plan.normal_calls=调用 %s 次
 gui.ae2enhanced.plan_sort.button=排序: %s
 gui.ae2enhanced.plan_sort.hint=点击: 下一模式 | Shift+点击: 上一模式
@@ -331,7 +330,6 @@ gui.ae2enhanced.umc.msg.no_selections=§c▸ 内存卡中没有选取的目标
 gui.ae2enhanced.umc.msg.bind_success=§a▸ 已绑定 §e%d§a 个目标
 gui.ae2enhanced.umc.msg.clear_bindings=§a▸ 已清空 §e%d§a 个绑定目标
 
-item.ae2enhanced.omni_wireless_terminal.name=全能无线终端
 gui.ae2enhanced.omni_terminal.title=全能终端
 gui.ae2enhanced.omni_terminal.inventory=物品栏
 
@@ -857,9 +855,6 @@ chat.ae2enhanced.diag.header=[AE2E-Diag] === %s (%s) ===
 chat.ae2enhanced.diag.report_generating=[AE2E-Diag] 正在生成诊断报告...
 chat.ae2enhanced.diag.report_failed=[AE2E-Diag] 报告写入失败,详见服务端日志。
 chat.ae2enhanced.diag.report_done=[AE2E-Diag] 报告已写入: %s
-chat.ae2enhanced.harvest.start=[AE2E-Harvest] 正在采集终态配方注册表...
-chat.ae2enhanced.harvest.failed=[AE2E-Harvest] 快照写入失败,详见服务端日志。
-chat.ae2enhanced.harvest.done=[AE2E-Harvest] 快照已写入: %s
 
 chat.ae2enhanced.debug.switches=[AE2E-Debug] 诊断开关:
 chat.ae2enhanced.debug.unknown=[AE2E-Debug] 未知开关: %s (可用: %s)
@@ -952,28 +947,6 @@ chat.ae2enhanced.perf.metrics_counter=  [counter] %s = %d
 chat.ae2enhanced.perf.metrics_timer=  [timer] %s %s
 chat.ae2enhanced.perf.metrics_gauge=  [gauge] %s = %s
 chat.ae2enhanced.perf.metrics_empty=  (无已注册指标)
-chat.ae2enhanced.perf.baseline_no_data=[AE2E-Perf] TPS 数据不足(服务器启动未满 1 分钟),稍后重试。
-chat.ae2enhanced.perf.baseline_set=[AE2E-Perf] 基准线已建立: tick平均=%sms 网格总耗时=%s 机器类=%d 个 预警倍数=%s
-chat.ae2enhanced.perf.baseline_save_failed=[AE2E-Perf] 基准线写入失败,详见服务端日志。
-chat.ae2enhanced.perf.baseline_none=[AE2E-Perf] 尚无基准线,使用 /ae2e perf baseline set 建立。
-chat.ae2enhanced.perf.baseline_show_header=[AE2E-Perf] 当前基准线:
-chat.ae2enhanced.perf.baseline_created=  建立时间: %s
-chat.ae2enhanced.perf.baseline_summary=  tick平均: %sms  网格总耗时: %s  预警倍数: %s
-chat.ae2enhanced.perf.baseline_machine=  %s: %s
-chat.ae2enhanced.perf.baseline_cleared=[AE2E-Perf] 基准线已清除,预警已停用。
-chat.ae2enhanced.perf.baseline_not_exist=[AE2E-Perf] 基准线不存在。
-chat.ae2enhanced.perf.export_failed=[AE2E-Perf] 导出失败,详见服务端日志。
-chat.ae2enhanced.perf.export_done=[AE2E-Perf] 已导出: %s
-chat.ae2enhanced.perf.alert_current=[AE2E-Perf] 当前预警倍数: %s
-chat.ae2enhanced.perf.alert_no_baseline=未建立基准线(预警停用)
-chat.ae2enhanced.perf.alert_need_baseline=[AE2E-Perf] 请先 /ae2e perf baseline set 建立基准线。
-chat.ae2enhanced.perf.alert_set=[AE2E-Perf] 预警倍数已设为 %s
-chat.ae2enhanced.perf.alert.header=[AE2E-Perf] 性能异常预警:
-chat.ae2enhanced.perf.alert.line=  %s
-chat.ae2enhanced.perf.alert.hint=  使用 /ae2e perf top / slow 定位来源,/ae2e perf baseline set 重建基准线
-chat.ae2enhanced.perf.alert.tick=平均 tick 耗时 %sms 超过基准 %sms 的 %s 倍
-chat.ae2enhanced.perf.alert.grid_total=网格总 tick 耗时 %s 超过基准 %s 的 %s 倍
-chat.ae2enhanced.perf.alert.machine=机器类 %s 耗时 %s 超过基准 %s 的 %s 倍
 
 chat.ae2enhanced.plan.stats_header=[AE2E-Plan] 计划路径统计(守恒校验: %s):
 chat.ae2enhanced.plan.stats_line=  %s: 次数=%d 计算耗时 avg=%sms max=%sms p95=%sms
@@ -1118,7 +1091,6 @@ gui.ae2enhanced.omni_amount.title=设置数量
 gui.ae2enhanced.omni_amount.confirm=确认
 gui.ae2enhanced.omni_amount.cancel=取消
 
-tooltip.ae2enhanced.omni_wireless_terminal.deprecated=已弃用：请转换为全能无线终端 II，以使用可拼接界面。
 
 tooltip.ae2enhanced.network_link_credential.deprecated=已弃用：请将本凭证安装到先进 ME 全能工具中，作为全局指环模块。
 item.ae2enhanced.omni_upgrade_card.teleport.name=接口传送卡
@@ -1134,3 +1106,4 @@ gui.ae2enhanced.spliced_term.transfer.hint_crafting=§7JEI [+]: 转移到合成 
 gui.ae2enhanced.spliced_term.transfer.hint_encoding=§7JEI [+]: 转移到编码
 gui.ae2enhanced.spliced_term.settings.module.network_toolkit_unavailable=无网络工具
 chat.ae2enhanced.interface_locate.card_missing=§c请先在本终端的升级栏安装接口传送卡。
+gui.ae2enhanced.huge_exact=精确数量: %s

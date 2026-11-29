@@ -59,7 +59,6 @@ public class PacketOmniToolConfig implements IMessage {
     public int getMode() { return mode; }
     public int getDropMode() { return dropMode; }
     public boolean isSilkTouch() { return silkTouch; }
-    public int getFortune() { return fortune; }
     public double getBlinkDistance() { return blinkDistance; }
     public int getBreakCooldown() { return breakCooldown; }
     public int getParamEnabled() { return paramEnabled; }
@@ -142,4 +141,6 @@ public class PacketOmniToolConfig implements IMessage {
         }
         ByteBufUtils.writeTag(buf, wrapper);
     }
+
+    public int getFortune() { return fortune; }
 }

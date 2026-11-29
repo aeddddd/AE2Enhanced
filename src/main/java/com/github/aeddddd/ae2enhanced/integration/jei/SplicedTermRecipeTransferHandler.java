@@ -14,7 +14,7 @@ import net.minecraft.entity.player.EntityPlayer;
  * {@code container.getClass()} 查 {@code ImmutableTable<Class, String, IRecipeTransferHandler>}），
  * 不会沿继承链回退。{@code ContainerSplicedTerm} 虽然继承自 {@code ContainerOmniTerm}，
  * 但只注册 {@code ContainerOmniTerm} 的处理器在拼接终端里查不到 → {@code [+]}
- * 按钮变成"不支持转移"。逻辑与旧终端完全共用
+ * 按钮变成"不支持转移"。逻辑与 AE2 原生终端完全共用
  * {@link OmniTermRecipeTransferHandler#transfer(IRecipeLayout, boolean, boolean)}，
  * 服务端也共用同一个 {@code PacketLoadOmniRecipe}（其 Handler 用
  * {@code instanceof ContainerOmniTerm} 判断，子类自然通过）。</p>

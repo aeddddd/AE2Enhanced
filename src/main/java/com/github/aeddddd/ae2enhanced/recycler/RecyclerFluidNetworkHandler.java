@@ -343,7 +343,7 @@ public class RecyclerFluidNetworkHandler implements IMEInventoryHandler<IAEFluid
                 FluidStack fluid = stack.getFluidStack();
                 fluid.amount = (int) Math.min(remaining, Integer.MAX_VALUE);
                 net.minecraft.item.ItemStack drop =
-                        com.github.aeddddd.ae2enhanced.item.ItemFluidDrop.createStack(fluid);
+                        com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.packFluid2Drops(fluid);
                 if (!drop.isEmpty()) {
                     world.spawnEntity(new net.minecraft.entity.item.EntityItem(world,
                             pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, drop));

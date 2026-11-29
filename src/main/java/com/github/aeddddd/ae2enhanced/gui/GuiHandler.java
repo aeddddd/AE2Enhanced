@@ -20,6 +20,7 @@ public final class GuiHandler implements IGuiHandler {
     public static final int GUI_STOCKING_BUS = GuiCatalog.GUI_STOCKING_BUS;
     public static final int GUI_WIRELESS_CHANNEL_TRANSMITTER = GuiCatalog.GUI_WIRELESS_CHANNEL_TRANSMITTER;
     public static final int GUI_UNIVERSAL_MEMORY_CARD = GuiCatalog.GUI_UNIVERSAL_MEMORY_CARD;
+    /** 已退役的旧终端 GUI id，仅冻结保留，不再路由。 */
     public static final int GUI_OMNI_TERMINAL = GuiCatalog.GUI_OMNI_TERMINAL;
     public static final int GUI_CENTRAL_ME_INTERFACE = GuiCatalog.GUI_CENTRAL_ME_INTERFACE;
     public static final int GUI_SMART_PATTERN_INTERFACE = GuiCatalog.GUI_SMART_PATTERN_INTERFACE;

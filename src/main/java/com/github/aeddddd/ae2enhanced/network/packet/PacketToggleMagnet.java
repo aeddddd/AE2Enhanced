@@ -1,7 +1,7 @@
 package com.github.aeddddd.ae2enhanced.network.packet;
 
 import com.github.aeddddd.ae2enhanced.item.ItemOmniUpgradeCard;
-import com.github.aeddddd.ae2enhanced.item.ItemOmniWirelessTerminal;
+import com.github.aeddddd.ae2enhanced.item.ItemOmniWirelessTerminalBase;
 import com.github.aeddddd.ae2enhanced.omni.OmniTerminalFinder;
 import com.github.aeddddd.ae2enhanced.storage.OmniTerminalData;
 import com.github.aeddddd.ae2enhanced.storage.OmniTerminalInventory;
@@ -40,7 +40,7 @@ public class PacketToggleMagnet implements IMessage {
                     return;
                 }
 
-                java.util.UUID storageId = ItemOmniWirelessTerminal.ensureStorageId(terminal);
+                java.util.UUID storageId = ItemOmniWirelessTerminalBase.ensureStorageId(terminal);
                 OmniTerminalStorage storage = OmniTerminalData.get(player.world).getOrCreate(storageId);
                 OmniTerminalInventory upgrades = storage.getUpgradeInventory();
 

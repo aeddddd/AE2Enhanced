@@ -122,22 +122,6 @@ public class OmniItemRepo extends ItemRepo {
     }
 
     // ==================== 公共访问器 ====================
-
-    public String harnessQueryState() {
-        IAEItemStack visible = getSlotStack(0);
-        String visibleId = visible == null ? "null" : visible.getDefinition().getItem().getRegistryName()
-                + "@" + visible.getDefinition().getMetadata();
-        return "session=" + this.containerSessionId + " generation=" + this.queryGeneration
-                + " request=" + this.currentRequestId + " next=" + this.nextRequestId
-                + " awaiting=" + this.awaitingPage + " cacheOffset=" + this.cacheOffset
-                + " scrollOffset=" + this.scrollOffset + " total=" + this.totalCount
-                + " visible=" + visibleId
-                + " containerSession=" + (this.queryContainer == null ? "none"
-                        : this.queryContainer.getContainerSessionId())
-                + " containerGeneration=" + (this.queryContainer == null ? "none"
-                        : this.queryContainer.getQueryGeneration());
-    }
-
     public void setActiveCrafting(List<CraftingStatus> list) {
         this.activeCrafting = list != null ? new ArrayList<>(list) : Collections.emptyList();
         if (this.cacheOffset >= 0) {
@@ -523,38 +507,12 @@ public class OmniItemRepo extends ItemRepo {
         ((IItemRepoAccessor) this).ae2e$setChanged(value);
     }
 
-    // ==================== 向后兼容存根 ====================
+    // ==================== 渲染版本 ====================
 
+    /** 缓存页内容的渲染版本号；面板据此判断是否需要重绘。 */
     public long getRenderViewVersion() {
         return this.renderViewVersion;
     }
 
-    // ==================== dev harness 观测点 ====================
-
-    /**
-     * 当前缓存页里“数量 0 且可合成”的条目数。
-     *
-     * <p>AE2 的 {@code StackSizeRenderer} 只在 {@code stackSize == 0 && isCraftable()} 时画
-     * 原生 "Craft" 文本，所以这个计数就是客户端是否具备绘制 Craft 标记的依据。</p>
-     */
-    public int harnessCraftableZeroCount() {
-        int count = 0;
-        for (IAEItemStack stack : this.cache) {
-            if (stack != null && stack.getStackSize() == 0L && stack.isCraftable()) {
-                count++;
-            }
-        }
-        return count;
-    }
-
-    /** 与 {@link #harnessCraftableZeroCount()} 同口径的第一个条目名；没有返回 {@code "无"}。 */
-    public String harnessCraftableZeroSample() {
-        for (IAEItemStack stack : this.cache) {
-            if (stack != null && stack.getStackSize() == 0L && stack.isCraftable()
-                    && stack.getDefinition() != null) {
-                return stack.getDefinition().getDisplayName() + " x0 craftable";
-            }
-        }
-        return "无";
-    }
+    // ==================== 查询状态诊断 ====================
 }

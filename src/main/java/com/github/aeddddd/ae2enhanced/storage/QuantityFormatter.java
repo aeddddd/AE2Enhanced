@@ -12,40 +12,6 @@ public final class QuantityFormatter {
 
     private QuantityFormatter() {
     }
-
-    @Nullable
-    public static HugeCount parseExact(@Nullable String text) {
-        if (text == null) return null;
-        String value = text.trim();
-        if (value.isEmpty() || value.length() > MAX_TEXT_LENGTH) return null;
-        char suffix = Character.toLowerCase(value.charAt(value.length() - 1));
-        int exponent = exponentOf(suffix);
-        if (exponent >= 0) {
-            value = value.substring(0, value.length() - 1);
-        } else {
-            exponent = 0;
-        }
-        if (value.isEmpty()) return null;
-
-        int dot = value.indexOf('.');
-        if (dot >= 0) {
-            if (dot != value.lastIndexOf('.') || dot == 0 || dot == value.length() - 1) return null;
-        }
-        String digits = value.replace(".", "");
-        if (!digits.chars().allMatch(Character::isDigit)) return null;
-
-        try {
-            BigInteger numerator = new BigInteger(digits);
-            int fractionDigits = dot >= 0 ? value.length() - dot - 1 : 0;
-            BigInteger divisor = BigInteger.TEN.pow(fractionDigits);
-            BigInteger multiplier = BigInteger.TEN.pow(exponent);
-            if (multiplier.remainder(divisor).signum() != 0) return null;
-            return HugeCount.of(numerator.multiply(multiplier.divide(divisor)));
-        } catch (NumberFormatException | ArithmeticException exception) {
-            return null;
-        }
-    }
-
     public static String format(HugeCount value) {
         return value == null ? "0" : value.toString();
     }
@@ -86,6 +52,40 @@ public final class QuantityFormatter {
             case 'p': return 15;
             case 'e': return 18;
             default: return -1;
+        }
+    }
+
+
+    @Nullable
+    public static HugeCount parseExact(@Nullable String text) {
+        if (text == null) return null;
+        String value = text.trim();
+        if (value.isEmpty() || value.length() > MAX_TEXT_LENGTH) return null;
+        char suffix = Character.toLowerCase(value.charAt(value.length() - 1));
+        int exponent = exponentOf(suffix);
+        if (exponent >= 0) {
+            value = value.substring(0, value.length() - 1);
+        } else {
+            exponent = 0;
+        }
+        if (value.isEmpty()) return null;
+
+        int dot = value.indexOf('.');
+        if (dot >= 0) {
+            if (dot != value.lastIndexOf('.') || dot == 0 || dot == value.length() - 1) return null;
+        }
+        String digits = value.replace(".", "");
+        if (!digits.chars().allMatch(Character::isDigit)) return null;
+
+        try {
+            BigInteger numerator = new BigInteger(digits);
+            int fractionDigits = dot >= 0 ? value.length() - dot - 1 : 0;
+            BigInteger divisor = BigInteger.TEN.pow(fractionDigits);
+            BigInteger multiplier = BigInteger.TEN.pow(exponent);
+            if (multiplier.remainder(divisor).signum() != 0) return null;
+            return HugeCount.of(numerator.multiply(multiplier.divide(divisor)));
+        } catch (NumberFormatException | ArithmeticException exception) {
+            return null;
         }
     }
 }

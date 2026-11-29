@@ -38,12 +38,12 @@ public final class RingEnergyHandler {
         if (baseCost <= 0) return 0;
         double mult;
         if (RingNBT.isAscended(ring)) {
-            mult = com.github.aeddddd.ae2enhanced.config.ServerConfig.current().ring.ascendedCostMultiplier;
+            mult = RingTuning.ASCENDED_COST_MULTIPLIER;
         } else {
             switch (RingNBT.getTier(ring)) {
-                case 0: mult = com.github.aeddddd.ae2enhanced.config.ServerConfig.current().ring.tier1CostMultiplier; break;
-                case 1: mult = com.github.aeddddd.ae2enhanced.config.ServerConfig.current().ring.tier2CostMultiplier; break;
-                default: mult = com.github.aeddddd.ae2enhanced.config.ServerConfig.current().ring.tier3CostMultiplier; break;
+                case 0: mult = RingTuning.TIER_1_COST_MULTIPLIER; break;
+                case 1: mult = RingTuning.TIER_2_COST_MULTIPLIER; break;
+                default: mult = RingTuning.TIER_3_COST_MULTIPLIER; break;
             }
         }
         return Math.max(1L, (long) Math.ceil(baseCost * mult));
@@ -101,8 +101,8 @@ public final class RingEnergyHandler {
         if (amount <= 0) return true;
         if (available(player, ring, amount) < amount) return false;
         long cap = category == Category.HEAL
-                ? com.github.aeddddd.ae2enhanced.config.ServerConfig.current().ring.healMaxRfPerSecond
-                : com.github.aeddddd.ae2enhanced.config.ServerConfig.current().ring.blockMaxRfPerSecond;
+                ? RingTuning.HEAL_MAX_RF_PER_SECOND
+                : RingTuning.BLOCK_MAX_RF_PER_SECOND;
         long charge = Math.min(amount, Math.max(0L, cap - usedThisSecond(player, category)));
         if (charge > 0) {
             addUsed(player, category, charge);
@@ -209,9 +209,9 @@ public final class RingEnergyHandler {
 
     /** 从网络向内部缓存回充(每 tick 调用一次). */
     public static void rechargeInternal(EntityPlayer player, ItemStack ring) {
-        int rate = com.github.aeddddd.ae2enhanced.config.ServerConfig.current().ring.networkRechargePerTick;
+        int rate = RingTuning.NETWORK_RECHARGE_PER_TICK;
         if (rate <= 0) return;
-        int max = com.github.aeddddd.ae2enhanced.config.ServerConfig.current().ring.internalBufferSize;
+        int max = RingTuning.INTERNAL_BUFFER_SIZE;
         int current = RingNBT.getEnergy(ring);
         int space = max - current;
         if (space <= 0) return;

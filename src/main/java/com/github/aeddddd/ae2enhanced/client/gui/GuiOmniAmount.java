@@ -4,6 +4,7 @@ import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import com.github.aeddddd.ae2enhanced.client.gui.widget.Ae2TextField;
 import com.github.aeddddd.ae2enhanced.client.gui.widget.ModernGuiButton;
 import com.github.aeddddd.ae2enhanced.network.packet.PacketSetSlotAmount;
+import com.github.aeddddd.ae2enhanced.util.AmountParser;
 import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.resources.I18n;
@@ -173,31 +174,24 @@ public class GuiOmniAmount extends GuiScreen
     }
 
     private void addQty(int delta) {
-        String text = this.amountField.getText();
-        int current;
-        try {
-            current = Integer.parseInt(text.trim());
-        } catch (NumberFormatException e) {
-            current = 1;
-        }
-        long result = (long) current + delta;
+        long current = AmountParser.parseLong(this.amountField.getText(), 1L);
+        if (current < 1) current = 1;
+        long result = current + delta;
         if (result < 1) result = 1;
         if (result > 999999999) result = 999999999;
         this.amountField.setText(String.valueOf((int) result));
     }
 
     private void confirm() {
-        int amount;
-        try {
-            amount = Integer.parseInt(this.amountField.getText().trim());
-        } catch (NumberFormatException e) {
+        long amount = AmountParser.parseLong(this.amountField.getText(), Long.MIN_VALUE);
+        if (amount == Long.MIN_VALUE) {
             this.mc.displayGuiScreen(this.parent);
             return;
         }
         if (amount < 1) amount = 1;
         if (amount > 999999999) amount = 999999999;
 
-        AE2Enhanced.network.sendToServer(new PacketSetSlotAmount(this.invType, this.slotIndex, amount));
+        AE2Enhanced.network.sendToServer(new PacketSetSlotAmount(this.invType, this.slotIndex, (int) amount));
         this.mc.displayGuiScreen(this.parent);
     }
 

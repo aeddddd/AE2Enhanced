@@ -76,6 +76,21 @@ public class AssemblyHubEnergyTest {
         assertThat(AssemblyHubEnergy.demand(10L, BASE, -1L)).isZero();
     }
 
+    @Test
+    public void testBatchTotalHalvesAndCarriesFraction() {
+        AssemblyHubEnergy.Bill first = AssemblyHubEnergy.bill(1L, 1L, 1, Long.MAX_VALUE, 0L);
+        assertThat(first.demand).isZero();
+        assertThat(first.carry).isEqualTo(AssemblyHubEnergy.SCALE / 2);
+
+        AssemblyHubEnergy.Bill second = AssemblyHubEnergy.bill(1L, 1L, 1, Long.MAX_VALUE, first.carry);
+        assertThat(second.demand).isEqualTo(1L);
+        assertThat(second.carry).isZero();
+
+        AssemblyHubEnergy.Bill full = AssemblyHubEnergy.bill(100L, 1L, 5, Long.MAX_VALUE, first.carry);
+        assertThat(full.demand).isZero();
+        assertThat(full.carry).isZero();
+    }
+
     /** 乘法溢出时饱和到 Long.MAX_VALUE，再由额度截断。 */
     @Test
     public void testDemandSaturatesOnOverflow() {

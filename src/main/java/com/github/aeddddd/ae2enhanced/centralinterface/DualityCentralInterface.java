@@ -262,7 +262,7 @@ public class DualityCentralInterface implements appeng.util.inv.IAEAppEngInvento
             if (actualParallel > 0) {
                 this.lastVirtualBatchSize = actualParallel;
                 if (actualParallel > 1 || !vh.skipCooldownOnSingleBatch()) {
-                    this.globalVirtualCooldown = ServerConfig.current().centralInterface.virtualCooldownGlobalTicks;
+                    this.globalVirtualCooldown = ServerConfig.current().centralInterface.virtualCooldownTicks;
                 }
                 tryWakeTickDevice();
                 return true;
@@ -272,7 +272,7 @@ public class DualityCentralInterface implements appeng.util.inv.IAEAppEngInvento
         // 尝试了虚拟批量但未成功，进入全局冷却防止 CPU 同 tick 反复重试。
         // 若所有尝试过的虚拟 handler 都声明“单份跳过冷却”（如 Extended Crafting 工作台），则不设置冷却。
         if (attemptedNonSkippableVirtual) {
-            this.globalVirtualCooldown = ServerConfig.current().centralInterface.virtualCooldownGlobalTicks;
+            this.globalVirtualCooldown = ServerConfig.current().centralInterface.virtualCooldownTicks;
             tryWakeTickDevice();
         }
         return false;
@@ -992,7 +992,7 @@ public class DualityCentralInterface implements appeng.util.inv.IAEAppEngInvento
 
         List<ItemStack> drops = new ArrayList<>();
         for (FluidStack fluid : rejected) {
-            ItemStack drop = com.github.aeddddd.ae2enhanced.item.ItemFluidDrop.createStack(fluid);
+            ItemStack drop = com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.packFluid2Drops(fluid);
             if (!drop.isEmpty()) {
                 drops.add(drop);
             }

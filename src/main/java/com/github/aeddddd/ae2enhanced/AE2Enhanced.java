@@ -50,6 +50,10 @@ public class AE2Enhanced {
     public static final Logger LOGGER = LogManager.getLogger(MOD_ID);
     public static SimpleNetworkWrapper network;
 
+    static {
+        com.github.aeddddd.ae2enhanced.config.ConfigMigration.ensureCurrentLayout();
+    }
+
     public static final CreativeTabs CREATIVE_TAB = new CreativeTabs(MOD_ID) {
         @Override
         public ItemStack createIcon() {
@@ -98,7 +102,6 @@ public class AE2Enhanced {
         ModEventHandler.register();
         MinecraftForge.EVENT_BUS.register(new WirelessChannelTickHandler());
         // 服务器 TPS/tick 耗时采集（/ae2e perf tps,总开关 /ae2e debug perf off）
-        MinecraftForge.EVENT_BUS.register(new com.github.aeddddd.ae2enhanced.diag.perf.TpsTracker());
         // 超维度仓储会话注册表的闲置扫描（会话常驻 + 闲置落盘关闭）
         com.github.aeddddd.ae2enhanced.storage.HyperdimensionalStorageManager.startIdleScanner();
     }
@@ -140,11 +143,10 @@ public class AE2Enhanced {
             }
         }
         com.github.aeddddd.ae2enhanced.dimension.rules.PlayerAbilityApplier.clearAll();
-        com.github.aeddddd.ae2enhanced.ring.TeleportWhitelist.clear();
+        com.github.aeddddd.ae2enhanced.util.TeleportWhitelist.clear();
         com.github.aeddddd.ae2enhanced.ring.CredentialRecoveryTracker.clear();
         com.github.aeddddd.ae2enhanced.util.ServerTickCounter.clear();
         com.github.aeddddd.ae2enhanced.tile.TileEMCInterface.flushAllPendingOfflineEmc();
-        com.github.aeddddd.ae2enhanced.integration.RuntimeIntegrationRegistry.serverStopping();
         RuntimeScopes.stopServer();
         try {
             // 全部超维度仓储会话落盘关闭（WAL 冲刷 + checkpoint），保证关服耐久

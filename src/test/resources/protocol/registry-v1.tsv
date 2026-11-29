@@ -69,11 +69,8 @@ item	ae2enhanced:conformal_invariant_charge	ItemRegistry.CONFORMAL_CHARGE	always
 item	ae2enhanced:differential_form_stabilizer	ItemRegistry.DIFFERENTIAL_FORM_STABILIZER	always
 item	ae2enhanced:stable_spacetime_manifold	ItemRegistry.STABLE_SPACETIME_MANIFOLD	always
 item	ae2enhanced:essentia_drop	ItemRegistry.ESSENTIA_DROP	thaumcraft
-item	ae2enhanced:fluid_drop	ItemRegistry.FLUID_DROP	always
-item	ae2enhanced:gas_drop	ItemRegistry.GAS_DROP	mekanism+mekeng
 item	ae2enhanced:channel_receiver_card	ItemRegistry.CHANNEL_RECEIVER_CARD	always
 item	ae2enhanced:universal_memory_card	ItemRegistry.UNIVERSAL_MEMORY_CARD	always
-item	ae2enhanced:omni_wireless_terminal	ItemRegistry.OMNI_WIRELESS_TERMINAL	always
 item	ae2enhanced:omni_wireless_terminal_ii	ItemRegistry.OMNI_WIRELESS_TERMINAL_II	always
 item	ae2enhanced:omni_upgrade_card	ItemRegistry.OMNI_UPGRADE_CARD	always
 item	ae2enhanced:smart_blank_pattern	ItemRegistry.SMART_BLANK_PATTERN	always
@@ -119,3 +116,4 @@ alias	ae2enhanced:starlight_access_node	block->ae2enhanced:network_access_node	a
 alias	ae2enhanced:rf_access_node	item->ae2enhanced:network_access_node	always
 alias	ae2enhanced:mana_access_node	item->ae2enhanced:network_access_node	always
 alias	ae2enhanced:starlight_access_node	item->ae2enhanced:network_access_node	always
+alias	ae2enhanced:omni_wireless_terminal	item->ae2enhanced:omni_wireless_terminal_ii	always

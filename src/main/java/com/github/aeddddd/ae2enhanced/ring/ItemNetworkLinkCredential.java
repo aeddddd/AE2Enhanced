@@ -2,8 +2,6 @@ package com.github.aeddddd.ae2enhanced.ring;
 
 import appeng.api.features.INetworkEncodable;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
-import com.github.aeddddd.ae2enhanced.config.ServerConfig;
-import com.github.aeddddd.ae2enhanced.ring.RingNBT;
 import com.github.aeddddd.ae2enhanced.omnitool.placement.SecurityTerminalBindingHelper;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.resources.I18n;
@@ -115,7 +113,7 @@ public class ItemNetworkLinkCredential extends Item implements INetworkEncodable
 
                 @Override
                 public int getMaxEnergyStored() {
-                    return ServerConfig.current().ring.internalBufferSize;
+                    return RingTuning.INTERNAL_BUFFER_SIZE;
                 }
 
                 @Override
@@ -177,7 +175,7 @@ public class ItemNetworkLinkCredential extends Item implements INetworkEncodable
                 + I18n.format(keyPrefix + (linked ? "linked" : "unlinked")));
 
         int energy = RingNBT.getEnergy(stack);
-        int max = ServerConfig.current().ring.internalBufferSize;
+        int max = RingTuning.INTERNAL_BUFFER_SIZE;
         tooltip.add(TextFormatting.YELLOW + formatCompact(energy)
                 + TextFormatting.GRAY + " / " + formatCompact(max) + " RF");
 

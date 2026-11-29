@@ -5,6 +5,7 @@ import com.github.aeddddd.ae2enhanced.dimension.rules.PlayerAbilityApplier;
 import com.github.aeddddd.ae2enhanced.omnitool.ItemAdvancedMEOmniTool;
 import com.github.aeddddd.ae2enhanced.omnitool.placement.PlacementConfig;
 import com.github.aeddddd.ae2enhanced.util.ServerTickCounter;
+import com.github.aeddddd.ae2enhanced.util.TeleportWhitelist;
 import net.minecraft.entity.ai.attributes.AttributeModifier;
 import net.minecraft.entity.ai.attributes.IAttributeInstance;
 import net.minecraft.entity.player.EntityPlayer;
@@ -69,7 +70,7 @@ public final class RingManager {
     }
 
     public static void markDeathBlock(EntityPlayer player) {
-        int cd = com.github.aeddddd.ae2enhanced.config.ServerConfig.current().ring.deathBlockCooldownTicks;
+        int cd = RingTuning.DEATH_BLOCK_COOLDOWN_TICKS;
         if (cd > 0) {
             DEATH_BLOCK_CD.put(player.getUniqueID(), player.world.getTotalWorldTime() + cd);
         }
@@ -98,14 +99,14 @@ public final class RingManager {
         boolean canFly = RingNBT.tierAtLeast(ring, 1);
         boolean forceFlight = canFly && RingNBT.isForceFlightEnabled(ring)
                 && RingEnergyHandler.consumeFully(player, ring,
-                RingEnergyHandler.price(ring, com.github.aeddddd.ae2enhanced.config.ServerConfig.current().ring.forceFlightCostPerTick));
+                RingEnergyHandler.price(ring, RingTuning.FORCE_FLIGHT_COST_PER_TICK));
         FORCE_FLIGHT_PAID.put(player.getUniqueID(), forceFlight);
         boolean normalFlight = canFly && !forceFlight && RingNBT.isFlightEnabled(ring)
                 && RingEnergyHandler.consumeFully(player, ring,
-                RingEnergyHandler.price(ring, com.github.aeddddd.ae2enhanced.config.ServerConfig.current().ring.flightCostPerTick));
+                RingEnergyHandler.price(ring, RingTuning.FLIGHT_COST_PER_TICK));
         boolean wantFly = forceFlight || normalFlight;
 
-        int maxPct = com.github.aeddddd.ae2enhanced.config.ServerConfig.current().ring.maxSpeedPercent;
+        int maxPct = RingTuning.MAX_SPEED_PERCENT;
         float maxFly = 0.05f * maxPct / 100f;
         float maxWalk = 0.1f * maxPct / 100f;
         Float targetFly = wantFly ? clamp(RingNBT.getFlySpeed(ring), 0.05f, maxFly) : null;
@@ -123,7 +124,7 @@ public final class RingManager {
         if (RingNBT.isAscended(ring)) {
             // 永久饱食
             boolean saturation = RingEnergyHandler.consumeFully(player, ring,
-                    RingEnergyHandler.price(ring, com.github.aeddddd.ae2enhanced.config.ServerConfig.current().ring.saturationCostPerTick));
+                    RingEnergyHandler.price(ring, RingTuning.SATURATION_COST_PER_TICK));
             SATURATION_ACTIVE.put(player.getUniqueID(), saturation);
             if (saturation) {
                 setFoodLevelSafe(player.getFoodStats(), 20);
@@ -151,7 +152,7 @@ public final class RingManager {
             float threshold = player.getMaxHealth() * RingNBT.getHealThreshold(ring) / 100.0f;
             float missing = player.getHealth() < threshold ? threshold - player.getHealth() : 0.0f;
             if (missing > 0.0f) {
-                float healAmount = Math.min(missing, com.github.aeddddd.ae2enhanced.config.ServerConfig.current().ring.healMaxPerTick);
+                float healAmount = Math.min(missing, RingTuning.HEAL_MAX_PER_TICK);
                 healWithEnergy(player, ring, healAmount);
             }
         }
@@ -163,7 +164,7 @@ public final class RingManager {
     /** 按可支付量回血(HEAL 类别节流,按阶段倍率计价). */
     public static void healWithEnergy(EntityPlayer player, ItemStack ring, float amount) {
         if (!RingNBT.tierAtLeast(ring, 1)) return;
-        long costPerPoint = RingEnergyHandler.price(ring, com.github.aeddddd.ae2enhanced.config.ServerConfig.current().ring.healCostPerPoint);
+        long costPerPoint = RingEnergyHandler.price(ring, RingTuning.HEAL_COST_PER_POINT);
         long affordable = RingEnergyHandler.available(player, ring, Long.MAX_VALUE) / costPerPoint;
         float actual = (float) Math.min(amount, Math.min(affordable, player.getMaxHealth() - player.getHealth()));
         if (actual <= 0.0f) return;
@@ -189,7 +190,7 @@ public final class RingManager {
         UUID id = player.getUniqueID();
         boolean active = RingNBT.isWallPhaseEnabled(ring) && RingNBT.tierAtLeast(ring, 2)
                 && RingEnergyHandler.consumeFully(player, ring,
-                RingEnergyHandler.price(ring, com.github.aeddddd.ae2enhanced.config.ServerConfig.current().ring.wallPhaseCostPerTick));
+                RingEnergyHandler.price(ring, RingTuning.WALL_PHASE_COST_PER_TICK));
         if (active) {
             player.noClip = true;
             NOCLIP_APPLIED.put(id, true);
@@ -224,7 +225,7 @@ public final class RingManager {
         IAttributeInstance attr = player.getEntityAttribute(EntityPlayer.REACH_DISTANCE);
         if (attr == null) return;
         AttributeModifier existing = attr.getModifier(REACH_MODIFIER_UUID);
-        float maxReach = (float) com.github.aeddddd.ae2enhanced.config.ServerConfig.current().ring.maxReachDistance;
+        float maxReach = (float) RingTuning.MAX_REACH_DISTANCE;
         float target = clamp(RingNBT.getReach(ring), 5.0f, maxReach);
 
         // 与先进 ME 工具(手持时)的触及距离取最大,不叠加

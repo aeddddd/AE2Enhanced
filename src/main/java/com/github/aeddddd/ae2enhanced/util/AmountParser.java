@@ -26,6 +26,17 @@ public final class AmountParser {
         return MathExpressionParser.parse(expandSuffixes(expression));
     }
 
+    /**
+     * 解析并四舍五入为 long；无法解析或非有限值时返回 fallback.
+     */
+    public static long parseLong(String expression, long fallback) {
+        double result = parse(expression);
+        if (Double.isNaN(result) || Double.isInfinite(result)) {
+            return fallback;
+        }
+        return (long) MathExpressionParser.round(result, 0);
+    }
+
     static String expandSuffixes(String expression) {
         Matcher matcher = SUFFIX_PATTERN.matcher(expression);
         StringBuffer sb = new StringBuffer();

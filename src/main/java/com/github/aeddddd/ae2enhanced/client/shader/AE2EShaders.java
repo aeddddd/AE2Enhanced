@@ -50,7 +50,6 @@ public final class AE2EShaders {
      */
     public static boolean shouldUseShader() {
         return com.github.aeddddd.ae2enhanced.config.ClientPreferences.current().render.enableBlackHoleShader
-                && !com.github.aeddddd.ae2enhanced.config.ClientPreferences.current().render.forceCompatibilityMode
                 && !isOptifinePresent();
     }
 

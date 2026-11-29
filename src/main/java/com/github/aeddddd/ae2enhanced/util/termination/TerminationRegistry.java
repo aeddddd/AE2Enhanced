@@ -404,6 +404,13 @@ public final class TerminationRegistry implements AutoCloseable {
         }
     }
 
+    private static final int TERMINATION_TTL_TICKS = 40;
+    private static final int TERMINATION_MAX_PENDING = 64;
+    private static final int TERMINATION_TICK_BUDGET = 8;
+    private static final int SUBSTITUTE_WINDOW_TICKS = 20;
+    private static final int PLAYER_REASSERT_ATTEMPTS = 5;
+    private static final double SUBSTITUTE_RADIUS = 8.0D;
+
     private static final class ConfigSnapshot {
         private final int ttl;
         private final int maxPending;
@@ -415,14 +422,14 @@ public final class TerminationRegistry implements AutoCloseable {
         private final double substituteRadius;
 
         private ConfigSnapshot(ServerConfig.OmniTool source) {
-            this.ttl = Math.max(1, source.forceKillReassertTicks);
-            this.maxPending = Math.max(1, source.forceKillMaxPending);
-            this.tickBudget = Math.max(1, source.forceKillTickBudget);
-            this.substituteWindow = Math.max(0, source.forceKillSubstituteWindowTicks);
-            this.playerReasserts = Math.max(0, source.forceKillPlayerReasserts);
+            this.ttl = TERMINATION_TTL_TICKS;
+            this.maxPending = TERMINATION_MAX_PENDING;
+            this.tickBudget = TERMINATION_TICK_BUDGET;
+            this.substituteWindow = SUBSTITUTE_WINDOW_TICKS;
+            this.playerReasserts = PLAYER_REASSERT_ATTEMPTS;
             this.substituteGuard = source.forceKillSubstituteGuard;
             this.players = source.forceKillPlayers;
-            this.substituteRadius = Math.max(0.0, source.forceKillSubstituteRadius);
+            this.substituteRadius = SUBSTITUTE_RADIUS;
         }
 
         private static ConfigSnapshot read() {

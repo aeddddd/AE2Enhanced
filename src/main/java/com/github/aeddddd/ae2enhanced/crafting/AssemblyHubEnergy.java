@@ -22,6 +22,30 @@ public final class AssemblyHubEnergy {
     /** 单 tick 额定功耗上限：2.1G FE（int 上限）——对齐奇点腔室的能量上限约定. */
     public static final long RATED_CAP_PER_TICK = Integer.MAX_VALUE;
 
+    /** 小数能耗的定点比例：1 FE = SCALE 个最小单位. */
+    public static final long SCALE = 1024L;
+
+    /**
+     * 按“整批总消耗”计费：每级能量优化模块把整批 raw 能耗减半，满级归零.
+     *
+     * <p>整数 FE 无法表示半份；这里用 {@link #SCALE} 定点余量累加，使 1 张卡在
+     * 单份合成时也能体现为 0.5 FE/份，而不是被地板 1 FE 吃掉。</p>
+     */
+    public static Bill bill(long ops, long baseCost, int modules, long tickRoom, long carry) {
+        if (ops <= 0L || baseCost <= 0L) {
+            return new Bill(0L, Math.max(0L, carry));
+        }
+        if (modules >= FREE_MODULE_COUNT) {
+            return new Bill(0L, 0L);
+        }
+        long raw = saturatedMul(saturatedMul(ops, baseCost), SCALE);
+        long after = raw >> Math.max(0, modules);
+        long total = saturatedAdd(Math.max(0L, carry), after);
+        long whole = total / SCALE;
+        long demand = Math.min(whole, Math.max(0L, tickRoom));
+        return new Bill(demand, total % SCALE);
+    }
+
     private AssemblyHubEnergy() {
     }
 
@@ -44,6 +68,32 @@ public final class AssemblyHubEnergy {
         }
         return cost;
     }
+    private static long saturatedAdd(long a, long b) {
+        long sum = a + b;
+        return sum < 0L ? Long.MAX_VALUE : sum;
+    }
+
+    /** 一次结算的整批能耗账单. */
+    public static final class Bill {
+        public final long demand;
+        public final long carry;
+
+        private Bill(long demand, long carry) {
+            this.demand = demand;
+            this.carry = carry;
+        }
+    }
+
+    private static long saturatedMul(long a, long b) {
+        if (a <= 0L || b <= 0L) {
+            return 0L;
+        }
+        if (a > Long.MAX_VALUE / b) {
+            return Long.MAX_VALUE;
+        }
+        return a * b;
+    }
+
 
     /**
      * 本次计费需求：min(份数 × 单价, 本 tick 剩余额度).
@@ -55,15 +105,5 @@ public final class AssemblyHubEnergy {
             return 0L;
         }
         return Math.min(saturatedMul(ops, perCraft), tickRoom);
-    }
-
-    private static long saturatedMul(long a, long b) {
-        if (a <= 0L || b <= 0L) {
-            return 0L;
-        }
-        if (a > Long.MAX_VALUE / b) {
-            return Long.MAX_VALUE;
-        }
-        return a * b;
     }
 }

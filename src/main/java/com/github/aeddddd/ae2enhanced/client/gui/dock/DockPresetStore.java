@@ -1,15 +1,14 @@
 package com.github.aeddddd.ae2enhanced.client.gui.dock;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-
 import com.github.aeddddd.ae2enhanced.client.gui.dock.workspace.LayoutPresetBank;
 import com.github.aeddddd.ae2enhanced.dock.model.DockWorkspace;
 import com.github.aeddddd.ae2enhanced.dock.workspace.DockLayoutCodec;
-
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 final class DockPresetStore {
     private static final Logger LOGGER = LogManager.getLogger(DockPresetStore.class);
@@ -65,20 +64,4 @@ final class DockPresetStore {
         }
     }
 
-    Path shareFolder() {
-        return configDir == null ? null : configDir.resolve("share");
-    }
-
-    Path exportShare() throws IOException {
-        Path share = shareFolder();
-        Files.createDirectories(share);
-        for (int index = 0; index < LayoutPresetBank.SLOT_COUNT; index++) {
-            Path slotDir = share.resolve(LayoutPresetBank.shareSlotFolder(index));
-            Files.createDirectories(slotDir);
-            LayoutPresetBank.writeAtomic(slotDir.resolve(LayoutPresetBank.SHARE_LAYOUT_FILE),
-                    LayoutPresetBank.encodeSlot(data.workspaces()[index], data.names()[index], codec));
-        }
-        LayoutPresetBank.zipShareSlots(share, share.resolve(LayoutPresetBank.SHARE_ZIP_FILE));
-        return share;
-    }
 }

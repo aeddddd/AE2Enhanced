@@ -28,7 +28,7 @@ import com.github.aeddddd.ae2enhanced.container.slot.RCSlotFakeCraftingMatrix;
 import com.github.aeddddd.ae2enhanced.container.slot.RCSlotPatternOutputs;
 import com.github.aeddddd.ae2enhanced.container.slot.SlotHighCapacity;
 import com.github.aeddddd.ae2enhanced.container.slot.SlotOmniUpgrade;
-import com.github.aeddddd.ae2enhanced.item.ItemOmniWirelessTerminal;
+import com.github.aeddddd.ae2enhanced.item.ItemOmniWirelessTerminalBase;
 import com.github.aeddddd.ae2enhanced.storage.*;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
@@ -146,7 +146,6 @@ public class ContainerOmniTerm extends ContainerMEMonitorable
 
     // === 编码区布局常量(可扩展) ===
     public static final int CRAFTING_GRID_BASE_X = 187;
-    public static final int PROCESSING_GRID_BASE_X = 196;
     public static final int GRID_Y = 93;
     public static final int GRID_COL_SPACING = 18;
     public static final int GRID_ROW_SPACING = 18;
@@ -186,8 +185,8 @@ public class ContainerOmniTerm extends ContainerMEMonitorable
         if (host instanceof WirelessTerminalGuiObject) {
             WirelessTerminalGuiObject wt = (WirelessTerminalGuiObject) host;
             java.util.UUID storageId = Platform.isServer()
-                    ? ItemOmniWirelessTerminal.ensureStorageId(wt.getItemStack())
-                    : ItemOmniWirelessTerminal.getStorageId(wt.getItemStack());
+                    ? ItemOmniWirelessTerminalBase.ensureStorageId(wt.getItemStack())
+                    : ItemOmniWirelessTerminalBase.getStorageId(wt.getItemStack());
             this.omniData = OmniTerminalData.get(ip.player.world);
             this.omniStorage = this.omniData.getOrCreate(storageId);
         } else {
@@ -240,8 +239,7 @@ public class ContainerOmniTerm extends ContainerMEMonitorable
         this.bindPlayerInventory(ip, 0, 167);
 
         // 重新定位 view cell 槽位到 GUI 右侧外部(模仿标准终端侧栏)
-        // yPos 保持 ContainerMEMonitorable 原始值(8 + jeiOffset + i * 18),
-        // 因为 GuiOmniTerm.initGui 中会通过 AppEngSlot.getY() 恢复为 defY
+        // yPos 保持 ContainerMEMonitorable 原始值(8 + jeiOffset + i * 18)，只改 x。
         for (int i = 0; i < this.cellView.length; i++) {
             if (this.cellView[i] != null) {
                 this.cellView[i].xPos = 366; // 357 + 9,位于侧栏面板内部
@@ -305,7 +303,7 @@ public class ContainerOmniTerm extends ContainerMEMonitorable
                     int idx = g * 9 + r * 3 + c;
                     int x = CRAFTING_GRID_BASE_X + c * GRID_COL_SPACING;
                     int y = GRID_Y + r * GRID_ROW_SPACING;
-                    RCSlotFakeCraftingMatrix slot = new RCSlotFakeCraftingMatrix(this.patternCraftingInv, idx, x, y, CRAFTING_GRID_BASE_X);
+                    RCSlotFakeCraftingMatrix slot = new RCSlotFakeCraftingMatrix(this.patternCraftingInv, idx, x, y);
                     this.patternInputSlots[g][r * 3 + c] = slot;
                     this.func_75146_a(slot);
                 }
@@ -409,37 +407,11 @@ public class ContainerOmniTerm extends ContainerMEMonitorable
         return this.patternSlotOUT;
     }
 
-    /** 旧固定 GUI 才由容器写槽位坐标；拼接终端由 Dock/Panel 独占布局。 */
-    protected boolean usesLegacySlotCoordinates() {
-        return true;
-    }
-
     public void setRCSlot(int offset) {
         if (this.patternCraftMode) {
             offset = 0;
         }
         this.scrollOffset = Math.max(0, Math.min(offset, getMaxScrollOffset()));
-        boolean legacyCoordinates = usesLegacySlotCoordinates();
-        if (!legacyCoordinates) {
-            return;
-        }
-        for (int g = 0; g < 9; g++) {
-            boolean visible = (g == this.scrollOffset);
-            for (int i = 0; i < 9; i++) {
-                RCSlotFakeCraftingMatrix slot = this.patternInputSlots[g][i];
-                slot.visible = visible;
-                if (legacyCoordinates) {
-                    slot.xPos = visible ? slot.getDefX() : -9000;
-                }
-            }
-            for (int i = 0; i < 3; i++) {
-                RCSlotPatternOutputs slot = this.outputSlotGroup[g][i];
-                slot.visible = visible;
-                if (legacyCoordinates) {
-                    slot.xPos = visible && !this.patternCraftMode ? slot.getDefX() : -9000;
-                }
-            }
-        }
     }
 
     public int getScrollOffset() {
@@ -473,33 +445,9 @@ public class ContainerOmniTerm extends ContainerMEMonitorable
         return merged.toArray(new ItemStack[0]);
     }
 
-    public void updateOrderOfOutputSlots() {
-        if (!usesLegacySlotCoordinates()) {
-            return;
-        }
-        if (!this.patternCraftMode) {
-            if (this.craftSlot != null) {
-                this.craftSlot.xPos = -9000;
-            }
-        } else {
-            if (this.craftSlot != null) {
-                this.craftSlot.xPos = this.craftSlot.getX();
-            }
-        }
-    }
-
     // ================== 模式切换 ==================
 
     private void applyPatternCraftMode() {
-        if (usesLegacySlotCoordinates()) {
-            int newBaseX = this.patternCraftMode ? CRAFTING_GRID_BASE_X : PROCESSING_GRID_BASE_X;
-            for (int g = 0; g < 9; g++) {
-                for (int i = 0; i < 9; i++) {
-                    this.patternInputSlots[g][i].setDefX(newBaseX);
-                }
-            }
-        }
-        this.updateOrderOfOutputSlots();
         this.setRCSlot(this.scrollOffset);
     }
 
@@ -1088,43 +1036,6 @@ public class ContainerOmniTerm extends ContainerMEMonitorable
         }
         this.detectAndSendChanges();
     }
-
-    public void maximizeCount() {
-        IItemHandler inv = this.patternCraftingInv;
-        int size = this.patternCraftMode ? 9 : 81;
-        IItemHandler outInv = this.patternCraftMode ? this.cOut : this.patternOutputInv;
-        int outSize = this.patternCraftMode ? 1 : 27;
-
-        int maxGrowth = Integer.MAX_VALUE;
-        for (int i = 0; i < size; i++) {
-            ItemStack s = inv.getStackInSlot(i);
-            if (!s.isEmpty()) {
-                maxGrowth = Math.min(maxGrowth, s.getMaxStackSize() - s.getCount());
-            }
-        }
-        for (int i = 0; i < outSize; i++) {
-            ItemStack s = outInv.getStackInSlot(i);
-            if (!s.isEmpty()) {
-                maxGrowth = Math.min(maxGrowth, s.getMaxStackSize() - s.getCount());
-            }
-        }
-        if (maxGrowth <= 0 || maxGrowth == Integer.MAX_VALUE) return;
-
-        for (int i = 0; i < size; i++) {
-            ItemStack s = inv.getStackInSlot(i);
-            if (!s.isEmpty()) {
-                s.setCount(s.getCount() + maxGrowth);
-            }
-        }
-        for (int i = 0; i < outSize; i++) {
-            ItemStack s = outInv.getStackInSlot(i);
-            if (!s.isEmpty()) {
-                s.setCount(s.getCount() + maxGrowth);
-            }
-        }
-        this.detectAndSendChanges();
-    }
-
     // ================== JEI 配方转移 ==================
 
     public void loadPattern(byte mode, boolean isCrafting, int gridSize, java.util.Map<Integer, ItemStack> inputs, java.util.Map<Integer, ItemStack> outputs) {
@@ -1506,11 +1417,6 @@ public class ContainerOmniTerm extends ContainerMEMonitorable
     }
 
     private IInventoryUpdateListener inventoryListener;
-
-    public void setInventoryListener(IInventoryUpdateListener listener) {
-        this.inventoryListener = listener;
-    }
-
     // ================== IInventorySlotAware ==================
 
     @Override
@@ -1923,4 +1829,45 @@ public class ContainerOmniTerm extends ContainerMEMonitorable
         return this.requestId;
     }
 
+
+
+    public void maximizeCount() {
+        IItemHandler inv = this.patternCraftingInv;
+        int size = this.patternCraftMode ? 9 : 81;
+        IItemHandler outInv = this.patternCraftMode ? this.cOut : this.patternOutputInv;
+        int outSize = this.patternCraftMode ? 1 : 27;
+
+        int maxGrowth = Integer.MAX_VALUE;
+        for (int i = 0; i < size; i++) {
+            ItemStack s = inv.getStackInSlot(i);
+            if (!s.isEmpty()) {
+                maxGrowth = Math.min(maxGrowth, s.getMaxStackSize() - s.getCount());
+            }
+        }
+        for (int i = 0; i < outSize; i++) {
+            ItemStack s = outInv.getStackInSlot(i);
+            if (!s.isEmpty()) {
+                maxGrowth = Math.min(maxGrowth, s.getMaxStackSize() - s.getCount());
+            }
+        }
+        if (maxGrowth <= 0 || maxGrowth == Integer.MAX_VALUE) return;
+
+        for (int i = 0; i < size; i++) {
+            ItemStack s = inv.getStackInSlot(i);
+            if (!s.isEmpty()) {
+                s.setCount(s.getCount() + maxGrowth);
+            }
+        }
+        for (int i = 0; i < outSize; i++) {
+            ItemStack s = outInv.getStackInSlot(i);
+            if (!s.isEmpty()) {
+                s.setCount(s.getCount() + maxGrowth);
+            }
+        }
+        this.detectAndSendChanges();
+    }
+
+    public void setInventoryListener(IInventoryUpdateListener listener) {
+        this.inventoryListener = listener;
+    }
 }

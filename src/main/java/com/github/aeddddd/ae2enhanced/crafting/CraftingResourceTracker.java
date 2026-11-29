@@ -58,6 +58,21 @@ public final class CraftingResourceTracker {
         if (changed) revision++;
     }
 
+    /** 不绑定具体样板的状态原因（如计划未解出），与样板级原因一起参与排序。 */
+    public void recordKey(BlockReason.Code code, ResourceKey key, long tick,
+            @Nullable ICraftingMedium medium, long remainingTicks) {
+        if (key == null) return;
+        Map<ICraftingPatternDetails, BlockReason> tasks = blocked.computeIfAbsent(key,
+                ignored -> new IdentityHashMap<>());
+        BlockReason previous = tasks.get(null);
+        long since = previous != null && previous.code == code ? previous.sinceTick : tick;
+        String mediumId = medium == null ? null : medium.getClass().getName();
+        if (previous != null && previous.code == code && previous.remainingTicks == remainingTicks
+                && java.util.Objects.equals(previous.mediumId, mediumId)) return;
+        tasks.put(null, new BlockReason(code, since, revision, 1, mediumId, remainingTicks));
+        revision++;
+    }
+
     @Nullable
     public BlockReason reason(ResourceKey key, long tick) {
         List<BlockReason> reasons = new ArrayList<>(blocked.getOrDefault(key, Collections.emptyMap()).values());

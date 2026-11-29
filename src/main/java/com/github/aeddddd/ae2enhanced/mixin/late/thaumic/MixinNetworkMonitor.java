@@ -10,8 +10,9 @@ import appeng.api.storage.data.IAEStack;
 import appeng.api.storage.data.IItemList;
 import appeng.me.cache.GridStorageCache;
 import appeng.me.cache.NetworkMonitor;
+import com.github.aeddddd.ae2enhanced.item.fakeitem.EssentiaFakeItemChecks;
 import com.github.aeddddd.ae2enhanced.item.reflection.EssentiaBusHelper;
-import com.github.aeddddd.ae2enhanced.item.fakeitem.FakeEssentiaSafe;
+import com.github.aeddddd.ae2enhanced.storage.access.mixin.INetworkMonitorAccessor;
 import net.minecraft.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -20,7 +21,6 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import thaumicenergistics.api.storage.IAEEssentiaStack;
 
-import com.github.aeddddd.ae2enhanced.storage.access.mixin.INetworkMonitorAccessor;
 import java.util.Collections;
 
 /**
@@ -91,7 +91,7 @@ public class MixinNetworkMonitor {
 
         IAEItemStack itemStack = (IAEItemStack) request;
         ItemStack mcStack = itemStack.createItemStack();
-        if (!FakeEssentiaSafe.isEssentiaFakeItem(mcStack)) return;
+        if (!EssentiaFakeItemChecks.isEssentiaFakeItem(mcStack)) return;
 
         IMEMonitor<IAEEssentiaStack> essentiaMonitor = ae2enhanced$getEssentiaMonitor();
         if (essentiaMonitor == null) {
@@ -132,7 +132,7 @@ public class MixinNetworkMonitor {
         if (!(input instanceof IAEItemStack)) return;
 
         IAEItemStack itemStack = (IAEItemStack) input;
-        if (!FakeEssentiaSafe.isEssentiaFakeItem(itemStack.createItemStack())) return;
+        if (!EssentiaFakeItemChecks.isEssentiaFakeItem(itemStack.createItemStack())) return;
 
         IMEMonitor<IAEEssentiaStack> essentiaMonitor = ae2enhanced$getEssentiaMonitor();
         if (essentiaMonitor == null) {

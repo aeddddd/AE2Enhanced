@@ -19,17 +19,10 @@ public class CommandAE2Enhanced extends CommandBase {
 
     static {
         register(new ChannelsCommand());
-        register(new FastPathingCommand());
         register(new SpecialCraftingCommand());
         register(new RecoverHdCommand());
-        register(new TestHdCommand());
         register(new MigrateFluidsCommand());
-        register(new ChamberDebugCommand());
         register(new DiagCommand());
-        register(new DebugCommand());
-        register(new PerfCommand());
-        register(new PlanCommand());
-        register(new HarvestCommand());
         register(new PersonalDimensionCommand());
         register(new HelpCommand());
     }
@@ -48,7 +41,7 @@ public class CommandAE2Enhanced extends CommandBase {
     @Override
     @Nonnull
     public String getUsage(@Nonnull ICommandSender sender) {
-        return "/ae2e <channels|fastpathing|specialcrafting|recoverhd|testhd|migratefluids|chamberdebug|diag|debug|perf|harvest|pd|help>";
+        return "/ae2e <channels|specialcrafting|recoverhd|migratefluids|diag|pd|help>";
     }
 
     @Override

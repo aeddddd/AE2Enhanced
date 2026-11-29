@@ -2,54 +2,80 @@ package com.github.aeddddd.ae2enhanced.client.gui;
 
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import com.github.aeddddd.ae2enhanced.container.ContainerAssemblyFormed;
-import com.github.aeddddd.ae2enhanced.network.packet.PacketPatternPage;
+import com.github.aeddddd.ae2enhanced.network.packet.PacketAssemblyAction;
 import com.github.aeddddd.ae2enhanced.tile.TileAssemblyController;
+import net.minecraft.client.audio.PositionedSoundRecord;
+import net.minecraft.client.gui.GuiTextField;
 import net.minecraft.client.gui.inventory.GuiContainer;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.entity.player.InventoryPlayer;
 import net.minecraft.init.SoundEvents;
 import net.minecraft.util.ResourceLocation;
+import org.lwjgl.input.Keyboard;
+import org.lwjgl.input.Mouse;
 
 import java.io.IOException;
-import java.util.ArrayList;
-import java.util.List;
 
+/**
+ * 装配枢纽统一界面：左按钮、搜索、9×6 样板窗口、背包、升级卡与状态面板.
+ */
 public class GuiAssemblyFormed extends GuiContainer {
 
     private static final ResourceLocation TEXTURE =
-        new ResourceLocation(AE2Enhanced.MOD_ID, "textures/gui/1.png");
+            new ResourceLocation(AE2Enhanced.MOD_ID, "textures/gui/assembly_hub.png");
+    private static final ResourceLocation WIDGETS =
+            new ResourceLocation(AE2Enhanced.MOD_ID, "textures/gui/assembly_hub_widgets.png");
 
-    private final TileAssemblyController tile;
-
-    // 按钮区域: 纹理坐标 79,23 -> 170,43, 尺寸 91x20.
-    private static final int BTN_X = 79;
-    private static final int BTN_Y = 23;
-    private static final int BTN_W = 91;
-    private static final int BTN_H = 20;
-
-    // 高亮条纹理坐标 0,186 -> 91,206，尺寸 91×20
-    private static final int HIGHLIGHT_U = 0;
-    private static final int HIGHLIGHT_V = 186;
-
-    // 浅色面板上的深色系文字颜色（不使用绿色/浅色系）
-    private static final int TEXT_BODY    = 0xFF2A2C3E;
-    private static final int TEXT_ACTIVE  = 0xFF1A4FA0;
+    private static final int TITLE_COLOR = 0xFF413F54;
+    private static final int TEXT_COLOR = 0xFF2A2C3E;
+    private static final int TEXT_ACTIVE = 0xFF1A4FA0;
     private static final int TEXT_BOOTING = 0xFF7A4300;
     private static final int TEXT_OFFLINE = 0xFF8A2418;
+
+    private static final int BUTTON_X = 4;
+    private static final int BUTTON_IMPORT_Y = 36;
+    private static final int BUTTON_OPTIMIZE_Y = 56;
+    private static final int BUTTON_SIZE = 18;
+
+    private static final int SCROLL_X = 189;
+    private static final int SCROLL_Y = 36;
+    private static final int SCROLL_HEIGHT = 108;
+    private static final int SCROLL_THUMB_HEIGHT = 15;
+
+    private final TileAssemblyController tile;
+    private final ContainerAssemblyFormed container;
+    private GuiTextField search;
 
     public GuiAssemblyFormed(InventoryPlayer playerInv, TileAssemblyController tile) {
         super(new ContainerAssemblyFormed(playerInv, tile));
         this.tile = tile;
-        this.xSize = 176;
-        this.ySize = 166;
+        this.container = (ContainerAssemblyFormed) this.inventorySlots;
+        this.xSize = 256;
+        this.ySize = 240;
+    }
+
+    private static String parallelText(long value) {
+        return value >= Long.MAX_VALUE / 2 ? "∞" : Long.toString(value);
+    }
+
+    private static String limitText(int value) {
+        return value >= Integer.MAX_VALUE ? "∞" : Integer.toString(value);
+    }
+
+    private static String limitText(long value) {
+        return value >= Integer.MAX_VALUE ? "∞" : Long.toString(value);
     }
 
     @Override
-    public void drawScreen(int mouseX, int mouseY, float partialTicks) {
-        this.drawDefaultBackground();
-        super.drawScreen(mouseX, mouseY, partialTicks);
-        this.renderHoveredToolTip(mouseX, mouseY);
+    public void initGui() {
+        super.initGui();
+        this.search = new GuiTextField(0, this.fontRenderer,
+                this.guiLeft + 30, this.guiTop + 20, 150, 10);
+        this.search.setEnableBackgroundDrawing(false);
+        this.search.setMaxStringLength(80);
+        this.search.setCanLoseFocus(true);
+        this.search.setTextColor(0xFF2A2C3E);
     }
 
     @Override
@@ -58,185 +84,135 @@ public class GuiAssemblyFormed extends GuiContainer {
         this.mc.getTextureManager().bindTexture(TEXTURE);
         this.drawTexturedModalRect(this.guiLeft, this.guiTop, 0, 0, this.xSize, this.ySize);
 
-        // 鼠标悬停时复制高亮条覆盖按钮
-        if (isMouseOverButton(mouseX, mouseY)) {
-            this.drawTexturedModalRect(
-                this.guiLeft + BTN_X, this.guiTop + BTN_Y,
-                HIGHLIGHT_U, HIGHLIGHT_V, BTN_W, BTN_H);
+        this.mc.getTextureManager().bindTexture(WIDGETS);
+        int max = this.container.maxBaseRow();
+        if (max > 0) {
+            int travel = SCROLL_HEIGHT - SCROLL_THUMB_HEIGHT;
+            int y = SCROLL_Y + (int) Math.round(travel
+                    * (this.container.getBaseRow() / (double) max));
+            this.drawTexturedModalRect(this.guiLeft + SCROLL_X,
+                    this.guiTop + y, 116, 0, 7, SCROLL_THUMB_HEIGHT);
+        } else {
+            this.drawTexturedModalRect(this.guiLeft + SCROLL_X,
+                    this.guiTop + SCROLL_Y, 130, 0, 7, SCROLL_THUMB_HEIGHT);
+        }
+
+        if (isMouseOverButton(mouseX, mouseY, BUTTON_IMPORT_Y)) {
+            this.drawTexturedModalRect(this.guiLeft + BUTTON_X,
+                    this.guiTop + BUTTON_IMPORT_Y, 18, 0, BUTTON_SIZE, BUTTON_SIZE);
+        }
+        if (isMouseOverButton(mouseX, mouseY, BUTTON_OPTIMIZE_Y)) {
+            this.drawTexturedModalRect(this.guiLeft + BUTTON_X,
+                    this.guiTop + BUTTON_OPTIMIZE_Y, 72, 0, BUTTON_SIZE, BUTTON_SIZE);
+        }
+        if (this.search != null) {
+            this.search.drawTextBox();
         }
     }
 
     @Override
     protected void drawGuiContainerForegroundLayer(int mouseX, int mouseY) {
-        // 标题画在按钮上方（格子区右侧）
-        String title = I18n.format("gui.ae2enhanced.formed.title");
-        fontRenderer.drawString(title, BTN_X, 8, 0xFF7A4E00);
+        this.fontRenderer.drawString(I18n.format("gui.ae2enhanced.formed.title"),
+                26, 5, TITLE_COLOR);
 
-        // 按钮文字画在按钮中央
-        String btnText = I18n.format("gui.ae2enhanced.formed.open_patterns");
-        int btnTextWidth = fontRenderer.getStringWidth(btnText);
-        int textX = BTN_X + (BTN_W - btnTextWidth) / 2;
-        int textY = BTN_Y + (BTN_H - 8) / 2; // 字体高度约8px，垂直居中
-        fontRenderer.drawString(btnText, textX, textY, 0xFFFFFFFF);
+        int x = 201;
+        int y = 86;
+        int line = 12;
+        this.fontRenderer.drawString("P " + parallelText(tile.getParallelCap()), x, y, TEXT_COLOR);
+        this.fontRenderer.drawString("C " + limitText(tile.getConcurrentRecipeLimit()),
+                x, y + line, TEXT_COLOR);
+        this.fontRenderer.drawString("S " + tile.getPatternCount() + "/"
+                + (tile.isPatternCapacityInfinite() ? "∞" : limitText(tile.getPatternSlotCount())),
+                x, y + line * 2, TEXT_COLOR);
+        this.fontRenderer.drawString("U " + tile.getUniquePatternCount(), x, y + line * 3, TEXT_COLOR);
+        this.fontRenderer.drawString("T " + tile.getCraftingTicks() + "t", x, y + line * 4, TEXT_COLOR);
+        this.fontRenderer.drawString("E " + tile.getEnergyPerCraft() + "FE", x, y + line * 5, TEXT_COLOR);
 
-        // 信息展示区：名称栏内 (7,47) -> (169,70)
-        long parallelCap = tile.getParallelCap();
-        String parallelText;
-        if (parallelCap >= Long.MAX_VALUE / 2) {
-            parallelText = I18n.format("gui.ae2enhanced.formed.parallel.infinite");
-        } else {
-            parallelText = I18n.format("gui.ae2enhanced.formed.parallel", parallelCap);
-        }
-        fontRenderer.drawString(parallelText, 12, 50, TEXT_BODY);
-
-        String netStatus;
+        String net;
         int netColor;
         if (tile.isNetworkActive()) {
-            netStatus = I18n.format("gui.ae2enhanced.formed.network.active");
+            net = I18n.format("gui.ae2enhanced.formed.network.active");
             netColor = TEXT_ACTIVE;
         } else if (tile.isNetworkPowered()) {
-            netStatus = I18n.format("gui.ae2enhanced.formed.network.booting");
+            net = I18n.format("gui.ae2enhanced.formed.network.booting");
             netColor = TEXT_BOOTING;
         } else {
-            netStatus = I18n.format("gui.ae2enhanced.formed.network.offline");
+            net = I18n.format("gui.ae2enhanced.formed.network.offline");
             netColor = TEXT_OFFLINE;
         }
-        int nw = fontRenderer.getStringWidth(netStatus);
-        fontRenderer.drawString(netStatus, xSize - 12 - nw, 50, netColor);
+        this.fontRenderer.drawString(net, x, y + line * 7, netColor);
+    }
 
-        // 任务数画在信息区第二行
-        String jobs = I18n.format("gui.ae2enhanced.formed.jobs", tile.getJobCount());
-        fontRenderer.drawString(jobs, 12, 62, TEXT_BODY);
+    private boolean isMouseOverButton(int mouseX, int mouseY, int buttonY) {
+        return mouseX >= guiLeft + BUTTON_X && mouseX < guiLeft + BUTTON_X + BUTTON_SIZE
+                && mouseY >= guiTop + buttonY && mouseY < guiTop + buttonY + BUTTON_SIZE;
     }
 
     @Override
     protected void mouseClicked(int mouseX, int mouseY, int mouseButton) throws IOException {
-        if (mouseButton == 0 && isMouseOverButton(mouseX, mouseY)) {
-            AE2Enhanced.network.sendToServer(new PacketPatternPage(tile.getPos(), 0));
-            this.mc.getSoundHandler().playSound(
-                net.minecraft.client.audio.PositionedSoundRecord.getMasterRecord(
-                    SoundEvents.UI_BUTTON_CLICK, 1.0F));
-            return;
+        if (mouseButton == 0) {
+            if (isMouseOverButton(mouseX, mouseY, BUTTON_IMPORT_Y)) {
+                sendAction(PacketAssemblyAction.IMPORT, 0, "");
+                clickSound();
+                return;
+            }
+            if (isMouseOverButton(mouseX, mouseY, BUTTON_OPTIMIZE_Y)) {
+                sendAction(PacketAssemblyAction.OPTIMIZE, 0, "");
+                clickSound();
+                return;
+            }
+        }
+        if (this.search != null) {
+            this.search.mouseClicked(mouseX, mouseY, mouseButton);
         }
         super.mouseClicked(mouseX, mouseY, mouseButton);
     }
 
-    private boolean isMouseOverButton(int mouseX, int mouseY) {
-        return mouseX >= guiLeft + BTN_X && mouseX < guiLeft + BTN_X + BTN_W
-            && mouseY >= guiTop + BTN_Y && mouseY < guiTop + BTN_Y + BTN_H;
+    @Override
+    protected void keyTyped(char typedChar, int keyCode) throws IOException {
+        if (this.search != null && this.search.isFocused()) {
+            if (keyCode == Keyboard.KEY_RETURN) {
+                sendAction(PacketAssemblyAction.SEARCH, 0, this.search.getText());
+                return;
+            }
+            if (keyCode == Keyboard.KEY_ESCAPE) {
+                this.search.setFocused(false);
+                return;
+            }
+            if (this.search.textboxKeyTyped(typedChar, keyCode)) {
+                return;
+            }
+        }
+        super.keyTyped(typedChar, keyCode);
     }
 
     @Override
-    protected void renderHoveredToolTip(int mouseX, int mouseY) {
-        if (drawCustomTooltips(mouseX, mouseY)) {
-            return;
+    public void updateScreen() {
+        super.updateScreen();
+        if (this.search != null) {
+            this.search.updateCursorCounter();
         }
-        super.renderHoveredToolTip(mouseX, mouseY);
     }
 
-    private boolean drawCustomTooltips(int mouseX, int mouseY) {
-        int[][] upgradeSlots = {
-            {8, 8}, {26, 8}, {44, 8},
-            {8, 26}, {26, 26}, {44, 26}
-        };
-        String[] upgradeKeys = {
-            "item.ae2enhanced.upgrade_card.parallel.name",
-            "item.ae2enhanced.upgrade_card.speed.name",
-            "item.ae2enhanced.upgrade_card.efficiency.name",
-            "item.ae2enhanced.upgrade_card.capacity.name",
-            "item.ae2enhanced.upgrade_card.reserved1.name",
-            "item.ae2enhanced.upgrade_card.reserved2.name"
-        };
-        for (int i = 0; i < upgradeSlots.length; i++) {
-            int sx = upgradeSlots[i][0];
-            int sy = upgradeSlots[i][1];
-            if (isPointInRegion(sx, sy, 16, 16, mouseX, mouseY)) {
-                List<String> lines = new ArrayList<>();
-                net.minecraft.inventory.Slot slot = this.inventorySlots.inventorySlots.get(i);
-                boolean installed = slot != null && slot.getHasStack();
-                int count = installed ? slot.getStack().getCount() : 0;
-                String name = I18n.format(upgradeKeys[i]);
-                if (installed) {
-                    lines.add("§a● §r" + name);
-                    switch (i) {
-                        case 0:
-                            long parallel = tile.getParallelCap();
-                            lines.add("§7" + I18n.format("gui.ae2enhanced.tooltip.upgrades.parallel.status",
-                                parallel >= Long.MAX_VALUE / 2 ? "∞" : String.valueOf(parallel)) + "§r");
-                            break;
-                        case 1:
-                            lines.add("§7" + I18n.format("gui.ae2enhanced.tooltip.upgrades.speed.status", tile.getCraftingTicks()) + "§r");
-                            break;
-                        case 2:
-                            lines.add("§7" + I18n.format("gui.ae2enhanced.tooltip.upgrades.efficiency.status",
-                                count, String.valueOf(tile.getEnergyPerCraft())) + "§r");
-                            break;
-                        case 3:
-                            lines.add("§7" + I18n.format("gui.ae2enhanced.tooltip.upgrades.capacity.status",
-                                tile.getPatternPages(), tile.getPatternSlotCount()) + "§r");
-                            break;
-                        case 4:
-                            lines.add("§7" + I18n.format("gui.ae2enhanced.tooltip.upgrades.upload.status") + "§r");
-                            break;
-                        case 5:
-                            int recipeLimit = tile.getConcurrentRecipeLimit();
-                            lines.add("§7" + I18n.format("gui.ae2enhanced.tooltip.upgrades.reserved2.status",
-                                recipeLimit >= TileAssemblyController.CONCURRENT_RECIPES_LIMIT_MAX
-                                    ? "∞" : String.valueOf(recipeLimit)) + "§r");
-                            break;
-                    }
-                } else {
-                    lines.add("§7○ §r" + name);
-                    switch (i) {
-                        case 0:
-                            lines.add("§7" + I18n.format("gui.ae2enhanced.tooltip.upgrades.parallel.empty") + "§r");
-                            break;
-                        case 1:
-                            lines.add("§7" + I18n.format("gui.ae2enhanced.tooltip.upgrades.speed.empty") + "§r");
-                            break;
-                        case 2:
-                            lines.add("§7" + I18n.format("gui.ae2enhanced.tooltip.upgrades.efficiency.empty") + "§r");
-                            break;
-                        case 3:
-                            lines.add("§7" + I18n.format("gui.ae2enhanced.tooltip.upgrades.capacity.empty") + "§r");
-                            break;
-                        case 4:
-                            lines.add("§7" + I18n.format("gui.ae2enhanced.tooltip.upgrades.upload.empty") + "§r");
-                            break;
-                        case 5:
-                            lines.add("§7" + I18n.format("gui.ae2enhanced.tooltip.upgrades.reserved2.empty") + "§r");
-                            break;
-                    }
-                }
-                this.drawHoveringText(lines, mouseX, mouseY);
-                return true;
-            }
+    @Override
+    public void handleMouseInput() throws IOException {
+        super.handleMouseInput();
+        int wheel = Mouse.getEventDWheel();
+        if (wheel != 0) {
+            int delta = wheel > 0 ? -1 : 1;
+            this.container.scrollRows(delta);
+            sendAction(PacketAssemblyAction.SCROLL, this.container.getBaseRow(), "");
         }
+    }
 
-        // 按钮 tooltip
-        if (isMouseOverButton(mouseX, mouseY)) {
-            List<String> lines = new ArrayList<>();
-            lines.add(I18n.format("gui.ae2enhanced.tooltip.patterns"));
-            lines.add("§7" + I18n.format("gui.ae2enhanced.tooltip.patterns.desc") + "§r");
-            this.drawHoveringText(lines, mouseX, mouseY);
-            return true;
-        }
+    private void sendAction(byte action, int value, String query) {
+        AE2Enhanced.network.sendToServer(new PacketAssemblyAction(
+                tile.getPos(), action, value, query));
+    }
 
-        // 网络状态 tooltip（名称栏区域）
-        if (isPointInRegion(7, 47, 162, 23, mouseX, mouseY)) {
-            List<String> lines = new ArrayList<>();
-            if (tile.isNetworkActive()) {
-                lines.add(I18n.format("gui.ae2enhanced.formed.network.active"));
-            } else if (tile.isNetworkPowered()) {
-                lines.add(I18n.format("gui.ae2enhanced.formed.network.booting"));
-                lines.add("§7" + I18n.format("gui.ae2enhanced.tooltip.network.booting") + "§r");
-            } else {
-                lines.add(I18n.format("gui.ae2enhanced.formed.network.offline"));
-                lines.add("§7" + I18n.format("gui.ae2enhanced.tooltip.network.offline") + "§r");
-            }
-            this.drawHoveringText(lines, mouseX, mouseY);
-            return true;
-        }
-        return false;
+    private void clickSound() {
+        this.mc.getSoundHandler().playSound(
+                PositionedSoundRecord.getMasterRecord(
+                        SoundEvents.UI_BUTTON_CLICK, 1.0F));
     }
 }

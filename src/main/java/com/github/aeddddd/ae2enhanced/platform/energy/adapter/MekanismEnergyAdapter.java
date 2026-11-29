@@ -80,7 +80,7 @@ public class MekanismEnergyAdapter implements IEnergyAdapter {
                 // 反射失败,回退
             }
         }
-        return fallbackReceiveable(cap);
+        return ForgeEnergyFallback.receiveable(cap);
     }
 
     @Override
@@ -107,7 +107,7 @@ public class MekanismEnergyAdapter implements IEnergyAdapter {
                 // 反射失败,回退
             }
         }
-        return fallbackInject(cap, amount, simulate);
+        return ForgeEnergyFallback.inject(cap, amount, simulate);
     }
 
     private static double getJoulesPerRF() {
@@ -129,30 +129,4 @@ public class MekanismEnergyAdapter implements IEnergyAdapter {
         return (long) (joules / getJoulesPerRF());
     }
 
-    private static long fallbackReceiveable(IEnergyStorage cap) {
-        if (cap == null || !cap.canReceive()) {
-            return 0;
-        }
-        return cap.receiveEnergy(Integer.MAX_VALUE, true);
-    }
-
-    private static long fallbackInject(IEnergyStorage cap, long amount, boolean simulate) {
-        if (cap == null || !cap.canReceive() || amount <= 0) {
-            return 0;
-        }
-        if (simulate) {
-            return cap.receiveEnergy((int) Math.min(amount, Integer.MAX_VALUE), true);
-        }
-        long total = 0;
-        while (amount > 0) {
-            int toReceive = (int) Math.min(amount, Integer.MAX_VALUE);
-            int injected = cap.receiveEnergy(toReceive, false);
-            if (injected <= 0) {
-                break;
-            }
-            total += injected;
-            amount -= injected;
-        }
-        return total;
-    }
 }

@@ -28,7 +28,7 @@ The <ItemLink id="omni_wireless_terminal_ii" /> **Omni Wireless Terminal II** is
 
 ## Legacy terminals
 
-The original <ItemLink id="omni_wireless_terminal" /> is deprecated but remains usable. Its normal crafting recipe now produces Terminal II. Use the legacy-to-II conversion recipe to preserve network binding, storage ID, inventories, upgrades and layout NBT.
+The legacy terminal item has been removed. Existing terminals in old saves are converted to Terminal II automatically on load; the network binding, storage ID, charge, upgrades and layout NBT are preserved.
 
 ## Upgrades and search
 

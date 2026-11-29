@@ -124,15 +124,6 @@ public class CentralFluidBuffer {
     public int maxAttempts() {
         return this.maxAttempts;
     }
-
-    public long totalAmount() {
-        long total = 0;
-        for (Entry entry : this.entries) {
-            total += entry.fluid.amount;
-        }
-        return total;
-    }
-
     public void clear() {
         if (!this.entries.isEmpty()) {
             this.entries.clear();
@@ -212,5 +203,14 @@ public class CentralFluidBuffer {
             this.attempts++;
             this.changeListener.run();
         }
+    }
+
+
+    public long totalAmount() {
+        long total = 0;
+        for (Entry entry : this.entries) {
+            total += entry.fluid.amount;
+        }
+        return total;
     }
 }

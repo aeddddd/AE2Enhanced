@@ -482,15 +482,6 @@ public class HyperdimensionalStorageFile {
             AE2Enhanced.LOGGER.error("[AE2E] 无法隔离损坏的 {} base 文件: {}", io.section, io.baseFile, e);
         }
     }
-
-    /** 保留旧入口；新 adapter 必须走 mutateAtomically + recordChangeLocked。 */
-    public void recordChange(StorageSection section, Object descriptor, HugeCount newCount) {
-        mutateAtomically(section, () -> {
-            recordChangeLocked(section, descriptor, newCount);
-            return null;
-        });
-    }
-
     /**
      * 读取 base 快照，返回其中的 checkpointRev（文件不存在或 v1 头部时为 0）。
      * <p>失败分两档处理：</p>
@@ -1421,11 +1412,6 @@ public class HyperdimensionalStorageFile {
     public boolean isSectionFailed(StorageSection section) {
         return safeMode || failedSections.contains(section);
     }
-
-    public void setSafeMode(boolean safeMode) {
-        this.safeMode = safeMode;
-    }
-
     public UUID getNexusId() {
         return nexusId;
     }

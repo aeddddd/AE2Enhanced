@@ -3,7 +3,7 @@ package com.github.aeddddd.ae2enhanced.mixin.late.ae2;
 import appeng.api.storage.data.IAEItemStack;
 import appeng.api.storage.data.IAEStack;
 import appeng.tile.storage.TileIOPort;
-import com.github.aeddddd.ae2enhanced.item.ItemFluidDrop;
+
 import com.github.aeddddd.ae2enhanced.item.fakeitem.EssentiaFakeItemChecks;
 import net.minecraft.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
@@ -22,8 +22,8 @@ public class MixinTileIOPort {
         if (instance instanceof IAEItemStack) {
             ItemStack mcStack = ((IAEItemStack) instance).createItemStack();
             String className = mcStack.getItem().getClass().getName();
-            if (ItemFluidDrop.isFluidDrop(mcStack)
-                    || "com.github.aeddddd.ae2enhanced.item.ItemGasDrop".equals(className)
+            if (com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.isFluidDrop(mcStack)
+                    || com.github.aeddddd.ae2enhanced.util.compat.Ae2fcGasHelper.isGasFakeItem(mcStack)
                     || EssentiaFakeItemChecks.isEssentiaFakeItem(mcStack)
                     || "com.github.aeddddd.ae2enhanced.item.ItemEnergyDrop".equals(className)
                     || "com.github.aeddddd.ae2enhanced.item.ItemManaDrop".equals(className)

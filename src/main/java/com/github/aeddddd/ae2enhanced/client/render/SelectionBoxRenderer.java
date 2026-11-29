@@ -3,7 +3,6 @@ package com.github.aeddddd.ae2enhanced.client.render;
 import com.github.aeddddd.ae2enhanced.item.ItemUniversalMemoryCard;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.BufferBuilder;
-import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
 import net.minecraft.entity.player.EntityPlayer;
@@ -43,19 +42,12 @@ public class SelectionBoxRenderer {
         World world = player.world;
         int dim = world.provider.getDimension();
 
-        double px = player.lastTickPosX + (player.posX - player.lastTickPosX) * event.getPartialTicks();
-        double py = player.lastTickPosY + (player.posY - player.lastTickPosY) * event.getPartialTicks();
-        double pz = player.lastTickPosZ + (player.posZ - player.lastTickPosZ) * event.getPartialTicks();
+        double[] camera = RenderHelper.cameraPosition(player, event.getPartialTicks());
+        double px = camera[0];
+        double py = camera[1];
+        double pz = camera[2];
 
-        GlStateManager.pushMatrix();
-        GlStateManager.translate(-px, -py, -pz);
-        GlStateManager.disableTexture2D();
-        GlStateManager.disableDepth();
-        GlStateManager.enableBlend();
-        GlStateManager.tryBlendFuncSeparate(
-                GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,
-                GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ZERO);
-        GlStateManager.glLineWidth(2.0f);
+        RenderHelper.beginWireframe(px, py, pz, 2.0f);
 
         Tessellator tessellator = Tessellator.getInstance();
         BufferBuilder buffer = tessellator.getBuffer();
@@ -71,49 +63,10 @@ public class SelectionBoxRenderer {
             if (dx * dx + dy * dy + dz * dz > MAX_DISTANCE_SQ) continue;
 
             AxisAlignedBB bb = new AxisAlignedBB(entry.pos).grow(0.002);
-            drawBoxEdges(buffer, bb);
+            RenderHelper.drawBoxEdges(buffer, bb, R, G, B, A);
         }
 
         tessellator.draw();
-
-        GlStateManager.glLineWidth(1.0f);
-        GlStateManager.enableDepth();
-        GlStateManager.enableTexture2D();
-        GlStateManager.disableBlend();
-        GlStateManager.popMatrix();
-    }
-
-    private static void drawBoxEdges(BufferBuilder buffer, AxisAlignedBB bb) {
-        buffer.pos(bb.minX, bb.minY, bb.minZ).color(R, G, B, A).endVertex();
-        buffer.pos(bb.maxX, bb.minY, bb.minZ).color(R, G, B, A).endVertex();
-        buffer.pos(bb.maxX, bb.minY, bb.minZ).color(R, G, B, A).endVertex();
-        buffer.pos(bb.maxX, bb.minY, bb.maxZ).color(R, G, B, A).endVertex();
-        buffer.pos(bb.maxX, bb.minY, bb.maxZ).color(R, G, B, A).endVertex();
-        buffer.pos(bb.minX, bb.minY, bb.maxZ).color(R, G, B, A).endVertex();
-        buffer.pos(bb.minX, bb.minY, bb.maxZ).color(R, G, B, A).endVertex();
-        buffer.pos(bb.minX, bb.minY, bb.minZ).color(R, G, B, A).endVertex();
-
-        // 顶面
-        buffer.pos(bb.minX, bb.maxY, bb.minZ).color(R, G, B, A).endVertex();
-        buffer.pos(bb.maxX, bb.maxY, bb.minZ).color(R, G, B, A).endVertex();
-        buffer.pos(bb.maxX, bb.maxY, bb.minZ).color(R, G, B, A).endVertex();
-        buffer.pos(bb.maxX, bb.maxY, bb.maxZ).color(R, G, B, A).endVertex();
-        buffer.pos(bb.maxX, bb.maxY, bb.maxZ).color(R, G, B, A).endVertex();
-        buffer.pos(bb.minX, bb.maxY, bb.maxZ).color(R, G, B, A).endVertex();
-        buffer.pos(bb.minX, bb.maxY, bb.maxZ).color(R, G, B, A).endVertex();
-        buffer.pos(bb.minX, bb.maxY, bb.minZ).color(R, G, B, A).endVertex();
-
-        // 竖线
-        buffer.pos(bb.minX, bb.minY, bb.minZ).color(R, G, B, A).endVertex();
-        buffer.pos(bb.minX, bb.maxY, bb.minZ).color(R, G, B, A).endVertex();
-
-        buffer.pos(bb.maxX, bb.minY, bb.minZ).color(R, G, B, A).endVertex();
-        buffer.pos(bb.maxX, bb.maxY, bb.minZ).color(R, G, B, A).endVertex();
-
-        buffer.pos(bb.maxX, bb.minY, bb.maxZ).color(R, G, B, A).endVertex();
-        buffer.pos(bb.maxX, bb.maxY, bb.maxZ).color(R, G, B, A).endVertex();
-
-        buffer.pos(bb.minX, bb.minY, bb.maxZ).color(R, G, B, A).endVertex();
-        buffer.pos(bb.minX, bb.maxY, bb.maxZ).color(R, G, B, A).endVertex();
+        RenderHelper.endWireframe();
     }
 }

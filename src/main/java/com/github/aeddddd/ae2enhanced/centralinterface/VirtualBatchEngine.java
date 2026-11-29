@@ -7,25 +7,19 @@ import appeng.api.networking.storage.IStorageGrid;
 import appeng.api.storage.IMEInventory;
 import appeng.api.storage.data.IAEItemStack;
 import appeng.api.storage.data.IAEStack;
-import appeng.util.item.AEItemStack;
 import appeng.me.GridAccessException;
+import appeng.util.item.AEItemStack;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
+import com.github.aeddddd.ae2enhanced.centralinterface.packet.PacketVirtualCraftingParticles;
 import com.github.aeddddd.ae2enhanced.config.ServerConfig;
 import com.github.aeddddd.ae2enhanced.observation.Observations;
-import com.github.aeddddd.ae2enhanced.centralinterface.packet.PacketVirtualCraftingParticles;
 import net.minecraft.inventory.InventoryCrafting;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumParticleTypes;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.Iterator;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -47,6 +41,11 @@ import java.util.concurrent.ConcurrentHashMap;
  * 决定是否排除。</p>
  */
 public class VirtualBatchEngine {
+
+    private static final int PARTICLE_MAX_TARGETS = 32;
+    private static final int PARTICLE_DURATION_TICKS = 30;
+    private static final int PARTICLE_COUNT_PER_TICK = 16;
+    private static final int PARTICLE_RENDER_DISTANCE = 32;
 
     private final DualityCentralInterface owner;
 
@@ -240,7 +239,7 @@ public class VirtualBatchEngine {
             addParticleTarget(target.pos, particleType);
 
             if (actualParallel > 1 || !handler.skipCooldownOnSingleBatch()) {
-                owner.virtualCooldowns.put(target, ServerConfig.current().centralInterface.virtualCooldownTargetTicks);
+                owner.virtualCooldowns.put(target, ServerConfig.current().centralInterface.virtualCooldownTicks);
             }
             owner.pendingProducts.addAll(products);
             extracted = null;
@@ -516,21 +515,27 @@ public class VirtualBatchEngine {
     }
 
     private void addParticleTarget(BlockPos pos, int particleType) {
+        if (!ServerConfig.current().centralInterface.virtualParticles) {
+            return;
+        }
         int color = 0xFFFFFFFF;
         if (particleType == EnumParticleTypes.PORTAL.getParticleID()) color = 0xFFAA55FF;
         else if (particleType == EnumParticleTypes.ENCHANTMENT_TABLE.getParticleID()) color = 0xFF55AAFF;
         else if (particleType == EnumParticleTypes.SPELL_WITCH.getParticleID()) color = 0xFFFF55FF;
         else if (particleType == EnumParticleTypes.END_ROD.getParticleID()) color = 0xFFFFFFFF;
 
-        int maxTargets = ServerConfig.current().centralInterface.virtualParticleMaxTargets;
-        if (this.activeParticleTargets.size() >= maxTargets) {
+        if (this.activeParticleTargets.size() >= PARTICLE_MAX_TARGETS) {
             this.activeParticleTargets.remove(0);
         }
         this.activeParticleTargets.add(new VirtualParticleTarget(
-                pos, particleType, color, ServerConfig.current().centralInterface.virtualParticleDurationTicks));
+                pos, particleType, color, PARTICLE_DURATION_TICKS));
     }
 
     private boolean sendParticlePackets(World world) {
+        if (!ServerConfig.current().centralInterface.virtualParticles) {
+            this.activeParticleTargets.clear();
+            return false;
+        }
         if (this.activeParticleTargets.isEmpty()) {
             return false;
         }
@@ -538,9 +543,8 @@ public class VirtualBatchEngine {
             return false;
         }
 
-        int countPerTick = ServerConfig.current().centralInterface.virtualParticleCountPerTick;
-        int renderDistance = com.github.aeddddd.ae2enhanced.config.ClientPreferences.current().centralInterface.virtualParticleRenderDistance;
-        int renderDistanceSq = renderDistance * renderDistance;
+        int countPerTick = PARTICLE_COUNT_PER_TICK;
+        int renderDistanceSq = PARTICLE_RENDER_DISTANCE * PARTICLE_RENDER_DISTANCE;
 
         List<PacketVirtualCraftingParticles.ParticleTarget> packetTargets = new ArrayList<>();
         Iterator<VirtualParticleTarget> it = this.activeParticleTargets.iterator();

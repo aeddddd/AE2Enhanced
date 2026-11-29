@@ -70,15 +70,12 @@ public final class ContentDefinition {
             simple("differential_form_stabilizer", ItemDifferentialFormStabilizer::new, v -> ItemRegistry.DIFFERENTIAL_FORM_STABILIZER = (ItemDifferentialFormStabilizer) v, () -> ItemRegistry.DIFFERENTIAL_FORM_STABILIZER),
             simple("stable_spacetime_manifold", ItemStableSpacetimeManifold::new, v -> ItemRegistry.STABLE_SPACETIME_MANIFOLD = (ItemStableSpacetimeManifold) v, () -> ItemRegistry.STABLE_SPACETIME_MANIFOLD),
             item("essentia_drop", reflected("com.github.aeddddd.ae2enhanced.item.ItemEssentiaDrop"), v -> ItemRegistry.ESSENTIA_DROP = v, () -> ItemRegistry.ESSENTIA_DROP, Condition.THAUMCRAFT, ModelType.ESSENTIA_DROP),
-            item("fluid_drop", ItemFluidDrop::new, v -> ItemRegistry.FLUID_DROP = (ItemFluidDrop) v, () -> ItemRegistry.FLUID_DROP, Condition.ALWAYS, ModelType.FLUID_DROP),
-            item("gas_drop", reflected("com.github.aeddddd.ae2enhanced.item.ItemGasDrop"), v -> ItemRegistry.GAS_DROP = v, () -> ItemRegistry.GAS_DROP, Condition.GAS, ModelType.GAS_DROP),
             part("part_universal_import_bus", ItemPartUniversalImportBus::new, v -> PartRegistry.PART_UNIVERSAL_IMPORT_BUS = (ItemPartUniversalImportBus) v, () -> PartRegistry.PART_UNIVERSAL_IMPORT_BUS, () -> PartUniversalImportBus.MODELS),
             part("part_universal_export_bus", ItemPartUniversalExportBus::new, v -> PartRegistry.PART_UNIVERSAL_EXPORT_BUS = (ItemPartUniversalExportBus) v, () -> PartRegistry.PART_UNIVERSAL_EXPORT_BUS, () -> PartUniversalExportBus.MODELS),
             part("part_stocking_bus", ItemPartStockingBus::new, v -> PartRegistry.PART_STOCKING_BUS = (ItemPartStockingBus) v, () -> PartRegistry.PART_STOCKING_BUS, () -> PartStockingBus.MODELS),
             part("part_energy_storage_bus", ItemPartEnergyStorageBus::new, v -> PartRegistry.PART_ENERGY_STORAGE_BUS = (ItemPartEnergyStorageBus) v, () -> PartRegistry.PART_ENERGY_STORAGE_BUS, () -> PartEnergyStorageBus.MODELS),
             simple("channel_receiver_card", ItemChannelReceiverCard::new, v -> ItemRegistry.CHANNEL_RECEIVER_CARD = (ItemChannelReceiverCard) v, () -> ItemRegistry.CHANNEL_RECEIVER_CARD),
             simple("universal_memory_card", ItemUniversalMemoryCard::new, v -> ItemRegistry.UNIVERSAL_MEMORY_CARD = (ItemUniversalMemoryCard) v, () -> ItemRegistry.UNIVERSAL_MEMORY_CARD),
-            simple("omni_wireless_terminal", ItemOmniWirelessTerminal::new, v -> ItemRegistry.OMNI_WIRELESS_TERMINAL = (ItemOmniWirelessTerminal) v, () -> ItemRegistry.OMNI_WIRELESS_TERMINAL),
             simple("omni_wireless_terminal_ii", ItemOmniWirelessTerminalV2::new, v -> ItemRegistry.OMNI_WIRELESS_TERMINAL_II = (ItemOmniWirelessTerminalV2) v, () -> ItemRegistry.OMNI_WIRELESS_TERMINAL_II),
             item("omni_upgrade_card", ItemOmniUpgradeCard::new, v -> ItemRegistry.OMNI_UPGRADE_CARD = (ItemOmniUpgradeCard) v, () -> ItemRegistry.OMNI_UPGRADE_CARD, Condition.ALWAYS, ModelType.OMNI_UPGRADE_CARD,
                     "omni_upgrade_card_magnet", "omni_upgrade_card_picker",
@@ -205,7 +202,6 @@ public final class ContentDefinition {
                             && com.github.aeddddd.ae2enhanced.config.BootConfig.current().channelEnabled("mana");
                 case ASTRAL_SORCERY:
                     return com.github.aeddddd.ae2enhanced.integration.RuntimeIntegrationRegistry.isModLoaded("astralsorcery")
-                            && com.github.aeddddd.ae2enhanced.config.BootConfig.current().integrationEnabled("astralsorcery")
                             && com.github.aeddddd.ae2enhanced.config.BootConfig.current().channelEnabled("starlight");
                 case EMC_INTERFACE:
                     return com.github.aeddddd.ae2enhanced.config.BootConfig.current().emcInterfaceEnabled
@@ -225,8 +221,6 @@ public final class ContentDefinition {
         PART,
         UPGRADE_CARD,
         ESSENTIA_DROP,
-        FLUID_DROP,
-        GAS_DROP,
         STARLIGHT_DROP,
         VIRTUAL_PARALLEL_CARD,
         OMNI_TOOL,

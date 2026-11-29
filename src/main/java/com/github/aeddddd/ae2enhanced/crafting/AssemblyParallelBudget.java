@@ -167,17 +167,6 @@ public final class AssemblyParallelBudget {
             }
         }
     }
-
-    /** 当前在途份数. */
-    public long inFlightOps() {
-        return inFlight;
-    }
-
-    /** 当前持有并发槽位的样板数. */
-    public int activePatterns() {
-        return claims.size();
-    }
-
     /** 清空全部状态（结构拆除 / 控制器卸载）. */
     public void clear() {
         claims.clear();
@@ -204,5 +193,16 @@ public final class AssemblyParallelBudget {
     private static final class Claim {
         long ops;
         long expiresAt;
+    }
+
+
+    /** 当前在途份数. */
+    public long inFlightOps() {
+        return inFlight;
+    }
+
+    /** 当前持有并发槽位的样板数. */
+    public int activePatterns() {
+        return claims.size();
     }
 }

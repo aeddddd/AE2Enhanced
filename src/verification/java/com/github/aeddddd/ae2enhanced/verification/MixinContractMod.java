@@ -17,7 +17,6 @@ import com.github.aeddddd.ae2enhanced.mixin.bridge.ISpecialClusterMarkAccess;
 import com.github.aeddddd.ae2enhanced.mixin.bridge.ISpecialCpuAccess;
 import com.github.aeddddd.ae2enhanced.crafting.access.mixin.ICraftingCPUClusterAccessor;
 import com.github.aeddddd.ae2enhanced.mixin.late.accessor.ITaskProgressAccessor;
-import com.github.aeddddd.ae2enhanced.item.ItemFluidDrop;
 import com.mojang.authlib.GameProfile;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
@@ -506,43 +505,6 @@ public final class MixinContractMod {
             return null;
         });
 
-        probe("ae2enhanced$onSlotClick", () -> {
-            MinecraftServer server = FMLCommonHandler.instance().getMinecraftServerInstance();
-            require(server != null && server.worlds.length > 0, "cell workbench probe requires a running server world");
-            WorldServer world = server.worlds[0];
-            EntityPlayerMP player = new EntityPlayerMP(server, world,
-                    new GameProfile(null, "cell-workbench-contract"), new PlayerInteractionManager(world));
-            TileCellWorkbench tile = new TileCellWorkbench();
-            ContainerCellWorkbench container = new ContainerCellWorkbench(player.inventory, tile);
-            require(container.inventorySlots.get(1) instanceof SlotFake, "slot 1 is not the workbench view-cell slot");
-
-            ItemStack bucket = new ItemStack(Items.WATER_BUCKET);
-            IFluidHandlerItem fluids = bucket.getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null);
-            require(fluids != null, "vanilla water bucket has no item fluid capability in the contract environment");
-            FluidStack available = fluids.drain(Integer.MAX_VALUE, false);
-            require(available != null && available.getFluid() == FluidRegistry.WATER && available.amount == 1000,
-                    "unexpected water bucket fluid contents");
-            player.inventory.setItemStack(bucket);
-
-            ItemStack result = container.slotClick(1, 0, ClickType.PICKUP, player);
-            require(result.isEmpty(), "fluid insertion must preserve the native empty slotClick return value");
-            require(player.inventory.getItemStack().getItem() == Items.WATER_BUCKET
-                            && player.inventory.getItemStack().getCount() == 1,
-                    "fluid insertion consumed or duplicated the held container");
-            FluidStack inserted = ItemFluidDrop.getFluidStack(container.inventorySlots.get(1).getStack());
-            require(inserted != null && inserted.getFluid() == FluidRegistry.WATER && inserted.amount == 1,
-                    "left click did not insert water with SlotFakeTypeOnly's native count clamp");
-
-            result = container.slotClick(1, 1, ClickType.PICKUP, player);
-            inserted = ItemFluidDrop.getFluidStack(container.inventorySlots.get(1).getStack());
-            require(result.isEmpty() && inserted != null && inserted.getFluid() == FluidRegistry.WATER
-                            && inserted.amount == 1,
-                    "right click did not preserve water with the native return value and count clamp");
-            require(player.inventory.getItemStack().getItem() == Items.WATER_BUCKET
-                            && player.inventory.getItemStack().getCount() == 1,
-                    "right click consumed or duplicated the held container");
-            return null;
-        });
     }
 
     private void probe(String handler, Probe probe) {

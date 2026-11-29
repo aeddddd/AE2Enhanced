@@ -31,15 +31,17 @@ Main command `/ae2enhanced`, alias `/ae2e`, permission level 2:
 
 ## Config Sections (ae2enhanced.cfg)
 
-- `BlackHole`: `damageMode` (ALL / NON_CREATIVE / NONE).
-- `Crafting`: `maxParallel` 16384, `maxActiveOrders` 8, `specialCrafting`, `dagPlannerMode`.
-- `WirelessChannel`: `crossDimension`, `maxRange`, `transmitterPower` 512, `extraUpgradeSlots` 2, `reconnectIntervalTicks` 100.
-- `Storage`: `flushIntervalSeconds` 5, `monitorFullScanIntervalTicks` 200.
-- `Collector` / `Recycler`: range, power and target limits.
-- `CentralInterface`: virtual batch timeouts, cooldowns and energy cost.
-- `Energy` / `Mana` / `Starlight`: access node transfer limits and creative RF boost.
-- `OmniTool`: blink distance, attack damage, upgrade toggles.
-- `SmartPattern`: `maxRecipes` 256, `blacklist`.
-- `PersonalDimension`: `presetPath`, `floorY` 64, `entryY` 65.
-- `EMCInterface`: `enabled`, `idlePower` 5.
-- `Guide`: `enabled`, `theme` (vscode-dark / github-light / dracula / nord).
+- `Server.BlackHole`: `damageMode` (ALL / NON_CREATIVE / NONE).
+- Layout: `Compatibility` / `Server` / `Client`; old flat configs are rebuilt on startup with a `.bak` backup.
+- `Server.Crafting`: `specialCrafting` only.
+- `Server.WirelessChannel`: `crossDimension`, `maxRange`, `transmitterPower` 512, `extraUpgradeSlots` 2, `reconnectIntervalTicks` 100.
+- `Server.Storage`: `flushIntervalSeconds` 5, `monitorFullScanIntervalTicks` 200.
+- `Server.Collector` / `Server.Recycler`: range, power and target limits.
+- `Server.CentralInterface`: virtual batch timeouts, cooldowns and energy cost.
+- `Server.Energy` / `Server.Mana` / `Server.Starlight`: access node transfer limits and creative RF boost.
+- `Server.OmniTool`: blink distance, attack damage, wall phase and block blacklist.
+- `Server.SmartPattern`: `maxRecipes` 256, `blacklist`.
+- `Server.PersonalDimension`: `presetPath`, `floorY` 64, `entryY` 65.
+- `Client.DisplayWall` / `Client.Terminal`: render distance and repo columns.
+- `Server.EMCInterface`: `enabled`, `idlePower` 5.
+- `Client.Guide`: `enabled`, `theme` (vscode-dark / github-light / dracula / nord).

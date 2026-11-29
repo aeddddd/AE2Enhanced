@@ -9,26 +9,14 @@ import net.minecraftforge.items.IItemHandler;
  */
 public class RCSlotPatternOutputs extends SlotPatternOutputs {
 
-    private final int defX;
-    private final int defY;
     public boolean visible = true;
 
     public RCSlotPatternOutputs(IItemHandler inv, IOptionalSlotHost host, int idx, int x, int y, int offX, int offY, int page) {
         super(inv, host, idx, x, y, offX, offY, page);
-        this.defX = x;
-        this.defY = y;
     }
 
     @Override
     public boolean shouldDisplay() {
         return this.visible;
-    }
-
-    public int getDefX() {
-        return this.defX;
-    }
-
-    public int getDefY() {
-        return this.defY;
     }
 }

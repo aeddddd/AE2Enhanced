@@ -187,7 +187,7 @@ class EMCOfflineDebtPersistenceTest {
         verify(tile.grid, times(1)).postEvent(org.mockito.ArgumentMatchers.any(MENetworkCellArrayUpdate.class));
 
         when(world.getTotalWorldTime())
-                .thenReturn(100L + AE2EnhancedConfig.emcInterface.syncIntervalTicks);
+                .thenReturn(100L + AE2EnhancedConfig.server.emcInterface.syncIntervalTicks);
         tile.update();
         verify(tile.grid, times(2)).postEvent(org.mockito.ArgumentMatchers.any(MENetworkCellArrayUpdate.class));
     }

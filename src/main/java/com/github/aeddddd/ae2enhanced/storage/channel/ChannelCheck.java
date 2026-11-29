@@ -76,7 +76,7 @@ public final class ChannelCheck implements ObservationCheck {
                 out.add(CheckObservation.warn(KEY_PREFIX + "mana_unexpected"));
             }
             boolean starlightExpected = boot.channelEnabled("starlight")
-                    && boot.integrationEnabled("astralsorcery") && Loader.isModLoaded("astralsorcery");
+                    && Loader.isModLoaded("astralsorcery");
             if (starlightExpected && !hasStarlight) {
                 out.add(CheckObservation.error(KEY_PREFIX + "starlight_missing"));
             } else if (!starlightExpected && hasStarlight) {

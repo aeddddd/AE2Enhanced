@@ -64,18 +64,6 @@ public final class CatalogBuilder {
         }
         return this;
     }
-
-    /** 按显式下标集合登记为某角色（用于"输出槽是这几个下标"的机器）。 */
-    public CatalogBuilder addIndices(IItemHandler handler, EnumFacing face, SlotRole role, int... indices) {
-        if (handler == null || indices == null) {
-            return this;
-        }
-        for (int index : indices) {
-            add(handler, index, face, role);
-        }
-        return this;
-    }
-
     /**
      * 构造目录.
      *
@@ -169,5 +157,17 @@ public final class CatalogBuilder {
             }
         }
         return result;
+    }
+
+
+    /** 按显式下标集合登记为某角色（用于"输出槽是这几个下标"的机器）。 */
+    public CatalogBuilder addIndices(IItemHandler handler, EnumFacing face, SlotRole role, int... indices) {
+        if (handler == null || indices == null) {
+            return this;
+        }
+        for (int index : indices) {
+            add(handler, index, face, role);
+        }
+        return this;
     }
 }

@@ -1,35 +1,22 @@
 package com.github.aeddddd.ae2enhanced.specialcrafting.im;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
-import java.math.BigInteger;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-
-import org.junit.jupiter.api.Test;
-
-import net.minecraft.block.Block;
-import net.minecraft.init.Blocks;
-import net.minecraft.inventory.InventoryCrafting;
-import net.minecraft.item.ItemStack;
-import net.minecraft.world.World;
-
 import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.storage.data.IAEItemStack;
-
 import com.github.aeddddd.ae2enhanced.specialcrafting.NetworkPatternIndex;
 import com.github.aeddddd.ae2enhanced.specialcrafting.RecursiveCraftingHelper;
 import com.github.aeddddd.ae2enhanced.specialcrafting.StableOrder;
 import com.github.aeddddd.ae2enhanced.test.support.ProcessingPatternBuilder;
 import com.github.aeddddd.ae2enhanced.test.support.SimulationEnv;
+import net.minecraft.init.Blocks;
+import net.minecraft.inventory.InventoryCrafting;
+import net.minecraft.item.ItemStack;
+import net.minecraft.world.World;
+import org.junit.jupiter.api.Test;
+
+import java.math.BigInteger;
+import java.util.*;
+
+import static org.junit.jupiter.api.Assertions.*;
 
 /** 3–4 主活动的小型干净循环核。 */
 public class SmallCycleKernelTest {
@@ -408,7 +395,8 @@ public class SmallCycleKernelTest {
 
     @Test
     public void arbitraryScaleAndDeterminism() throws Exception {
-        // 三活动：A×2 ← C(1), R(1)；B×2 ← A(1)；C×2 ← B(1)。目标 7k 精确对应总缺料 4k、执行 7k。
+        // 三活动：A×2 ← C(1), R(1)；B×2 ← A(1)；C×2 ← B(1)。目标 7k 对应缺料 4k，
+        // 深度权重下 R 为 2×，阶段 0 目标为 8k；执行仍为 7k。
         SimulationEnv three = new SimulationEnv();
         three.addPattern(pattern(cycleA(), cycleC(), rawA()));
         three.addPattern(pattern(cycleB(), cycleA(), null));
@@ -420,13 +408,14 @@ public class SmallCycleKernelTest {
         assertEquals(CycleKernel.Status.READY, threeKernel.status, threeKernel.reason);
         KernelValue threeValue = threeKernel.evaluate(budget(), null);
         assertEquals(KernelValue.Status.EXACT_LOCAL, threeValue.status, threeValue.reason);
-        assertEquals(k.multiply(BigInteger.valueOf(4)), threeValue.objectives.get(0));
+        assertEquals(k.multiply(BigInteger.valueOf(8)), threeValue.objectives.get(0));
         assertEquals(k.multiply(BigInteger.valueOf(7)), threeValue.objectives.get(2));
         assertEquals(k.multiply(BigInteger.valueOf(4)), threeValue.deficits.get(canon(rawA())));
         KernelValue repeated = threeKernel.evaluate(budget(), null);
         assertEquals(threeValue.objectives, repeated.objectives);
 
-        // 四活动：A×2 ← D(1), R(1)；B×2 ← A(1)；C×2 ← B(1)；D×2 ← C(1)。目标 15m ⇒ 总缺料 8m、执行 15m。
+        // 四活动：A×2 ← D(1), R(1)；B×2 ← A(1)；C×2 ← B(1)；D×2 ← C(1)。目标 15m，
+        // 缺料 8m，深度权重下 R 为 3×，阶段 0 目标为 24m；执行仍为 15m。
         SimulationEnv four = new SimulationEnv();
         four.addPattern(pattern(cycleA(), cycleD(), rawA()));
         four.addPattern(pattern(cycleB(), cycleA(), null));
@@ -439,7 +428,7 @@ public class SmallCycleKernelTest {
         assertEquals(CycleKernel.Status.READY, fourKernel.status, fourKernel.reason);
         KernelValue fourValue = fourKernel.evaluate(budget(), null);
         assertEquals(KernelValue.Status.EXACT_LOCAL, fourValue.status, fourValue.reason);
-        assertEquals(m.multiply(BigInteger.valueOf(8)), fourValue.objectives.get(0));
+        assertEquals(m.multiply(BigInteger.valueOf(24)), fourValue.objectives.get(0));
         assertEquals(m.multiply(BigInteger.valueOf(15)), fourValue.objectives.get(2));
         assertEquals(m.multiply(BigInteger.valueOf(8)), fourValue.deficits.get(canon(rawA())));
         KernelValue fourRepeated = fourKernel.evaluate(budget(), null);

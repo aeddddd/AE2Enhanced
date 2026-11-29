@@ -1,7 +1,7 @@
 package com.github.aeddddd.ae2enhanced.omni;
 
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
-import com.github.aeddddd.ae2enhanced.item.ItemOmniWirelessTerminal;
+import com.github.aeddddd.ae2enhanced.item.ItemOmniWirelessTerminalBase;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.fml.common.Loader;
@@ -14,16 +14,16 @@ public class OmniTerminalFinder {
 
     public static ItemStack findOmniTerminal(EntityPlayer player) {
         ItemStack main = player.getHeldItemMainhand();
-        if (main.getItem() instanceof ItemOmniWirelessTerminal) {
+        if (main.getItem() instanceof ItemOmniWirelessTerminalBase) {
             return main;
         }
         ItemStack off = player.getHeldItemOffhand();
-        if (off.getItem() instanceof ItemOmniWirelessTerminal) {
+        if (off.getItem() instanceof ItemOmniWirelessTerminalBase) {
             return off;
         }
         for (int i = 0; i < player.inventory.getSizeInventory(); i++) {
             ItemStack stack = player.inventory.getStackInSlot(i);
-            if (stack.getItem() instanceof ItemOmniWirelessTerminal) {
+            if (stack.getItem() instanceof ItemOmniWirelessTerminalBase) {
                 return stack;
             }
         }
@@ -40,7 +40,7 @@ public class OmniTerminalFinder {
                 ItemStack stack = (ItemStack) handler.getClass()
                         .getMethod("getStackInSlot", int.class)
                         .invoke(handler, slot);
-                if (!stack.isEmpty() && stack.getItem() instanceof ItemOmniWirelessTerminal) {
+                if (!stack.isEmpty() && stack.getItem() instanceof ItemOmniWirelessTerminalBase) {
                     return stack;
                 }
             } catch (Exception e) {
@@ -49,7 +49,7 @@ public class OmniTerminalFinder {
         }
         if (bauble == 0 && slot >= 0 && slot < player.inventory.getSizeInventory()) {
             ItemStack stack = player.inventory.getStackInSlot(slot);
-            if (stack.getItem() instanceof ItemOmniWirelessTerminal) {
+            if (stack.getItem() instanceof ItemOmniWirelessTerminalBase) {
                 return stack;
             }
         }
@@ -88,7 +88,7 @@ public class OmniTerminalFinder {
                 ItemStack stack = (ItemStack) handler.getClass()
                         .getMethod("getStackInSlot", int.class)
                         .invoke(handler, i);
-                if (!stack.isEmpty() && stack.getItem() instanceof ItemOmniWirelessTerminal) {
+                if (!stack.isEmpty() && stack.getItem() instanceof ItemOmniWirelessTerminalBase) {
                     return stack;
                 }
             }

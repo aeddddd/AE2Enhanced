@@ -63,7 +63,7 @@ public class TechRebornEnergyAdapter implements IEnergyAdapter {
     @Override
     public long getReceiveableEnergy(TileEntity tile, IEnergyStorage cap) {
         if (!reflectionReady || tile == null || !energyInterfaceClass.isInstance(tile)) {
-            return fallbackReceiveable(cap);
+            return ForgeEnergyFallback.receiveable(cap);
         }
         try {
             if (!canAcceptEnergyFromAnySide(tile)) {
@@ -74,7 +74,7 @@ public class TechRebornEnergyAdapter implements IEnergyAdapter {
             double freeEU = Math.max(0.0, max - current);
             return (long) (freeEU * getEuPerFU());
         } catch (Exception e) {
-            return fallbackReceiveable(cap);
+            return ForgeEnergyFallback.receiveable(cap);
         }
     }
 
@@ -84,7 +84,7 @@ public class TechRebornEnergyAdapter implements IEnergyAdapter {
             return 0;
         }
         if (!reflectionReady || tile == null || !energyInterfaceClass.isInstance(tile)) {
-            return fallbackInject(cap, amount, simulate);
+            return ForgeEnergyFallback.inject(cap, amount, simulate);
         }
         try {
             if (!canAcceptEnergyFromAnySide(tile)) {
@@ -92,13 +92,13 @@ public class TechRebornEnergyAdapter implements IEnergyAdapter {
             }
             double euPerFU = getEuPerFU();
             if (euPerFU <= 0.0) {
-                return fallbackInject(cap, amount, simulate);
+                return ForgeEnergyFallback.inject(cap, amount, simulate);
             }
             double euToAdd = (double) amount / euPerFU;
             double euReceived = (Double) addEnergyMethod.invoke(tile, euToAdd, simulate);
             return (long) (euReceived * euPerFU);
         } catch (Exception e) {
-            return fallbackInject(cap, amount, simulate);
+            return ForgeEnergyFallback.inject(cap, amount, simulate);
         }
     }
 
@@ -122,30 +122,4 @@ public class TechRebornEnergyAdapter implements IEnergyAdapter {
         return 4.0;
     }
 
-    private static long fallbackReceiveable(IEnergyStorage cap) {
-        if (cap == null || !cap.canReceive()) {
-            return 0;
-        }
-        return cap.receiveEnergy(Integer.MAX_VALUE, true);
-    }
-
-    private static long fallbackInject(IEnergyStorage cap, long amount, boolean simulate) {
-        if (cap == null || !cap.canReceive() || amount <= 0) {
-            return 0;
-        }
-        if (simulate) {
-            return cap.receiveEnergy((int) Math.min(amount, Integer.MAX_VALUE), true);
-        }
-        long total = 0;
-        while (amount > 0) {
-            int toReceive = (int) Math.min(amount, Integer.MAX_VALUE);
-            int injected = cap.receiveEnergy(toReceive, false);
-            if (injected <= 0) {
-                break;
-            }
-            total += injected;
-            amount -= injected;
-        }
-        return total;
-    }
 }

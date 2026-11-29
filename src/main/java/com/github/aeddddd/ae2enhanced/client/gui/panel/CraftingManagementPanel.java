@@ -153,20 +153,6 @@ public final class CraftingManagementPanel extends ModulePanel {
             layoutSlots();
         }
     }
-
-    public int harnessScrollOffset() {
-        return scrollOffset;
-    }
-
-    public int harnessMaxScroll() {
-        return maxScroll();
-    }
-
-    /** dev harness：{x, y, height} 轨道几何，和绘制共用同一套函数。 */
-    public int[] harnessScrollbarTrack() {
-        return new int[] {ExtraPanelMetrics.columnScrollbarX(x), y, scrollbarTrackHeight()};
-    }
-
     @Override
     public boolean mouseScrolled(double mx, double my, double scrollY) {
         if (!visible || scrollY == 0) return false;
@@ -194,9 +180,11 @@ public final class CraftingManagementPanel extends ModulePanel {
                 int x = contentLeft();
                 int y = contentTop() + row * ExtraPanelMetrics.SLOT_SIZE;
                 Minecraft.getMinecraft().getRenderItem().renderItemAndEffectIntoGUI(stack, x, y);
+                com.github.aeddddd.ae2enhanced.crafting.CraftingResourceStatus status =
+                        com.github.aeddddd.ae2enhanced.client.crafting.CraftingResourceClientCache.find(job.output);
+                String count = status != null && status.infinite ? "∞" : compactCount(job.remaining);
                 Minecraft.getMinecraft().getRenderItem().renderItemOverlayIntoGUI(
-                        Minecraft.getMinecraft().fontRenderer, stack, x, y,
-                        compactCount(job.remaining));
+                        Minecraft.getMinecraft().fontRenderer, stack, x, y, count);
             }
         } finally {
             com.github.aeddddd.ae2enhanced.client.gui.dock.Ae2ModernArt.finishItemLighting();
@@ -240,12 +228,14 @@ public final class CraftingManagementPanel extends ModulePanel {
         CraftingStatus job = jobs.get(index);
         String name = job.output == null ? "?" : job.output.getDefinition().getDisplayName();
         int percent = Math.round(Math.max(0.0F, Math.min(1.0F, job.getRatio())) * 100.0F);
-        Minecraft.getMinecraft().currentScreen.drawHoveringText(Arrays.asList(name,
-                I18n.format("gui.ae2enhanced.spliced_term.crafting_management.progress",
-                        job.remaining, job.start),
-                I18n.format("gui.ae2enhanced.spliced_term.crafting_management.state",
+        String base = name + '\n'
+                + I18n.format("gui.ae2enhanced.spliced_term.crafting_management.progress",
+                        job.remaining, job.start) + '\n'
+                + I18n.format("gui.ae2enhanced.spliced_term.crafting_management.state",
                         I18n.format("gui.ae2enhanced.spliced_term.crafting_management.state."
-                                + (job.isDone() ? "done" : "active")), percent)),
-                mouseX, mouseY);
+                                + (job.isDone() ? "done" : "active")), percent);
+        String text = job.output == null ? base
+                : com.github.aeddddd.ae2enhanced.client.crafting.CraftingResourceTooltip.append(base, job.output);
+        Minecraft.getMinecraft().currentScreen.drawHoveringText(Arrays.asList(text.split("\n")), mouseX, mouseY);
     }
 }

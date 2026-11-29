@@ -1,55 +1,40 @@
 package com.github.aeddddd.ae2enhanced.storage.starlight;
 
-import appeng.api.storage.data.IItemList;
+import com.github.aeddddd.ae2enhanced.storage.SimpleResourceStorageChannel;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.nbt.NBTTagCompound;
 
-import javax.annotation.Nonnull;
-import javax.annotation.Nullable;
 import java.io.IOException;
 
 /**
  * Astral Sorcery Starlight 存储通道的实现.
  * 1 stackSize = 1 Starlight unit, transferFactor = 1.
  */
-public final class StarlightStorageChannel implements IStarlightStorageChannel {
+public final class StarlightStorageChannel extends SimpleResourceStorageChannel<IAEStarlightStack>
+        implements IStarlightStorageChannel {
 
     @Override
-    public int transferFactor() {
-        return 1;
+    protected IAEStarlightStack createEmptyStack() {
+        return AEStarlightStack.createEmpty();
     }
 
     @Override
-    public int getUnitsPerByte() {
-        return 8;
+    protected IAEStarlightStack createStackOf(long amount) {
+        return AEStarlightStack.create(amount);
     }
 
     @Override
-    public IItemList<IAEStarlightStack> createList() {
-        return new StarlightList();
-    }
-
-    @Override
-    @Nullable
-    public IAEStarlightStack createStack(@Nonnull Object input) {
-        if (input instanceof Number) {
-            return AEStarlightStack.create(((Number) input).longValue());
-        }
-        if (input instanceof IAEStarlightStack) {
-            return ((IAEStarlightStack) input).copy();
-        }
-        return null;
-    }
-
-    @Override
-    @Nullable
-    public IAEStarlightStack readFromPacket(@Nonnull ByteBuf buf) throws IOException {
+    protected IAEStarlightStack createFromPacket(ByteBuf buf) throws IOException {
         return AEStarlightStack.fromPacket(buf);
     }
 
     @Override
-    @Nullable
-    public IAEStarlightStack createFromNBT(@Nonnull NBTTagCompound nbt) {
+    protected IAEStarlightStack createFromNBTInternal(NBTTagCompound nbt) {
         return AEStarlightStack.fromNBT(nbt);
+    }
+
+    @Override
+    protected boolean acceptsStack(Object input) {
+        return input instanceof IAEStarlightStack;
     }
 }

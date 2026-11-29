@@ -38,16 +38,15 @@ import java.util.function.IntConsumer;
  * "可被 shift-click 填充"，物品就进了看不见的地方（阶段 2a 明确禁止的那类 bug）。</p>
  *
  * <h3>与容器状态的配合</h3>
- * <p>{@code ContainerOmniTerm.setRCSlot}/{@code applyPatternCraftMode} 会在模式切换或服务端
- * Scroll 动作时把槽位坐标写回旧 GUI 的绝对值。面板因此在每帧 {@link #tick()} 里比对
- * "模式 + 页号"，一旦被外部改动就重新摆位（比拦截容器调用可靠得多）。</p>
+ * <p>{@code ContainerOmniTerm.setRCSlot} 只维护页号，拼接终端的槽位坐标由面板独占。
+ * 面板因此在每帧 {@link #tick()} 里比对 "模式 + 页号"，一旦被外部改动就重新摆位。</p>
  *
  * <h3>shift-click 语义</h3>
  * <p>编码区主体（SlotFake 家族 + {@code SlotPatternTerm}）声明为 {@code NONE}：AE2 客户端
  * {@code AEBaseGui.func_184098_a} 对 {@code SlotFake} 与 {@code SlotPatternTerm} 有专门分支，
  * 它们的点击不会被送进 vanilla 槽位转移，因此 {@code NONE} 与"不可达"等价，同时挡住
  * craft 产出槽那条意外的传递路径。样板 in/out（{@code SlotRestrictedInput}）是 {@code BOTH}，
- * 与旧终端一致（空白样板可以 shift-click 进去，两者都可以 shift-click 回背包）。</p>
+ * 与 AE2 原生终端一致（空白样板可以 shift-click 进去，两者都可以 shift-click 回背包）。</p>
  */
 public final class PatternEncodingPanel extends SlotHostPanel {
     public static final String MODULE_ID = SplicedTermSlotPolicy.MODULE_PATTERN;
@@ -185,12 +184,6 @@ public final class PatternEncodingPanel extends SlotHostPanel {
     }
 
     // ==================== 控件几何（宿主据此摆放 GuiImgButton / GuiTabButton） ====================
-
-    /** 模式 tab（craft/processing，两者只有其一可见）的位置。 */
-    public int modeTabX() {
-        return contentLeft() + MODE_TAB_X;
-    }
-
     public int modeTabY() {
         return modeTabY(0);
     }
@@ -432,7 +425,7 @@ public final class PatternEncodingPanel extends SlotHostPanel {
     }
 
     /**
-     * 中键点编码槽 → 打开数量弹窗（与旧终端 {@code GuiOmniTerm:585-589} 同款调用）。
+     * 中键点编码槽 → 打开数量弹窗（沿用 Omni 终端的数量弹窗）。
      *
      * <p>非左键的内容路由由 {@code DockManager.mouseClicked} 交给本方法，因此这里能同时处理
      * 右键（AE2 自己的 SlotFake 分支）之前的中间键语义。</p>
@@ -482,5 +475,11 @@ public final class PatternEncodingPanel extends SlotHostPanel {
         if (scrollListener != null) {
             scrollListener.accept(offset);
         }
+    }
+
+
+    /** 模式 tab（craft/processing，两者只有其一可见）的位置。 */
+    public int modeTabX() {
+        return contentLeft() + MODE_TAB_X;
     }
 }

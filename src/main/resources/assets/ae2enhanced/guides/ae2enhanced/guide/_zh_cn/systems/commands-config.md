@@ -33,15 +33,17 @@ navigation:
 
 ## 配置 (ae2enhanced.cfg)
 
-- `BlackHole`: `damageMode` (ALL / NON_CREATIVE / NONE).
-- `Crafting`: `maxParallel` 16384, `maxActiveOrders` 8, `specialCrafting`, `dagPlannerMode`.
-- `WirelessChannel`: `crossDimension`, `maxRange`, `transmitterPower` 512, `extraUpgradeSlots` 2, `reconnectIntervalTicks` 100.
-- `Storage`: `flushIntervalSeconds` 5, `monitorFullScanIntervalTicks` 200.
-- `Collector` / `Recycler`: 范围, 功耗与目标上限.
-- `CentralInterface`: 虚拟批量的超时, 冷却与能耗.
-- `Energy` / `Mana` / `Starlight`: 访问节点传输上限与创造 RF 增益.
-- `OmniTool`: 瞬移距离, 攻击伤害, 升级开关.
-- `SmartPattern`: `maxRecipes` 256, `blacklist`.
-- `PersonalDimension`: `presetPath`, `floorY` 64, `entryY` 65.
-- `EMCInterface`: `enabled`, `idlePower` 5.
-- `Guide`: `enabled`, `theme` (vscode-dark / github-light / dracula / nord).
+- `Server.BlackHole`: `damageMode` (ALL / NON_CREATIVE / NONE).
+- 布局: `Compatibility` / `Server` / `Client`; 旧扁平配置会在启动时重建并保留 `.bak` 备份.
+- `Server.Crafting`: 仅保留 `specialCrafting`.
+- `Server.WirelessChannel`: `crossDimension`, `maxRange`, `transmitterPower` 512, `extraUpgradeSlots` 2, `reconnectIntervalTicks` 100.
+- `Server.Storage`: `flushIntervalSeconds` 5, `monitorFullScanIntervalTicks` 200.
+- `Server.Collector` / `Server.Recycler`: 范围, 功耗与目标上限.
+- `Server.CentralInterface`: 虚拟批量的超时, 冷却与能耗.
+- `Server.Energy` / `Server.Mana` / `Server.Starlight`: 访问节点传输上限与创造 RF 增益.
+- `Server.OmniTool`: 瞬移距离, 攻击伤害, 穿墙与方块黑名单.
+- `Server.SmartPattern`: `maxRecipes` 256, `blacklist`.
+- `Server.PersonalDimension`: `presetPath`, `floorY` 64, `entryY` 65.
+- `Client.DisplayWall` / `Client.Terminal`: render distance and repo columns.
+- `Server.EMCInterface`: `enabled`, `idlePower` 5.
+- `Client.Guide`: `enabled`, `theme` (vscode-dark / github-light / dracula / nord).

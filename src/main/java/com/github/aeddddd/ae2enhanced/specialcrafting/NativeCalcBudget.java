@@ -21,11 +21,6 @@ public final class NativeCalcBudget {
      * 进入原生计算路径前挂上时间预算.仅本模组 job 类(实现了预算访问器)生效;
      * 普通原生 job 不受影响.
      */
-    public static void arm(CraftingJob job) {
-        arm(job, com.github.aeddddd.ae2enhanced.config.ServerConfig.current().crafting.nativeCalcBudgetMs);
-    }
-
-    /** IM 请求路径只使用请求快照中的预算。 */
     public static void arm(CraftingJob job, int configuredBudgetMs) {
         if (job instanceof CraftingJobBudgetAccess) {
             long budgetMs = Math.max(1, configuredBudgetMs);
@@ -59,11 +54,6 @@ public final class NativeCalcBudget {
      *
      * @return 是否发生了超预算中断
      */
-    public static boolean warnIfAborted(CraftingJob job) {
-        return warnIfAborted(job, com.github.aeddddd.ae2enhanced.config.ServerConfig.current().crafting.nativeCalcBudgetMs);
-    }
-
-    /** IM 请求路径用同一份快照记录预算，避免配置变更令诊断与实际控制不一致。 */
     public static boolean warnIfAborted(CraftingJob job, int configuredBudgetMs) {
         if (job instanceof CraftingJobBudgetAccess
                 && ((CraftingJobBudgetAccess) job).ae2enhanced$nativeCalcAborted()) {

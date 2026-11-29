@@ -40,6 +40,9 @@ public final class AssemblyBatchService {
     public static void updateCraftingLogic(CraftingCPUCluster cpu) {
         try {
             CraftingCpuAdapter adapter = CraftingCpuAdapter.of(cpu);
+            if (adapter.context().hugeJob() != null) {
+                return;
+            }
             if (SpecialCraftingPorts.get().isSpecial(adapter.context())) {
                 SpecialCraftingPorts.get().tickSettle(adapter, cpu.getActionSource());
                 return;
@@ -100,7 +103,8 @@ public final class AssemblyBatchService {
     }
 
     public static void execute(CraftingCpuAdapter adapter, CpuOperations cpu, MediumAccess cache) {
-        if (!cache.hasAssemblyHub() || SpecialCraftingPorts.get().isSpecial(adapter.context())) {
+        if (!cache.hasAssemblyHub() || adapter.context().hugeJob() != null
+                || SpecialCraftingPorts.get().isSpecial(adapter.context())) {
             return;
         }
         try {

@@ -3,20 +3,16 @@ package com.github.aeddddd.ae2enhanced.proxy;
 import appeng.api.AEApi;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import com.github.aeddddd.ae2enhanced.client.handler.KeyHandlerOmniTool;
-import com.github.aeddddd.ae2enhanced.client.model.FluidDropModel;
 import com.github.aeddddd.ae2enhanced.client.model.StarlightDropModel;
 import com.github.aeddddd.ae2enhanced.client.render.*;
-import com.github.aeddddd.ae2enhanced.item.ItemRegistry;
 import com.github.aeddddd.ae2enhanced.item.ItemUpgradeCard;
 import com.github.aeddddd.ae2enhanced.item.ItemVirtualParallelCard;
-import com.github.aeddddd.ae2enhanced.item.fakeitem.FakeItemRegister;
 import com.github.aeddddd.ae2enhanced.runtime.RuntimeScopes;
 import com.github.aeddddd.ae2enhanced.tile.TileAssemblyController;
 import com.github.aeddddd.ae2enhanced.tile.TileComputationCore;
 import com.github.aeddddd.ae2enhanced.tile.TileHyperdimensionalController;
 import com.github.aeddddd.ae2enhanced.tile.TileMicroSingularity;
 import net.minecraft.block.Block;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.block.model.IBakedModel;
 import net.minecraft.client.renderer.block.model.ModelResourceLocation;
 import net.minecraft.client.settings.KeyBinding;
@@ -30,7 +26,6 @@ import net.minecraftforge.client.model.ModelLoaderRegistry;
 import net.minecraftforge.client.settings.KeyConflictContext;
 import net.minecraftforge.client.settings.KeyModifier;
 import net.minecraftforge.common.MinecraftForge;
-import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fml.client.registry.ClientRegistry;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.common.Optional;
@@ -169,18 +164,10 @@ public class ClientProxy extends CommonProxy {
             case ESSENTIA_DROP:
                 ModelLoader.setCustomMeshDefinition(item, stack -> modelLocation(definition.registryName));
                 break;
-            case FLUID_DROP:
-                ModelLoaderRegistry.registerLoader(new FluidDropModel.Loader());
-                ModelLoader.setCustomModelResourceLocation(item, 0,
-                        new ModelResourceLocation(FluidDropModel.MODEL_LOCATION, "inventory"));
-                break;
             case STARLIGHT_DROP:
                 ModelLoaderRegistry.registerLoader(new StarlightDropModel.Loader());
                 ModelLoader.setCustomModelResourceLocation(item, 0,
                         new ModelResourceLocation(StarlightDropModel.MODEL_LOCATION, "inventory"));
-                break;
-            case GAS_DROP:
-                registerGasDropModel(item);
                 break;
             case VIRTUAL_PARALLEL_CARD:
                 ModelLoader.registerItemVariants(item, variants);
@@ -244,17 +231,6 @@ public class ClientProxy extends CommonProxy {
     }
 
     @SideOnly(Side.CLIENT)
-    private static void registerGasDropModel(Item item) {
-        try {
-            Class<?> loaderClass = Class.forName("com.github.aeddddd.ae2enhanced.client.model.GasDropModel$Loader");
-            ModelLoaderRegistry.registerLoader((net.minecraftforge.client.model.ICustomModelLoader) loaderClass.newInstance());
-            ModelLoader.setCustomModelResourceLocation(item, 0, modelLocation("gas_drop"));
-        } catch (Exception e) {
-            AE2Enhanced.LOGGER.error("[AE2E] Failed to register gas drop model", e);
-        }
-    }
-
-    @SideOnly(Side.CLIENT)
     private static ModelResourceLocation[] modelLocations(java.util.List<String> names) {
         ModelResourceLocation[] result = new ModelResourceLocation[names.size()];
         for (int i = 0; i < result.length; i++) {
@@ -272,8 +248,6 @@ public class ClientProxy extends CommonProxy {
     public void preInit(FMLPreInitializationEvent event) {
         super.preInit(event);
         com.github.aeddddd.ae2enhanced.client.network.ClientPacketHandlerRegistration.register();
-        com.github.aeddddd.ae2enhanced.client.dev.PrivateDimensionAcceptanceDriver.register();
-        com.github.aeddddd.ae2enhanced.guide.client.GuideAcceptanceDriver.register();
         ClientRegistry.registerKeyBinding(OPEN_OMNI_TERMINAL_KEY);
         ClientRegistry.registerKeyBinding(TOGGLE_MAGNET_KEY);
         ClientRegistry.registerKeyBinding(com.github.aeddddd.ae2enhanced.guide.GuideHotkeyHandler.OPEN_GUIDE_KEY);
@@ -315,35 +289,6 @@ public class ClientProxy extends CommonProxy {
                 com.github.aeddddd.ae2enhanced.tile.TileDisplayPanel.class,
                 new com.github.aeddddd.ae2enhanced.client.render.RenderDisplayWall());
         initializeContentModels();
-        // E2a：注册流体假物品的 ItemColors,根据流体颜色染色
-        if (ItemRegistry.FLUID_DROP != null) {
-            Minecraft.getMinecraft().getItemColors().registerItemColorHandler((stack, tintIndex) -> {
-                FluidStack fluid = com.github.aeddddd.ae2enhanced.item.ItemFluidDrop.getFluidStack(stack);
-                if (fluid != null) {
-                    return fluid.getFluid().getColor(fluid);
-                }
-                return -1;
-            }, ItemRegistry.FLUID_DROP);
-        }
-        // E2a：注册气体假物品的 ItemColors,根据气体 tint 染色(复刻 ae2fc ClientProxy.init)
-        if (ItemRegistry.GAS_DROP != null) {
-            Minecraft.getMinecraft().getItemColors().registerItemColorHandler((stack, tintIndex) -> {
-                try {
-                    Object gas = FakeItemRegister.getStack(stack);
-                    if (gas != null) {
-                        Object gasType = com.github.aeddddd.ae2enhanced.integration.RuntimeIntegrationRegistry
-                                .method(gas.getClass(), "getGas").invoke(gas);
-                        if (gasType != null) {
-                            int tint = (int) com.github.aeddddd.ae2enhanced.integration.RuntimeIntegrationRegistry
-                                    .method(gasType.getClass(), "getTint").invoke(gasType);
-                            return tint | 0xFF000000;
-                        }
-                    }
-                } catch (Exception ignored) {
-                }
-                return -1;
-            }, ItemRegistry.GAS_DROP);
-        }
 
     }
 

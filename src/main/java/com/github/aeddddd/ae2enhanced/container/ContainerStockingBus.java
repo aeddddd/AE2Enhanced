@@ -12,7 +12,7 @@ import appeng.util.Platform;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import com.github.aeddddd.ae2enhanced.container.slot.OptionalSlotStockingConfig;
 import com.github.aeddddd.ae2enhanced.container.slot.SlotStockingConfig;
-import com.github.aeddddd.ae2enhanced.item.ItemFluidDrop;
+
 import com.github.aeddddd.ae2enhanced.item.fakeitem.EssentiaFakeItemChecks;
 import com.github.aeddddd.ae2enhanced.part.PartStockingBus;
 import net.minecraft.entity.player.EntityPlayerMP;
@@ -183,7 +183,7 @@ public class ContainerStockingBus extends ContainerUpgradeable implements IOptio
             if (fh != null) {
                 FluidStack drained = fh.drain(Integer.MAX_VALUE, false);
                 if (drained != null && drained.amount > 0) {
-                    return ItemFluidDrop.createStack(drained);
+                    return com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.packFluid2Drops(drained);
                 }
             }
         }
@@ -217,7 +217,7 @@ public class ContainerStockingBus extends ContainerUpgradeable implements IOptio
             java.lang.reflect.Method getFluidStack = fluidDummyClass.getMethod("getFluidStack", ItemStack.class);
             FluidStack fluid = (FluidStack) getFluidStack.invoke(held.getItem(), held);
             if (fluid != null && fluid.getFluid() != null) {
-                return ItemFluidDrop.createStack(new FluidStack(fluid.getFluid(), 1));
+                return com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.packFluid2Drops(new FluidStack(fluid.getFluid(), 1));
             }
         } catch (Exception e) {
             AE2Enhanced.LOGGER.error("[AE2E] Failed to convert FluidDummyItem", e);
@@ -231,9 +231,9 @@ public class ContainerStockingBus extends ContainerUpgradeable implements IOptio
         if (!"com.glodblock.github.common.item.ItemFluidDrop".equals(name)
                 && !"com.glodblock.github.common.item.ItemFluidPacket".equals(name)) return null;
         try {
-            FluidStack fluid = com.github.aeddddd.ae2enhanced.item.fakeitem.FakeFluids.unpackAe2fcFluid(held);
+            FluidStack fluid = com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.unpackFluid(held);
             if (fluid != null && fluid.getFluid() != null) {
-                return ItemFluidDrop.createStack(new FluidStack(fluid.getFluid(), 1));
+                return com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.packFluid2Drops(new FluidStack(fluid.getFluid(), 1));
             }
         } catch (Exception e) {
             AE2Enhanced.LOGGER.error("[AE2E] Failed to convert ae2fc fluid item", e);
@@ -270,9 +270,7 @@ public class ContainerStockingBus extends ContainerUpgradeable implements IOptio
                         Class<?> gasStackClass = Class.forName("mekanism.api.gas.GasStack");
                         Object gasStack = gasStackClass.getConstructor(gas.getClass(), int.class)
                                 .newInstance(gas, 1);
-                        Class<?> itemGasDropClass = Class.forName("com.github.aeddddd.ae2enhanced.item.ItemGasDrop");
-                        return (ItemStack) itemGasDropClass.getMethod("createStack", gasStackClass)
-                                .invoke(null, gasStack);
+                        return com.github.aeddddd.ae2enhanced.util.compat.Ae2fcGasHelper.packGas2Drops(gasStack);
                     }
                 }
             }
@@ -315,8 +313,7 @@ public class ContainerStockingBus extends ContainerUpgradeable implements IOptio
             Class<?> gasClass = Class.forName("mekanism.api.gas.Gas");
             Object newGasStack = gasStackClass.getConstructor(gasClass, int.class)
                     .newInstance(gasType, Math.min(amount, 1000));
-            Class<?> itemGasDropClass = Class.forName("com.github.aeddddd.ae2enhanced.item.ItemGasDrop");
-            return (ItemStack) itemGasDropClass.getMethod("createStack", gasStackClass).invoke(null, newGasStack);
+            return com.github.aeddddd.ae2enhanced.util.compat.Ae2fcGasHelper.packGas2Drops(newGasStack);
         } catch (Exception e) {
             return null;
         }

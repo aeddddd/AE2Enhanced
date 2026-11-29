@@ -52,14 +52,6 @@ public class AE2EnhancedJEIPlugin implements IModPlugin {
                 blacklist.addIngredientToBlacklist(stack);
             }
         }
-        if (ItemRegistry.FLUID_DROP != null) {
-            // 隐藏基础流体假物品(getSubItems 已返回空,黑名单确保基础物品也不显示)
-            blacklist.addIngredientToBlacklist(new ItemStack(ItemRegistry.FLUID_DROP));
-
-        }
-        if (ItemRegistry.GAS_DROP != null) {
-            blacklist.addIngredientToBlacklist(new ItemStack(ItemRegistry.GAS_DROP));
-        }
         // 指南书为测试物品：JEI 隐藏
         if (ItemRegistry.GUIDE_BOOK != null) {
             blacklist.addIngredientToBlacklist(new ItemStack(ItemRegistry.GUIDE_BOOK));
@@ -131,7 +123,7 @@ public class AE2EnhancedJEIPlugin implements IModPlugin {
      * 上报可拼接终端的"GUI 本体矩形"（可拼接终端是全屏对话框，xSize/ySize 为 0，默认实现会让
      * HEI 的物品列表铺满整屏）。详见 {@link SplicedTermGuiProperties}。
      *
-     * <p>只注册本终端的类：旧终端 {@code GuiOmniTerm} 是普通尺寸的 AEBaseGui，保持默认行为不变。</p>
+     * <p>只注册本终端的类：其他普通尺寸的 AEBaseGui 保持默认行为不变。</p>
      */
     private static void registerSplicedTermGuiProperties(IModRegistry registry) {
         try {

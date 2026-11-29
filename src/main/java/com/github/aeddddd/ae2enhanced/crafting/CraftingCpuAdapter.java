@@ -52,11 +52,6 @@ public final class CraftingCpuAdapter implements com.github.aeddddd.ae2enhanced.
     public boolean isComplete() {
         return access.ae2e$isComplete();
     }
-
-    public ICraftingLink lastLink() {
-        return access.ae2e$myLastLink();
-    }
-
     public IMEInventory<IAEItemStack> inventory() {
         return access.ae2e$inventory();
     }
@@ -107,5 +102,10 @@ public final class CraftingCpuAdapter implements com.github.aeddddd.ae2enhanced.
 
     public void updateCPU() {
         access.ae2e$updateCPU();
+    }
+
+
+    public ICraftingLink lastLink() {
+        return access.ae2e$myLastLink();
     }
 }

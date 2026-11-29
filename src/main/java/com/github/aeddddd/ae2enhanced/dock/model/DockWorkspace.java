@@ -169,15 +169,6 @@ public final class DockWorkspace {
     public DockWorkspace withRestoreSizes(Map<String, DockSize> newRestoreSizes) {
         return new DockWorkspace(roots, policies, newRestoreSizes, contentOffsets, fixedOptions);
     }
-
-    public DockWorkspace withContentOffsets(Map<String, ContentOffset> newContentOffsets) {
-        return new DockWorkspace(roots, policies, restoreSizes, newContentOffsets, fixedOptions);
-    }
-
-    public ContentOffset contentOffset(String moduleId) {
-        return contentOffsets.getOrDefault(moduleId, ContentOffset.ZERO);
-    }
-
     public DockWorkspace rebuilt(List<FloatingRoot> newRoots, Map<String, DockSize> newRestoreSizes) {
         return new DockWorkspace(newRoots, policies, newRestoreSizes, contentOffsets, fixedOptions);
     }
@@ -229,5 +220,14 @@ public final class DockWorkspace {
     public String toString() {
         return "DockWorkspace[roots=" + roots + ", policies=" + policies + ", restoreSizes=" + restoreSizes
                 + ", contentOffsets=" + contentOffsets + "]";
+    }
+
+
+    public DockWorkspace withContentOffsets(Map<String, ContentOffset> newContentOffsets) {
+        return new DockWorkspace(roots, policies, restoreSizes, newContentOffsets, fixedOptions);
+    }
+
+    public ContentOffset contentOffset(String moduleId) {
+        return contentOffsets.getOrDefault(moduleId, ContentOffset.ZERO);
     }
 }

@@ -2,9 +2,9 @@ package com.github.aeddddd.ae2enhanced.mixin.late.thaumic;
 
 import appeng.api.storage.data.IAEItemStack;
 import appeng.api.storage.data.IAEStack;
-import com.github.aeddddd.ae2enhanced.item.ItemFluidDrop;
-import com.github.aeddddd.ae2enhanced.item.fakeitem.FakeEssentiaSafe;
-import com.github.aeddddd.ae2enhanced.item.fakeitem.GasFakeItemChecks;
+
+import com.github.aeddddd.ae2enhanced.item.fakeitem.EssentiaFakeItemChecks;
+import com.github.aeddddd.ae2enhanced.util.compat.Ae2fcGasHelper;
 import net.minecraft.client.gui.inventory.GuiContainer;
 import net.minecraft.inventory.Slot;
 import net.minecraft.item.ItemStack;
@@ -39,18 +39,16 @@ public class MixinGuiArcaneTerminal {
         ItemStack stack = ((IAEItemStack) aeStack).createItemStack();
         List<String> tooltip = new ArrayList<>();
 
-        if (ItemFluidDrop.isFluidDrop(stack)) {
-            net.minecraftforge.fluids.FluidStack fluid = ItemFluidDrop.getFluidStack(stack);
+        if (com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.isFluidDrop(stack)) {
+            net.minecraftforge.fluids.FluidStack fluid = com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.unpackFluid(stack);
             String name = fluid != null ? fluid.getLocalizedName() : "Unknown Fluid";
             tooltip.add("\u00A7b" + "Fluid: " + name);
             tooltip.add("\u00A77" + "Amount: " + aeStack.getStackSize());
-        } else if (GasFakeItemChecks.isGasFakeItem(stack)) {
-            String gasName = GasFakeItemChecks.tryGetGasName(stack);
-            String name = gasName != null ? gasName : "Unknown Gas";
-            tooltip.add("\u00A7b" + "Gas: " + name);
+        } else if (Ae2fcGasHelper.isGasFakeItem(stack)) {
+            tooltip.add("\u00A7b" + "Gas: " + stack.getDisplayName());
             tooltip.add("\u00A77" + "Amount: " + aeStack.getStackSize());
-        } else if (FakeEssentiaSafe.isEssentiaFakeItem(stack)) {
-            String aspectTag = FakeEssentiaSafe.tryGetAspectTag(stack);
+        } else if (EssentiaFakeItemChecks.isEssentiaFakeItem(stack)) {
+            String aspectTag = EssentiaFakeItemChecks.tryGetAspectTag(stack);
             String aspectName = aspectTag != null ? aspectTag : "Unknown";
             tooltip.add("\u00A7b" + "Essentia: " + aspectName);
             tooltip.add("\u00A77" + "Amount: " + aeStack.getStackSize());

@@ -5,8 +5,6 @@ import appeng.api.networking.crafting.ICraftingGrid;
 import com.github.aeddddd.ae2enhanced.diag.DiagSwitch;
 import com.github.aeddddd.ae2enhanced.diag.metrics.MetricsRegistry;
 import com.github.aeddddd.ae2enhanced.diag.perf.PerfAnalyzer;
-import com.github.aeddddd.ae2enhanced.diag.perf.PerfBaseline;
-import com.github.aeddddd.ae2enhanced.diag.perf.PerfExporter;
 import com.github.aeddddd.ae2enhanced.diag.perf.TpsTracker;
 import net.minecraft.command.ICommandSender;
 import net.minecraft.server.MinecraftServer;
@@ -14,19 +12,15 @@ import net.minecraft.util.text.ITextComponent;
 import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.util.text.TextFormatting;
 
-import java.io.File;
 import java.util.Collections;
-import java.util.Date;
 import java.util.List;
-import java.util.Map;
 
 final class PerfCommand implements CommandAdapter {
-    private static final String[] SUBCOMMANDS = {"tps", "top", "grid", "slow", "metrics", "baseline", "export", "alert"};
+    private static final String[] SUBCOMMANDS = {"tps", "top", "grid", "slow", "metrics"};
     private static final String[] TOP_SCOPES = {"machine", "grid"};
-    private static final String[] BASELINE_ACTIONS = {"set", "show", "clear"};
 
     private static void usage(ICommandSender sender) {
-        CommandSupport.usage(sender, "Usage: /ae2e perf <tps|top [machine|grid] [n]|grid <rank>|slow [thresholdMs] [n]|metrics|baseline <set|show|clear>|export|alert [multiplier]>");
+        CommandSupport.usage(sender, "Usage: /ae2e diag perf <tps|top [machine|grid] [n]|grid <rank>|slow [thresholdMs] [n]|metrics>");
     }
 
     private static void tps(ICommandSender sender) {
@@ -65,12 +59,12 @@ final class PerfCommand implements CommandAdapter {
                         stat.className, stat.nodes, PerfAnalyzer.formatNanos(stat.totalAvgNanos)));
             }
             if (rank == 0) sender.sendMessage(CommandSupport.msg(TextFormatting.GRAY, "chat.ae2enhanced.perf.no_tracked"));
-        } else { CommandSupport.usage(sender, "Usage: /ae2e perf top <machine|grid> [n]"); return; }
+        } else { CommandSupport.usage(sender, "Usage: /ae2e diag perf top <machine|grid> [n]"); return; }
         sender.sendMessage(CommandSupport.msg(TextFormatting.GRAY, "chat.ae2enhanced.perf.scan_ms", CommandSupport.formatDouble(scan.scanMs())));
     }
 
     private static void grid(ICommandSender sender, String[] args) {
-        if (args.length < 3) { CommandSupport.usage(sender, "Usage: /ae2e perf grid <rank>"); return; }
+        if (args.length < 3) { CommandSupport.usage(sender, "Usage: /ae2e diag perf grid <rank>"); return; }
         int rank = CommandSupport.parsePositiveInt(args[2], -1);
         PerfAnalyzer.ScanResult scan = PerfAnalyzer.scan(-1.0);
         if (rank < 1 || rank > scan.grids.size()) {
@@ -114,59 +108,6 @@ final class PerfCommand implements CommandAdapter {
         if (shown == 0) sender.sendMessage(CommandSupport.msg(TextFormatting.GRAY, "chat.ae2enhanced.perf.metrics_empty"));
     }
 
-    private static void baseline(MinecraftServer server, ICommandSender sender, String[] args) {
-        if (args.length < 3) { CommandSupport.usage(sender, "Usage: /ae2e perf baseline <set|show|clear>"); return; }
-        switch (args[2].toLowerCase()) {
-            case "set": {
-                PerfBaseline.Baseline baseline = PerfBaseline.capture(server);
-                if (baseline == null) { sender.sendMessage(CommandSupport.msg(TextFormatting.RED, "chat.ae2enhanced.perf.baseline_no_data")); return; }
-                if (PerfBaseline.save(server, baseline)) sender.sendMessage(CommandSupport.msg(TextFormatting.GREEN, "chat.ae2enhanced.perf.baseline_set",
-                        CommandSupport.formatDouble(baseline.avgTickMs), PerfAnalyzer.formatNanos(baseline.gridTotalNanos), baseline.machineTotals.size(),
-                        CommandSupport.formatDouble(baseline.alertMultiplier)));
-                else sender.sendMessage(CommandSupport.msg(TextFormatting.RED, "chat.ae2enhanced.perf.baseline_save_failed"));
-                break;
-            }
-            case "show": {
-                PerfBaseline.Baseline baseline = PerfBaseline.load(server);
-                if (baseline == null) { sender.sendMessage(CommandSupport.msg(TextFormatting.YELLOW, "chat.ae2enhanced.perf.baseline_none")); return; }
-                sender.sendMessage(CommandSupport.msg(TextFormatting.AQUA, "chat.ae2enhanced.perf.baseline_show_header"));
-                sender.sendMessage(CommandSupport.msg(TextFormatting.WHITE, "chat.ae2enhanced.perf.baseline_created",
-                        new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(new Date(baseline.createdAt))));
-                sender.sendMessage(CommandSupport.msg(TextFormatting.WHITE, "chat.ae2enhanced.perf.baseline_summary", CommandSupport.formatDouble(baseline.avgTickMs),
-                        PerfAnalyzer.formatNanos(baseline.gridTotalNanos), CommandSupport.formatDouble(baseline.alertMultiplier)));
-                for (Map.Entry<String, Long> entry : baseline.machineTotals.entrySet()) sender.sendMessage(CommandSupport.msg(TextFormatting.GRAY,
-                        "chat.ae2enhanced.perf.baseline_machine", entry.getKey(), PerfAnalyzer.formatNanos(entry.getValue())));
-                break;
-            }
-            case "clear":
-                if (PerfBaseline.clear(server)) sender.sendMessage(CommandSupport.msg(TextFormatting.GREEN, "chat.ae2enhanced.perf.baseline_cleared"));
-                else sender.sendMessage(CommandSupport.msg(TextFormatting.YELLOW, "chat.ae2enhanced.perf.baseline_not_exist"));
-                break;
-            default: CommandSupport.usage(sender, "Usage: /ae2e perf baseline <set|show|clear>");
-        }
-    }
-
-    private static void export(MinecraftServer server, ICommandSender sender) {
-        File file = PerfExporter.export(server);
-        if (file == null) sender.sendMessage(CommandSupport.msg(TextFormatting.RED, "chat.ae2enhanced.perf.export_failed"));
-        else sender.sendMessage(CommandSupport.msg(TextFormatting.GREEN, "chat.ae2enhanced.perf.export_done", file.getPath()));
-    }
-
-    private static void alert(MinecraftServer server, ICommandSender sender, String[] args) {
-        PerfBaseline.Baseline baseline = PerfBaseline.load(server);
-        if (args.length < 3) {
-            Object multiplier = baseline == null ? CommandSupport.msg(TextFormatting.GRAY, "chat.ae2enhanced.perf.alert_no_baseline")
-                    : CommandSupport.formatDouble(baseline.alertMultiplier);
-            sender.sendMessage(CommandSupport.msg(TextFormatting.AQUA, "chat.ae2enhanced.perf.alert_current", multiplier)); return;
-        }
-        double multiplier = CommandSupport.parsePositiveDouble(args[2], -1.0);
-        if (multiplier <= 0) { CommandSupport.usage(sender, "Usage: /ae2e perf alert <multiplier> (e.g. 1.5)"); return; }
-        if (baseline == null) { sender.sendMessage(CommandSupport.msg(TextFormatting.RED, "chat.ae2enhanced.perf.alert_need_baseline")); return; }
-        baseline.alertMultiplier = multiplier;
-        if (PerfBaseline.save(server, baseline)) sender.sendMessage(CommandSupport.msg(TextFormatting.GREEN, "chat.ae2enhanced.perf.alert_set", CommandSupport.formatDouble(multiplier)));
-        else sender.sendMessage(CommandSupport.msg(TextFormatting.RED, "chat.ae2enhanced.perf.baseline_save_failed"));
-    }
-
     public String name() { return "perf"; }
 
     public Permission permission() { return Permission.ANALYSIS; }
@@ -179,9 +120,6 @@ final class PerfCommand implements CommandAdapter {
             case "grid": grid(sender, args); break;
             case "slow": slow(sender, args); break;
             case "metrics": metrics(sender); break;
-            case "baseline": baseline(server, sender, args); break;
-            case "export": export(server, sender); break;
-            case "alert": alert(server, sender, args); break;
             default: usage(sender);
         }
     }
@@ -190,7 +128,6 @@ final class PerfCommand implements CommandAdapter {
             net.minecraft.util.math.BlockPos targetPos) {
         if (args.length == 2) return CommandSupport.matching(args, SUBCOMMANDS);
         if (args.length == 3 && "top".equalsIgnoreCase(args[1])) return CommandSupport.matching(args, TOP_SCOPES);
-        if (args.length == 3 && "baseline".equalsIgnoreCase(args[1])) return CommandSupport.matching(args, BASELINE_ACTIONS);
         return Collections.emptyList();
     }
 }
@@ -198,7 +135,7 @@ final class PerfCommand implements CommandAdapter {
 final class PlanCommand implements CommandAdapter {
     private static final String[] SUBCOMMANDS = {"stats", "running"};
 
-    private static void usage(ICommandSender sender) { CommandSupport.usage(sender, "Usage: /ae2e plan <stats|running>"); }
+    private static void usage(ICommandSender sender) { CommandSupport.usage(sender, "Usage: /ae2e diag plan <stats|running>"); }
 
     private static void stats(ICommandSender sender) {
         ITextComponent verify = CommandSupport.msg(TextFormatting.GRAY, DiagSwitch.isEnabled(DiagSwitch.PLAN_VERIFY)

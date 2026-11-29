@@ -192,7 +192,7 @@ class OmniItemRepoTest {
         assertEquals(135, repo.requests.get(0).getLimit());
         repo.handlePageResult(new com.github.aeddddd.ae2enhanced.network.packet.PacketOmniPageResultV2(
                 1L, 1L, 2L, 270, 0, java.util.Collections.emptyList()));
-        assertEquals(2, repo.requests.size(), repo.harnessQueryState());
+        assertEquals(2, repo.requests.size());
         assertEquals(135, repo.requests.get(1).getOffset());
         assertEquals(135, repo.requests.get(1).getLimit());
         assertTrue(repo.getRenderViewVersion() > initialVersion);
@@ -202,7 +202,6 @@ class OmniItemRepoTest {
                 1L, 1L, 3L, 270, 135, java.util.Collections.emptyList()));
         assertEquals(2, repo.requests.size());
         assertTrue(repo.getRenderViewVersion() > firstChunkVersion);
-        assertTrue(repo.harnessQueryState().contains("awaiting=false cacheOffset=0"));
     }
 
     private static final class RecordingV2Repo extends OmniItemRepo {

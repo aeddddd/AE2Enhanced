@@ -111,26 +111,6 @@ class DockManagerTest {
     }
 
     @Test
-    void shareExportWritesEverySlotAndZip() {
-        TestHost host = new TestHost(new FakePersistence(null)) {
-            @Override
-            public Path configDir() {
-                return temporaryDirectory;
-            }
-        };
-        DockManager manager = initManager(host, defaultPanels());
-
-        DockManager.LayoutShareResult result = manager.exportToShareFolder();
-
-        assertTrue(result.ok());
-        assertEquals(temporaryDirectory.resolve("share"), result.path());
-        for (int index = 0; index < 3; index++) {
-            assertTrue(Files.isRegularFile(result.path().resolve(String.valueOf(index + 1)).resolve("layout.json")));
-        }
-        assertTrue(Files.isRegularFile(result.path().resolve("mest-layout.zip")));
-    }
-
-    @Test
     void shiftResizeGripKeepsTheRootAspectRatio() {
         TestHost host = new TestHost(null);
         host.shift = true;
@@ -279,7 +259,6 @@ class DockManagerTest {
         drag(manager, 28, 16, 320, 208);
 
         assertEquals(new DockRect(300, 200, 160, 110), rootFor(manager.workspaceSnapshot(), "alpha").bounds());
-        assertTrue(manager.canUndoLayout());
     }
 
     @Test
@@ -452,20 +431,6 @@ class DockManagerTest {
         assertFalse(manager.mouseClicked(20, 30, 0), "a content click is not a dock gesture");
         List<FloatingRoot> roots = manager.workspaceSnapshot().roots();
         assertEquals(alphaRootId, roots.get(roots.size() - 1).rootId(), "the clicked window must come up");
-        assertTrue(manager.canUndoLayout(), "the raise alone is undoable");
-    }
-
-    @Test
-    void pendingPanelInteractionCommitsWhenNoGestureTakesIt() {
-        DockManager manager = initManager(new TestHost(null), defaultPanels());
-        String alphaRootId = rootFor(manager.workspaceSnapshot(), "alpha").rootId();
-
-        manager.beginPanelInteraction(12, 30);
-        manager.commitPanelInteraction();
-
-        List<FloatingRoot> roots = manager.workspaceSnapshot().roots();
-        assertEquals(alphaRootId, roots.get(roots.size() - 1).rootId());
-        assertTrue(manager.canUndoLayout());
     }
 
     @Test
@@ -543,20 +508,6 @@ class DockManagerTest {
     }
 
     // --- undo / 持久化 ------------------------------------------------------------
-
-    @Test
-    void undoRestoresTheWorkspaceFromBeforeAGesture() {
-        DockManager manager = initManager(new TestHost(null), defaultPanels());
-        DockRect before = rootFor(manager.workspaceSnapshot(), "alpha").bounds();
-
-        drag(manager, 28, 16, 320, 208);
-        assertEquals(new DockRect(300, 200, 160, 110), rootFor(manager.workspaceSnapshot(), "alpha").bounds());
-        assertTrue(manager.canUndoLayout());
-
-        manager.undoLayout();
-        assertEquals(before, rootFor(manager.workspaceSnapshot(), "alpha").bounds());
-        assertFalse(manager.canUndoLayout(), "only one undo point was recorded");
-    }
 
     @Test
     void saveIsDebouncedUntilTheWorkspaceRevisionChanges() {
@@ -1024,21 +975,6 @@ class DockManagerTest {
         assertTrue(DockManager.shouldDetachJoinedLeaf(true, false));
         assertFalse(DockManager.shouldDetachJoinedLeaf(true, true), "Ctrl drags the whole window");
         assertFalse(DockManager.shouldDetachJoinedLeaf(false, true));
-    }
-
-    @Test
-    void applyWorkspaceRejectsLayoutsWithoutAnAnchoredWindow() {
-        DockManager manager = initManager(new TestHost(null), defaultPanels());
-        DockWorkspace allFloating = workspaceOf(Arrays.asList(
-                leafRoot("root-a", "leaf-a", "alpha", new DockRect(10, 10, 160, 110), true),
-                leafRoot("root-b", "leaf-b", "beta", new DockRect(200, 10, 180, 140), true),
-                leafRoot("root-c", "leaf-c", "gamma", new DockRect(400, 10, 150, 120), true)));
-        DockWorkspace before = manager.workspaceSnapshot();
-
-        manager.applyWorkspace(allFloating);
-
-        assertSame(before, manager.workspaceSnapshot(), "an all-floating layout must be refused");
-        assertFalse(manager.canUndoLayout());
     }
 
     @Test

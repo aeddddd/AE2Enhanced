@@ -21,26 +21,22 @@ class ConfigLifecycleTest {
 
     @Test
     void publishedServerConfigIsVersionedAndOldRequestDoesNotChange() {
-        int originalBudget = AE2EnhancedConfig.crafting.nativeCalcBudgetMs;
-        boolean originalSpecial = AE2EnhancedConfig.crafting.specialCrafting;
+        boolean originalSpecial = AE2EnhancedConfig.server.crafting.specialCrafting;
         try {
             RuntimeScopes.startServer();
             ServerConfig first = ServerConfig.current();
             RequestConfigSnapshot request = RequestConfigSnapshot.capture(first);
 
-            AE2EnhancedConfig.crafting.nativeCalcBudgetMs = originalBudget + 1;
-            AE2EnhancedConfig.crafting.specialCrafting = !originalSpecial;
+            AE2EnhancedConfig.server.crafting.specialCrafting = !originalSpecial;
             ServerConfig second = ServerConfig.publish();
 
             assertThat(second.version).isEqualTo(first.version + 1);
             assertThat(ServerConfig.current()).isSameAs(second);
             assertThat(request.serverConfigVersion).isEqualTo(first.version);
-            assertThat(request.nativeCalcBudgetMs).isEqualTo(originalBudget);
             assertThat(request.specialCrafting).isEqualTo(originalSpecial);
             assertThat(RequestConfigSnapshot.capture().serverConfigVersion).isEqualTo(second.version);
         } finally {
-            AE2EnhancedConfig.crafting.nativeCalcBudgetMs = originalBudget;
-            AE2EnhancedConfig.crafting.specialCrafting = originalSpecial;
+            AE2EnhancedConfig.server.crafting.specialCrafting = originalSpecial;
         }
     }
 
@@ -73,11 +69,11 @@ class ConfigLifecycleTest {
 
     @Test
     void bootAndClientPreferencesAreFrozenOutsideServerConfig() {
-        String originalSort = AE2EnhancedConfig.craftingDisplay.confirmSortMode;
+        String originalSort = AE2EnhancedConfig.client.craftingDisplay.confirmSortMode;
         try {
-            BootConfig boot = new BootConfig(true, false, true, false, true);
+            BootConfig boot = new BootConfig(true);
             ModProcessScope process = new ModProcessScope("ae2enhanced", "test", false, boot);
-            AE2EnhancedConfig.craftingDisplay.confirmSortMode = "TOTAL_DESC";
+            AE2EnhancedConfig.client.craftingDisplay.confirmSortMode = "TOTAL_DESC";
             ClientPreferences preferences = new ClientPreferences(7L);
             ServerConfig server = new ServerConfig(3L);
 
@@ -86,7 +82,7 @@ class ConfigLifecycleTest {
             assertThat(server.version).isEqualTo(3L);
             assertThat(server.crafting).isNotNull();
         } finally {
-            AE2EnhancedConfig.craftingDisplay.confirmSortMode = originalSort;
+            AE2EnhancedConfig.client.craftingDisplay.confirmSortMode = originalSort;
         }
     }
 }

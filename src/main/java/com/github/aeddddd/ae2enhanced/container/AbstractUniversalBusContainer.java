@@ -9,8 +9,8 @@ import appeng.container.implementations.ContainerUpgradeable;
 import appeng.container.slot.*;
 import appeng.helpers.InventoryAction;
 import appeng.util.Platform;
-import com.github.aeddddd.ae2enhanced.item.ItemFluidDrop;
-import com.github.aeddddd.ae2enhanced.item.fakeitem.FakeEssentiaSafe;
+
+import com.github.aeddddd.ae2enhanced.item.fakeitem.EssentiaFakeItemChecks;
 import com.github.aeddddd.ae2enhanced.part.PartUniversalBusBase;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.entity.player.InventoryPlayer;
@@ -123,7 +123,7 @@ public abstract class AbstractUniversalBusContainer extends ContainerUpgradeable
             if (fh != null) {
                 FluidStack drained = fh.drain(Integer.MAX_VALUE, false);
                 if (drained != null && drained.amount > 0) {
-                    return ItemFluidDrop.createStack(drained);
+                    return com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.packFluid2Drops(drained);
                 }
             }
         }
@@ -131,7 +131,7 @@ public abstract class AbstractUniversalBusContainer extends ContainerUpgradeable
         ItemStack gasFake = tryConvertGasToFake(held);
         if (gasFake != null) return gasFake;
 
-        ItemStack essentiaFake = FakeEssentiaSafe.tryConvertContainerToFake(held);
+        ItemStack essentiaFake = EssentiaFakeItemChecks.tryConvertContainerToFake(held);
         if (essentiaFake != null) return essentiaFake;
 
         return null;
@@ -150,8 +150,7 @@ public abstract class AbstractUniversalBusContainer extends ContainerUpgradeable
             Object gasType = gasStackClass.getMethod("getGas").invoke(gasStack);
             Object newGasStack = gasStackClass.getConstructor(gasType.getClass(), int.class)
                     .newInstance(gasType, Math.min(amount, 1000));
-            Class<?> itemGasDropClass = Class.forName("com.github.aeddddd.ae2enhanced.item.ItemGasDrop");
-            return (ItemStack) itemGasDropClass.getMethod("createStack", gasStackClass).invoke(null, newGasStack);
+            return com.github.aeddddd.ae2enhanced.util.compat.Ae2fcGasHelper.packGas2Drops(newGasStack);
         } catch (Exception e) {
             return null;
         }

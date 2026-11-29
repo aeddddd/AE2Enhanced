@@ -547,11 +547,6 @@ public abstract class ModulePanel {
         return ownedSlots;
     }
 
-    /** 交给 dock 绘制的槽位数量（harness/测试用）。 */
-    public int renderedSlotCount() {
-        return slotsToRender().size();
-    }
-
     /**
      * 标题条：裁剪后的标题 + 右侧 chrome 按钮。
      *

@@ -24,11 +24,6 @@ public final class SearchBudget {
             throw new BudgetException("IM 超过墙钟上限");
         }
     }
-
-    public boolean hasWallDeadline() {
-        return this.deadlineNanos != Long.MAX_VALUE;
-    }
-
     void enterNode() throws InterruptedException {
         check();
         if (++this.nodes > this.maxNodes) {
@@ -68,5 +63,10 @@ public final class SearchBudget {
         BudgetException(String message) {
             super(message, null, false, false);
         }
+    }
+
+
+    public boolean hasWallDeadline() {
+        return this.deadlineNanos != Long.MAX_VALUE;
     }
 }

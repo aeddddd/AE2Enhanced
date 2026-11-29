@@ -220,6 +220,7 @@ test {
     junitTempDir.mkdirs()
     systemProperty 'java.io.tmpdir', junitTempDir.absolutePath
     systemProperty 'junit.jupiter.tempdir.cleanup.mode.default', 'NEVER'
+    systemProperty 'ae2e.configMigration.disabled', 'true'
     doLast {
         // Windows 下安全软件可能在逐用例清理时重新占用/创建文件；测试 JVM 退出后统一清理并重试。
         for (int attempt = 0; attempt < 40 && junitTempDir.exists(); attempt++) {
@@ -333,6 +334,8 @@ afterEvaluate {
         doFirst {
             if (project.hasProperty('clientRunDir')) workingDir = file(project.property('clientRunDir'))
             if (project.hasProperty('harnessE5')) systemProperty 'ae2e.harness.e5', project.property('harnessE5')
+            if (project.hasProperty('harnessSpliced')) systemProperty 'ae2e.harness.spliced', project.property('harnessSpliced')
+            if (project.hasProperty('harnessSplicedWorld')) systemProperty 'ae2e.harness.splicedWorld', project.property('harnessSplicedWorld')
             if (project.hasProperty('privateDimensionHarness')) systemProperty 'ae2e.harness.privateDimension', project.property('privateDimensionHarness')
             if (project.hasProperty('harnessE5Peer')) systemProperty 'ae2e.harness.e5Peer', project.property('harnessE5Peer')
             if (project.hasProperty('harnessServerAddress')) {
@@ -373,6 +376,8 @@ afterEvaluate {
         standardInput = System.in
         doFirst {
             if (project.hasProperty('harnessE5')) systemProperty 'ae2e.harness.e5', project.property('harnessE5')
+            if (project.hasProperty('harnessSpliced')) systemProperty 'ae2e.harness.spliced', project.property('harnessSpliced')
+            if (project.hasProperty('harnessSplicedWorld')) systemProperty 'ae2e.harness.splicedWorld', project.property('harnessSplicedWorld')
             if (project.hasProperty('privateDimensionHarness')) systemProperty 'ae2e.harness.privateDimension', project.property('privateDimensionHarness')
             if (project.hasProperty('privateRestartHarness')) systemProperty 'ae2e.harness.privateRestart', project.property('privateRestartHarness')
             def original = classpath
@@ -395,6 +400,11 @@ afterEvaluate {
 jar {
     // 排除 JEI 内部类的编译期 stub, 避免与运行时 JEI/HEI 的类冲突
     exclude 'mezz/jei/**'
+    // 开发验收 harness 只服务本地 runClient/verify 脚本，不进入发布 jar。
+    exclude 'com/github/aeddddd/ae2enhanced/client/dev/**'
+    exclude 'com/github/aeddddd/ae2enhanced/container/dev/**'
+    exclude 'com/github/aeddddd/ae2enhanced/util/dev/**'
+    exclude 'com/github/aeddddd/ae2enhanced/mixin/late/dev/**'
 
     // fastutil 瘦身白名单: 本 mod + AE2-UEL 对 fastutil 静态引用(常量池)的传递闭包,
     // 由 research/tools/fastutil_closure.py 生成。fastutil 或 AE2 版本升级后需重新生成:
@@ -1161,3 +1171,6 @@ tasks.register('integrationTest') {
     description = 'M0 L3 real AE2 grid/CPU delivery, cancellation, and two-JVM recovery.'
     dependsOn integrationVerify
 }
+
+// 快速静态审查：只读源码、资源与基线，不编译、不跑测试。规则见 gradle/static-review.gradle。
+apply from: 'gradle/static-review.gradle'

@@ -15,8 +15,6 @@ public final class StoragePanel extends SlotHostPanel {
     private static final int COLUMNS = 3;
     private static final int ROWS = 3;
     private static final int BUTTON_SIZE = 8;
-    /** dev harness：强制 Shift 语义（真实键盘无法在后台进程里按）。 */
-    private static Boolean shiftOverride;
     private final SideScrollbarDrag scrollbarDrag = new SideScrollbarDrag();
     private int scrollOffset;
 
@@ -54,12 +52,6 @@ public final class StoragePanel extends SlotHostPanel {
     private static boolean inRect(double mx, double my, int[] rect) {
         return mx >= rect[0] && my >= rect[1] && mx < rect[0] + rect[2] && my < rect[1] + rect[2];
     }
-
-    /** dev harness：覆盖 Shift 状态（null = 真实键盘）。 */
-    public static void harnessSetShiftOverride(Boolean value) {
-        shiftOverride = value;
-    }
-
     @Override
     public int contentLeft() {
         return ExtraPanelMetrics.contentLeft(x);
@@ -172,23 +164,6 @@ public final class StoragePanel extends SlotHostPanel {
             layoutSlots();
         }
     }
-
-    public int harnessScrollOffset() {
-        return scrollOffset;
-    }
-
-    public int harnessMaxScroll() {
-        return maxScroll();
-    }
-
-    /** dev harness：两个 8px 动作按钮的 {x,y,size}（顺序：提取到物品栏、存入 AE）。 */
-    public java.util.List<int[]> harnessActionButtons() {
-        java.util.List<int[]> result = new ArrayList<int[]>();
-        result.add(extractButtonRect());
-        result.add(storeButtonRect());
-        return result;
-    }
-
     // 两个按钮放在 3×3 槽格上方的 10px 动作栏里（右对齐），不再占槽位右侧；
     // y+1 起画，避开附件顶部 7px 的窗口拖动条。
     private int[] extractButtonRect() {
@@ -222,23 +197,13 @@ public final class StoragePanel extends SlotHostPanel {
 
     /** 真实动作包：整页 = 当前可见 9 格，Shift+点击 = 全部 36 格。 */
     private void sendTransfer(String mode) {
-        boolean shift = shiftOverride != null ? shiftOverride
-                : net.minecraft.client.gui.GuiScreen.isShiftKeyDown();
+        boolean shift = net.minecraft.client.gui.GuiScreen.isShiftKeyDown();
         // Shift = 全部 36 格，必须从 0 开始；普通点击 = 当前可见的 9 格（从 scrollOffset 起）。
         int start = shift ? 0 : scrollOffset;
         int count = shift ? Math.max(1, container.storageSlots().size()) : ROWS * COLUMNS;
-        com.github.aeddddd.ae2enhanced.AE2Enhanced.LOGGER.info(
-                "[AE2E][HARNESS] NOTE StorageTransfer mode={} start={} count={} shift={} offset={}",
-                mode, start, count, shift, scrollOffset);
         com.github.aeddddd.ae2enhanced.AE2Enhanced.network.sendToServer(new com.github.aeddddd.ae2enhanced.network.packet.PacketOmniTermAction(
                 "StorageTransfer", mode + ":" + start + ":" + count));
     }
-
-    /** dev harness：{x, y, height} 轨道几何，和绘制共用同一套函数。 */
-    public int[] harnessScrollbarTrack() {
-        return new int[] {ExtraPanelMetrics.gridScrollbarX(x), scrollbarTrackTop(), scrollbarTrackHeight()};
-    }
-
     @Override
     public boolean mouseScrolled(double mx, double my, double scrollY) {
         if (!visible || scrollY == 0) return false;

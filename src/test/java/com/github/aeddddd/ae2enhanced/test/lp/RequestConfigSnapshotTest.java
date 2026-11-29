@@ -1,16 +1,11 @@
 package com.github.aeddddd.ae2enhanced.test.lp;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotSame;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
+import com.github.aeddddd.ae2enhanced.config.AE2EnhancedConfig;
+import com.github.aeddddd.ae2enhanced.specialcrafting.RequestConfigSnapshot;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
-import com.github.aeddddd.ae2enhanced.config.AE2EnhancedConfig;
-import com.github.aeddddd.ae2enhanced.specialcrafting.RequestConfigSnapshot;
+import static org.junit.jupiter.api.Assertions.*;
 
 public class RequestConfigSnapshotTest {
     @BeforeAll
@@ -20,8 +15,7 @@ public class RequestConfigSnapshotTest {
 
     @Test
     public void captureFreezesAllImBudgetsAndServerValues() {
-        boolean special = AE2EnhancedConfig.crafting.specialCrafting;
-        int nativeBudget = AE2EnhancedConfig.crafting.nativeCalcBudgetMs;
+        boolean special = AE2EnhancedConfig.server.crafting.specialCrafting;
         try {
             System.setProperty("ae2e.lpSolver", "dual");
             System.setProperty("ae2e.imNodeBudget", "123");
@@ -29,16 +23,14 @@ public class RequestConfigSnapshotTest {
             System.setProperty("ae2e.imTableauCellBudget", "89000");
             System.setProperty("ae2e.imFuseMs", "5000");
             System.setProperty("ae2e.imDebug", "true");
-            AE2EnhancedConfig.crafting.specialCrafting = false;
-            AE2EnhancedConfig.crafting.nativeCalcBudgetMs = 4321;
+            AE2EnhancedConfig.server.crafting.specialCrafting = false;
             RequestConfigSnapshot snapshot = RequestConfigSnapshot.capture();
 
             System.setProperty("ae2e.imNodeBudget", "1");
             System.setProperty("ae2e.lpSolver", "exact");
-            AE2EnhancedConfig.crafting.specialCrafting = true;
+            AE2EnhancedConfig.server.crafting.specialCrafting = true;
             assertEquals("current", snapshot.solverMode);
             assertFalse(snapshot.specialCrafting);
-            assertEquals(4321, snapshot.nativeCalcBudgetMs);
             assertEquals(123, snapshot.imNodeBudget);
             assertEquals(4567, snapshot.imPivotBudget);
             assertEquals(89000L, snapshot.imTableauCellBudget);
@@ -53,8 +45,7 @@ public class RequestConfigSnapshotTest {
             System.clearProperty("ae2e.imTableauCellBudget");
             System.clearProperty("ae2e.imFuseMs");
             System.clearProperty("ae2e.imDebug");
-            AE2EnhancedConfig.crafting.specialCrafting = special;
-            AE2EnhancedConfig.crafting.nativeCalcBudgetMs = nativeBudget;
+            AE2EnhancedConfig.server.crafting.specialCrafting = special;
         }
     }
 
@@ -67,7 +58,7 @@ public class RequestConfigSnapshotTest {
             assertEquals(0L, disabled.imFuseMs);
             assertFalse(disabled.newSearchBudget().hasWallDeadline());
 
-            RequestConfigSnapshot huge = new RequestConfigSnapshot(0L, "current", true, 0,
+            RequestConfigSnapshot huge = new RequestConfigSnapshot(0L, "current", true,
                     1, 1, 1L, Long.MAX_VALUE, false);
             assertFalse(huge.newSearchBudget().hasWallDeadline(), "纳秒溢出不得变成立即超时");
         } finally {

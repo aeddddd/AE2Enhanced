@@ -12,17 +12,15 @@ public final class ClientPreferences {
     public final Guide guide;
     public final CraftingDisplay craftingDisplay;
     public final DisplayWall displayWall;
-    public final CentralInterface centralInterface;
     public final Terminal terminal;
 
     public ClientPreferences(long version) {
         this.version = version;
-        render = new Render(AE2EnhancedConfig.render);
-        guide = new Guide(AE2EnhancedConfig.guide);
-        craftingDisplay = new CraftingDisplay(AE2EnhancedConfig.craftingDisplay);
-        displayWall = new DisplayWall(AE2EnhancedConfig.displayWall);
-        centralInterface = new CentralInterface(AE2EnhancedConfig.centralInterface);
-        terminal = new Terminal(AE2EnhancedConfig.terminal);
+        render = new Render(AE2EnhancedConfig.client.render);
+        guide = new Guide(AE2EnhancedConfig.client.guide);
+        craftingDisplay = new CraftingDisplay(AE2EnhancedConfig.client.craftingDisplay);
+        displayWall = new DisplayWall(AE2EnhancedConfig.client.displayWall);
+        terminal = new Terminal(AE2EnhancedConfig.client.terminal);
     }
 
     public static ClientPreferences current() {
@@ -34,17 +32,17 @@ public final class ClientPreferences {
     }
 
     public static void setConfirmSortMode(String mode) {
-        AE2EnhancedConfig.craftingDisplay.confirmSortMode = mode;
+        AE2EnhancedConfig.client.craftingDisplay.confirmSortMode = mode;
         publish();
     }
 
     public static void setCpuSortMode(String mode) {
-        AE2EnhancedConfig.craftingDisplay.cpuSortMode = mode;
+        AE2EnhancedConfig.client.craftingDisplay.cpuSortMode = mode;
         publish();
     }
 
     public static void setGuideTheme(String theme) {
-        AE2EnhancedConfig.guide.theme = theme;
+        AE2EnhancedConfig.client.guide.theme = theme;
         publish();
     }
 
@@ -52,13 +50,11 @@ public final class ClientPreferences {
         public final boolean enableHyperdimensionalRenderer;
         public final int renderDistance;
         public final boolean enableBlackHoleShader;
-        public final boolean forceCompatibilityMode;
         public final double blackHoleShaderIntensity;
         private Render(AE2EnhancedConfig.Render source) {
             enableHyperdimensionalRenderer = source.enableHyperdimensionalRenderer;
             renderDistance = source.renderDistance;
             enableBlackHoleShader = source.enableBlackHoleShader;
-            forceCompatibilityMode = source.forceCompatibilityMode;
             blackHoleShaderIntensity = source.blackHoleShaderIntensity;
         }
     }
@@ -83,22 +79,13 @@ public final class ClientPreferences {
 
     public static final class DisplayWall {
         public final int renderDistance;
-        private DisplayWall(AE2EnhancedConfig.DisplayWall source) { renderDistance = source.renderDistance; }
-    }
-
-    public static final class CentralInterface {
-        public final int virtualParticleRenderDistance;
-        private CentralInterface(AE2EnhancedConfig.CentralInterface source) {
-            virtualParticleRenderDistance = source.virtualParticleRenderDistance;
-        }
+        private DisplayWall(AE2EnhancedConfig.ClientDisplayWall source) { renderDistance = source.renderDistance; }
     }
 
     public static final class Terminal {
-        public final boolean splicedTerminalTestHarness;
-        public final boolean splicedTerminalHarnessAutoWorld;
-        private Terminal(AE2EnhancedConfig.Terminal source) {
-            splicedTerminalTestHarness = source.splicedTerminalTestHarness;
-            splicedTerminalHarnessAutoWorld = source.splicedTerminalHarnessAutoWorld;
+        public final int maxRepoColumns;
+        private Terminal(AE2EnhancedConfig.ClientTerminal source) {
+            maxRepoColumns = source.maxRepoColumns;
         }
     }
 }

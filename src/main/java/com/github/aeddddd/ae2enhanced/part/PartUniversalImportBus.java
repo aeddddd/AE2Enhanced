@@ -1,5 +1,7 @@
 package com.github.aeddddd.ae2enhanced.part;
 
+
+
 import appeng.api.config.FuzzyMode;
 import appeng.api.config.Settings;
 import appeng.api.config.Upgrades;
@@ -19,8 +21,8 @@ import appeng.util.Platform;
 import appeng.util.item.AEItemStack;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import com.github.aeddddd.ae2enhanced.guiapi.GuiCatalog;
-import com.github.aeddddd.ae2enhanced.item.fakeitem.FakeFluids;
-import com.github.aeddddd.ae2enhanced.item.fakeitem.FakeGases;
+
+
 import com.github.aeddddd.ae2enhanced.util.reflection.GasReflectionHelper;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
@@ -189,12 +191,12 @@ public class PartUniversalImportBus extends PartUniversalBusBase {
         IMEMonitor<IAEFluidStack> inv = this.getProxy().getStorage().getInventory(
                 appeng.api.AEApi.instance().storage().getStorageChannel(IFluidStorageChannel.class));
 
-        IAEFluidStack wanted = FakeFluids.unpackFluid(filter);
+        IAEFluidStack wanted = com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.unpackAe2fcFluid(filter);
         if (wanted == null || wanted.getFluid() == null) return false;
 
         FluidStack drained = fh.drain(new FluidStack(wanted.getFluid(), 1000), false);
         if (drained == null || drained.amount <= 0) return false;
-        drained = com.github.aeddddd.ae2enhanced.item.fakeitem.FakeFluids.canonicalizeFluidStack(drained);
+        drained = com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.canonicalizeFluidStack(drained);
 
         IAEFluidStack aeFluid = AEFluidStack.fromFluidStack(drained);
         if (aeFluid == null) return false;
@@ -205,7 +207,7 @@ public class PartUniversalImportBus extends PartUniversalBusBase {
 
         FluidStack actual = fh.drain(new FluidStack(wanted.getFluid(), (int) canInsert), true);
         if (actual != null && actual.amount > 0) {
-            actual = com.github.aeddddd.ae2enhanced.item.fakeitem.FakeFluids.canonicalizeFluidStack(actual);
+            actual = com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.canonicalizeFluidStack(actual);
             IAEFluidStack toInsert = AEFluidStack.fromFluidStack(actual);
             inv.injectItems(toInsert, appeng.api.config.Actionable.MODULATE, this.source);
             return true;
@@ -223,7 +225,7 @@ public class PartUniversalImportBus extends PartUniversalBusBase {
 
         FluidStack drained = fh.drain(1000, false);
         if (drained != null && drained.amount > 0) {
-            drained = com.github.aeddddd.ae2enhanced.item.fakeitem.FakeFluids.canonicalizeFluidStack(drained);
+            drained = com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.canonicalizeFluidStack(drained);
             IAEFluidStack aeFluid = AEFluidStack.fromFluidStack(drained);
             if (aeFluid != null) {
                 IAEFluidStack notInserted = inv.injectItems(aeFluid, appeng.api.config.Actionable.SIMULATE, this.source);
@@ -231,7 +233,7 @@ public class PartUniversalImportBus extends PartUniversalBusBase {
                 if (canInsert > 0) {
                     FluidStack actual = fh.drain((int) canInsert, true);
                     if (actual != null && actual.amount > 0) {
-                        actual = com.github.aeddddd.ae2enhanced.item.fakeitem.FakeFluids.canonicalizeFluidStack(actual);
+                        actual = com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.canonicalizeFluidStack(actual);
                         inv.injectItems(AEFluidStack.fromFluidStack(actual), appeng.api.config.Actionable.MODULATE, this.source);
                         return true;
                     }
@@ -259,7 +261,7 @@ public class PartUniversalImportBus extends PartUniversalBusBase {
             IMEMonitor<com.mekeng.github.common.me.data.IAEGasStack> inv =
                     (IMEMonitor<com.mekeng.github.common.me.data.IAEGasStack>) rawInv;
 
-            com.mekeng.github.common.me.data.IAEGasStack wanted = FakeGases.unpackGas(filter);
+            com.mekeng.github.common.me.data.IAEGasStack wanted = com.github.aeddddd.ae2enhanced.util.compat.Ae2fcGasHelper.unpackGas(filter);
             if (wanted == null || wanted.getGas() == null) return false;
 
             Object drained = GasReflectionHelper.drawGas(gasHandler, opposite, 1000, false);

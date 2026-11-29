@@ -22,7 +22,9 @@ public class AssemblyPatternInventoryWrapper implements IItemHandler {
 
     @Override
     public int getSlots() {
-        return controller.getPatternSlotCount();
+        // 无限容量只暴露已解锁行，避免接口终端创建上万行 tracker。
+        return Math.min(controller.getPatternSlotCount(),
+                controller.getUnlockedPatternRows() * 9);
     }
 
     @Override

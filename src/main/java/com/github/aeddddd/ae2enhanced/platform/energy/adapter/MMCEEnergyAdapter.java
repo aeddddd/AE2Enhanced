@@ -53,14 +53,14 @@ public class MMCEEnergyAdapter implements IEnergyAdapter {
     @Override
     public long getReceiveableEnergy(TileEntity tile, IEnergyStorage cap) {
         if (!reflectionReady || tile == null || !asyncHandlerClass.isInstance(tile)) {
-            return fallbackReceiveable(cap);
+            return ForgeEnergyFallback.receiveable(cap);
         }
         try {
             long current = (Long) getCurrentEnergyMethod.invoke(tile);
             long max = (Long) getMaxEnergyMethod.invoke(tile);
             return Math.max(0L, max - current);
         } catch (Exception e) {
-            return fallbackReceiveable(cap);
+            return ForgeEnergyFallback.receiveable(cap);
         }
     }
 
@@ -88,13 +88,6 @@ public class MMCEEnergyAdapter implements IEnergyAdapter {
         } catch (Exception e) {
             return fallbackInject(cap, amount, simulate);
         }
-    }
-
-    private static long fallbackReceiveable(IEnergyStorage cap) {
-        if (cap == null || !cap.canReceive()) {
-            return 0;
-        }
-        return cap.receiveEnergy(Integer.MAX_VALUE, true);
     }
 
     private static long fallbackInject(IEnergyStorage cap, long amount, boolean simulate) {

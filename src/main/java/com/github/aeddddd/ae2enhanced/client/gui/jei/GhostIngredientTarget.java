@@ -1,5 +1,6 @@
 package com.github.aeddddd.ae2enhanced.client.gui.jei;
 
+
 import appeng.api.storage.data.IAEItemStack;
 import appeng.container.slot.SlotFake;
 import appeng.core.sync.network.NetworkHandler;
@@ -7,8 +8,8 @@ import appeng.core.sync.packets.PacketInventoryAction;
 import appeng.helpers.InventoryAction;
 import appeng.util.item.AEItemStack;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
-import com.github.aeddddd.ae2enhanced.item.fakeitem.FakeEssentiaSafe;
-import com.github.aeddddd.ae2enhanced.item.fakeitem.FakeFluids;
+import com.github.aeddddd.ae2enhanced.item.fakeitem.EssentiaFakeItemChecks;
+
 import mezz.jei.api.gui.IGhostIngredientHandler;
 import net.minecraft.inventory.Slot;
 import net.minecraft.item.ItemStack;
@@ -64,7 +65,7 @@ public class GhostIngredientTarget implements IGhostIngredientHandler.Target<Obj
             return resolveItemStack((ItemStack) ingredient);
         }
         if (ingredient instanceof FluidStack) {
-            return FakeFluids.packFluid2AEDrops((FluidStack) ingredient);
+            return com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.packFluid2AEDrops((FluidStack) ingredient);
         }
         // 尝试反射处理 GasStack
         return tryResolveGas(ingredient);
@@ -79,17 +80,17 @@ public class GhostIngredientTarget implements IGhostIngredientHandler.Target<Obj
             if (fh != null) {
                 FluidStack drained = fh.drain(Integer.MAX_VALUE, false);
                 if (drained != null && drained.amount > 0) {
-                    return FakeFluids.packFluid2AEDrops(drained);
+                    return com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.packFluid2AEDrops(drained);
                 }
             }
         }
 
-        // 气体物品(反射调用 FakeGases)
+        // 气体物品（ae2fc 假物品或气体容器）
         IAEItemStack gasStack = tryResolveGasFromItem(is);
         if (gasStack != null) return gasStack;
 
         // 源质容器(反射调用 FakeEssentias)
-        ItemStack essentiaFake = FakeEssentiaSafe.tryConvertContainerToFake(is);
+        ItemStack essentiaFake = EssentiaFakeItemChecks.tryConvertContainerToFake(is);
         if (essentiaFake != null && !essentiaFake.isEmpty()) {
             return AEItemStack.fromItemStack(essentiaFake);
         }
@@ -99,20 +100,15 @@ public class GhostIngredientTarget implements IGhostIngredientHandler.Target<Obj
     }
 
     private static IAEItemStack tryResolveGas(Object ingredient) {
-        try {
-            Class<?> fakeGasesClass = Class.forName("com.github.aeddddd.ae2enhanced.item.fakeitem.FakeGases");
-            return (IAEItemStack) fakeGasesClass.getMethod("tryPackJEIGas", Object.class).invoke(null, ingredient);
-        } catch (Throwable e) {
-            return null;
-        }
+        ItemStack drop = com.github.aeddddd.ae2enhanced.util.compat.Ae2fcGasHelper.packGas2Drops(ingredient);
+        return drop == null ? null : AEItemStack.fromItemStack(drop);
     }
 
     private static IAEItemStack tryResolveGasFromItem(ItemStack is) {
-        try {
-            Class<?> fakeGasesClass = Class.forName("com.github.aeddddd.ae2enhanced.item.fakeitem.FakeGases");
-            return (IAEItemStack) fakeGasesClass.getMethod("tryPackJEIGasFromItem", ItemStack.class).invoke(null, is);
-        } catch (Throwable e) {
-            return null;
+        if (com.github.aeddddd.ae2enhanced.util.compat.Ae2fcGasHelper.isGasFakeItem(is)) {
+            return AEItemStack.fromItemStack(is);
         }
+        ItemStack drop = com.github.aeddddd.ae2enhanced.util.compat.Ae2fcGasHelper.packGasFromItem(is);
+        return drop == null ? null : AEItemStack.fromItemStack(drop);
     }
 }

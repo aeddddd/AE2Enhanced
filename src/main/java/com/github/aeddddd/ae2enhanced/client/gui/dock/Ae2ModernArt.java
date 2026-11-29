@@ -370,14 +370,6 @@ public final class Ae2ModernArt {
             NinePatch.popZLevel(pushed);
         }
     }
-
-    /** AE2 19.x 页签（22x22：普通 / 选中 / 聚焦）。 */
-    public static void drawTab(int x, int y, boolean selected, boolean focused, float zLevel) {
-        Icon icon = focused ? Icon.HORIZONTAL_TAB_FOCUS
-                : (selected ? Icon.HORIZONTAL_TAB_SELECTED : Icon.HORIZONTAL_TAB);
-        drawIcon(icon, x, y, zLevel);
-    }
-
     // ==================== 滚动条（S7） ====================
 
     /**
@@ -455,5 +447,13 @@ public final class Ae2ModernArt {
     /** 数量弹窗底（176x107，源矩形与 AE2 的 craft_amount.json 一致）。 */
     public static void drawAmountDialog(int x, int y, float zLevel) {
         blit(CRAFT_AMT, 256, 256, 0, 0, 176, 107, x, y, zLevel);
+    }
+
+
+    /** AE2 19.x 页签（22x22：普通 / 选中 / 聚焦）。 */
+    public static void drawTab(int x, int y, boolean selected, boolean focused, float zLevel) {
+        Icon icon = focused ? Icon.HORIZONTAL_TAB_FOCUS
+                : (selected ? Icon.HORIZONTAL_TAB_SELECTED : Icon.HORIZONTAL_TAB);
+        drawIcon(icon, x, y, zLevel);
     }
 }

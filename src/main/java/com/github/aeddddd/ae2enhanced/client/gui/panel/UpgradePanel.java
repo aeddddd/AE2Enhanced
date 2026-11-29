@@ -139,20 +139,6 @@ public final class UpgradePanel extends SlotHostPanel {
             layoutSlots();
         }
     }
-
-    public int harnessScrollOffset() {
-        return scrollOffset;
-    }
-
-    public int harnessMaxScroll() {
-        return maxScroll();
-    }
-
-    /** dev harness：{x, y, height} 轨道几何，和绘制共用同一套函数。 */
-    public int[] harnessScrollbarTrack() {
-        return new int[] {ExtraPanelMetrics.columnScrollbarX(x), y, scrollbarTrackHeight()};
-    }
-
     @Override
     public boolean mouseScrolled(double mx, double my, double scrollY) {
         if (!visible || scrollY == 0) return false;

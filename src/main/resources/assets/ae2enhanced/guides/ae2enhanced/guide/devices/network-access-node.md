@@ -20,4 +20,4 @@ The <ItemLink id="network_access_node" /> **Network Access Node** bridges energy
 
 ## Creative RF Source Boost
 
-When a Draconic Evolution creative RF source is adjacent, the node injects energy into the network. Controlled by `energy.creativeRfSourceBoostEnabled` (default on) and `energy.creativeRfSourceBoostAmount` (default 1.0E12).
+When a Draconic Evolution creative RF source is adjacent, the node injects energy into the network. Controlled by `server.energy.creativeRfSourceBoostAmount` (default 1.0E12; set to 0 to disable).

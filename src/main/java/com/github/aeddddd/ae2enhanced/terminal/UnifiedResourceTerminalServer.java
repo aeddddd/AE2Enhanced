@@ -87,7 +87,7 @@ public final class UnifiedResourceTerminalServer {
                 }
                 break;
             case "starlight":
-                if (boot.channelEnabled("starlight") && boot.integrationEnabled("astralsorcery")) {
+                if (boot.channelEnabled("starlight")) {
                     handleStarlight(player, grid, source, action, amount);
                 }
                 break;

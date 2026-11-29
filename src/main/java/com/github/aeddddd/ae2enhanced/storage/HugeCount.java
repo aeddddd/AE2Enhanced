@@ -132,6 +132,16 @@ public final class HugeCount implements Comparable<HugeCount> {
         return of(toBigInteger().multiply(BigInteger.valueOf(other)));
     }
 
+    public HugeCount multiply(HugeCount other) {
+        if (other == null || other.isZero() || isZero()) {
+            return ZERO;
+        }
+        if (bigValue == null && other.bigValue == null && longValue <= Long.MAX_VALUE / other.longValue) {
+            return of(longValue * other.longValue);
+        }
+        return of(toBigInteger().multiply(other.toBigInteger()));
+    }
+
     public HugeCount divide(HugeCount divisor) {
         if (divisor == null || divisor.isZero()) {
             throw new ArithmeticException("数量除数不能为零");

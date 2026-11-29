@@ -398,20 +398,6 @@ public final class DockLayoutCodec {
             throw new DockLayoutFormatException("invalid versioned DTO: " + e.getMessage(), e);
         }
     }
-
-    /**
-     * Reconciles a structurally valid persisted workspace with the modules registered by the
-     * current terminal screen.
-     *
-     * <p>Module ids are the only stable association between persisted leaves and runtime panels.
-     * Unknown leaves are removed (collapsing now-empty split branches), while newly registered
-     * modules receive deterministic default roots appended in catalog order. This keeps a single
-     * added, removed, or renamed module from invalidating an otherwise usable layout.</p>
-     */
-    public DockWorkspace reconcileWorkspace(DockWorkspace workspace) throws DockLayoutFormatException {
-        return reconcile(workspace).workspace();
-    }
-
     public String encode(DockWorkspace workspace) {
         JsonObject object = writeDto(toDto(workspace));
         if (workspace.fixedOptions() != null) {
@@ -1069,5 +1055,19 @@ public final class DockLayoutCodec {
                         "layout exceeds maximum node count " + WorkspaceValidator.MAX_NODES);
             }
         }
+    }
+
+
+    /**
+     * Reconciles a structurally valid persisted workspace with the modules registered by the
+     * current terminal screen.
+     *
+     * <p>Module ids are the only stable association between persisted leaves and runtime panels.
+     * Unknown leaves are removed (collapsing now-empty split branches), while newly registered
+     * modules receive deterministic default roots appended in catalog order. This keeps a single
+     * added, removed, or renamed module from invalidating an otherwise usable layout.</p>
+     */
+    public DockWorkspace reconcileWorkspace(DockWorkspace workspace) throws DockLayoutFormatException {
+        return reconcile(workspace).workspace();
     }
 }

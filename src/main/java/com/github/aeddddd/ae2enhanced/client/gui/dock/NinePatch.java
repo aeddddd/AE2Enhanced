@@ -204,17 +204,6 @@ public final class NinePatch {
     }
 
     // ==================== AE2 19.x 视觉原语（素材直搬，见 licenses/AE2-ASSETS.txt） ====================
-
-    /**
-     * 画一个 AE2 19.x 槽格（18x18 精灵：16x16 槽体 #ADB0C4 + 1px 深色顶线，四周 1px 透明）。
-     *
-     * <p>透明边让面板底（#CBCCD4）透出，正好复现 AE2 19.x 终端里槽与槽之间 2px 间隙的观感；
-     * 旧版"逐格凹陷 + 右下高光"的 vanilla 画法已删除。</p>
-     */
-    public static void drawSlotCell(int x, int y, float zLevel) {
-        Ae2ModernArt.drawSlot(x, y, zLevel);
-    }
-
     /** 画 {@code columns × rows} 的槽带（每格 18×18，AE2 19.x 槽格）。 */
     public static void drawSlotBand(int left, int top, int columns, int rows, float zLevel) {
         Ae2ModernArt.drawSlotBand(left, top, columns, rows, zLevel);
@@ -291,5 +280,16 @@ public final class NinePatch {
         if (pushed) {
             GlStateManager.popMatrix();
         }
+    }
+
+
+    /**
+     * 画一个 AE2 19.x 槽格（18x18 精灵：16x16 槽体 #ADB0C4 + 1px 深色顶线，四周 1px 透明）。
+     *
+     * <p>透明边让面板底（#CBCCD4）透出，正好复现 AE2 19.x 终端里槽与槽之间 2px 间隙的观感；
+     * 旧版"逐格凹陷 + 右下高光"的 vanilla 画法已删除。</p>
+     */
+    public static void drawSlotCell(int x, int y, float zLevel) {
+        Ae2ModernArt.drawSlot(x, y, zLevel);
     }
 }

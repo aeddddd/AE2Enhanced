@@ -17,13 +17,7 @@ import appeng.me.helpers.AENetworkProxy;
 import appeng.me.helpers.IGridProxyable;
 import appeng.util.item.AEItemStack;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
-import com.github.aeddddd.ae2enhanced.config.AE2EnhancedConfig;
-import com.github.aeddddd.ae2enhanced.display.ChartType;
-import com.github.aeddddd.ae2enhanced.display.DisplayTheme;
-import com.github.aeddddd.ae2enhanced.display.TimeRange;
-import com.github.aeddddd.ae2enhanced.display.TrendBuffer;
-import com.github.aeddddd.ae2enhanced.display.YAxisMode;
-import com.github.aeddddd.ae2enhanced.item.ItemFluidDrop;
+import com.github.aeddddd.ae2enhanced.display.*;
 import com.github.aeddddd.ae2enhanced.display.packet.PacketDisplayAction;
 import com.github.aeddddd.ae2enhanced.display.packet.PacketDisplayTick;
 import net.minecraft.block.state.IBlockState;
@@ -41,13 +35,7 @@ import net.minecraftforge.fml.common.network.NetworkRegistry;
 import net.minecraftforge.items.ItemStackHandler;
 
 import javax.annotation.Nonnull;
-import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.Deque;
-import java.util.EnumSet;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
+import java.util.*;
 
 /**
  * 趋势显示幕墙面板 TileEntity.
@@ -423,8 +411,8 @@ public class TileDisplayPanel extends TileEntity implements ITickable, IGridProx
         for (int i = 0; i < MAX_TRACKED; i++) {
             ItemStack cfg = configInv.getStackInSlot(i);
             if (cfg.isEmpty()) continue;
-            if (ItemFluidDrop.isFluidDrop(cfg)) {
-                FluidStack fs = ItemFluidDrop.getFluidStack(cfg);
+            if (com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.isFluidDrop(cfg)) {
+                FluidStack fs = com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.unpackFluid(cfg);
                 if (fs == null) continue;
                 IAEFluidStack found = fluidMon.getStorageList().findPrecise(AEFluidStack.fromFluidStack(fs));
                 out[i] = found == null ? 0 : found.getStackSize();
