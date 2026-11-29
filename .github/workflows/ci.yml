@@ -41,7 +41,20 @@ jobs:
         run: chmod +x gradlew
 
       - name: Build
-        run: ./gradlew build --console=plain --stacktrace
+        run: |
+          set -o pipefail
+          ./gradlew --version 2>&1 | tee build.log
+          ./gradlew build --console=plain --stacktrace 2>&1 | tee -a build.log
+
+      - name: Publish failure summary
+        if: failure()
+        run: |
+          {
+            echo '### Build failure'
+            echo '```'
+            tail -n 300 build.log 2>/dev/null || echo 'build.log missing'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload test reports
         if: failure()
