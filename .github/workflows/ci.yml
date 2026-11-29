@@ -46,6 +46,10 @@ jobs:
           ./gradlew --version 2>&1 | tee build.log
           ./gradlew build --console=plain --stacktrace 2>&1 | tee -a build.log
 
+      - name: Annotate failure
+        if: failure()
+        run: python3 gradle/ci_annotate.py
+
       - name: Publish failure summary
         if: failure()
         run: |
