@@ -6,6 +6,7 @@
 !/gradle.properties
 !/gradlew
 !/gradlew.bat
+!/fastutil-whitelist.txt
 !/gradle/
 !/src/
 !/README.md
