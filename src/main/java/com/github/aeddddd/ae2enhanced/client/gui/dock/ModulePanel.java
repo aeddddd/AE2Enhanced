@@ -107,7 +107,7 @@ public abstract class ModulePanel {
 
     public abstract int defaultHeight();
 
-    protected List<Slot> ownedSlots() {
+    protected List<Slot> ownedSlotsForTest() {
         return ownedSlots;
     }
 
@@ -131,11 +131,11 @@ public abstract class ModulePanel {
         slot.yPos = HIDDEN_SLOT_POSITION;
     }
 
-    public static int slotScreenX(Slot slot) {
+    public static int slotScreenXForTest(Slot slot) {
         return slot.xPos;
     }
 
-    public static int slotScreenY(Slot slot) {
+    public static int slotScreenYForTest(Slot slot) {
         return slot.yPos;
     }
 
@@ -178,11 +178,11 @@ public abstract class ModulePanel {
         return Math.max(0, defaultHeight() - top - CONTENT_PADDING);
     }
 
-    public int contentSlackX() {
+    public int contentSlackXForTest() {
         return Math.max(0, contentWidth() - preferredContentWidth());
     }
 
-    public int contentSlackY() {
+    public int contentSlackYForTest() {
         return Math.max(0, contentHeight() - preferredContentHeight());
     }
 
@@ -216,9 +216,6 @@ public abstract class ModulePanel {
      * 模块图标。1.12.2 没有 AE2 1.20+ 的 {@code Icon} 枚举，因此这里只留可覆写钩子；具体面板在自己的
      * 阶段接入 AE2-UEL 的 {@code states.png} 或自带贴图。
      */
-    public void renderIcon(int iconX, int iconY, int iconWidth, int iconHeight, float opacity, float zLevel) {
-    }
-
     /** Standalone windows and composite sections keep a title strip; compact rails do not. */
     protected boolean drawsTitleBar() {
         return !hosted;
@@ -246,7 +243,7 @@ public abstract class ModulePanel {
     }
 
     /** Whether this panel may be part of a combined module. */
-    public boolean canCombine() {
+    public boolean canCombineForTest() {
         return true;
     }
 
@@ -419,7 +416,7 @@ public abstract class ModulePanel {
         return inPinButton(mx, my) || inFloatButton(mx, my) || inCloseButton(mx, my) || inResetButton(mx, my);
     }
 
-    public boolean inResizeHandle(double mx, double my) {
+    public boolean inResizeHandleForTest(double mx, double my) {
         return mx >= x + width - RESIZE_HANDLE && mx < x + width
                 && my >= y + height - RESIZE_HANDLE && my < y + height;
     }
@@ -454,7 +451,7 @@ public abstract class ModulePanel {
      */
     public abstract void layoutSlots();
 
-    public void clampSize() {
+    public void clampSizeForTest() {
         if (width < minWidth()) {
             width = minWidth();
         }
@@ -476,23 +473,11 @@ public abstract class ModulePanel {
      *
      * <p>托管（{@code hosted}）的叶子不画外框，因为它们共用宿主窗口的背景。</p>
      */
-    public void renderFrame(int mouseX, int mouseY, float partialTicks, float zLevel) {
-        if (hosted || !drawsTitleBar()) {
-            return;
-        }
-        NinePatch.draw(x, y, width, height, zLevel);
-        renderTitleStrip(x, y, width, mouseX, mouseY, zLevel);
-    }
-
     /**
      * Drop-shadow.
      *
      * <p>MEST 在面板右侧有越界 chrome 时跳过右边那笔；1.12.2 阶段不做越界 chrome，故两笔都画。</p>
      */
-    protected void renderDropShadow(float zLevel) {
-        NinePatch.drawDropShadow(x, y, width, height, false, zLevel);
-    }
-
     /**
      * Inner title used when this leaf is painted as a section of a spliced shell window.
      */
@@ -681,51 +666,6 @@ public abstract class ModulePanel {
      * Guides use the same inner content rectangle as {@link #contentSlackX()} / {@link #contentSlackY()},
      * otherwise the section midline sits in the reserved padding and never meets the content block.
      */
-    public void renderContentGuides(boolean snapX, boolean snapY, float zLevel) {
-        int innerLeft = x + CONTENT_PADDING;
-        int innerTop = y + (drawsTitleBar() ? TITLE_BAR_HEIGHT : CONTENT_PADDING);
-        int innerRight = innerLeft + contentWidth();
-        int innerBottom = innerTop + contentHeight();
-        int innerW = Math.max(0, innerRight - innerLeft);
-        int innerH = Math.max(0, innerBottom - innerTop);
-        int sectionMidX = innerLeft + innerW / 2;
-        int sectionMidY = innerTop + innerH / 2;
-        int contentW = Math.min(preferredContentWidth(), contentWidth());
-        int contentH = Math.min(preferredContentHeight(), contentHeight());
-        int contentMidX = contentLeft() + contentW / 2;
-        int contentMidY = contentTop() + contentH / 2;
-        boolean pushed = NinePatch.pushZLevel(zLevel);
-        drawDashedVLine(sectionMidX, innerTop, innerBottom,
-                snapX ? ChromeLayout.CONTENT_GUIDE_SNAP_COLOR : ChromeLayout.CONTENT_GUIDE_SECTION_COLOR);
-        drawDashedHLine(sectionMidY, innerLeft, innerRight,
-                snapY ? ChromeLayout.CONTENT_GUIDE_SNAP_COLOR : ChromeLayout.CONTENT_GUIDE_SECTION_COLOR);
-        if (!snapX) {
-            drawDashedVLine(contentMidX, innerTop, innerBottom, ChromeLayout.CONTENT_GUIDE_CONTENT_COLOR);
-        }
-        if (!snapY) {
-            drawDashedHLine(contentMidY, innerLeft, innerRight, ChromeLayout.CONTENT_GUIDE_CONTENT_COLOR);
-        }
-        NinePatch.popZLevel(pushed);
-    }
-
-    private static void drawDashedHLine(int lineY, int x0, int x1, int color) {
-        if (x1 <= x0) {
-            return;
-        }
-        for (int lineX = x0; lineX < x1; lineX += 4) {
-            Gui.drawRect(lineX, lineY, Math.min(lineX + 2, x1), lineY + 1, color);
-        }
-    }
-
-    private static void drawDashedVLine(int lineX, int y0, int y1, int color) {
-        if (y1 <= y0) {
-            return;
-        }
-        for (int lineY = y0; lineY < y1; lineY += 4) {
-            Gui.drawRect(lineX, lineY, lineX + 1, Math.min(lineY + 2, y1), color);
-        }
-    }
-
     // --- Input defaults (all "not consumed"; the dock owns gestures) --------
 
     /**
@@ -787,10 +727,6 @@ public abstract class ModulePanel {
      * One generated window background. Leaves then only draw section titles + content, and a single
      * background over the whole shell is what removes any possibility of a seam.
      */
-    public static void drawGeneratedBackground(int x, int y, int width, int height, float zLevel) {
-        NinePatch.draw(x, y, width, height, zLevel);
-    }
-
     /**
      * One generated AE2 window for a spliced root: drop shadow + background.
      */

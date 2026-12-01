@@ -97,7 +97,7 @@ class HugeCraftingStockPortTest {
         HugeCpuInventory restored = new HugeCpuInventory();
         restored.readNbt(root);
         assertThat(restored.snapshot()).containsEntry(iron, amount);
-        assertThat(restored.preservedEntries()).hasSize(1);
+        assertThat(restored.preservedEntriesForTest()).hasSize(1);
         assertThat(restored.writeNbt().getString("FutureRoot")).isEqualTo("keep");
         assertThat(restored.writeNbt().getTagList("HugeInventory", 10).getCompoundTagAt(1)
                 .getString("id")).isEqualTo("missing_mod:unknown_item");

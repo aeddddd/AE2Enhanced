@@ -2,6 +2,7 @@ package com.github.aeddddd.ae2enhanced.crafting;
 
 import appeng.api.storage.data.IAEItemStack;
 import com.github.aeddddd.ae2enhanced.craftingapi.HugeCpuPlan;
+import com.github.aeddddd.ae2enhanced.storage.HugeCount;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 
@@ -25,7 +26,10 @@ public final class HugeCpuJobCodec {
     public static NBTTagCompound write(HugeCpuJob job) {
         NBTTagCompound root = new NBTTagCompound();
         root.setInteger("V", VERSION);
-        root.setTag("Root", writeStack(job.rootOutput()));
+        NBTTagCompound rootTag = writeStack(job.rootOutput());
+        rootTag.setByteArray("HugeAmount", job.rootAmount().toByteArray());
+        root.setTag("Root", rootTag);
+        root.setByteArray("DeliveredRoot", job.deliveredRoot().toByteArray());
         root.setTag("Inventory", job.inventory().writeNbt());
         NBTTagList steps = new NBTTagList();
         for (int i = job.nextStep(); i >= 0 && i < job.stepCount(); i++) {
@@ -78,6 +82,17 @@ public final class HugeCpuJobCodec {
             return null;
         }
         return inventory;
+    }
+
+    public static HugeCount readDeliveredRoot(NBTTagCompound data) {
+        if (data == null || !data.hasKey("DeliveredRoot", 7)) {
+            return HugeCount.ZERO;
+        }
+        try {
+            return HugeCount.fromByteArray(data.getByteArray("DeliveredRoot"));
+        } catch (RuntimeException exception) {
+            return HugeCount.ZERO;
+        }
     }
 
     public static boolean present(NBTTagCompound data) {

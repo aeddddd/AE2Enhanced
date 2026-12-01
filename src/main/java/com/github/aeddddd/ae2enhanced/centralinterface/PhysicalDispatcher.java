@@ -313,7 +313,11 @@ public class PhysicalDispatcher {
                         record.expectedOutputs, record.inputs, source, session);
                 if (products == null) continue;
                 List<ItemStack> reverted = safeRevertMaterials(handler, world, target.pos, source, session);
-                if (reverted != null) products.addAll(reverted);
+                if (reverted == null) {
+                    // 回退异常时不能把 inflight 记录移入 outbox 后删除，否则输入物料无去向。
+                    continue;
+                }
+                products.addAll(reverted);
                 List<FluidStack> fluids = FluidTransferHelper.collectFluidProducts(world, target.pos, session);
                 List<ItemStack> itemOverflow = products.isEmpty()
                         ? java.util.Collections.emptyList() : owner.injectItemsToNetwork(grid, world, products);
@@ -808,7 +812,7 @@ public class PhysicalDispatcher {
             return handler.revertMaterials(world, pos, source, session);
         } catch (Throwable e) {
             AE2Enhanced.LOGGER.warn("[AE2E] Handler revertMaterials threw at {}: {}", pos, e.toString());
-            return new ArrayList<>();
+            return null;
         }
     }
 

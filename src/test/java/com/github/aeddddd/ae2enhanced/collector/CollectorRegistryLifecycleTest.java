@@ -49,11 +49,11 @@ class CollectorRegistryLifecycleTest {
         CollectorRegistry.register(oldCollector);
         ServerScope first = RuntimeScopes.requireServer();
         CollectorRegistry firstRegistry = first.service(CollectorRegistry.class, CollectorRegistry::new);
-        assertThat(firstRegistry.registeredCollectorCount()).isEqualTo(1);
+        assertThat(firstRegistry.registeredCollectorCountForTest()).isEqualTo(1);
         assertThat(CollectorRegistry.hasCollectors(oldWorld)).isTrue();
         RuntimeScopes.closeServer();
         RuntimeScopes.releaseServer();
-        assertThat(firstRegistry.registeredCollectorCount()).isZero();
+        assertThat(firstRegistry.registeredCollectorCountForTest()).isZero();
         assertThat(CollectorRegistry.hasCollectors(oldWorld)).isFalse();
 
         RuntimeScopes.startServer();
@@ -65,7 +65,7 @@ class CollectorRegistryLifecycleTest {
         RuntimeScopes.startServer();
         CollectorRegistry reopened = RuntimeScopes.requireServer().service(
                 CollectorRegistry.class, CollectorRegistry::new);
-        assertThat(reopened.registeredCollectorCount()).isZero();
+        assertThat(reopened.registeredCollectorCountForTest()).isZero();
         assertThat(CollectorRegistry.hasCollectors(oldWorld)).isFalse();
     }
 }

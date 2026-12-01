@@ -30,10 +30,6 @@ public enum SlotRole {
     UNKNOWN;
 
     /** 是否为"可接受本批材料"的槽位角色。 */
-    public boolean acceptsInput() {
-        return this == INPUT || this == CONTAINER;
-    }
-
     /** 是否为"可产出产物"的槽位角色。 */
     public boolean producesOutput() {
         return this == OUTPUT;

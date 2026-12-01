@@ -109,7 +109,7 @@ public class IntegerCandidateRepairTest {
         assertArrayEquals(new BigInteger[] { BigInteger.ZERO, BigInteger.ZERO },
                 new BigInteger[] { direct[deficitColumns[0]], direct[deficitColumns[1]] },
                 "keys=" + model.keys + " b=" + Arrays.toString(model.b()) + " columns=" + model.columns);
-        IntegerSolver.ContinuousResult continuous = IntegerSolver.solveContinuous(model, Arrays.asList(0, 1), budget(),
+        IntegerSolver.ContinuousResult continuous = IntegerSolver.solveContinuousForTest(model, Arrays.asList(0, 1), budget(),
                 null);
         assertEquals(ExactRelaxation.Status.OPTIMAL, continuous.status, continuous.reason);
         assertEquals(Rational.ZERO, continuous.objectives.get(0), "连续松弛没有找到已知零缺料点");

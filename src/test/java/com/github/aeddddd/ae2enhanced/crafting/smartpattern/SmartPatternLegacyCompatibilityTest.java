@@ -96,7 +96,7 @@ class SmartPatternLegacyCompatibilityTest {
 
         assertThat(tile.getPatternData()).isNotNull();
         assertThat(tile.getPatternData().getPatternDataId()).isEqualTo(ID);
-        assertThat(tile.getBoundBlockId()).isEqualTo("minecraft:furnace");
+        assertThat(tile.getBoundBlockIdForTest()).isEqualTo("minecraft:furnace");
         assertThat(tile.getBoundPos().getX()).isEqualTo(10);
         assertThat(tile.getBoundPos().getY()).isEqualTo(64);
         assertThat(tile.getBoundPos().getZ()).isEqualTo(-7);

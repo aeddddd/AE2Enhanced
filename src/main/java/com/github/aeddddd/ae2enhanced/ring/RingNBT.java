@@ -211,11 +211,11 @@ public final class RingNBT {
     public static void setPotionMode(ItemStack stack, int value) { tag(stack).setInteger(POTION_MODE, value); }
 
 
-    public static String getNetworkEncryptionKey(ItemStack stack) {
+    public static String getNetworkEncryptionKeyForTest(ItemStack stack) {
         return read(stack).getString("encryptionKey");
     }
 
-    public static void setNetworkEncryptionKey(ItemStack stack, String key) {
+    public static void setNetworkEncryptionKeyForTest(ItemStack stack, String key) {
         tag(stack).setString("encryptionKey", key == null ? "" : key);
     }
 }

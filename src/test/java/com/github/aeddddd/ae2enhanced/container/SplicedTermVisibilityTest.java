@@ -8,22 +8,22 @@ class SplicedTermVisibilityTest {
     @Test
     void jeiTransfersRequireEveryTargetPanelToBeVisible() {
         int all = SplicedTermModules.ALL;
-        assertThat(ContainerSplicedTerm.allowsRecipeTransfer(all, (byte) 0, true)).isTrue();
-        assertThat(ContainerSplicedTerm.allowsRecipeTransfer(all, (byte) 2, false)).isTrue();
+        assertThat(ContainerSplicedTerm.allowsRecipeTransferForTest(all, (byte) 0, true)).isTrue();
+        assertThat(ContainerSplicedTerm.allowsRecipeTransferForTest(all, (byte) 2, false)).isTrue();
 
         int noCrafting = all & ~SplicedTermModules.bit(SplicedTermModules.CRAFTING);
-        assertThat(ContainerSplicedTerm.allowsRecipeTransfer(noCrafting, (byte) 2, true)).isFalse();
+        assertThat(ContainerSplicedTerm.allowsRecipeTransferForTest(noCrafting, (byte) 2, true)).isFalse();
         // 固定五区同一时刻只有一个工作区：mode 0 应收敛到当前可见的 pattern 面板，
         // 而不是因为隐藏的 crafting 面板拒绝整个 JEI 转移。
-        assertThat(ContainerSplicedTerm.allowsRecipeTransfer(noCrafting, (byte) 0, true)).isTrue();
-        assertThat(ContainerSplicedTerm.allowsRecipeTransfer(noCrafting, (byte) 1, true)).isTrue();
+        assertThat(ContainerSplicedTerm.allowsRecipeTransferForTest(noCrafting, (byte) 0, true)).isTrue();
+        assertThat(ContainerSplicedTerm.allowsRecipeTransferForTest(noCrafting, (byte) 1, true)).isTrue();
 
         int noPattern = all & ~SplicedTermModules.bit(SplicedTermModules.PATTERN);
-        assertThat(ContainerSplicedTerm.allowsRecipeTransfer(noPattern, (byte) 1, true)).isFalse();
-        assertThat(ContainerSplicedTerm.allowsRecipeTransfer(noPattern, (byte) 0, false)).isFalse();
+        assertThat(ContainerSplicedTerm.allowsRecipeTransferForTest(noPattern, (byte) 1, true)).isFalse();
+        assertThat(ContainerSplicedTerm.allowsRecipeTransferForTest(noPattern, (byte) 0, false)).isFalse();
 
         int noStorage = all & ~SplicedTermModules.bit(SplicedTermModules.STORAGE);
-        assertThat(ContainerSplicedTerm.allowsRecipeTransfer(noStorage, (byte) 2, false)).isFalse();
-        assertThat(ContainerSplicedTerm.allowsRecipeTransfer(all, (byte) 3, true)).isFalse();
+        assertThat(ContainerSplicedTerm.allowsRecipeTransferForTest(noStorage, (byte) 2, false)).isFalse();
+        assertThat(ContainerSplicedTerm.allowsRecipeTransferForTest(all, (byte) 3, true)).isFalse();
     }
 }

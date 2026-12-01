@@ -72,8 +72,8 @@ class DockLayoutCodecTest {
         DockLayoutCodec.DecodedLayout decoded = codec.decode(encoded);
 
         assertEquals(DockLayoutDto.CURRENT_VERSION, decoded.sourceVersion());
-        assertFalse(decoded.migrated());
-        assertFalse(decoded.reconciled());
+        assertFalse(decoded.migratedForTest());
+        assertFalse(decoded.reconciledForTest());
         assertFalse(decoded.needsRewrite());
         assertEquals(original, decoded.workspace());
         assertTrue(encoded.indexOf("root-a") < encoded.indexOf("root-bc"));
@@ -207,7 +207,7 @@ class DockLayoutCodecTest {
     @Test
     void roundTripsContentOffsets() throws Exception {
         com.github.aeddddd.ae2enhanced.dock.model.DockWorkspace original =
-                WorkspacePersistenceFixtures.workspace().withContentOffsets(
+                WorkspacePersistenceFixtures.workspace().withContentOffsetsForTest(
                         Collections.singletonMap(
                                 "a",
                                 new com.github.aeddddd.ae2enhanced.dock.model.ContentOffset(6, 2)));
@@ -218,10 +218,10 @@ class DockLayoutCodecTest {
 
         assertEquals(original.contentOffsets(), decoded.contentOffsets());
         assertTrue(encoded.contains("contentOffsets"));
-        assertEquals(6, decoded.contentOffset("a").x());
-        assertEquals(2, decoded.contentOffset("a").y());
+        assertEquals(6, decoded.contentOffsetForTest("a").x());
+        assertEquals(2, decoded.contentOffsetForTest("a").y());
         assertEquals(com.github.aeddddd.ae2enhanced.dock.model.ContentOffset.ZERO,
-                decoded.contentOffset("b"));
+                decoded.contentOffsetForTest("b"));
     }
 
     @Test
@@ -404,7 +404,7 @@ class DockLayoutCodecTest {
         DockLayoutCodec.DecodedLayout second = codec.decode(legacy);
 
         assertEquals(1, first.sourceVersion());
-        assertTrue(first.migrated());
+        assertTrue(first.migratedForTest());
         assertEquals(first.workspace(), second.workspace());
         SplitNode pair = assertInstanceOf(SplitNode.class, first.workspace().roots().get(0).content());
         assertEquals(0.4, pair.ratio(), 0.000001);
@@ -483,7 +483,7 @@ class DockLayoutCodecTest {
                 WorkspacePersistenceFixtures.catalog("a", "new_name"),
                 WorkspacePersistenceFixtures.migrationContext()).decode(persisted);
 
-        assertTrue(decoded.reconciled());
+        assertTrue(decoded.reconciledForTest());
         assertTrue(decoded.needsRewrite());
         assertEquals(2, decoded.workspace().roots().size());
         LeafNode retained = assertInstanceOf(
@@ -525,7 +525,7 @@ class DockLayoutCodecTest {
         assertEquals("root-main", decoded.workspace().roots().get(0).rootId());
         assertEquals(200, decoded.workspace().roots().get(0).bounds().width());
         assertEquals(100, decoded.workspace().roots().get(0).bounds().height());
-        assertTrue(decoded.reconciled());
+        assertTrue(decoded.reconciledForTest());
         assertTrue(decoded.needsRewrite());
     }
 
@@ -621,7 +621,7 @@ class DockLayoutCodecTest {
                 decoded.workspace().roots().get(decoded.workspace().roots().size() - 1).rootId()));
         assertFalse(preferredNewLeafId.equals(
                 decoded.workspace().roots().get(decoded.workspace().roots().size() - 1).content().nodeId()));
-        assertTrue(decoded.reconciled());
+        assertTrue(decoded.reconciledForTest());
     }
 
     private static final class DockWorkspaceCodecAssertions {

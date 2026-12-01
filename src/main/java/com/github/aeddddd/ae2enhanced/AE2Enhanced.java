@@ -113,8 +113,14 @@ public class AE2Enhanced {
     }
 
     @Mod.EventHandler
+    public void serverAboutToStart(FMLServerAboutToStartEvent event) {
+        // 世界初始区块在 FMLServerStartingEvent 之前加载，方块实体此时已可能访问 ServerScope 服务
+        RuntimeScopes.startServer();
+    }
+
+    @Mod.EventHandler
     public void serverStarting(FMLServerStartingEvent event) {
-        com.github.aeddddd.ae2enhanced.runtime.ServerScope scope = RuntimeScopes.startServer();
+        com.github.aeddddd.ae2enhanced.runtime.ServerScope scope = RuntimeScopes.requireServer();
         com.github.aeddddd.ae2enhanced.storage.EmcStoragePort.Registration registration =
                 com.github.aeddddd.ae2enhanced.integration.StorageIntegration.serverStarting();
         if (registration != null) {
@@ -147,6 +153,24 @@ public class AE2Enhanced {
         com.github.aeddddd.ae2enhanced.ring.CredentialRecoveryTracker.clear();
         com.github.aeddddd.ae2enhanced.util.ServerTickCounter.clear();
         com.github.aeddddd.ae2enhanced.tile.TileEMCInterface.flushAllPendingOfflineEmc();
+        closeServerScope();
+    }
+
+    @Mod.EventHandler
+    public void serverStopped(net.minecraftforge.fml.common.event.FMLServerStoppedEvent event) {
+        // 启动失败或崩溃路径不会触发 serverStopping，此处兜底关闭并释放，避免 scope 泄漏导致下次无法开服
+        RuntimeScopes.currentServer().ifPresent(scope -> {
+            try {
+                if (!scope.closed()) {
+                    closeServerScope();
+                }
+            } finally {
+                RuntimeScopes.releaseServer();
+            }
+        });
+    }
+
+    private static void closeServerScope() {
         RuntimeScopes.stopServer();
         try {
             // 全部超维度仓储会话落盘关闭（WAL 冲刷 + checkpoint），保证关服耐久
@@ -154,11 +178,6 @@ public class AE2Enhanced {
         } finally {
             RuntimeScopes.closeServer();
         }
-    }
-
-    @Mod.EventHandler
-    public void serverStopped(net.minecraftforge.fml.common.event.FMLServerStoppedEvent event) {
-        RuntimeScopes.releaseServer();
     }
 
     private void checkMixinEnvironment() {

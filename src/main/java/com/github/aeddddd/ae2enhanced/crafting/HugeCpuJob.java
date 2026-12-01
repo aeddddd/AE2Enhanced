@@ -7,6 +7,7 @@ import appeng.api.storage.data.IAEItemStack;
 import appeng.util.item.AEItemStack;
 import com.github.aeddddd.ae2enhanced.craftingapi.HugeCpuPlan;
 import com.github.aeddddd.ae2enhanced.storage.HugeCount;
+import com.github.aeddddd.ae2enhanced.storage.HugeStackView;
 import com.github.aeddddd.ae2enhanced.storage.HugeStockSource;
 import com.github.aeddddd.ae2enhanced.storage.ResourceKey;
 
@@ -25,6 +26,7 @@ import java.util.*;
 public final class HugeCpuJob {
 
     private final IAEItemStack rootOutput;
+    private final HugeCount rootAmount;
     private final HugeCpuInventory inventory;
     private final List<HugeCpuPlan.Step> steps;
     private final HugeCount[] remaining;
@@ -33,10 +35,14 @@ public final class HugeCpuJob {
     private final Map<ResourceKey, HugeCount> expectedOutputs = new TreeMap<>();
     private final Map<ResourceKey, HugeCount> receivedOutputs = new TreeMap<>();
     private final Map<ResourceKey, IAEItemStack> templates = new TreeMap<>();
+    private HugeCount deliveredRoot = HugeCount.ZERO;
     private int cursor;
 
-    private HugeCpuJob(IAEItemStack rootOutput, HugeCpuInventory inventory, List<HugeCpuPlan.Step> steps) {
+    private HugeCpuJob(IAEItemStack rootOutput, HugeCpuInventory inventory, List<HugeCpuPlan.Step> steps,
+            HugeCount deliveredRoot) {
         this.rootOutput = rootOutput.copy();
+        this.rootAmount = exactAmount(this.rootOutput);
+        this.deliveredRoot = deliveredRoot == null ? HugeCount.ZERO : deliveredRoot;
         this.inventory = inventory;
         this.steps = Collections.unmodifiableList(new ArrayList<>(steps));
         this.remaining = new HugeCount[steps.size()];
@@ -52,6 +58,10 @@ public final class HugeCpuJob {
 
     /** 用已整单预提的库存开始执行；计划没有调度见证或资源身份不可用时拒绝。 */
     public static HugeCpuJob begin(HugeCpuPlan plan, HugeCpuInventory prefetched) {
+        return begin(plan, prefetched, HugeCount.ZERO);
+    }
+
+    public static HugeCpuJob begin(HugeCpuPlan plan, HugeCpuInventory prefetched, HugeCount deliveredRoot) {
         if (plan == null) {
             throw new IllegalArgumentException("缺少 Huge 计划视图");
         }
@@ -67,7 +77,16 @@ public final class HugeCpuJob {
                 throw new IllegalArgumentException("调度步缺少槽位计划: " + step.pattern());
             }
         }
-        return new HugeCpuJob(plan.rootOutput(), prefetched, steps);
+        return new HugeCpuJob(plan.rootOutput(), prefetched, steps, deliveredRoot);
+    }
+
+    private static HugeCount exactAmount(IAEItemStack stack) {
+        HugeCount huge = stack instanceof HugeStackView
+                ? ((HugeStackView) stack).ae2e$hugeCount() : null;
+        if (huge != null && (!huge.isZero() || stack.getStackSize() == 0L)) {
+            return huge;
+        }
+        return HugeCount.of(stack.getStackSize());
     }
 
     private static Map<ResourceKey, HugeCount> convertInputs(Map<IAEItemStack, Long> source) {
@@ -121,6 +140,21 @@ public final class HugeCpuJob {
 
     public IAEItemStack rootOutput() {
         return this.rootOutput.copy();
+    }
+
+    /** 根产物的 Huge 权威数量；不依赖 IAEItemStack 的 long 投影。 */
+    public HugeCount rootAmount() {
+        return this.rootAmount;
+    }
+
+    public HugeCount deliveredRoot() {
+        return this.deliveredRoot;
+    }
+
+    public void recordRootDelivered(HugeCount amount) {
+        if (amount != null && !amount.isZero()) {
+            this.deliveredRoot = this.deliveredRoot.add(amount);
+        }
     }
 
     public HugeCpuInventory inventory() {

@@ -96,7 +96,7 @@ public class ResolvedPlanContractTest {
         emitterEnv.addStoredItem(mult(emitted, 3));
         ImCraftingJob emitter = (ImCraftingJob) emitterEnv.runIm(mult(emitterOutput, 5));
         assertThat(emitter.materializationReport().committable()).isTrue();
-        assertThat(emitter.resolvedPlan().emissionObligations().values()).containsExactly(7L);
+        assertThat(emitter.resolvedPlan().emissionObligationsForTest().values()).containsExactly(7L);
         Ae2CraftingReflect.setNodeEmitted(
                 Ae2CraftingReflect.sortedProcessNodes(
                         Ae2CraftingReflect.getNodeProcesses(emitter.getTree()).get(0)).get(0), 0L);
@@ -112,7 +112,7 @@ public class ResolvedPlanContractTest {
         variantEnv.addStoredItem(mult(alternate, 10));
         ImCraftingJob variant = (ImCraftingJob) variantEnv.runIm(mult(variantOutput, 5));
         assertThat(variant.materializationReport().committable()).isTrue();
-        assertThat(variant.resolvedPlan().executions().get(0).variantInputs()).isNotEmpty();
+        assertThat(variant.resolvedPlan().executions().get(0).variantInputsForTest()).isNotEmpty();
         assertThat(PlanView.of(variant).usedItems().get(alternate)).isEqualTo(5L);
 
         SimulationEnv sharedEnv = new SimulationEnv();
@@ -176,6 +176,6 @@ public class ResolvedPlanContractTest {
         assertThat(view.usedItems()).isEmpty();
         assertThat(job.resolvedPlan()).isNull();
         assertThat(job.unresolvedUnits()).isGreaterThan(0);
-        assertThat(job.unresolvedReason()).isEqualTo("exception");
+        assertThat(job.unresolvedReasonForTest()).isEqualTo("exception");
     }
 }

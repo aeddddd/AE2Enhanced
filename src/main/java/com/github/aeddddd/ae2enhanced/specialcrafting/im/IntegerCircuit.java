@@ -161,7 +161,7 @@ final class IntegerCircuit {
         return this.source;
     }
 
-    List<Integer> activities() {
+    List<Integer> activitiesForTest() {
         return this.activities;
     }
 
@@ -169,11 +169,11 @@ final class IntegerCircuit {
         return this.executions;
     }
 
-    List<Integer> hardRows() {
+    List<Integer> hardRowsForTest() {
         return this.hardRows;
     }
 
-    int activityCount() {
+    int activityCountForTest() {
         return this.activities.size();
     }
 

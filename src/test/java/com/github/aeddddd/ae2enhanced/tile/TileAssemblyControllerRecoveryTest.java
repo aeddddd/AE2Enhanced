@@ -87,7 +87,7 @@ class TileAssemblyControllerRecoveryTest {
                 new ItemStack(net.minecraft.item.Item.getItemFromBlock(net.minecraft.init.Blocks.STONE)));
         output.setStackSize((long) Integer.MAX_VALUE * 2L + 17L);
 
-        assertThat(tile.addPendingOutput(output)).isTrue();
+        assertThat(tile.addPendingOutputForTest(output)).isTrue();
         List<ItemStack> pending = list(tile, "pendingOutputs");
         assertThat(pending).hasSize(3);
         assertThat(pending.get(0).getCount()).isEqualTo(Integer.MAX_VALUE);
@@ -130,7 +130,7 @@ class TileAssemblyControllerRecoveryTest {
             ItemStack pattern = new ItemStack(new ItemEncodedPattern());
             pattern.setTagInfo("crafting", new net.minecraft.nbt.NBTTagByte((byte) 1));
             tile.getItemHandler().setStackInSlot(TileAssemblyController.UPGRADE_SLOTS, pattern);
-            assertThat(tile.addPendingOutput(new ItemStack(Items.COAL, 3))).isTrue();
+            assertThat(tile.addPendingOutputForTest(new ItemStack(Items.COAL, 3))).isTrue();
             list(tile, "blackHoleBuffer").add(new ItemStack(Items.DIAMOND, 4));
         }
 

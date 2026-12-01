@@ -42,7 +42,7 @@ public final class CraftingResourceClientCache {
         return key == null ? null : statuses.get(key);
     }
 
-    public static synchronized long session() {
+    public static synchronized long sessionForTest() {
         return session;
     }
 

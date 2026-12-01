@@ -7,8 +7,13 @@ import appeng.api.storage.channels.IItemStorageChannel;
 import appeng.api.storage.data.IAEItemStack;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import com.github.aeddddd.ae2enhanced.config.ServerConfig;
+import com.github.aeddddd.ae2enhanced.drop.DropDestination;
+import com.github.aeddddd.ae2enhanced.drop.DropRoute;
+import com.github.aeddddd.ae2enhanced.drop.DropSession;
+import com.github.aeddddd.ae2enhanced.drop.DropSessions;
 import com.github.aeddddd.ae2enhanced.omnitool.ItemAdvancedMEOmniTool;
 import com.github.aeddddd.ae2enhanced.omnitool.OmniToolUpgrades;
+import com.github.aeddddd.ae2enhanced.omnitool.network.AeDropDestination;
 import com.github.aeddddd.ae2enhanced.omnitool.network.WirelessTransmitterNetworkLink;
 import com.github.aeddddd.ae2enhanced.util.ServerTickCounter;
 import net.minecraft.block.Block;
@@ -95,6 +100,14 @@ public class MiningModule implements IOmniToolModule {
             return;
         }
 
+        DropSession session = openBlockSession(stack, player, world, pos);
+        DropSessions.runWith(session, () -> breakBlockInternal(stack, player, world, pos));
+    }
+
+    private static void breakBlockInternal(ItemStack stack, EntityPlayer player, World world, BlockPos pos) {
+        IBlockState state = world.getBlockState(pos);
+        Block block = state.getBlock();
+
         // 基岩破坏：对硬度为 -1 的不可破坏方块特殊处理，直接掉落方块本身
         if (block.getBlockHardness(state, world, pos) < 0.0F) {
             List<ItemStack> drops = block.getDrops(world, pos, state, ItemAdvancedMEOmniTool.getFortuneLevel(stack));
@@ -151,6 +164,19 @@ public class MiningModule implements IOmniToolModule {
         }
         ResourceLocation reg = block.getRegistryName();
         return reg != null && blacklistCache.contains(reg);
+    }
+
+    private static DropSession openBlockSession(ItemStack stack, EntityPlayer player, World world, BlockPos pos) {
+        int mode = ItemAdvancedMEOmniTool.getDropMode(stack);
+        DropRoute route = mode == ItemAdvancedMEOmniTool.DROP_INVENTORY
+                ? DropRoute.INVENTORY
+                : mode == ItemAdvancedMEOmniTool.DROP_AE ? DropRoute.AE : DropRoute.NORMAL;
+        if (route == DropRoute.NORMAL) {
+            return null;
+        }
+        DropDestination destination = route == DropRoute.AE ? new AeDropDestination(stack, player) : null;
+        return DropSessions.actionSession(player, route, destination, world,
+                pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
     }
 
     /**
@@ -263,12 +289,13 @@ public class MiningModule implements IOmniToolModule {
             mainDrop.setTagCompound(tag);
         }
 
-        // 5. 按当前掉落模式分发掉落物
-        handleDrops(world, player, pos, drops, stack);
-
-        // 6. 破坏方块并移除
-        block.breakBlock(world, pos, state);
-        world.setBlockToAir(pos);
+        // 5. 按当前掉落模式分发掉落物；会话同时覆盖 breakBlock 的容器内容物
+        DropSession session = openBlockSession(stack, player, world, pos);
+        DropSessions.runWith(session, () -> {
+            handleDrops(world, player, pos, drops, stack);
+            block.breakBlock(world, pos, state);
+            world.setBlockToAir(pos);
+        });
         return true;
     }
 

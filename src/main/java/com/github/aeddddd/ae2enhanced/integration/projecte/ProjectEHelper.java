@@ -271,31 +271,4 @@ public final class ProjectEHelper {
         }
     }
 
-    @Nullable
-    public static Class<?> getPlayerKnowledgeChangeEventClass() {
-        ensureInit();
-        return playerKnowledgeChangeEventClass;
     }
-
-    @Nullable
-    public static Class<?> getEmcRemapEventClass() {
-        ensureInit();
-        return emcRemapEventClass;
-    }
-
-    @Nullable
-    public static UUID getPlayerUUIDFromKnowledgeEvent(@Nullable Object event) {
-        if (event == null || playerKnowledgeChangeEventClass == null
-                || !playerKnowledgeChangeEventClass.isInstance(event)) {
-            return null;
-        }
-        try {
-            Method method = playerKnowledgeChangeEventClass.getMethod("getPlayerUUID");
-            Object result = method.invoke(event);
-            return result instanceof UUID ? (UUID) result : null;
-        } catch (Exception e) {
-            AE2Enhanced.LOGGER.warn("[AE2E] Failed to get player UUID from knowledge event", e);
-            return null;
-        }
-    }
-}

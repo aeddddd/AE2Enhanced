@@ -18,7 +18,4 @@ public enum DockAxis {
         return this == HORIZONTAL ? size.width() : size.height();
     }
 
-    public int crossExtent(DockSize size) {
-        return this == HORIZONTAL ? size.height() : size.width();
     }
-}

@@ -203,10 +203,6 @@ public final class IntegerModel {
         return this.infiniteSupply.clone();
     }
 
-    public ResourceKey resourceAt(int row) {
-        return this.resources.get(row);
-    }
-
     public ActivityKind kind(int column) {
         return this.kinds[column];
     }

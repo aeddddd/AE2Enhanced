@@ -58,7 +58,7 @@ public class SeparatorSolverTest {
             }
         }
         ImProfile.Solve profile = new ImProfile.Solve();
-        IntegerSolver.Result result = SeparatorSolver.trySolve(model, demandRows,
+        IntegerSolver.Result result = SeparatorSolver.trySolveForTest(model, demandRows,
                 new SearchBudget(20000, 200000, 1000000, System.nanoTime() + 10000000000L), profile);
         assertEquals(IntegerSolver.Status.OPTIMAL, result.status, result.reason);
         IntegerSolver.Result baseline = IntegerSolver.solve(model, demandRows,

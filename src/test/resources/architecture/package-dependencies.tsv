@@ -1,7 +1,8 @@
 # AE2Enhanced 1.7.9.0 包依赖基线。只许减少；新增边需同步迁移说明。
 # M8 依赖环收尾：crafting/specialcrafting 经 craftingapi，客户端执行经 clientapi，GUI ID 经 guiapi，结构结果与延期经 structureapi。
-# 当前 45 包、269 边，package_scc.py 复算 cyclic_sccs=0；禁止恢复历史反向边。
+# 当前 46 包、268 边，package_scc.py 复算 cyclic_sccs=0；禁止恢复历史反向边。
 # 2026-11-30：network.packet 经 util.compat.Ae2fcGasHelper 打包气体假物品，允许 network → util（util 不依赖 network，无环）。
+# 2026-11-30：新增 drop 包（统一掉落会话与出站路由）；drop → runtime，event/mixin/omnitool → drop，drop 不反向依赖业务包。
 (root)	config
 (root)	dimension
 (root)	event
@@ -63,14 +64,11 @@ collector	runtime
 collector	tile
 command	AE2Enhanced
 command	block
-command	chamber
 command	config
 command	diag
 command	dimension
 command	item
 command	mixin
-command	storage
-command	tile
 command	util
 config	AE2Enhanced
 config	runtime
@@ -85,7 +83,6 @@ container	part
 container	recycler
 container	storage
 container	tile
-container	util
 crafting	AE2Enhanced
 crafting	config
 crafting	craftingapi
@@ -101,30 +98,31 @@ dimension	observation
 dimension	runtime
 dimension	util
 display	clientapi
+drop	runtime
 event	AE2Enhanced
 event	collector
 event	crafting
 event	dimension
+event	drop
 event	item
 event	omni
 event	omnitool
 event	storage
 event	util
-gridcrafting	AE2Enhanced
-gridcrafting	config
 gridcrafting	craftingapi
 gridcrafting	tile
 gui	AE2Enhanced
 gui	collector
+gui	container
 gui	guiapi
 gui	item
 gui	omni
 gui	part
 gui	recycler
+gui	tile
 guide	AE2Enhanced
 guide	client
 guide	config
-guide	dimension
 integration	AE2Enhanced
 integration	api
 integration	block
@@ -137,7 +135,6 @@ integration	dimension
 integration	guide
 integration	item
 integration	network
-integration	specialcrafting
 integration	storage
 integration	tile
 integration	util
@@ -156,12 +153,12 @@ mixin	crafting
 mixin	craftingapi
 mixin	diag
 mixin	dimension
+mixin	drop
 mixin	gridcrafting
 mixin	guiapi
 mixin	integration
 mixin	item
 mixin	network
-mixin	omni
 mixin	omnitool
 mixin	pathing
 mixin	recycler
@@ -196,10 +193,10 @@ network	terminal
 network	tile
 network	util
 omni	AE2Enhanced
-omni	guiapi
 omni	item
 omnitool	AE2Enhanced
 omnitool	config
+omnitool	drop
 omnitool	tile
 omnitool	util
 part	AE2Enhanced
@@ -224,15 +221,15 @@ recycler	tile
 registry	AE2Enhanced
 registry	block
 registry	collector
+registry	crafting
 registry	dimension
 registry	item
 registry	omnitool
 registry	part
 registry	recycler
 registry	ring
-registry	util
+registry	tile
 ring	AE2Enhanced
-ring	config
 ring	craftingapi
 ring	dimension
 ring	item

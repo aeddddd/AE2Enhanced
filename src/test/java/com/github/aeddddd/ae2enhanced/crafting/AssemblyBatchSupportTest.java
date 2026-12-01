@@ -56,7 +56,7 @@ class AssemblyBatchSupportTest {
         HugeCount operations = HugeCount.of(Long.MAX_VALUE).add(5L);
         assertThat(AssemblyBatchSupport.checkedAmountHuge(3L, operations))
                 .isEqualTo(operations.multiply(3L));
-        IAEItemStack scaled = AssemblyBatchSupport.scaledCopyHuge(stack(Items.IRON_INGOT, 3L), operations);
+        IAEItemStack scaled = AssemblyBatchSupport.scaledCopyHugeForTest(stack(Items.IRON_INGOT, 3L), operations);
         assertThat(scaled.getStackSize()).isEqualTo(Long.MAX_VALUE);
         assertThatThrownBy(() -> AssemblyBatchSupport.checkedAmountHuge(0L, operations))
                 .isInstanceOf(ArithmeticException.class);
@@ -64,7 +64,7 @@ class AssemblyBatchSupportTest {
 
     @Test
     void aggregateHugeSumsLongSourcesWithoutOverflow() {
-        java.util.Map<ResourceKey, HugeCount> aggregated = AssemblyBatchSupport.aggregateHuge(
+        java.util.Map<ResourceKey, HugeCount> aggregated = AssemblyBatchSupport.aggregateHugeForTest(
                 Arrays.asList(stack(Items.IRON_INGOT, 3L), stack(Items.IRON_INGOT, 4L)));
         assertThat(aggregated).containsEntry(ResourceKey.of(new ItemStack(Items.IRON_INGOT)), HugeCount.of(7L));
     }

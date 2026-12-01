@@ -572,10 +572,6 @@ public class TileNetworkAccessNode extends TileAENetworkBase
         return this.mode == MODE_INPUT;
     }
 
-    public boolean isOutputMode() {
-        return this.mode == MODE_OUTPUT;
-    }
-
     // === Capability ===
 
     @Override

@@ -56,7 +56,7 @@ public class AssemblyHubEnergyTest {
     /** 未触及上限时需求 = 份数 × 单价。 */
     @Test
     public void testDemandIsOpsTimesPrice() {
-        assertThat(AssemblyHubEnergy.demand(64L, BASE, AssemblyHubEnergy.RATED_CAP_PER_TICK))
+        assertThat(AssemblyHubEnergy.demandForTest(64L, BASE, AssemblyHubEnergy.RATED_CAP_PER_TICK))
                 .isEqualTo(64L * BASE);
     }
 
@@ -64,16 +64,16 @@ public class AssemblyHubEnergyTest {
     @Test
     public void testDemandCappedByTickRoom() {
         long room = 1000L;
-        assertThat(AssemblyHubEnergy.demand(64L, BASE, room)).isEqualTo(room);
+        assertThat(AssemblyHubEnergy.demandForTest(64L, BASE, room)).isEqualTo(room);
     }
 
     /** 免费（单价 0）、无份数、额度耗尽时均不计费。 */
     @Test
     public void testDemandZeroCases() {
-        assertThat(AssemblyHubEnergy.demand(10L, 0L, 1000L)).isZero();
-        assertThat(AssemblyHubEnergy.demand(0L, BASE, 1000L)).isZero();
-        assertThat(AssemblyHubEnergy.demand(10L, BASE, 0L)).isZero();
-        assertThat(AssemblyHubEnergy.demand(10L, BASE, -1L)).isZero();
+        assertThat(AssemblyHubEnergy.demandForTest(10L, 0L, 1000L)).isZero();
+        assertThat(AssemblyHubEnergy.demandForTest(0L, BASE, 1000L)).isZero();
+        assertThat(AssemblyHubEnergy.demandForTest(10L, BASE, 0L)).isZero();
+        assertThat(AssemblyHubEnergy.demandForTest(10L, BASE, -1L)).isZero();
     }
 
     @Test
@@ -94,9 +94,9 @@ public class AssemblyHubEnergyTest {
     /** 乘法溢出时饱和到 Long.MAX_VALUE，再由额度截断。 */
     @Test
     public void testDemandSaturatesOnOverflow() {
-        assertThat(AssemblyHubEnergy.demand(Long.MAX_VALUE, Long.MAX_VALUE, Long.MAX_VALUE))
+        assertThat(AssemblyHubEnergy.demandForTest(Long.MAX_VALUE, Long.MAX_VALUE, Long.MAX_VALUE))
                 .isEqualTo(Long.MAX_VALUE);
-        assertThat(AssemblyHubEnergy.demand(Long.MAX_VALUE, Long.MAX_VALUE, 1000L)).isEqualTo(1000L);
+        assertThat(AssemblyHubEnergy.demandForTest(Long.MAX_VALUE, Long.MAX_VALUE, 1000L)).isEqualTo(1000L);
     }
 
 }

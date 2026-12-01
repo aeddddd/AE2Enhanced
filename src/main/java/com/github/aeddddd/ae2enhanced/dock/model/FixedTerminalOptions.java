@@ -56,10 +56,6 @@ public final class FixedTerminalOptions {
         return Collections.unmodifiableMap(result);
     }
 
-    private static int clampOffset(int value) {
-        return Math.max(-400, Math.min(400, value));
-    }
-
     public static FixedTerminalOptions defaults() {
         return new FixedTerminalOptions(ListMode.REPO, WorkspaceMode.CRAFTING, 5, 12,
                 0, true, false, true, true, true);
@@ -75,11 +71,6 @@ public final class FixedTerminalOptions {
 
     public int mainWidth() {
         return 195 + extraColumns * 18;
-    }
-
-    public int mainHeight() {
-        int bottom = workspace == WorkspaceMode.NONE ? 99 : 180;
-        return 17 + rows() * 18 + bottom;
     }
 
     public FixedTerminalOptions withListMode(ListMode next) {

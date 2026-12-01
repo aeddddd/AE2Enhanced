@@ -51,6 +51,20 @@ public final class HugeCpuInventory implements HugeStockSource {
         return HugeCount.ZERO;
     }
 
+    public boolean isEmpty() {
+        return contents.isEmpty() && preservedEntries.isEmpty();
+    }
+
+    public void mergeFrom(HugeCpuInventory other) {
+        if (other == null) {
+            return;
+        }
+        for (Map.Entry<ResourceKey, HugeCount> entry : other.contents.entrySet()) {
+            contents.merge(entry.getKey(), entry.getValue(), HugeCount::add);
+        }
+        preservedEntries.addAll(other.preservedEntries);
+    }
+
     public Map<ResourceKey, HugeCount> snapshot() {
         return Collections.unmodifiableMap(new TreeMap<>(contents));
     }
@@ -99,7 +113,7 @@ public final class HugeCpuInventory implements HugeStockSource {
         }
     }
 
-    public List<NBTTagCompound> preservedEntries() {
+    public List<NBTTagCompound> preservedEntriesForTest() {
         List<NBTTagCompound> result = new ArrayList<>();
         for (NBTTagCompound entry : preservedEntries) result.add(entry.copy());
         return Collections.unmodifiableList(result);

@@ -41,12 +41,12 @@ class SplicedTermSlotPolicyTest {
         SplicedTermSlotPolicy policy = policy(Arrays.asList(playerSlot), Arrays.asList(viewCell));
 
         assertTrue(policy.isPlayerSlot(playerSlot));
-        assertTrue(policy.isViewCellSlot(viewCell));
+        assertTrue(policy.isViewCellSlotForTest(viewCell));
         assertTrue(policy.isHosted(playerSlot));
         assertTrue(policy.isHosted(viewCell));
         assertFalse(policy.isHosted(crafting));
         assertFalse(policy.isHosted(storage));
-        assertEquals(1, policy.playerSlots().size());
+        assertEquals(1, policy.playerSlotsForTest().size());
         assertEquals(1, policy.viewCellSlots().size());
     }
 
@@ -165,7 +165,7 @@ class SplicedTermSlotPolicyTest {
 
         policy.setRepoSlots(Arrays.asList(repoSlot));
 
-        assertTrue(policy.isRepoSlot(repoSlot));
+        assertTrue(policy.isRepoSlotForTest(repoSlot));
         assertTrue(policy.isHosted(repoSlot));
         // 有面板承接的槽位坐标由面板 layoutSlots 负责，策略不碰
         assertEquals(20, repoSlot.xPos);
@@ -183,17 +183,17 @@ class SplicedTermSlotPolicyTest {
         SplicedTermSlotPolicy policy = policy(null, null);
 
         policy.setRepoSlots(Arrays.asList(first, second));
-        assertTrue(policy.isRepoSlot(first));
+        assertTrue(policy.isRepoSlotForTest(first));
 
         // 形状变化后 ME 槽整批重建：旧引用必须立即失效
         Slot rebuilt = slot(30, 30);
         policy.setRepoSlots(Arrays.asList(rebuilt));
-        assertFalse(policy.isRepoSlot(first));
-        assertFalse(policy.isRepoSlot(second));
-        assertTrue(policy.isRepoSlot(rebuilt));
+        assertFalse(policy.isRepoSlotForTest(first));
+        assertFalse(policy.isRepoSlotForTest(second));
+        assertTrue(policy.isRepoSlotForTest(rebuilt));
 
         policy.setRepoSlots(null);
-        assertFalse(policy.isRepoSlot(rebuilt));
+        assertFalse(policy.isRepoSlotForTest(rebuilt));
     }
 
     @Test
@@ -317,6 +317,6 @@ class SplicedTermSlotPolicyTest {
         // 再次登记存储（换集合）不应改变模块顺序 → 玩家侧目标顺序仍是 view cell、存储
         policy.setModuleSlots(SplicedTermSlotPolicy.MODULE_STORAGE, Arrays.asList(s));
         assertEquals(Arrays.asList(v, s), policy.shiftClickTargetsFor(p));
-        assertEquals(3, policy.hostedCount());
+        assertEquals(3, policy.hostedCountForTest());
     }
 }

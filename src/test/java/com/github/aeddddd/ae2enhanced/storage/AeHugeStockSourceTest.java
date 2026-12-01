@@ -45,6 +45,39 @@ class AeHugeStockSourceTest {
     }
 
     @Test
+    void aggregateHugeCarrierCoversMixedSources() {
+        IMEMonitor<IAEItemStack> inventory = mock(IMEMonitor.class);
+        IAEItemStack template = AEItemStack.fromItemStack(new ItemStack(Items.IRON_INGOT));
+        IItemList<IAEItemStack> list = mock(IItemList.class);
+        IAEItemStack aggregate = mock(IAEItemStack.class,
+                org.mockito.Mockito.withSettings().extraInterfaces(HugeStackView.class));
+        when(aggregate.getDefinition()).thenReturn(new ItemStack(Items.IRON_INGOT));
+        when(aggregate.getStackSize()).thenReturn(HugeCount.AE2_VIEW_CAP);
+        when(((HugeStackView) aggregate).ae2e$hugeCount())
+                .thenReturn(HugeCount.of(Long.MAX_VALUE).add(5L));
+        when(list.findPrecise(template)).thenReturn(aggregate);
+        when(inventory.getStorageList()).thenReturn(list);
+
+        AeHugeStockSource source = new AeHugeStockSource(inventory,
+                Collections.singletonMap(ResourceKey.from(template), HugeCount.of(Long.MAX_VALUE)));
+        assertThat(source.stock(template)).isEqualTo(HugeCount.of(Long.MAX_VALUE).add(5L));
+    }
+
+    @Test
+    void exactSourcesHandleOverLongExtractionWithoutLongChunks() {
+        IMEMonitor<IAEItemStack> inventory = mock(IMEMonitor.class);
+        HugeStockSource exact = mock(HugeStockSource.class);
+        IAEItemStack template = AEItemStack.fromItemStack(new ItemStack(Items.IRON_INGOT));
+        HugeCount amount = HugeCount.of(Long.MAX_VALUE).add(5L);
+        when(exact.extractStock(any(), any(), any(), any())).thenReturn(amount);
+
+        AeHugeStockSource source = new AeHugeStockSource(inventory, Collections.emptyMap(),
+                Collections.singletonList(exact));
+        assertThat(source.extractStock(template, amount, Actionable.MODULATE, null)).isEqualTo(amount);
+        verify(inventory, never()).extractItems(any(), any(), any());
+    }
+
+    @Test
     void ordinaryAeExtractionAndInjectionUseLongChunks() {
         IMEMonitor<IAEItemStack> inventory = mock(IMEMonitor.class);
         when(inventory.extractItems(any(), eq(Actionable.MODULATE), any())).thenAnswer(invocation ->

@@ -270,10 +270,6 @@ public class TileEMCInterface extends TileAENetworkBase implements ICellContaine
         return config;
     }
 
-    public ItemStack getWhitelistSlot(int index) {
-        return whitelist[index].copy();
-    }
-
     public void setWhitelistSlot(int index, @Nonnull ItemStack stack) {
         whitelist[index] = normalizeWhitelistStack(stack);
         config.setStackInSlot(index, whitelist[index]);
@@ -309,26 +305,6 @@ public class TileEMCInterface extends TileAENetworkBase implements ICellContaine
      * 清空全部白名单标记(供元件终端等外部编辑器批量操作).
      * 批量执行期间抑制 config 逐槽回调,结束后一次性重建状态并通知网络.
      */
-    public void clearWhitelist() {
-        suppressConfigCallback = true;
-        try {
-            for (int i = 0; i < WHITELIST_SIZE; i++) {
-                if (!config.getStackInSlot(i).isEmpty()) {
-                    config.setStackInSlot(i, ItemStack.EMPTY);
-                }
-            }
-        } finally {
-            suppressConfigCallback = false;
-        }
-        for (int i = 0; i < WHITELIST_SIZE; i++) {
-            whitelist[i] = ItemStack.EMPTY;
-        }
-        rebuildWhitelistSet();
-        handler.invalidateAvailableCache();
-        markDirty();
-        notifyCellArrayUpdate();
-    }
-
     /**
      * 去除与指定槽位相同的其它标记(保留新标记,清除旧标记).
      * 清除通过 config.setStackInSlot 进行,会回调 onChangeInventory 完成状态同步.

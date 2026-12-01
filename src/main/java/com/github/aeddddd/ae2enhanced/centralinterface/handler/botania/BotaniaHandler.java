@@ -878,18 +878,6 @@ public class BotaniaHandler implements IRemoteHandler, IVirtualBatchCraftingHand
 
     // -------------------- Pool --------------------
 
-    private boolean canCraftVirtuallyPool(World world, BlockPos pos, InventoryCrafting ingredients, IAEItemStack[] outputs) {
-        if (outputs == null || outputs.length == 0 || outputs[0] == null) return false;
-        Object recipe = findManaInfusionRecipeByOutput(outputs[0].createItemStack());
-        if (recipe == null) return false;
-        Object inputObj = BotaniaReflectionHelper.manaInfusionGetInput(recipe);
-        for (int i = 0; i < ingredients.getSizeInventory(); i++) {
-            ItemStack stack = ingredients.getStackInSlot(i);
-            if (!stack.isEmpty() && matchesRecipeObject(inputObj, stack)) return true;
-        }
-        return false;
-    }
-
     private List<IAEStack> getVirtualCostPool(World world, BlockPos pos, InventoryCrafting ingredients, IAEItemStack[] outputs, long count) {
         List<IAEStack> costs = new ArrayList<>();
         if (outputs == null || outputs.length == 0 || outputs[0] == null) return costs;
@@ -921,13 +909,6 @@ public class BotaniaHandler implements IRemoteHandler, IVirtualBatchCraftingHand
     }
 
     // -------------------- Alf Portal --------------------
-
-    private boolean canCraftVirtuallyAlfPortal(World world, BlockPos pos, InventoryCrafting ingredients, IAEItemStack[] outputs) {
-        if (outputs == null || outputs.length == 0 || outputs[0] == null) return false;
-        Object recipe = findElvenTradeRecipeByOutput(outputs[0].createItemStack());
-        if (recipe == null) return false;
-        return matchRecipeInputs(BotaniaReflectionHelper.elvenTradeGetInputs(recipe), HandlerUtils.collectNonEmpty(ingredients));
-    }
 
     private List<IAEStack> getVirtualCostAlfPortal(World world, BlockPos pos, InventoryCrafting ingredients, IAEItemStack[] outputs, long count) {
         List<IAEStack> costs = new ArrayList<>();
@@ -999,16 +980,6 @@ public class BotaniaHandler implements IRemoteHandler, IVirtualBatchCraftingHand
     }
 
     // -------------------- Rune Altar --------------------
-
-    private boolean canCraftVirtuallyRuneAltar(World world, BlockPos pos, InventoryCrafting ingredients, IAEItemStack[] outputs) {
-        if (outputs == null || outputs.length == 0 || outputs[0] == null) return false;
-        Object recipe = findRuneAltarRecipeByOutput(outputs[0].createItemStack());
-        if (recipe == null) return false;
-        List<ItemStack> available = HandlerUtils.collectNonEmpty(ingredients);
-        ItemStack livingrockTemplate = new ItemStack(Item.getItemFromBlock(BotaniaReflectionHelper.BLOCK_LIVINGROCK), 1, 0);
-        boolean hasLivingrock = !consumeFromAvailable(available, livingrockTemplate).isEmpty();
-        return hasLivingrock && matchRecipeInputs(BotaniaReflectionHelper.petalsGetInputs(recipe), available);
-    }
 
     private List<IAEStack> getVirtualCostRuneAltar(World world, BlockPos pos, InventoryCrafting ingredients, IAEItemStack[] outputs, long count) {
         List<IAEStack> costs = new ArrayList<>();

@@ -1,5 +1,5 @@
 {
-  "package": "com.github.aeddddd.ae2enhanced.mixin.late.botania",
+  "package": "com.github.aeddddd.ae2enhanced.centralinterface.access",
   "plugin": "com.github.aeddddd.ae2enhanced.mixin.BotaniaMixinPlugin",
   "refmap": "mixin.refmap.json",
   "target": "@env(DEFAULT)",

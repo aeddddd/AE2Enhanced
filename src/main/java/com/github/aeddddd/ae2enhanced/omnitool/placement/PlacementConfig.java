@@ -68,22 +68,6 @@ public class PlacementConfig {
         return root;
     }
 
-    public int getPresetCount() {
-        NBTTagList list = root.getTagList(NBT_PRESETS, 10);
-        int count = 0;
-        for (int i = 0; i < list.tagCount(); i++) {
-            NBTTagCompound tag = list.getCompoundTagAt(i);
-            int slot = tag.getByte("Slot") & 0xFF;
-            if (slot >= 0 && slot < MAX_PRESETS) {
-                ItemStack s = new ItemStack(tag);
-                if (!s.isEmpty()) {
-                    count++;
-                }
-            }
-        }
-        return count;
-    }
-
     public ItemStack getStackInSlot(int slot) {
         if (slot < 0 || slot >= MAX_PRESETS) return ItemStack.EMPTY;
         NBTTagList list = root.getTagList(NBT_PRESETS, 10);
@@ -116,10 +100,6 @@ public class PlacementConfig {
             list.appendTag(tag);
         }
         root.setTag(NBT_PRESETS, list);
-    }
-
-    public void clearSlot(int slot) {
-        setStackInSlot(slot, ItemStack.EMPTY);
     }
 
     // ========== 当前选中槽 ==========

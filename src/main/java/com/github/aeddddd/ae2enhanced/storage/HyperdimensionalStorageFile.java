@@ -1142,7 +1142,7 @@ public class HyperdimensionalStorageFile {
     }
 
     /** 立即冲刷并等待本轮完成；等待有界，不在调用线程执行文件 IO。 */
-    public void flushNow() {
+    public void flushNowForTest() {
         if (closed && pendingTotal == 0) return;
         IoCompletion completion = new IoCompletion(false);
         requestIoFlush(true, completion);

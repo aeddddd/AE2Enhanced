@@ -57,12 +57,12 @@ public class HandlerRegistryTest {
     public void testInitRegistersOnlyDefaultFallback() {
         registry.initialize();
 
-        List<IRemoteHandler> handlers = registry.handlers();
+        List<IRemoteHandler> handlers = registry.handlersForTest();
         assertThat(handlers).hasSize(1);
         assertThat(handlers.get(0)).isInstanceOf(DefaultSingleBatchHandler.class);
 
         registry.initialize();
-        assertThat(registry.handlers()).hasSize(1);
+        assertThat(registry.handlersForTest()).hasSize(1);
     }
 
     /** 未知 blockId 返回兜底 handler（HANDLERS.get(0)，即 DefaultSingleBatchHandler）。 */
@@ -71,7 +71,7 @@ public class HandlerRegistryTest {
         IRemoteHandler found = registry.find("minecraft:furnace");
 
         assertThat(found).isInstanceOf(DefaultSingleBatchHandler.class);
-        assertThat(found).isSameAs(registry.handlers().get(0));
+        assertThat(found).isSameAs(registry.handlersForTest().get(0));
         assertThat(found.canHandle("minecraft:furnace")).isFalse();
     }
 

@@ -87,7 +87,7 @@ public class ContainerSplicedTerm extends ContainerOmniTerm {
         return ItemStack.EMPTY;
     }
 
-    public static boolean allowsRecipeTransfer(int mask, byte mode, boolean isCrafting) {
+    public static boolean allowsRecipeTransferForTest(int mask, byte mode, boolean isCrafting) {
         return adjustRecipeTransferMode(mask, mode, isCrafting) >= 0;
     }
 
@@ -233,10 +233,6 @@ public class ContainerSplicedTerm extends ContainerOmniTerm {
     }
 
     /** 合成输出槽（{@code SlotCraftingTerm}），最多一个。 */
-    public List<Slot> craftingOutputSlots() {
-        return slotGroups.craftingOutput;
-    }
-
     /** 合成输出槽，不存在时返回 {@code null}。 */
     public Slot craftingOutputSlot() {
         return slotGroups.craftingOutput.isEmpty() ? null : slotGroups.craftingOutput.get(0);
@@ -256,10 +252,6 @@ public class ContainerSplicedTerm extends ContainerOmniTerm {
     }
 
     /** 样板 in/out 槽（角色 BOTH：走槽位转移，与 AE2 原生终端一致）。 */
-    public List<Slot> patternFeedSlots() {
-        return slotGroups.patternFeed;
-    }
-
     // ==================== 全交互可见性 ====================
 
     /** 服务端入口：写入客户端报来的掩码（已归一化）并重算白名单。 */

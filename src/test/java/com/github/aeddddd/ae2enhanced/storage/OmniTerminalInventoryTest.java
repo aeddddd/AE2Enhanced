@@ -116,7 +116,7 @@ public class OmniTerminalInventoryTest {
     @Test
     public void testInsertSimulateDoesNotModify() {
         AtomicInteger callbackCount = new AtomicInteger();
-        inv.setOnContentsChangedCallback(callbackCount::incrementAndGet);
+        inv.setOnContentsChangedCallbackForTest(callbackCount::incrementAndGet);
 
         ItemStack result = inv.insertItem(0, new ItemStack(Items.APPLE, 64), true);
 
@@ -129,7 +129,7 @@ public class OmniTerminalInventoryTest {
     @Test
     public void testInsertEmptyStackReturnsEmpty() {
         AtomicInteger callbackCount = new AtomicInteger();
-        inv.setOnContentsChangedCallback(callbackCount::incrementAndGet);
+        inv.setOnContentsChangedCallbackForTest(callbackCount::incrementAndGet);
 
         assertThat(inv.insertItem(0, ItemStack.EMPTY, false).isEmpty()).isTrue();
         assertThat(callbackCount.get()).isEqualTo(0);
@@ -139,7 +139,7 @@ public class OmniTerminalInventoryTest {
     @Test
     public void testCallbackInvokedOnContentChange() {
         AtomicInteger callbackCount = new AtomicInteger();
-        inv.setOnContentsChangedCallback(callbackCount::incrementAndGet);
+        inv.setOnContentsChangedCallbackForTest(callbackCount::incrementAndGet);
 
         inv.insertItem(0, new ItemStack(Items.APPLE, 1), false);
         assertThat(callbackCount.get()).isEqualTo(1);

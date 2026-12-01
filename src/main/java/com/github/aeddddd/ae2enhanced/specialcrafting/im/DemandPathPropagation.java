@@ -63,7 +63,7 @@ final class DemandPathPropagation {
      * 对 {@code path}（上游→下游执行列）做一次逆向传播，目标 {@code demandKey} 必须由路径末活动净生产。
      * 默认严格模式：含 {@code externalInputs}/{@code activationInputs} 的活动直接拒绝。
      */
-    static Candidate propagate(IntegerModel source, int[] path, IAEItemStack demandKey, BigInteger demand) {
+    static Candidate propagateForTest(IntegerModel source, int[] path, IAEItemStack demandKey, BigInteger demand) {
         return propagateInternal(source, path, demandKey, demand, false);
     }
 

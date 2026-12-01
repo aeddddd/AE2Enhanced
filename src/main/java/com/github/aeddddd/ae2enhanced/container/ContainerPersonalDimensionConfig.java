@@ -22,10 +22,6 @@ public class ContainerPersonalDimensionConfig extends Container {
         this.managerPos = managerPos;
     }
 
-    public net.minecraft.util.math.BlockPos managerPos() {
-        return managerPos;
-    }
-
     @Override
     public boolean canInteractWith(EntityPlayer player) {
         if (managerPos == null) return player.getUniqueID().equals(playerId);

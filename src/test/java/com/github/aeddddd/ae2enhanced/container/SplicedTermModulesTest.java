@@ -41,8 +41,8 @@ class SplicedTermModulesTest {
     @Test
     void craftingOutputGroupIsNotMaskable() {
         // crafting_output 是 crafting 模块内的子槽位组，位掩码只按模块粒度开关
-        assertFalse(SplicedTermModules.isMaskable(SplicedTermSlotPolicy.MODULE_CRAFTING_OUTPUT));
-        assertFalse(SplicedTermModules.isMaskable(SplicedTermSlotPolicy.MODULE_PATTERN_FEED));
+        assertFalse(SplicedTermModules.isMaskableForTest(SplicedTermSlotPolicy.MODULE_CRAFTING_OUTPUT));
+        assertFalse(SplicedTermModules.isMaskableForTest(SplicedTermSlotPolicy.MODULE_PATTERN_FEED));
         assertEquals(0, SplicedTermModules.bit(SplicedTermSlotPolicy.MODULE_CRAFTING_OUTPUT));
     }
 
@@ -87,12 +87,12 @@ class SplicedTermModulesTest {
         assertTrue(ids.contains(SplicedTermSlotPolicy.MODULE_PLAYER));
         assertFalse(ids.contains(SplicedTermSlotPolicy.MODULE_STORAGE));
 
-        assertEquals(mask, SplicedTermModules.maskOf(ids));
+        assertEquals(mask, SplicedTermModules.maskOfForTest(ids));
     }
 
     @Test
     void maskOfIgnoresUnknownIdsAndKeepsAlwaysVisible() {
-        int mask = SplicedTermModules.maskOf(Arrays.asList("does-not-exist"));
+        int mask = SplicedTermModules.maskOfForTest(Arrays.asList("does-not-exist"));
         assertEquals(SplicedTermModules.ALWAYS_VISIBLE, mask);
     }
 }

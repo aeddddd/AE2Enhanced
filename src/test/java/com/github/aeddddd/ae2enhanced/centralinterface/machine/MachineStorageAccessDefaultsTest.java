@@ -107,7 +107,7 @@ public class MachineStorageAccessDefaultsTest {
         return new IAEItemStack[] { AEItemStack.fromItemStack(stack) };
     }
 
-    private static TargetSession session(List<ItemStack> inputs) {
+    private static TargetSession sessionForTest(List<ItemStack> inputs) {
         TargetSession session = mock(TargetSession.class);
         when(session.getInputs()).thenReturn(inputs);
         when(session.getExpectedOutputs()).thenReturn(null);
@@ -234,7 +234,7 @@ public class MachineStorageAccessDefaultsTest {
         itemHandler.setStack(1, new ItemStack(Items.APPLE, 1));
         TestHandler handler = handler(catalog(itemHandler));
 
-        TargetSession session = session(Collections.emptyList());
+        TargetSession session = sessionForTest(Collections.emptyList());
         when(session.isPushGraceElapsed(anyLong(), anyInt())).thenReturn(false);
         assertThat(handler.isIdle(mock(World.class), POS, Collections.emptyList(), session)).isFalse();
 
@@ -327,7 +327,7 @@ public class MachineStorageAccessDefaultsTest {
         itemHandler.setStack(2, new ItemStack(Items.BRICK, 1));
 
         List<ItemStack> cleared = handler(catalog(itemHandler)).clearOutputs(
-                mock(World.class), POS, null, session(Collections.singletonList(new ItemStack(Items.COAL, 1))));
+                mock(World.class), POS, null, sessionForTest(Collections.singletonList(new ItemStack(Items.COAL, 1))));
 
         assertThat(cleared).hasSize(1);
         assertThat(cleared.get(0).getItem()).isEqualTo(Items.APPLE);

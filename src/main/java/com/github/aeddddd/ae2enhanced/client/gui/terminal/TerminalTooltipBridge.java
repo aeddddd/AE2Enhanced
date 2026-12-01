@@ -203,13 +203,4 @@ public final class TerminalTooltipBridge {
         return null;
     }
 
-    private static String getFluidModName(FluidStack fluidStack) {
-        if (fluidStack == null || fluidStack.getFluid() == null) return "";
-        String defaultName = net.minecraftforge.fluids.FluidRegistry.getDefaultFluidName(fluidStack.getFluid());
-        if (defaultName == null) return "";
-        net.minecraft.util.ResourceLocation rl = new net.minecraft.util.ResourceLocation(defaultName);
-        String modid = rl.getNamespace();
-        net.minecraftforge.fml.common.ModContainer mod = net.minecraftforge.fml.common.Loader.instance().getIndexedModList().get(modid);
-        return mod != null ? mod.getName() : modid;
     }
-}

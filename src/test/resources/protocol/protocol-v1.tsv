@@ -1,5 +1,5 @@
 # AE2Enhanced protocol v1; ids are append-only and holes must never be reused.
-# next=75
+# next=76
 id	direction	class	schema
 0	C2S	PacketRequestAssembly	pos:long(blockpos)
 1	C2S	PacketPatternPage	pos:long(blockpos),targetPage:byte
@@ -73,3 +73,4 @@ id	direction	class	schema
 72	S2C	PacketTerminalHugeResult	windowId:int,requestId:int,count:ushort,entries:[{length:varint5,payload:bytes[length]};count]
 73	C2S	PacketAssemblyAction	pos:long(blockpos),action:byte,value:int,query:utf8
 74	S2C	PacketAssemblyWindow	baseRow:int,status:utf8
+75	C2S	PacketCraftRequestHuge	count:[byte;ushort],heldShift:boolean

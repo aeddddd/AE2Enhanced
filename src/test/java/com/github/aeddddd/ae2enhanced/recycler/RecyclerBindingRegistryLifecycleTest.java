@@ -23,11 +23,11 @@ class RecyclerBindingRegistryLifecycleTest {
         ServerScope secondScope = new ServerScope();
         RecyclerBindingRegistry second = secondScope.service(
                 RecyclerBindingRegistry.class, RecyclerBindingRegistry::new);
-        assertThat(second.bindingCount()).isZero();
+        assertThat(second.bindingCountForTest()).isZero();
         assertThat(second.find(0, BlockPos.ORIGIN)).isNull();
 
         firstScope.close();
-        assertThat(first.bindingCount()).isZero();
+        assertThat(first.bindingCountForTest()).isZero();
         assertThat(first.find(0, BlockPos.ORIGIN)).isNull();
         ServerScope reopenedScope = new ServerScope();
         RecyclerBindingRegistry reopened = reopenedScope.service(

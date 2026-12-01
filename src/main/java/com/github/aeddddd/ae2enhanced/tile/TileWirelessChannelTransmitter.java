@@ -74,10 +74,6 @@ public class TileWirelessChannelTransmitter extends TileAENetworkBase implements
         markDirty();
     }
 
-    public EnumFacing getForward() {
-        return this.forward;
-    }
-
     @Override
     protected String getProxyName() {
         return "wireless_channel_transmitter";

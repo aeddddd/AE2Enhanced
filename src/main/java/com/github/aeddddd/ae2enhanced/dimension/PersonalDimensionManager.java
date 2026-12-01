@@ -184,13 +184,6 @@ public final class PersonalDimensionManager {
     }
 
     @Nullable
-    public static PlayerDimEntry getEntryByDimension(int dimId) {
-        WorldServer overworld = getOverworld();
-        if (overworld == null) return null;
-        return PersonalDimensionData.get(overworld).getEntryByDimensionId(dimId);
-    }
-
-    @Nullable
     public static DimensionOwner getOwnerByDimension(int dimId) {
         WorldServer overworld = getOverworld();
         return overworld == null ? null : PersonalDimensionData.get(overworld).getOwnerByDimensionId(dimId);
@@ -444,33 +437,9 @@ public final class PersonalDimensionManager {
      * 邀请玩家加入指定所有者个人维度的组队白名单。
      * 受邀玩家在该维度内拥有完整的进入/建造/交互能力，不再细分权限。
      */
-    public static boolean invitePlayer(UUID ownerId, UUID targetId) {
-        WorldServer overworld = getOverworld();
-        if (overworld == null) return false;
-        PlayerDimEntry entry = PersonalDimensionData.get(overworld).getEntry(ownerId);
-        if (entry == null) return false;
-        entry.allowedPlayers.add(targetId);
-        PersonalDimensionData.get(overworld).markDirty();
-        return true;
-    }
-
     /**
      * 将玩家从指定所有者个人维度的组队白名单移除。
      */
-    public static boolean kickPlayer(UUID ownerId, UUID targetId) {
-        WorldServer overworld = getOverworld();
-        if (overworld == null) return false;
-        PlayerDimEntry entry = PersonalDimensionData.get(overworld).getEntry(ownerId);
-        if (entry == null) return false;
-        entry.removePlayer(targetId);
-        // 被移出白名单后，清除其指向本维度的返回点，防止"埋点-返回"重进
-        if (entry.dimensionId != Integer.MIN_VALUE) {
-            clearReturnPointIfInDimension(targetId, entry.dimensionId);
-        }
-        PersonalDimensionData.get(overworld).markDirty();
-        return true;
-    }
-
     /**
      * 若指定玩家的返回点位于指定维度，则清除该返回点。
      *

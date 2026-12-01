@@ -122,7 +122,7 @@ public class PushLedgerTest {
 
         assertThat(outcome.isSuccess()).isFalse();
         assertThat(outcome.ledger().isEmpty()).isTrue();
-        assertThat(outcome.unplaced()).hasSize(1);
+        assertThat(outcome.unplacedForTest()).hasSize(1);
     }
 
     /** 无推料目标（全部槽位都不是输入角色）时失败且不产生台账。 */

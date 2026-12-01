@@ -63,7 +63,7 @@ public final class LayoutProjection {
         return Optional.ofNullable(visibleLeavesByNodeId.get(nodeId));
     }
 
-    public List<LeafPlacement> visibleLeavesInPaintOrder() {
+    public List<LeafPlacement> visibleLeavesInPaintOrderForTest() {
         return visibleLeavesInPaintOrder;
     }
 
@@ -101,10 +101,6 @@ public final class LayoutProjection {
 
         public DockRect bounds() {
             return bounds;
-        }
-
-        public DockRect contentBounds() {
-            return contentBounds;
         }
 
         public DockSize minimumSize() {

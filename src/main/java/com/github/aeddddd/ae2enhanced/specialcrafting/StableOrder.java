@@ -246,13 +246,6 @@ public final class StableOrder {
     /**
      * 样板 → 执行数映射条目按样板签名升序(跨集合序无关的确定性遍历).
      */
-    public static List<Map.Entry<ICraftingPatternDetails, Double>> sortedPatternEntries(
-            Map<ICraftingPatternDetails, Double> map) {
-        List<Map.Entry<ICraftingPatternDetails, Double>> out = new ArrayList<>(map.entrySet());
-        out.sort((a, b) -> PATTERN_COMPARATOR.compare(a.getKey(), b.getKey()));
-        return out;
-    }
-
     // ===== NBT 规范编码 =====
 
     /**

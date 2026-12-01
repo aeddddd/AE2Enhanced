@@ -30,10 +30,6 @@ public final class AttachmentToken implements AutoCloseable {
         });
     }
 
-    public boolean isAttached() {
-        return attached.get();
-    }
-
     @Override
     public void close() {
         if (attached.compareAndSet(true, false)) {

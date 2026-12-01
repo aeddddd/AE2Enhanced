@@ -117,11 +117,11 @@ public final class ExtraPanelMetrics {
         return SLOT_SIZE * Math.max(0, rows);
     }
 
-    public static int slotX(int panelX, int column) {
+    public static int slotXForTest(int panelX, int column) {
         return contentLeft(panelX) + column * SLOT_SIZE;
     }
 
-    public static int slotY(int panelY, int row) {
+    public static int slotYForTest(int panelY, int row) {
         return contentTop(panelY) + row * SLOT_SIZE;
     }
 }

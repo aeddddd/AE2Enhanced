@@ -120,6 +120,12 @@ gui.ae2enhanced.formed.upgrades=升级模块
 gui.ae2enhanced.formed.patterns=样板存储
 gui.ae2enhanced.formed.parallel=并行：%d
 gui.ae2enhanced.formed.parallel.infinite=并行：∞
+gui.ae2enhanced.formed.short.parallel=并行 %s
+gui.ae2enhanced.formed.short.concurrent=并发 %s
+gui.ae2enhanced.formed.short.patterns=样板 %s/%s
+gui.ae2enhanced.formed.short.unique=唯一 %s
+gui.ae2enhanced.formed.short.ticks=速度 %st
+gui.ae2enhanced.formed.short.energy=能耗 %sFE
 gui.ae2enhanced.formed.jobs=活跃任务：%d
 gui.ae2enhanced.formed.open_patterns=打开样板存储
 
@@ -291,6 +297,7 @@ item.ae2enhanced.universal_memory_card.tooltip.sneak=§7Shift+右键 复制配�
 item.ae2enhanced.universal_memory_card.tooltip.use=§7右键 粘贴配置
 item.ae2enhanced.universal_memory_card.tooltip.ctrl=§7Ctrl+右键 选取/取消选取(%s)
 item.ae2enhanced.universal_memory_card.tooltip.alt=§7Alt+右键 清空绑定
+item.ae2enhanced.universal_memory_card.tooltip.central_bindings=§b▸ 中枢绑定: §f%d
 item.ae2enhanced.universal_memory_card.tooltip.air=§7对空气右键 打开管理界面
 
 gui.ae2enhanced.umc.title=通用内存卡

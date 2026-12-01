@@ -107,10 +107,6 @@ public class TileChunkPowerNode extends TileAENetworkBase implements ITickable, 
         markDirty();
     }
 
-    public EnumFacing getForward() {
-        return this.forward;
-    }
-
     @Override
     protected String getProxyName() {
         return "chunk_power_node";
@@ -425,10 +421,6 @@ public class TileChunkPowerNode extends TileAENetworkBase implements ITickable, 
     /**
      * 判断指定位置的设备是否已被排除（解除绑定）.
      */
-    public boolean isTargetExcluded(BlockPos targetPos) {
-        return excludedTargets.contains(targetPos);
-    }
-
     /**
      * 设置指定位置设备的排除状态。排除后节点不再为其供电，可随时恢复.
      */

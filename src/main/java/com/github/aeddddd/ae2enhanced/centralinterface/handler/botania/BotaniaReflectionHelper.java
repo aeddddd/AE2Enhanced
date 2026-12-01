@@ -188,14 +188,6 @@ public class BotaniaReflectionHelper {
 
     // ---- TilePool ----
 
-    public static Object getPoolMatchingRecipe(ItemStack stack, IBlockState state) {
-        return ITilePoolAccessor.ae2e$getMatchingRecipe(stack, state);
-    }
-
-    public static int getPoolCurrentMana(Object pool) {
-        return ((ITilePoolAccessor) pool).ae2e$getCurrentMana();
-    }
-
     public static boolean poolCollideEntityItem(Object pool, EntityItem item) {
         return ((ITilePoolAccessor) pool).ae2e$collideEntityItem(item);
     }

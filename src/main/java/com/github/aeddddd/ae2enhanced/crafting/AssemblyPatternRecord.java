@@ -270,11 +270,6 @@ public final class AssemblyPatternRecord {
         return current;
     }
 
-    @Nullable
-    byte[] rawArraysBytes() {
-        return arraysBytes;
-    }
-
     @Nonnull
     byte[] arraysBytes() {
         byte[] current = arraysBytes;

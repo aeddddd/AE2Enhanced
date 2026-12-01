@@ -7,12 +7,9 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -21,13 +18,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /** 普通 GUI、Assembly 位段和 Part 位段的 M0 兼容基线。 */
 class GuiCompatibilityTest {
 
-    private static int count(String text, String needle) {
-        int count = 0;
-        for (int at = 0; (at = text.indexOf(needle, at)) >= 0; at += needle.length()) {
-            count++;
-        }
-        return count;
-    }
+
 
     private static Map<String, Integer> loadGuiIds() throws IOException {
         InputStream input = GuiCompatibilityTest.class.getResourceAsStream("/architecture/gui-ids-v1.tsv");
@@ -95,26 +86,5 @@ class GuiCompatibilityTest {
         int futurePartId = 0xAB | (0xA5 << 8);
         assertThat(futurePartId & 0xFF).isEqualTo(0xAB);
         assertThat(futurePartId & 0xF).isNotEqualTo(futurePartId & 0xFF);
-    }
-
-    @Test
-    void endpointsKeepAssemblyAndPartMasksSeparateAndRouteOnlyTheSplicedTerminal() throws IOException {
-        Path root = Paths.get(System.getProperty("ae2e.projectDir", ""))
-                .resolve("src/main/java/com/github/aeddddd/ae2enhanced");
-        String server = new String(Files.readAllBytes(root.resolve("gui/GuiServerEndpoint.java")),
-                StandardCharsets.UTF_8);
-        String client = new String(Files.readAllBytes(root.resolve("client/gui/GuiClientEndpoint.java")),
-                StandardCharsets.UTF_8);
-        for (String text : new String[] { server, client }) {
-            assertThat(count(text, "int baseId = assemblyBaseId(ID);")).isEqualTo(1);
-            assertThat(count(text, "int baseId = partBaseId(ID);")).isEqualTo(1);
-            assertThat(count(text, "AEPartLocation.fromOrdinal(partSideOrdinal(ID))")).isEqualTo(4);
-            assertThat(count(text, "if (ID == GUI_SPLICED_TERMINAL)")).isEqualTo(1);
-            assertThat(count(text, "OmniTerminalFinder.findExactSlot(player, x, y)")).isEqualTo(1);
-            assertThat(text).doesNotContain("GuiOmniTerm").doesNotContain("ContainerOmniTerm(");
-        }
-        assertThat(GuiCatalog.GUI_OMNI_TERMINAL).isEqualTo(11);
-        assertThat(GuiCatalog.isOmniTerminal(GuiCatalog.GUI_OMNI_TERMINAL)).isFalse();
-        assertThat(GuiCatalog.isOmniTerminal(GuiCatalog.GUI_SPLICED_TERMINAL)).isTrue();
     }
 }

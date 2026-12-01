@@ -6,6 +6,9 @@ import appeng.api.networking.security.IActionSource;
 import appeng.api.storage.data.IAEItemStack;
 import net.minecraft.inventory.InventoryCrafting;
 
+import javax.annotation.Nonnull;
+import java.math.BigInteger;
+
 /**
  * Huge CPU 执行所需的宿主能力；由 CPU 桥接层实现，执行服务不直接触碰网格或介质。
  */
@@ -26,8 +29,18 @@ public interface HugeCpuHost {
 
     void markCpuDirty();
 
-    /** 作业完成后交付根产物；实现方负责链接/网络注入与 CPU 完成收尾。 */
-    void deliverFinal(IAEItemStack delivered);
+    /**
+     * 交付一块根产物（单块不超过 long）；返回链接与网络都不接受的余量。
+     * 实现方不得在部分交付时完成 CPU 收尾。
+     */
+    @Nonnull
+    BigInteger deliverFinal(IAEItemStack delivered);
+
+    /** 退回非根余量；实现方必须把无法注入网络的部分持久保留。 */
+    void retainHuge(IAEItemStack template, BigInteger amount);
+
+    /** 根产物全部交付且余量已处理后的 CPU 收尾。 */
+    void completeHuge();
 
     /** 作业无法继续时显式失败；实现方必须保留已回收库存的退款去向。 */
     void rejectHuge(String reason);

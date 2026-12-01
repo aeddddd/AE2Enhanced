@@ -56,7 +56,7 @@ public final class HugeCount implements Comparable<HugeCount> {
         return bigValue == null && longValue == 0L;
     }
 
-    public boolean isBig() {
+    public boolean isBigForTest() {
         return bigValue != null;
     }
 

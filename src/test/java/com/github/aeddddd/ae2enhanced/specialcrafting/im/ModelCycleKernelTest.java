@@ -123,7 +123,7 @@ public class ModelCycleKernelTest {
         return IntegerModelBuilder.build(index, keys, stock, demands);
     }
 
-    private static List<Integer> demandRows(IntegerModel model) {
+    private static List<Integer> demandRowsForTest(IntegerModel model) {
         List<Integer> rows = new ArrayList<>();
         for (int row = 0; row < model.keys.size(); row++) {
             if (model.rhs(row).signum() > 0) {
@@ -162,7 +162,7 @@ public class ModelCycleKernelTest {
         assertFalse(kernel.keys.contains(canon(outsiderX())), "环外孤立活动不应进入切片");
         assertTrue(kernel.keys.contains(canon(rawR())));
         assertTrue(kernel.keys.contains(canon(rawS())));
-        assertEquals(kernel.keys.size(), kernel.sourceRows().size());
+        assertEquals(kernel.keys.size(), kernel.sourceRowsForTest().size());
         for (IAEItemStack key : kernel.keys) {
             assertTrue(kernel.domain.contains(key), "资源域必须覆盖切片行: " + StableOrder.keyOf(key));
         }
@@ -174,7 +174,7 @@ public class ModelCycleKernelTest {
         assertEquals(5, value.objectives.size());
         assertTrue(value.deficits.isEmpty(), "库存足够时不应有缺料: " + value.deficits);
         assertEquals(ZERO, value.gap);
-        assertEquals(value.objectives.get(0), value.total());
+        assertEquals(value.objectives.get(0), value.totalForTest());
         assertNull(value.witness, "切片没有样板索引，不得伪造见证");
         assertNotNull(value.witnessFailure);
         assertNull(value.finalStock);
@@ -196,7 +196,7 @@ public class ModelCycleKernelTest {
         ModelCycleKernel kernel = ModelCycleKernel.create(source, 2);
         assertEquals(ModelCycleKernel.Status.READY, kernel.status, kernel.reason);
         IntegerModel direct = build(index, keys(ringA(), ringB(), rawR(), rawS()), stock, amounts(ringA(), 2));
-        IntegerSolver.Result solved = IntegerSolver.solve(direct, demandRows(direct), budget());
+        IntegerSolver.Result solved = IntegerSolver.solve(direct, demandRowsForTest(direct), budget());
         assertEquals(IntegerSolver.Status.OPTIMAL, solved.status, solved.reason);
 
         KernelValue value = kernel.evaluate(budget(), null);
@@ -204,7 +204,7 @@ public class ModelCycleKernelTest {
                 .status);
         assertEquals(solved.objectives, value.objectives);
         assertEquals(deficitMap(direct, solved.deficits), value.deficits);
-        assertEquals(demandRows(direct).size(), kernel.demandRows.size());
+        assertEquals(demandRowsForTest(direct).size(), kernel.demandRows.size());
     }
 
     @Test

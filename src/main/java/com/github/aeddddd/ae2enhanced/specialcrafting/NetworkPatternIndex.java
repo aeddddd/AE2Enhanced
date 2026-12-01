@@ -31,11 +31,8 @@ public final class NetworkPatternIndex {
     private final Map<Integer, Integer> sccSizes;
     /** SCC 编号 → 分量键集(只读;IM 模型构建器按分量收集键). */
     private final Map<Integer, List<IAEItemStack>> sccKeys;
-    private final Map<IAEItemStack, Boolean> detectorMemo = new ConcurrentHashMap<>();
     private final Map<ICraftingPatternDetails, Boolean> cycleStepMemo = new ConcurrentHashMap<>();
     /** 替代候选键 memo(样板 → canon 候选键集;P4 单元发现扩边用). */
-    private final Map<ICraftingPatternDetails, List<IAEItemStack>> variantCandidateMemo =
-            new ConcurrentHashMap<>();
     /** 全角色分析单元与可请求单元分别缓存。 */
     private volatile RecipeUnitPartition unitPartitionMemo;
     private volatile RecipeUnitPartition requestUnitPartitionMemo;
@@ -341,19 +338,6 @@ public final class NetworkPatternIndex {
      * 提供完整的图上候选闭包，不替代 IM 的逐变体变量展开。返回表按 canon 键升序，
      * 缓存于索引(样板集不变)。</p>
      */
-    public List<IAEItemStack> variantCandidateKeys(ICraftingPatternDetails pattern) {
-        if (pattern == null || !pattern.isCraftable() || !pattern.canSubstitute()) {
-            return Collections.emptyList();
-        }
-        List<IAEItemStack> cached = this.variantCandidateMemo.get(pattern);
-        if (cached != null) {
-            return cached;
-        }
-        List<IAEItemStack> keys = variantCandidateKeysOf(pattern);
-        this.variantCandidateMemo.put(pattern, keys);
-        return keys;
-    }
-
     /** 只沿主产物求得的候选样板闭包；副产物和返还不会扩写该集合。 */
     public Set<ICraftingPatternDetails> primaryDemandClosure(Iterable<IAEItemStack> demandedKeys) {
         Set<ICraftingPatternDetails> patterns = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -449,22 +433,8 @@ public final class NetworkPatternIndex {
     }
 
     /** SCC 分量的全部键（只读;不存在返回空表）;供 IM 模型构建器按分量收集键. */
-    public List<IAEItemStack> keysOfScc(int id) {
-        List<IAEItemStack> keys = this.sccKeys.get(id);
-        return keys == null ? Collections.emptyList() : Collections.unmodifiableList(keys);
-    }
-
     /** detector 判定 memo:键为 canon(请求物);结果仅依赖样板集,随索引一并失效.
      * 当前无写入方,保留供未来路由层复用 */
-    @Nullable
-    public Boolean detectorVerdict(IAEItemStack canonKey) {
-        return this.detectorMemo.get(canonKey);
-    }
-
-    public void memoDetectorVerdict(IAEItemStack canonKey, boolean verdict) {
-        this.detectorMemo.put(canonKey, verdict);
-    }
-
     private boolean computeIsCycleStep(ICraftingPatternDetails pattern) {
         for (IAEItemStack input : graphInputs(pattern)) {
             Integer inId = this.sccId.get(input);

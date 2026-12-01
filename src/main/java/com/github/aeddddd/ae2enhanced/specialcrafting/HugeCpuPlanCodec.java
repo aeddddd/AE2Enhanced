@@ -7,6 +7,7 @@ import com.github.aeddddd.ae2enhanced.craftingapi.CraftingGridAccess;
 import com.github.aeddddd.ae2enhanced.craftingapi.HugeCpuPlan;
 import com.github.aeddddd.ae2enhanced.craftingapi.HugeCpuPlanBuilder;
 import com.github.aeddddd.ae2enhanced.storage.HugeCount;
+import com.github.aeddddd.ae2enhanced.storage.HugeStackView;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
@@ -33,9 +34,20 @@ public final class HugeCpuPlanCodec {
         if (!data.hasKey("Root") || !data.hasKey("Steps")) {
             return null;
         }
-        IAEItemStack root = AEItemStack.fromNBT(data.getCompoundTag("Root"));
+        NBTTagCompound rootTag = data.getCompoundTag("Root");
+        IAEItemStack root = AEItemStack.fromNBT(rootTag);
         if (root == null || root.getDefinition().isEmpty()) {
             return null;
+        }
+        if (rootTag.hasKey("HugeAmount", Constants.NBT.TAG_BYTE_ARRAY) && root instanceof HugeStackView) {
+            byte[] huge = rootTag.getByteArray("HugeAmount");
+            if (huge.length > 0 && huge.length <= 256) {
+                try {
+                    ((HugeStackView) root).ae2e$setHugeCount(HugeCount.fromByteArray(huge));
+                } catch (RuntimeException exception) {
+                    return null;
+                }
+            }
         }
         List<ICraftingPatternDetails> pool = patterns(access);
         if (pool.isEmpty()) {

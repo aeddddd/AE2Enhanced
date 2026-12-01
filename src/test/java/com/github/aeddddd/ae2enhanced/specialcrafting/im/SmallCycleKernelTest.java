@@ -157,7 +157,7 @@ public class SmallCycleKernelTest {
     public void threeActivityCycleMatchesExhaustiveLocalOracle() throws Exception {
         SimulationEnv env = new SimulationEnv();
         NetworkPatternIndex index = threeCycleIndex(env);
-        CycleKernel kernel = CycleKernel.createSmall(index, cycleA(),
+        CycleKernel kernel = CycleKernel.createSmallForTest(index, cycleA(),
                 stock(cycleA(), 1, cycleB(), 1, cycleC(), 1, rawA(), 2, rawB(), 2, rawC(), 2), BigInteger.valueOf(2),
                 3);
         assertEquals(CycleKernel.Status.READY, kernel.status, kernel.reason);
@@ -178,7 +178,7 @@ public class SmallCycleKernelTest {
 
         SimulationEnv starvedEnv = new SimulationEnv();
         NetworkPatternIndex starvedIndex = threeCycleIndex(starvedEnv);
-        CycleKernel starved = CycleKernel.createSmall(starvedIndex, cycleA(),
+        CycleKernel starved = CycleKernel.createSmallForTest(starvedIndex, cycleA(),
                 stock(rawA(), 3, rawB(), 3, rawC(), 3), ONE, 3);
         assertEquals(CycleKernel.Status.READY, starved.status, starved.reason);
         KernelValue starvedValue = starved.evaluate(budget(), null);
@@ -194,7 +194,7 @@ public class SmallCycleKernelTest {
     public void fourActivityCycleMatchesExhaustiveLocalOracle() throws Exception {
         SimulationEnv env = new SimulationEnv();
         NetworkPatternIndex index = fourCycleIndex(env);
-        CycleKernel kernel = CycleKernel.createSmall(index, cycleA(),
+        CycleKernel kernel = CycleKernel.createSmallForTest(index, cycleA(),
                 stock(cycleA(), 1, cycleB(), 1, cycleC(), 1, cycleD(), 1, rawA(), 2, rawB(), 2, rawC(), 2, rawD(), 2),
                 ONE, 4);
         assertEquals(CycleKernel.Status.READY, kernel.status, kernel.reason);
@@ -206,7 +206,7 @@ public class SmallCycleKernelTest {
         assertEquals(enumerate(kernel.model(), demandFlags(kernel.model(), cycleA()), 2), value.objectives,
                 "四活动核五段目标必须等于局部穷举");
 
-        CycleKernel tooSmall = CycleKernel.createSmall(index, cycleA(), stock(), ONE, 3);
+        CycleKernel tooSmall = CycleKernel.createSmallForTest(index, cycleA(), stock(), ONE, 3);
         assertEquals(CycleKernel.Status.REJECTED, tooSmall.status);
         assertTrue(tooSmall.reason.contains("2..3"), tooSmall.reason);
 
@@ -240,9 +240,9 @@ public class SmallCycleKernelTest {
         env.addPattern(pattern(cycleThird, cycleSecond, rawFourth));
         NetworkPatternIndex index = NetworkPatternIndex.of(env.craftingGrid());
 
-        CycleKernel left = CycleKernel.createSmall(index, cycleA(),
+        CycleKernel left = CycleKernel.createSmallForTest(index, cycleA(),
                 stock(cycleA(), 1, cycleB(), 1, cycleC(), 1, rawA(), 2, rawB(), 2, rawC(), 2), ONE, 3);
-        CycleKernel right = CycleKernel.createSmall(index, rootSecond,
+        CycleKernel right = CycleKernel.createSmallForTest(index, rootSecond,
                 stock(rootSecond, 1, cycleSecond, 1, cycleThird, 1, rawSecond, 2, rawThird, 2, rawFourth, 2), ONE,
                 3);
         assertEquals(CycleKernel.Status.READY, left.status, left.reason);
@@ -296,14 +296,14 @@ public class SmallCycleKernelTest {
     public void rejectsUnsoundSmallShapes() {
         SimulationEnv maxRange = new SimulationEnv();
         NetworkPatternIndex index = threeCycleIndex(maxRange);
-        CycleKernel oneLimit = CycleKernel.createSmall(index, cycleA(), stock(), ONE, 1);
+        CycleKernel oneLimit = CycleKernel.createSmallForTest(index, cycleA(), stock(), ONE, 1);
         assertEquals(CycleKernel.Status.REJECTED, oneLimit.status);
         assertTrue(oneLimit.reason.contains("2..4"), oneLimit.reason);
-        CycleKernel fiveLimit = CycleKernel.createSmall(index, cycleA(), stock(), ONE, 5);
+        CycleKernel fiveLimit = CycleKernel.createSmallForTest(index, cycleA(), stock(), ONE, 5);
         assertEquals(CycleKernel.Status.REJECTED, fiveLimit.status);
         assertTrue(fiveLimit.reason.contains("2..4"), fiveLimit.reason);
 
-        CycleKernel twoOnly = CycleKernel.createSmall(index, cycleA(), stock(), ONE, 2);
+        CycleKernel twoOnly = CycleKernel.createSmallForTest(index, cycleA(), stock(), ONE, 2);
         assertEquals(CycleKernel.Status.REJECTED, twoOnly.status);
         assertTrue(twoOnly.reason.contains("恰好两个主活动"), twoOnly.reason);
 
@@ -313,7 +313,7 @@ public class SmallCycleKernelTest {
         seeded.addPattern(pattern(cycleB(), cycleA(), rawB()));
         seeded.addPattern(pattern(cycleC(), cycleB(), rawC()));
         NetworkPatternIndex seededIndex = NetworkPatternIndex.of(seeded.craftingGrid());
-        CycleKernel seedKernel = CycleKernel.createSmall(seededIndex, cycleA(), stock(), ONE, 3);
+        CycleKernel seedKernel = CycleKernel.createSmallForTest(seededIndex, cycleA(), stock(), ONE, 3);
         assertEquals(CycleKernel.Status.REJECTED, seedKernel.status);
         assertTrue(seedKernel.reason.contains("SeedActivation"), seedKernel.reason);
 
@@ -323,7 +323,7 @@ public class SmallCycleKernelTest {
         coProduct.addPattern(pattern(cycleB(), cycleA(), rawB()));
         coProduct.addPattern(pattern(cycleC(), cycleB(), rawC()));
         NetworkPatternIndex coIndex = NetworkPatternIndex.of(coProduct.craftingGrid());
-        CycleKernel coKernel = CycleKernel.createSmall(coIndex, cycleA(), stock(), ONE, 3);
+        CycleKernel coKernel = CycleKernel.createSmallForTest(coIndex, cycleA(), stock(), ONE, 3);
         assertEquals(CycleKernel.Status.REJECTED, coKernel.status);
         assertTrue(coKernel.reason.contains("共产"), coKernel.reason);
 
@@ -332,7 +332,7 @@ public class SmallCycleKernelTest {
         substitute.addPattern(pattern(cycleB(), cycleA(), rawB()));
         substitute.addPattern(pattern(cycleC(), cycleB(), rawC()));
         NetworkPatternIndex substituteIndex = NetworkPatternIndex.of(substitute.craftingGrid());
-        CycleKernel substituteKernel = CycleKernel.createSmall(substituteIndex, cycleA(), stock(), ONE, 3);
+        CycleKernel substituteKernel = CycleKernel.createSmallForTest(substituteIndex, cycleA(), stock(), ONE, 3);
         assertEquals(CycleKernel.Status.REJECTED, substituteKernel.status);
         assertTrue(substituteKernel.reason.contains("变体"), substituteKernel.reason);
     }
@@ -341,7 +341,7 @@ public class SmallCycleKernelTest {
     public void rejectsSharedAndDisconnectedCompositions() throws Exception {
         SimulationEnv env = new SimulationEnv();
         NetworkPatternIndex index = threeCycleIndex(env);
-        CycleKernel left = CycleKernel.createSmall(index, cycleA(),
+        CycleKernel left = CycleKernel.createSmallForTest(index, cycleA(),
                 stock(cycleA(), 1, cycleB(), 1, cycleC(), 1, rawA(), 2, rawB(), 2, rawC(), 2), ONE, 3);
         assertEquals(CycleKernel.Status.READY, left.status, left.reason);
 
@@ -357,9 +357,9 @@ public class SmallCycleKernelTest {
         shared.addPattern(pattern(cycleSecond, rootSecond, rawB()));
         shared.addPattern(pattern(cycleThird, cycleSecond, rawC()));
         NetworkPatternIndex sharedIndex = NetworkPatternIndex.of(shared.craftingGrid());
-        CycleKernel firstComponent = CycleKernel.createSmall(sharedIndex, cycleA(),
+        CycleKernel firstComponent = CycleKernel.createSmallForTest(sharedIndex, cycleA(),
                 stock(cycleA(), 1, cycleB(), 1, cycleC(), 1), ONE, 3);
-        CycleKernel secondComponent = CycleKernel.createSmall(sharedIndex, rootSecond,
+        CycleKernel secondComponent = CycleKernel.createSmallForTest(sharedIndex, rootSecond,
                 stock(rootSecond, 1, cycleSecond, 1, cycleThird, 1), ONE, 3);
         assertEquals(CycleKernel.Status.READY, firstComponent.status, firstComponent.reason);
         assertEquals(CycleKernel.Status.READY, secondComponent.status, secondComponent.reason);
@@ -378,10 +378,10 @@ public class SmallCycleKernelTest {
         separate.addPattern(pattern(otherPartner, otherRoot, otherRawB));
         separate.addPattern(pattern(otherThird, otherPartner, otherRawC));
         NetworkPatternIndex separateIndex = NetworkPatternIndex.of(separate.craftingGrid());
-        CycleKernel middle = CycleKernel.createSmall(separateIndex, otherRoot,
+        CycleKernel middle = CycleKernel.createSmallForTest(separateIndex, otherRoot,
                 stock(otherRoot, 1, otherPartner, 1, otherThird, 1), ONE, 3);
         assertEquals(CycleKernel.Status.READY, middle.status, middle.reason);
-        KernelComposition brokenChain = KernelComposition.composeChain(left, middle, middle, cycleA(), otherRoot,
+        KernelComposition brokenChain = KernelComposition.composeChainForTest(left, middle, middle, cycleA(), otherRoot,
                 ONE, ONE, budget(), null);
         assertEquals(KernelComposition.Status.REJECTED, brokenChain.status);
         assertTrue(brokenChain.reason.contains("交集"), brokenChain.reason);
@@ -403,7 +403,7 @@ public class SmallCycleKernelTest {
         three.addPattern(pattern(cycleC(), cycleB(), null));
         NetworkPatternIndex threeIndex = NetworkPatternIndex.of(three.craftingGrid());
         BigInteger k = BigInteger.TEN.pow(9);
-        CycleKernel threeKernel = CycleKernel.createSmall(threeIndex, cycleA(), stock(), k.multiply(BigInteger.valueOf(7)),
+        CycleKernel threeKernel = CycleKernel.createSmallForTest(threeIndex, cycleA(), stock(), k.multiply(BigInteger.valueOf(7)),
                 3);
         assertEquals(CycleKernel.Status.READY, threeKernel.status, threeKernel.reason);
         KernelValue threeValue = threeKernel.evaluate(budget(), null);
@@ -423,7 +423,7 @@ public class SmallCycleKernelTest {
         four.addPattern(pattern(cycleD(), cycleC(), null));
         NetworkPatternIndex fourIndex = NetworkPatternIndex.of(four.craftingGrid());
         BigInteger m = BigInteger.TEN.pow(8);
-        CycleKernel fourKernel = CycleKernel.createSmall(fourIndex, cycleA(),
+        CycleKernel fourKernel = CycleKernel.createSmallForTest(fourIndex, cycleA(),
                 stock(), m.multiply(BigInteger.valueOf(15)), 4);
         assertEquals(CycleKernel.Status.READY, fourKernel.status, fourKernel.reason);
         KernelValue fourValue = fourKernel.evaluate(budget(), null);

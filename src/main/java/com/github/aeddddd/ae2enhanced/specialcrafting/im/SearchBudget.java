@@ -66,7 +66,7 @@ public final class SearchBudget {
     }
 
 
-    public boolean hasWallDeadline() {
+    public boolean hasWallDeadlineForTest() {
         return this.deadlineNanos != Long.MAX_VALUE;
     }
 }

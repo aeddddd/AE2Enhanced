@@ -43,7 +43,7 @@ public class OmniTerminalInventory extends ItemStackHandler {
         this.persistentChangeListener = persistentChangeListener;
     }
 
-    public void setOnContentsChangedCallback(Runnable callback) {
+    public void setOnContentsChangedCallbackForTest(Runnable callback) {
         addOnContentsChangedListener(callback);
     }
 

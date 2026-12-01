@@ -302,10 +302,6 @@ public final class RepoPanel extends ModulePanel {
     }
 
     /** 开关行占用的宽度（含与搜索框之间的间隔）。 */
-    private int moduleSwitchRowReserve() {
-        return editorButtonReserve() == 0 ? 0 : editorButtonReserve() + 4;
-    }
-
     private int moduleSwitchRowWidth() {
         return editorButtonReserve();
     }
@@ -693,17 +689,5 @@ public final class RepoPanel extends ModulePanel {
 
 
     /** 开关按钮上的两字符缩写（AE2 面板名首两字母，可辨认且不溢出）。 */
-    public int moduleSwitchLabelWidth() {
-        return MODULE_SWITCH_SIZE - 4;
-    }
-
-    public int craftStatusControlX() {
-        return titleControlsLeft();
-    }
-
     /** 第 {@code index} 个设置按钮的屏幕 X（0 = SORT_BY，依次往右）。 */
-    public int settingControlX(int index) {
-        return titleControlsLeft() + CRAFT_STATUS_WIDTH + TITLE_CONTROL_GAP
-                + index * (TITLE_CONTROL_SIZE + TITLE_CONTROL_GAP);
     }
-}

@@ -64,7 +64,7 @@ public class TargetSessionTest {
         assertThat(session.getInputs()).isEmpty();
         assertThat(session.getPushedFluids()).isEmpty();
         assertThat(session.getInputFluids()).isEmpty();
-        assertThat(session.getPushTick()).isEqualTo(-1L);
+        assertThat(session.getPushTickForTest()).isEqualTo(-1L);
         assertThat(session.getStartProcessAttempts()).isEqualTo(0);
         assertThat(session.getRecipeCache()).isNull();
     }
@@ -138,8 +138,8 @@ public class TargetSessionTest {
         session.commitPush(outputs, inputs, null, 100L);
 
         assertThat(session.isProcessing()).isTrue();
-        assertThat(session.getStartTime()).isEqualTo(100L);
-        assertThat(session.getPushTick()).isEqualTo(100L);
+        assertThat(session.getStartTimeForTest()).isEqualTo(100L);
+        assertThat(session.getPushTickForTest()).isEqualTo(100L);
         assertThat(session.getLastStartProcessTick()).isEqualTo(-1L);
         assertThat(session.getStartProcessAttempts()).isEqualTo(0);
         assertThat(session.getPushedFluids()).isEmpty();
@@ -158,7 +158,7 @@ public class TargetSessionTest {
         session.finishCollect(false);
         assertThat(session.isProcessing()).isTrue();
         assertThat(session.getExpectedOutputs()).isNotNull();
-        assertThat(session.getStartTime()).isEqualTo(100L);
+        assertThat(session.getStartTimeForTest()).isEqualTo(100L);
 
         // 收集完成 → reset 回 IDLE，数据清空，所有权释放
         session.beginCollect();
@@ -181,12 +181,12 @@ public class TargetSessionTest {
         session.reset();
 
         assertThat(session.isIdle()).isTrue();
-        assertThat(session.getStartTime()).isEqualTo(0L);
+        assertThat(session.getStartTimeForTest()).isEqualTo(0L);
         assertThat(session.getExpectedOutputs()).isNull();
         assertThat(session.getInputs()).isEmpty();
         assertThat(session.getPushedFluids()).isEmpty();
         assertThat(session.getInputFluids()).isEmpty();
-        assertThat(session.getPushTick()).isEqualTo(-1L);
+        assertThat(session.getPushTickForTest()).isEqualTo(-1L);
         assertThat(session.getLastStartProcessTick()).isEqualTo(-1L);
         assertThat(session.getStartProcessAttempts()).isEqualTo(0);
         assertThat(session.getRecipeCache()).isNull();

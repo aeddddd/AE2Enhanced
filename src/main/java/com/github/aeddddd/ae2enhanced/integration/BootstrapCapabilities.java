@@ -31,10 +31,6 @@ public final class BootstrapCapabilities {
         return hasAe2fc() && hasResource(AE2FC_DUALITY) && hasResource(AE2FC_TILE);
     }
 
-    public static boolean hasGasChannel() {
-        return hasResource(GAS_CHANNEL);
-    }
-
     public static boolean hasMekCeuV10() {
         return hasResource(MEK_CEU_V10);
     }

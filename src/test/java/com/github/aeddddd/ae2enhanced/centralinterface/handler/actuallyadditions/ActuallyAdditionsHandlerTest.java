@@ -161,7 +161,7 @@ public class ActuallyAdditionsHandlerTest {
                         new ItemStack(Items.REDSTONE, 1)));
 
         assertThat(outcome.isSuccess()).isTrue();
-        assertThat(outcome.unplaced()).isEmpty();
+        assertThat(outcome.unplacedForTest()).isEmpty();
         assertThat(main.getStackInSlot(0).getItem()).isEqualTo(Items.APPLE);
         assertThat(stands[0].getStackInSlot(0).getItem()).isEqualTo(Items.COAL);
         assertThat(stands[1].getStackInSlot(0).getItem()).isEqualTo(Items.REDSTONE);
@@ -185,7 +185,7 @@ public class ActuallyAdditionsHandlerTest {
 
         assertThat(outcome.isSuccess()).isFalse();
         // 失败时框架回报整批材料（含已模拟"放得下"的那部分）
-        assertThat(outcome.unplaced()).hasSize(2);
+        assertThat(outcome.unplacedForTest()).hasSize(2);
         assertThat(main.getStackInSlot(0).isEmpty()).isTrue();
         for (FakeItemHandler stand : stands) {
             assertThat(stand.getStackInSlot(0).getItem()).isEqualTo(Items.BRICK);

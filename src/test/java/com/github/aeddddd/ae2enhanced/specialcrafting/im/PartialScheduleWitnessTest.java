@@ -616,12 +616,12 @@ public class PartialScheduleWitnessTest {
     private static String render(boolean complete, List<String> steps, List<String> remaining,
             Map<IAEItemStack, BigInteger> used, Map<IAEItemStack, BigInteger> emissions,
             Map<IAEItemStack, BigInteger> finalStock, Map<IAEItemStack, BigInteger> missing, String failure) {
-        return (complete ? "W" : "P") + "|s=" + steps + "|r=" + remaining + "|u=" + canonical(used)
-                + "|e=" + canonical(emissions) + "|f=" + canonical(finalStock) + "|m=" + canonical(missing)
+        return (complete ? "W" : "P") + "|s=" + steps + "|r=" + remaining + "|u=" + canonicalForTest(used)
+                + "|e=" + canonicalForTest(emissions) + "|f=" + canonicalForTest(finalStock) + "|m=" + canonicalForTest(missing)
                 + "|x=" + failure;
     }
 
-    private static String canonical(Map<IAEItemStack, BigInteger> amounts) {
+    private static String canonicalForTest(Map<IAEItemStack, BigInteger> amounts) {
         Map<String, BigInteger> sorted = new java.util.TreeMap<>();
         for (Map.Entry<IAEItemStack, BigInteger> entry : amounts.entrySet()) {
             IAEItemStack key = RecursiveCraftingHelper.canon(entry.getKey());

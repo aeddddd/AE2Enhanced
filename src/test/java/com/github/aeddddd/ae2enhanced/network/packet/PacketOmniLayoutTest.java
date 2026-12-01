@@ -28,19 +28,19 @@ public class PacketOmniLayoutTest {
 
     @Test
     public void roundTripKeepsThePayloadVerbatim() {
-        assertThat(roundTrip(new PacketOmniLayout(JSON)).getLayoutJson()).isEqualTo(JSON);
+        assertThat(roundTrip(new PacketOmniLayout(JSON)).getLayoutJsonForTest()).isEqualTo(JSON);
     }
 
     @Test
     public void roundTripKeepsMultibyteText() {
         String json = "{\"note\":\"物品仓库·メモ·Ω\"}";
-        assertThat(roundTrip(new PacketOmniLayout(json)).getLayoutJson()).isEqualTo(json);
+        assertThat(roundTrip(new PacketOmniLayout(json)).getLayoutJsonForTest()).isEqualTo(json);
     }
 
     @Test
     public void nullPayloadBecomesEmptyString() {
-        assertThat(new PacketOmniLayout(null).getLayoutJson()).isEmpty();
-        assertThat(roundTrip(new PacketOmniLayout(null)).getLayoutJson()).isEmpty();
+        assertThat(new PacketOmniLayout(null).getLayoutJsonForTest()).isEmpty();
+        assertThat(roundTrip(new PacketOmniLayout(null)).getLayoutJsonForTest()).isEmpty();
     }
 
     @Test
@@ -51,6 +51,6 @@ public class PacketOmniLayoutTest {
             builder.append('x');
         }
         PacketOmniLayout decoded = roundTrip(new PacketOmniLayout(builder.toString()));
-        assertThat(decoded.getLayoutJson()).hasSize(16000);
+        assertThat(decoded.getLayoutJsonForTest()).hasSize(16000);
     }
 }

@@ -87,6 +87,9 @@ public class PacketAssemblyAction implements IMessage {
                     return;
                 }
                 ContainerAssemblyFormed container = (ContainerAssemblyFormed) player.openContainer;
+                if (container.getTile() != tile) {
+                    return;
+                }
                 switch (message.action) {
                     case SCROLL:
                         container.setBaseRow(message.value);

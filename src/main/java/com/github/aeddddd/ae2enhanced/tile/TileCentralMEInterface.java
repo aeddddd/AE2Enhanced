@@ -479,7 +479,7 @@ public class TileCentralMEInterface extends TileAENetworkBase
 
     @Override
     public void handleUpdateTag(NBTTagCompound tag) {
-        super.handleUpdateTag(tag);
+        // 更新包只含绑定列表；不能走完整 readFromNBT 重置 config/样板/storage/升级。
         applyBindingTag(tag);
     }
 

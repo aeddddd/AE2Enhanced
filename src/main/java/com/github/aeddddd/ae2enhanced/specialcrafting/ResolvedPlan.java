@@ -198,26 +198,14 @@ public final class ResolvedPlan {
         return this.initialExtractedBytes.toLongSaturated();
     }
 
-    public HugeCount initialExtractedBytesHuge() {
-        return this.initialExtractedBytes;
-    }
-
     /** long 有界投影；权威数量见 {@link #emissionObligationsHuge()}。 */
-    public Map<IAEItemStack, Long> emissionObligations() {
+    public Map<IAEItemStack, Long> emissionObligationsForTest() {
         return Collections.unmodifiableMap(project(this.emissionObligations));
-    }
-
-    public Map<IAEItemStack, HugeCount> emissionObligationsHuge() {
-        return Collections.unmodifiableMap(copyHugeAmounts(this.emissionObligations));
     }
 
     /** long 有界投影；权威数量见 {@link #missingHuge()}。 */
     public Map<IAEItemStack, Long> missing() {
         return Collections.unmodifiableMap(project(this.missing));
-    }
-
-    public Map<IAEItemStack, HugeCount> missingHuge() {
-        return Collections.unmodifiableMap(copyHugeAmounts(this.missing));
     }
 
     /** 全部数量（含执行次数与提取字节数）是否都能无损投影为 long。 */
@@ -290,7 +278,7 @@ public final class ResolvedPlan {
             return this.pattern;
         }
 
-        public Map<IAEItemStack, Long> variantInputs() {
+        public Map<IAEItemStack, Long> variantInputsForTest() {
             Map<IAEItemStack, Long> copy = new LinkedHashMap<>();
             for (Map.Entry<IAEItemStack, Long> entry : this.variantInputs.entrySet()) {
                 IAEItemStack key = entry.getKey().copy();

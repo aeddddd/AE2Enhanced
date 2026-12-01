@@ -24,7 +24,4 @@ public final class ScriptGuidePage {
         return content;
     }
 
-    public int contentBytes() {
-        return content.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
     }
-}

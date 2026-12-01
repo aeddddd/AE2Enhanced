@@ -30,16 +30,12 @@ public final class PacketDescriptor {
         return discriminator;
     }
 
-    public Side receivingSide() {
+    public Side receivingSideForTest() {
         return receivingSide;
     }
 
-    public Class<? extends IMessage> packetType() {
+    public Class<? extends IMessage> packetTypeForTest() {
         return packetType;
-    }
-
-    public Class<? extends IMessageHandler> handlerType() {
-        return handlerType;
     }
 
     @SuppressWarnings({ "rawtypes", "unchecked" })

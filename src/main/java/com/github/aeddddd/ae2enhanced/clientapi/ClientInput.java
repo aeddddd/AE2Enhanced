@@ -22,14 +22,6 @@ public final class ClientInput {
         ClientInput.displayName = displayName;
     }
 
-    public static boolean selectDown() {
-        return select.getAsBoolean();
-    }
-
-    public static boolean clearDown() {
-        return clear.getAsBoolean();
-    }
-
     public static boolean tooltipDetailDown() {
         return tooltipDetail.getAsBoolean();
     }

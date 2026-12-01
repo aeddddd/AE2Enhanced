@@ -175,7 +175,7 @@ class DockWorkspaceEditorTest {
         LayoutProjection projection = new LayoutEngine(
                 catalog,
                 new LayoutStyle(DockInsets.NONE, 4)).project(current);
-        assertEquals(5, projection.visibleLeavesInPaintOrder().size());
+        assertEquals(5, projection.visibleLeavesInPaintOrderForTest().size());
 
         DockWorkspace detached = editor.detach(
                 current, "split-be", "root-be", new DockRect(200, 40, 160, 100));
@@ -306,7 +306,7 @@ class DockWorkspaceEditorTest {
         joined = editor.insertSplit(joined, "leaf-e", "leaf-d", DockEdge.RIGHT, "split-de", 0.5);
         joined = editor.insertSplit(joined, "leaf-g", "leaf-f", DockEdge.RIGHT, "split-fg", 0.5);
         for (int group = 1; group <= FloatingRoot.MAX_GROUPS; group++) {
-            joined = editor.setRootGroup(joined, "root-" + (char) ('a' + group * 2 - 1), group);
+            joined = editor.setRootGroupForTest(joined, "root-" + (char) ('a' + group * 2 - 1), group);
         }
         assertEquals(
                 Arrays.asList(0, 1, 2, 3),
@@ -330,17 +330,17 @@ class DockWorkspaceEditorTest {
         DockWorkspace floated = editor.setRootMode(
                 editor.setRootMode(workspace(), "root-a", true, false), "root-b", true, false);
 
-        DockWorkspace first = editor.setRootGroup(floated, "root-a", 1);
-        DockWorkspace moved = editor.setRootGroup(first, "root-b", 1);
+        DockWorkspace first = editor.setRootGroupForTest(floated, "root-a", 1);
+        DockWorkspace moved = editor.setRootGroupForTest(first, "root-b", 1);
         assertEquals(0, moved.roots().get(0).group(), "slot 1 moves to the newer window");
         assertEquals(1, moved.roots().get(1).group());
 
-        DockWorkspace anchored = editor.setRootGroup(floated, "root-c", 2);
+        DockWorkspace anchored = editor.setRootGroupForTest(floated, "root-c", 2);
         assertEquals(0, anchored.roots().get(2).group(), "an anchored window cannot be a combined module");
 
         DockWorkspace hidden = editor.setRootHidden(moved, "root-b", true);
         assertTrue(hidden.roots().get(1).hidden());
-        DockWorkspace released = editor.setRootGroup(hidden, "root-b", 0);
+        DockWorkspace released = editor.setRootGroupForTest(hidden, "root-b", 0);
         assertFalse(released.roots().get(1).hidden(), "releasing a slot shows the window again");
         DockWorkspace docked = editor.setRootMode(hidden, "root-b", false, false);
         assertEquals(0, docked.roots().get(1).group(), "docking back drops the slot");

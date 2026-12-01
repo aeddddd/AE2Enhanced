@@ -197,12 +197,12 @@ public final class AssemblyParallelBudget {
 
 
     /** 当前在途份数. */
-    public long inFlightOps() {
+    public long inFlightOpsForTest() {
         return inFlight;
     }
 
     /** 当前持有并发槽位的样板数. */
-    public int activePatterns() {
+    public int activePatternsForTest() {
         return claims.size();
     }
 }

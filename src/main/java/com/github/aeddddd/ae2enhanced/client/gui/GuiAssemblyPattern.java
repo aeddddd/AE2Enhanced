@@ -19,8 +19,6 @@ public class GuiAssemblyPattern extends GuiContainer {
     private static final ResourceLocation TEXTURE =
         new ResourceLocation(AE2Enhanced.MOD_ID, "textures/gui/3.png");
 
-    private static final int PREV_BUTTON_ID = 1;
-    private static final int NEXT_BUTTON_ID = 2;
 
     // 上一页按钮: 纹理坐标 7,178 -> 63,198, 尺寸 56x20.
     private static final int PREV_X = 7;

@@ -100,7 +100,7 @@ public final class AssemblyHubEnergy {
      *
      * @return 0 表示不计费（单价为 0 / 无份数 / 本 tick 已达额定上限）
      */
-    public static long demand(long ops, long perCraft, long tickRoom) {
+    public static long demandForTest(long ops, long perCraft, long tickRoom) {
         if (ops <= 0L || perCraft <= 0L || tickRoom <= 0L) {
             return 0L;
         }

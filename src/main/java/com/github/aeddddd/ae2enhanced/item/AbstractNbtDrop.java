@@ -27,10 +27,6 @@ public abstract class AbstractNbtDrop extends Item {
      * @param stack            待判断的 ItemStack
      * @param expectedClassName 预期的完整类名(如 "com.github.aeddddd.ae2enhanced.item.ItemStarlightDrop")
      */
-    public static boolean isDrop(ItemStack stack, String expectedClassName) {
-        return !stack.isEmpty() && expectedClassName.equals(stack.getItem().getClass().getName());
-    }
-
     @Override
     public void getSubItems(CreativeTabs tab, NonNullList<ItemStack> items) {
         // 默认不返回任何子类型,避免创造模式物品栏 / JEI 索引

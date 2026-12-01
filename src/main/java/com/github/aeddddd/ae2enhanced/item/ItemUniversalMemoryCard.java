@@ -256,14 +256,6 @@ public class ItemUniversalMemoryCard extends Item implements appeng.api.features
         return stack.getTagCompound().getCompoundTag(NBT_BINDING);
     }
 
-    public static void setBinding(ItemStack stack, BlockPos pos, int dim) {
-        if (!stack.hasTagCompound()) stack.setTagCompound(new NBTTagCompound());
-        NBTTagCompound binding = new NBTTagCompound();
-        binding.setLong("pos", pos.toLong());
-        binding.setInteger("dim", dim);
-        stack.getTagCompound().setTag(NBT_BINDING, binding);
-    }
-
     public static void clearBinding(ItemStack stack) {
         if (stack.hasTagCompound()) {
             stack.getTagCompound().removeTag(NBT_BINDING);

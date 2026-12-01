@@ -37,7 +37,7 @@ public class RequestConfigSnapshotTest {
             assertEquals(5000L, snapshot.imFuseMs);
             assertTrue(snapshot.imDebug);
             assertNotSame(snapshot.newSearchBudget(), snapshot.newSearchBudget());
-            assertTrue(snapshot.newSearchBudget().hasWallDeadline());
+            assertTrue(snapshot.newSearchBudget().hasWallDeadlineForTest());
         } finally {
             System.clearProperty("ae2e.lpSolver");
             System.clearProperty("ae2e.imNodeBudget");
@@ -56,11 +56,11 @@ public class RequestConfigSnapshotTest {
             System.clearProperty("ae2e.imFuseMs");
             RequestConfigSnapshot disabled = RequestConfigSnapshot.capture();
             assertEquals(0L, disabled.imFuseMs);
-            assertFalse(disabled.newSearchBudget().hasWallDeadline());
+            assertFalse(disabled.newSearchBudget().hasWallDeadlineForTest());
 
             RequestConfigSnapshot huge = new RequestConfigSnapshot(0L, "current", true,
                     1, 1, 1L, Long.MAX_VALUE, false);
-            assertFalse(huge.newSearchBudget().hasWallDeadline(), "纳秒溢出不得变成立即超时");
+            assertFalse(huge.newSearchBudget().hasWallDeadlineForTest(), "纳秒溢出不得变成立即超时");
         } finally {
             if (previous == null) {
                 System.clearProperty("ae2e.imFuseMs");

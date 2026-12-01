@@ -81,7 +81,6 @@ public final class PatternEncodingPanel extends SlotHostPanel {
 
     private static final int SLOT_SIZE = 18;
     private static final int GRID_COLUMNS = 3;
-    private static final int GRID_ROWS = 3;
     private static final int GROUP_COUNT = 9;
     private static final int SUBSTITUTE_X = 72;
     private static final int ACTION_Y = 6;
@@ -479,7 +478,4 @@ public final class PatternEncodingPanel extends SlotHostPanel {
 
 
     /** 模式 tab（craft/processing，两者只有其一可见）的位置。 */
-    public int modeTabX() {
-        return contentLeft() + MODE_TAB_X;
     }
-}

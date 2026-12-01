@@ -18,7 +18,7 @@ class StructureDirtyTest {
     void pendingOutputMutationMarksAssemblyDirty() {
         TileAssemblyController tile = spy(new TileAssemblyController());
 
-        tile.addPendingOutput(new ItemStack(Items.COAL, 3));
+        tile.addPendingOutputForTest(new ItemStack(Items.COAL, 3));
 
         verify(tile).markDirty();
     }

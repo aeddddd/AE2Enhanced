@@ -121,11 +121,11 @@ public class PlayerDimEntryTest {
         entry.allowedPlayers.add(GUEST_A);
         entry.allowedPlayers.add(GUEST_B);
 
-        entry.removePlayer(GUEST_A);
+        entry.removePlayerForTest(GUEST_A);
 
         assertThat(entry.allowedPlayers).containsExactly(GUEST_B);
 
-        entry.removePlayer(GUEST_A);
+        entry.removePlayerForTest(GUEST_A);
         assertThat(entry.allowedPlayers).containsExactly(GUEST_B);
     }
 

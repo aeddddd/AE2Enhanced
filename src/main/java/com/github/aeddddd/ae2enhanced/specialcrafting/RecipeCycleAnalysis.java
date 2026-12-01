@@ -216,16 +216,7 @@ public final class RecipeCycleAnalysis {
             return this.roles.contains(role);
         }
 
-        public boolean isCyclic() {
-            for (CycleRole role : this.roles) {
-                if (role != CycleRole.SHARED_OUTPUT) {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        public boolean isReducibleSelfOnly() {
+        public boolean isReducibleSelfOnlyForTest() {
             return this.selfOnly && !has(CycleRole.SELF_GAIN) && !has(CycleRole.SELF_SUBSTITUTE);
         }
     }

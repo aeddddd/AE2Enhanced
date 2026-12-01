@@ -188,15 +188,6 @@ public final class AssemblyPatternIndex {
         return result;
     }
 
-    @Nullable
-    public AssemblyPatternRecord representative(long high, long low) {
-        int id = keyTable.find(high, low);
-        if (id == NO_RECORD) {
-            return null;
-        }
-        AssemblyPatternRecord record = records.get(id);
-        return record;
-    }
     /**
      * 一键优化：同一 key 仅保留最低槽位，移除多余槽位并返还对应样板。
      *
@@ -397,8 +388,4 @@ public final class AssemblyPatternIndex {
     }
 
 
-    @Nullable
-    public AssemblyPatternRecord recordByKey(@Nonnull AssemblyPatternKey key) {
-        return representative(key.high(), key.low());
     }
-}

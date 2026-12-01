@@ -214,21 +214,9 @@ public class OptionalStorageManager {
     /**
      * 刷新所有可选 monitor(反射强制 NetworkMonitor 更新).
      */
-    public void refreshMonitors(java.util.function.Consumer<Object> refresher) {
-        for (OptionalAdapterWrapper wrapper : optionalAdapters) {
-            refresher.accept(wrapper.adapter);
-        }
-    }
-
     /**
      * 注册外部存储适配器.其他 Mod 可通过 API 调用此方法注册自定义存储通道.
      */
-    public void registerExternalAdapter(Object adapter) {
-        if (adapter != null) {
-            externalAdapters.add(adapter);
-        }
-    }
-
     public Object getGasAdapter() {
         for (OptionalAdapterWrapper wrapper : optionalAdapters) {
             if (wrapper.channelClass.getName().contains("IGasStorageChannel")) {

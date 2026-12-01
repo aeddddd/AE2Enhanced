@@ -137,7 +137,7 @@ public class CycleKernelTest {
         assertNotNull(value.finalStock);
         assertEquals(value.lowerBound, value.upperBound);
         assertEquals(ZERO, value.gap);
-        assertEquals(value.objectives.get(0), value.total());
+        assertEquals(value.objectives.get(0), value.totalForTest());
 
         CycleKernel noRaw = CycleKernel.create(index, rootA(), stock(rootA(), 1, cycleB(), 1), ONE);
         assertEquals(CycleKernel.Status.READY, noRaw.status, noRaw.reason);
@@ -340,7 +340,7 @@ public class CycleKernelTest {
         assertEquals(ZERO, merged.gap);
         assertEquals(2, merged.parts);
 
-        KernelComposition reversed = KernelComposition.composeAll(Arrays.asList(secondValue, firstValue));
+        KernelComposition reversed = KernelComposition.composeAllForTest(Arrays.asList(secondValue, firstValue));
         assertEquals(KernelComposition.Status.EXACT, reversed.status, reversed.reason);
         assertEquals(merged.objectives, reversed.objectives, "合并结果与入参顺序无关");
         assertEquals(merged.deficits, reversed.deficits);

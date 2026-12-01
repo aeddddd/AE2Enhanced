@@ -94,9 +94,9 @@ public class ApproximatePlannerTest {
         if (plan.upperBound != null || plan.lowerBound != null) {
             assertNotNull(plan.upperBound, "有下界时上界也必须存在");
             assertNotNull(plan.lowerBound, "有上界时下界也必须存在");
-            assertEquals(0, plan.gap().signum(), "上下界已知时必须形成 gap=0 的精确结果");
+            assertEquals(0, plan.gapForTest().signum(), "上下界已知时必须形成 gap=0 的精确结果");
         } else {
-            assertNull(plan.gap(), "上下界未知时 gap 必须 UNKNOWN");
+            assertNull(plan.gapForTest(), "上下界未知时 gap 必须 UNKNOWN");
         }
     }
 
@@ -117,7 +117,7 @@ public class ApproximatePlannerTest {
                 executions, Collections.emptyMap(), scheduled.used, scheduled.emissions, scheduled.witness, ZERO, 1, 1,
                 1, 1L, true, null, ONE, null);
         assertTrue(feasible.materializable());
-        assertNull(feasible.gap());
+        assertNull(feasible.gapForTest());
         assertEquals(ONE, feasible.upperBound);
 
         IntegerPlan noWitness = new IntegerPlan(IntegerPlan.Status.FEASIBLE, "无见证", output, ONE, executions,
@@ -163,7 +163,7 @@ public class ApproximatePlannerTest {
         assertTrue(plan.missing.containsKey(output));
         assertTrue(plan.reason.contains("近似"), plan.reason);
         assertNull(plan.lowerBound);
-        assertNull(plan.gap());
+        assertNull(plan.gapForTest());
         assertEquals(ONE, plan.partialWitness.used.get(raw), "部分 used 只覆盖前缀");
         assertTrue(plan.initialExtractions.isEmpty(), "不得把前缀 used 当作整单提取");
     }
@@ -175,19 +175,19 @@ public class ApproximatePlannerTest {
         IntegerPlan both = new IntegerPlan(IntegerPlan.Status.FEASIBLE, "候选", output, ONE, executions,
                 Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap(), null, ZERO, 1, 1, 1, 1L, true,
                 null, value(10), value(4));
-        assertEquals(value(6), both.gap());
+        assertEquals(value(6), both.gapForTest());
         assertEquals(value(10), both.upperBound);
         assertEquals(value(4), both.lowerBound);
 
         IntegerPlan noLower = new IntegerPlan(IntegerPlan.Status.FEASIBLE, "候选", output, ONE, executions,
                 Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap(), null, ZERO, 1, 1, 1, 1L, true,
                 null, value(10), null);
-        assertNull(noLower.gap(), "缺合法下界时 gap 必须 UNKNOWN");
+        assertNull(noLower.gapForTest(), "缺合法下界时 gap 必须 UNKNOWN");
 
         IntegerPlan noUpper = new IntegerPlan(IntegerPlan.Status.FEASIBLE, "候选", output, ONE, executions,
                 Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap(), null, ZERO, 1, 1, 1, 1L, true,
                 null, null, value(4));
-        assertNull(noUpper.gap(), "缺上界时 gap 必须 UNKNOWN");
+        assertNull(noUpper.gapForTest(), "缺上界时 gap 必须 UNKNOWN");
     }
 
     @Test
@@ -285,7 +285,7 @@ public class ApproximatePlannerTest {
         assertEquals(huge, full.executions.get(0).count, "必须使用候选执行次数，而不是求解器起点");
         assertNotNull(full.upperBound);
         assertNull(full.lowerBound);
-        assertNull(full.gap());
+        assertNull(full.gapForTest());
 
         // (b) 库存不足：模型精确缺料 + 可重放前缀，近似 INFEASIBLE。
         Map<IAEItemStack, BigInteger> starved = new LinkedHashMap<>();
@@ -363,7 +363,7 @@ public class ApproximatePlannerTest {
         assertNotNull(plan.partialWitness, "UNRESOLVED 保留部分诊断");
         assertNull(plan.witness);
         assertFalse(plan.materializable(), "无缺料但仅部分见证也不得物化");
-        assertNull(plan.gap());
+        assertNull(plan.gapForTest());
     }
 
     @Test

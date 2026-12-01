@@ -36,7 +36,6 @@ public class RenderComputationCore extends TileEntitySpecialRenderer<TileComputa
     private static final int COLOR_PANEL     = 0x0A1A2A; // dark blue panel
     private static final int COLOR_PANEL_EDGE= 0x0088AA; // panel edge glow
     private static final int COLOR_ENERGY    = 0x00FFFF; // cyan energy stream
-    private static final int COLOR_JET       = 0xAADDFF; // polar jet
     private static final int COLOR_RING      = 0xD4AF37; // gold ring
 
     @Override

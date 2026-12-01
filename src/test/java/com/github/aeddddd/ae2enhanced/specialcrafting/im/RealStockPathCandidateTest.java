@@ -147,7 +147,7 @@ public class RealStockPathCandidateTest {
                 new LinkedHashMap<>(replayStock), budget);
         System.out.printf("[REAL-STOCK] %s nbt=%s 状态=%s 执行=%d 缺料=%d 见证=%s 部分=%d 可物化=%s 原因=%s%n",
                 StableOrder.keyOf(root), request.nbt, plan.status, plan.executions.size(), plan.missing.size(),
-                plan.witness == null ? 0 : plan.witness.steps.size(), plan.partialSteps(), plan.materializable(),
+                plan.witness == null ? 0 : plan.witness.steps.size(), plan.partialStepsForTest(), plan.materializable(),
                 plan.reason);
         return new Attempt(plan, replayStock);
     }
@@ -161,14 +161,14 @@ public class RealStockPathCandidateTest {
             assertTrue(plan.approximate, "缺料来自近似候选，必须保持近似标记");
             assertFalse(plan.missing.isEmpty(), "近似缺料必须给出精确缺料");
             assertNull(plan.witness, "近似缺料不得混用完整见证");
-            assertTrue(plan.partialSteps() > 0, "近似缺料必须给出非空部分见证");
-            assertNull(plan.verifyPartialWitness(inputs.index, attempt.replayStock),
+            assertTrue(plan.partialStepsForTest() > 0, "近似缺料必须给出非空部分见证");
+            assertNull(plan.verifyPartialWitnessForTest(inputs.index, attempt.replayStock),
                     "部分见证必须能用规划前原始库存重放");
             return;
         }
         assertTrue(plan.materializable(), "完整结论必须可物化: " + plan.reason);
         assertNotNull(plan.witness, "完整结论必须携带完整调度见证");
         assertTrue(plan.missing.isEmpty(), "完整结论不得有缺料: " + plan.missing);
-        assertEquals(0, plan.partialSteps(), "完整结论不得混用部分见证");
+        assertEquals(0, plan.partialStepsForTest(), "完整结论不得混用部分见证");
     }
 }

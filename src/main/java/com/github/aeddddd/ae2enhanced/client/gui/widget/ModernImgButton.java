@@ -40,10 +40,6 @@ public class ModernImgButton extends GuiImgButton {
         return this;
     }
 
-    public float paintZ() {
-        return paintZ;
-    }
-
     public ModernImgButton(int x, int y, Settings setting, Enum<?> value) {
         super(x, y, setting, value);
         this.setting = setting;
@@ -51,11 +47,6 @@ public class ModernImgButton extends GuiImgButton {
     }
 
     /** 用文字标签代替图标（19.x 无对应图标时使用）。 */
-    public ModernImgButton setLabel(String label) {
-        this.label = label;
-        return this;
-    }
-
     /** 覆盖 tooltip 文本（默认取 AE2 的本地化 "设置名: 值"）。 */
     public ModernImgButton setTooltip(String tooltip) {
         this.tooltip = tooltip;
@@ -253,8 +244,4 @@ public class ModernImgButton extends GuiImgButton {
     }
 
     /** 供 GUI 做命中测试（与 {@link GuiButton} 的 x/y/width/height 一致）。 */
-    public boolean isHoveredBy(int mouseX, int mouseY) {
-        return this.visible && mouseX >= this.x && mouseY >= this.y
-                && mouseX < this.x + this.width && mouseY < this.y + this.height;
     }
-}

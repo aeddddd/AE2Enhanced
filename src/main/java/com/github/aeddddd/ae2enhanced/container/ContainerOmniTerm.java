@@ -101,7 +101,7 @@ public class ContainerOmniTerm extends ContainerMEMonitorable
         return this.wirelessObject;
     }
 
-    public boolean isViewCellSlot(Slot slot) {
+    public boolean isViewCellSlotForTest(Slot slot) {
         for (int i = 0; i < this.cellView.length; i++) {
             if (this.cellView[i] == slot) return true;
         }
@@ -1831,43 +1831,4 @@ public class ContainerOmniTerm extends ContainerMEMonitorable
 
 
 
-    public void maximizeCount() {
-        IItemHandler inv = this.patternCraftingInv;
-        int size = this.patternCraftMode ? 9 : 81;
-        IItemHandler outInv = this.patternCraftMode ? this.cOut : this.patternOutputInv;
-        int outSize = this.patternCraftMode ? 1 : 27;
-
-        int maxGrowth = Integer.MAX_VALUE;
-        for (int i = 0; i < size; i++) {
-            ItemStack s = inv.getStackInSlot(i);
-            if (!s.isEmpty()) {
-                maxGrowth = Math.min(maxGrowth, s.getMaxStackSize() - s.getCount());
-            }
-        }
-        for (int i = 0; i < outSize; i++) {
-            ItemStack s = outInv.getStackInSlot(i);
-            if (!s.isEmpty()) {
-                maxGrowth = Math.min(maxGrowth, s.getMaxStackSize() - s.getCount());
-            }
-        }
-        if (maxGrowth <= 0 || maxGrowth == Integer.MAX_VALUE) return;
-
-        for (int i = 0; i < size; i++) {
-            ItemStack s = inv.getStackInSlot(i);
-            if (!s.isEmpty()) {
-                s.setCount(s.getCount() + maxGrowth);
-            }
-        }
-        for (int i = 0; i < outSize; i++) {
-            ItemStack s = outInv.getStackInSlot(i);
-            if (!s.isEmpty()) {
-                s.setCount(s.getCount() + maxGrowth);
-            }
-        }
-        this.detectAndSendChanges();
     }
-
-    public void setInventoryListener(IInventoryUpdateListener listener) {
-        this.inventoryListener = listener;
-    }
-}

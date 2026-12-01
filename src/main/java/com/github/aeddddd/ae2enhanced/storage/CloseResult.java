@@ -26,23 +26,23 @@ public final class CloseResult {
             Status.valueOf(properties.getProperty("truncation")));
     }
 
-    public Status getInitialLoad() {
+    public Status getInitialLoadForTest() {
         return initialLoad;
     }
 
-    public Status getPending() {
+    public Status getPendingForTest() {
         return pending;
     }
 
-    public Status getWal() {
+    public Status getWalForTest() {
         return wal;
     }
 
-    public Status getCheckpoint() {
+    public Status getCheckpointForTest() {
         return checkpoint;
     }
 
-    public Status getTruncation() {
+    public Status getTruncationForTest() {
         return truncation;
     }
 

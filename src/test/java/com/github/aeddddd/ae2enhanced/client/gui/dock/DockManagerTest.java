@@ -46,8 +46,8 @@ class DockManagerTest {
         manager.init(Collections.singletonList(panel));
 
         int initialCommits = panel.layoutCommits;
-        manager.projection();
-        manager.projection();
+        manager.projectionForTest();
+        manager.projectionForTest();
         assertEquals(initialCommits, panel.layoutCommits);
 
         manager.flushPanelLayouts();
@@ -207,7 +207,7 @@ class DockManagerTest {
         assertEquals(new DockRect(8, 8, 160, 110), rootFor(workspace, "alpha").bounds());
         assertEquals(new DockRect(24, 24, 180, 140), rootFor(workspace, "beta").bounds());
         assertEquals(new DockRect(40, 40, 150, 120), rootFor(workspace, "gamma").bounds());
-        assertTrue(manager.isEffectivelyVisible(manager.panels().get(0)));
+        assertTrue(manager.isEffectivelyVisible(manager.panelsForTest().get(0)));
         assertEquals(DockWorkspaceDefaults.rootId("alpha"), rootFor(workspace, "alpha").rootId());
     }
 
@@ -215,15 +215,15 @@ class DockManagerTest {
     void projectionIsReusedUntilTheWorkspaceChanges() {
         DockManager manager = initManager(new TestHost(null), defaultPanels());
 
-        LayoutProjection first = manager.projection();
-        assertSame(first, manager.projection(), "the projection must be cached between calls");
+        LayoutProjection first = manager.projectionForTest();
+        assertSame(first, manager.projectionForTest(), "the projection must be cached between calls");
 
-        manager.toggleVisible(manager.panels().get(2));
-        assertNotSame(first, manager.projection(), "a layout change must invalidate the cache");
-        assertSame(manager.projection(), manager.projection(), "and be cached again");
+        manager.toggleVisibleForTest(manager.panelsForTest().get(2));
+        assertNotSame(first, manager.projectionForTest(), "a layout change must invalidate the cache");
+        assertSame(manager.projectionForTest(), manager.projectionForTest(), "and be cached again");
 
-        manager.setWindowFloating(manager.panels().get(0), true);
-        assertTrue(manager.structureVersion() > 1, "structural edits bump the structure version");
+        manager.setWindowFloating(manager.panelsForTest().get(0), true);
+        assertTrue(manager.structureVersionForTest() > 1, "structural edits bump the structure version");
     }
 
     @Test
@@ -239,7 +239,7 @@ class DockManagerTest {
         assertSame(before, manager.workspaceSnapshot(), "viewport clamping must not rewrite the layout");
         String betaRootId = rootFor(before, "beta").rootId();
         DockRect clamped = null;
-        for (LayoutProjection.RootPlacement placement : manager.projection().roots()) {
+        for (LayoutProjection.RootPlacement placement : manager.projectionForTest().roots()) {
             if (placement.rootId().equals(betaRootId)) {
                 clamped = placement.bounds();
             }
@@ -299,8 +299,8 @@ class DockManagerTest {
         // (80,30) 在 alpha 内部、离各边都超过落区厚度 13px，且 y=30 在 gamma 顶边(40)之上
         assertTrue(manager.mouseClicked(24 + 40, 24 + 8, 0));
         assertTrue(manager.mouseDragged(80, 30));
-        assertNull(manager.dropCandidate(), "a centre drop forms no candidate");
-        assertTrue(manager.dragHoverBounds() != null, "but the hovered leaf is still tracked");
+        assertNull(manager.dropCandidateForTest(), "a centre drop forms no candidate");
+        assertTrue(manager.dragHoverBoundsForTest() != null, "but the hovered leaf is still tracked");
         assertTrue(manager.mouseReleased(80, 30, 0));
 
         DockWorkspace workspace = manager.workspaceSnapshot();
@@ -319,7 +319,7 @@ class DockManagerTest {
         drag(manager, 24 + 40, 24 + 8, 160, 20);
 
         assertEquals(3, manager.workspaceSnapshot().roots().size());
-        assertNull(manager.dropCandidate());
+        assertNull(manager.dropCandidateForTest());
     }
 
     @Test
@@ -363,7 +363,7 @@ class DockManagerTest {
         DockManager manager = initManager(new TestHost(null), defaultPanels());
         drag(manager, 24 + 40, 24 + 8, 160, 20);
 
-        LayoutProjection projection = manager.projection();
+        LayoutProjection projection = manager.projectionForTest();
         LayoutProjection.DividerPlacement divider = projection.dividers().get(0);
         DockRect seam = divider.bounds();
         double seamX = seam.x() + seam.width() / 2.0;
@@ -375,9 +375,9 @@ class DockManagerTest {
 
         SplitNode split = (SplitNode) rootFor(manager.workspaceSnapshot(), "alpha").content();
         // beta 保住了自己的最小宽度，alpha 也没有被压到 0
-        DockRect alpha = manager.projection().visibleLeaf(
+        DockRect alpha = manager.projectionForTest().visibleLeaf(
                 ((LeafNode) split.first()).nodeId()).orElseThrow(() -> new AssertionError("projected")).bounds();
-        DockRect beta = manager.projection().visibleLeaf(
+        DockRect beta = manager.projectionForTest().visibleLeaf(
                 ((LeafNode) split.second()).nodeId()).orElseThrow(() -> new AssertionError("projected")).bounds();
         assertTrue(alpha.width() >= 90, "alpha must stay at or above its minimum width");
         assertTrue(beta.width() >= 100, "beta must stay at or above its minimum width");
@@ -397,7 +397,7 @@ class DockManagerTest {
         assertTrue(manager.mouseReleased(20, 20, 0));
 
         DockRect after = rootFor(manager.workspaceSnapshot(), "beta").bounds();
-        DockRect leaf = manager.projection().visibleLeaf(
+        DockRect leaf = manager.projectionForTest().visibleLeaf(
                 LayoutTrees.leaves(rootFor(manager.workspaceSnapshot(), "beta").content()).get(0).nodeId())
                 .orElseThrow(() -> new AssertionError("projected")).bounds();
         assertTrue(leaf.width() >= 100, "width must stay at or above the minimum");
@@ -449,18 +449,18 @@ class DockManagerTest {
     @Test
     void togglingFloatingKeepsAtLeastOneAnchoredWindow() {
         DockManager manager = initManager(new TestHost(null), defaultPanels());
-        TestPanel alpha = (TestPanel) manager.panels().get(0);
+        TestPanel alpha = (TestPanel) manager.panelsForTest().get(0);
 
         manager.toggleFloating(alpha);
-        assertTrue(manager.isFloatingWindow(alpha));
+        assertTrue(manager.isFloatingWindowForTest(alpha));
         assertTrue(manager.hasVisibleAnchored());
 
-        TestPanel beta = (TestPanel) manager.panels().get(1);
+        TestPanel beta = (TestPanel) manager.panelsForTest().get(1);
         manager.toggleFloating(beta);
-        manager.toggleFloating((TestPanel) manager.panels().get(2));
+        manager.toggleFloating((TestPanel) manager.panelsForTest().get(2));
         // 最后一个还没浮动的窗口不允许浮走
         assertTrue(manager.hasVisibleAnchored());
-        assertFalse(manager.isFloatingWindow(manager.panels().get(2)));
+        assertFalse(manager.isFloatingWindowForTest(manager.panelsForTest().get(2)));
     }
 
     @Test
@@ -479,14 +479,14 @@ class DockManagerTest {
     @Test
     void hidingAndRevealingAModuleKeepsItsWindow() {
         DockManager manager = initManager(new TestHost(null), defaultPanels());
-        TestPanel gamma = (TestPanel) manager.panels().get(2);
+        TestPanel gamma = (TestPanel) manager.panelsForTest().get(2);
 
         manager.hideModule(gamma);
         assertFalse(manager.policyFor(gamma).visible());
-        assertFalse(manager.projection().isEffectivelyVisible(
+        assertFalse(manager.projectionForTest().isEffectivelyVisible(
                 LayoutTrees.leaves(rootFor(manager.workspaceSnapshot(), "gamma").content()).get(0).nodeId()));
 
-        manager.revealModule(gamma);
+        manager.revealModuleForTest(gamma);
         assertTrue(manager.policyFor(gamma).visible());
         assertTrue(manager.isEffectivelyVisible(gamma));
     }
@@ -494,17 +494,17 @@ class DockManagerTest {
     @Test
     void pinningIsOfferedOnlyOnFloatingWindows() {
         DockManager manager = initManager(new TestHost(null), defaultPanels());
-        TestPanel alpha = (TestPanel) manager.panels().get(0);
+        TestPanel alpha = (TestPanel) manager.panelsForTest().get(0);
 
         manager.togglePinned(alpha);
         assertFalse(rootFor(manager.workspaceSnapshot(), "alpha").pinned(), "anchored windows cannot pin");
 
         manager.toggleFloating(alpha);
-        assertTrue(manager.isFloatingUnpinned(alpha), "a floating unpinned window reports as such");
+        assertTrue(manager.isFloatingUnpinnedForTest(alpha), "a floating unpinned window reports as such");
         manager.togglePinned(alpha);
         assertTrue(rootFor(manager.workspaceSnapshot(), "alpha").pinned());
-        assertFalse(manager.isFloatingUnpinned(alpha), "pinned windows are not floating-unpinned");
-        assertFalse(manager.isFloatingWindow(manager.panels().get(1)), "beta is still anchored");
+        assertFalse(manager.isFloatingUnpinnedForTest(alpha), "pinned windows are not floating-unpinned");
+        assertFalse(manager.isFloatingWindowForTest(manager.panelsForTest().get(1)), "beta is still anchored");
     }
 
     // --- undo / 持久化 ------------------------------------------------------------
@@ -521,13 +521,13 @@ class DockManagerTest {
         manager.save();
         assertEquals(0, persistence.saveCount, "a layout loaded at the current revision is not rewritten");
 
-        manager.toggleVisible(manager.panels().get(0));
+        manager.toggleVisibleForTest(manager.panelsForTest().get(0));
         assertEquals(1, persistence.saveCount);
 
         manager.save();
         assertEquals(1, persistence.saveCount, "a repeated save at the same revision writes nothing");
 
-        manager.toggleVisible(manager.panels().get(0));
+        manager.toggleVisibleForTest(manager.panelsForTest().get(0));
         assertEquals(2, persistence.saveCount);
         assertSame(manager.workspaceSnapshot(), persistence.savedWorkspace);
     }
@@ -550,7 +550,7 @@ class DockManagerTest {
         DockManager manager = initManager(host, defaultPanels());
         int before = host.redrawRequests;
 
-        manager.setWindowFloating(manager.panels().get(0), true);
+        manager.setWindowFloating(manager.panelsForTest().get(0), true);
 
         assertTrue(host.redrawRequests > before);
     }
@@ -717,7 +717,7 @@ class DockManagerTest {
         alpha.consumeScrollbar = true;
 
         assertTrue(manager.mouseClicked(20, 30, 0), "the panel takes the scrollbar press");
-        assertTrue(manager.isScrollbarDragging());
+        assertTrue(manager.isScrollbarDraggingForTest());
         assertEquals(1, alpha.scrollbarPressCalls);
 
         // 拖动期间不会变成窗口拖动：root 位置保持不变
@@ -727,7 +727,7 @@ class DockManagerTest {
 
         assertTrue(manager.mouseReleased(200, 120, 0));
         assertEquals(1, alpha.scrollbarReleaseCalls);
-        assertFalse(manager.isScrollbarDragging());
+        assertFalse(manager.isScrollbarDraggingForTest());
         assertFalse(manager.mouseDragged(200, 120), "after release the drag is no longer owned");
     }
 
@@ -741,19 +741,19 @@ class DockManagerTest {
 
         drag(manager, 24 + 40, 24 + 8, 160, 20);
         DockManager.DividerHit divider = manager.dividerAt(
-                manager.projection().dividers().get(0).bounds().x(),
-                manager.projection().dividers().get(0).bounds().y() + 10);
+                manager.projectionForTest().dividers().get(0).bounds().x(),
+                manager.projectionForTest().dividers().get(0).bounds().y() + 10);
         assertTrue(divider != null, "the joined window must expose a divider");
         assertEquals(DockAxis.HORIZONTAL, divider.axis());
-        assertEquals(1, manager.dividersOf(rootFor(manager.workspaceSnapshot(), "alpha").rootId()).size());
+        assertEquals(1, manager.dividersOfForTest(rootFor(manager.workspaceSnapshot(), "alpha").rootId()).size());
     }
 
     @Test
     void panelsRegisterNoSlotsInThisStage() {
         DockManager manager = initManager(new TestHost(null), defaultPanels());
         // 本阶段没有 Container：面板不注册槽位，因此槽位渲染回调永远不会触发
-        for (ModulePanel panel : manager.panels()) {
-            assertTrue(panel.ownedSlots().isEmpty(), panel.id() + " must own no slots yet");
+        for (ModulePanel panel : manager.panelsForTest()) {
+            assertTrue(panel.ownedSlotsForTest().isEmpty(), panel.id() + " must own no slots yet");
         }
     }
 

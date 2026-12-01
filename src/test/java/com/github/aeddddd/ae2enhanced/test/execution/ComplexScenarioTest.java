@@ -209,7 +209,7 @@ public class ComplexScenarioTest {
                 (com.github.aeddddd.ae2enhanced.specialcrafting.ImCraftingJob) env.runIm(huge);
         // 超 long 不再标记 quantity_overflow：计划保留，原生树不物化。
         assertThat(PlanView.of(job).simulation()).isTrue();
-        assertThat(job.unresolvedReason()).isNull();
+        assertThat(job.unresolvedReasonForTest()).isNull();
         assertThat(job.resolvedPlan()).isNotNull();
         assertThat(job.resolvedPlan().longProjectionAvailable()).isFalse();
     }

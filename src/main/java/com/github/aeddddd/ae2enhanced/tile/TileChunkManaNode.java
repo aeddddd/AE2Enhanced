@@ -82,10 +82,6 @@ public class TileChunkManaNode extends TileAENetworkBase implements ITickable, I
         markDirty();
     }
 
-    public EnumFacing getForward() {
-        return this.forward;
-    }
-
     @Override
     protected String getProxyName() {
         return "chunk_mana_node";

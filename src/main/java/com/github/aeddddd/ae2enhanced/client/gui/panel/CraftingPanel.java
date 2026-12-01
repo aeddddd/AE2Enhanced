@@ -13,7 +13,6 @@ public final class CraftingPanel extends SlotHostPanel {
     public static final String MODULE_ID = SplicedTermSlotPolicy.MODULE_CRAFTING_MATRIX;
     private static final int SLOT_SIZE = 18;
     private static final int MATRIX_COLUMNS = 3;
-    private static final int MATRIX_ROWS = 3;
     private static final int BG_WIDTH = 160;
     private static final int BG_HEIGHT = 66;
     private static final int MATRIX_OFFSET_X = 18;
@@ -47,7 +46,7 @@ public final class CraftingPanel extends SlotHostPanel {
         return BG_HEIGHT;
     }
 
-    public static int outputCellOffsetX() {
+    public static int outputCellOffsetXForTest() {
         return RESULT_OFFSET_X;
     }
 

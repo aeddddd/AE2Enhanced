@@ -22,12 +22,18 @@ public class MixinStackSizeRenderer {
     private void ae2e$renderHugeSize(FontRenderer fontRenderer, IAEItemStack stack, int xPos, int yPos,
             CallbackInfo ci) {
         HugeStackLabels.remember(stack);
-        if (!(stack instanceof HugeStackView)) {
-            return;
-        }
-        HugeCount count = ((HugeStackView) stack).ae2e$hugeCount();
+        HugeCount count = stack instanceof HugeStackView
+                ? ((HugeStackView) stack).ae2e$hugeCount() : null;
         if (count == null || !count.exceedsLong()) {
-            return;
+            if (!HugeStackLabels.hasSession()) {
+                return;
+            }
+            // 聚合视图被 AE2_VIEW_CAP 截断但仍在 long 内时，用会话精确值补显示。
+            HugeCount session = HugeStackLabels.lookup(stack.getDefinition());
+            if (session == null || session.toLongSaturated() <= stack.getStackSize()) {
+                return;
+            }
+            count = session;
         }
         ci.cancel();
         String label = QuantityFormatter.compact(count);

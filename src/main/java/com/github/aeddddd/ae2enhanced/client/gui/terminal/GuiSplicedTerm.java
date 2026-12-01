@@ -120,7 +120,6 @@ public class GuiSplicedTerm extends GuiNull
      */
     private boolean drawingRootSlots;
 
-    private static final int SEARCH_FIELD_HEIGHT = 11;
     /** 搜索框记忆最大长度（沿用原终端值）。 */
     private static final int SEARCH_FIELD_MAX_LENGTH = 35;
 
@@ -1143,10 +1142,6 @@ public class GuiSplicedTerm extends GuiNull
 
     private void pushSearchText() {
         this.repoQuery.pushSearchText();
-    }
-
-    private void applyRepoScroll() {
-        this.repoQuery.applyScroll();
     }
 
     private Enum searchBoxMode() {

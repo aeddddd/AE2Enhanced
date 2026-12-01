@@ -29,7 +29,7 @@ public final class RuntimeScopes {
         return Optional.ofNullable(PROCESS.get());
     }
 
-    public static ModProcessScope requireProcess() {
+    public static ModProcessScope requireProcessForTest() {
         ModProcessScope scope = PROCESS.get();
         if (scope == null) {
             throw new IllegalStateException("Mod process scope is not initialized");
@@ -94,7 +94,7 @@ public final class RuntimeScopes {
         }
     }
 
-    public static Optional<ClientSessionScope> currentClient() {
+    public static Optional<ClientSessionScope> currentClientForTest() {
         return Optional.ofNullable(CLIENT.get());
     }
 

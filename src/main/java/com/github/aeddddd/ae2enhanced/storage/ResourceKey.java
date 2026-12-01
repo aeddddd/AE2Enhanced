@@ -55,7 +55,7 @@ public final class ResourceKey implements Comparable<ResourceKey> {
         return descriptor.toItemStack();
     }
 
-    public String canonical() {
+    public String canonicalForTest() {
         return canonical;
     }
 

@@ -120,6 +120,12 @@ gui.ae2enhanced.formed.upgrades=Upgrades
 gui.ae2enhanced.formed.patterns=Patterns
 gui.ae2enhanced.formed.parallel=Parallel: %d
 gui.ae2enhanced.formed.parallel.infinite=Parallel: ∞
+gui.ae2enhanced.formed.short.parallel=P %s
+gui.ae2enhanced.formed.short.concurrent=C %s
+gui.ae2enhanced.formed.short.patterns=S %s/%s
+gui.ae2enhanced.formed.short.unique=U %s
+gui.ae2enhanced.formed.short.ticks=T %st
+gui.ae2enhanced.formed.short.energy=E %sFE
 gui.ae2enhanced.formed.jobs=Active Jobs: %d
 gui.ae2enhanced.formed.open_patterns=Open Pattern Storage
 
@@ -293,6 +299,7 @@ item.ae2enhanced.universal_memory_card.tooltip.sneak=§8▸ §7Shift+Right-click
 item.ae2enhanced.universal_memory_card.tooltip.use=§8▸ §7Right-click: §bPaste
 item.ae2enhanced.universal_memory_card.tooltip.ctrl=§8▸ §7Ctrl+Right-click: §eSelect (%s)
 item.ae2enhanced.universal_memory_card.tooltip.alt=§8▸ §7Alt+Right-click: §cClear Bindings
+item.ae2enhanced.universal_memory_card.tooltip.central_bindings=§b▸ Central bindings: §f%d
 item.ae2enhanced.universal_memory_card.tooltip.air=§8▸ §7Right-click air: §dOpen GUI
 
 gui.ae2enhanced.umc.title=Universal Memory Card

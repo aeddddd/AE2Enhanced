@@ -12,6 +12,7 @@ import com.github.aeddddd.ae2enhanced.display.packet.PacketDisplayTick;
 import com.github.aeddddd.ae2enhanced.item.packet.PacketUMCAction;
 import com.github.aeddddd.ae2enhanced.recycler.packet.PacketRecyclerSync;
 import com.github.aeddddd.ae2enhanced.specialcrafting.SpecialPlanInfo;
+import com.github.aeddddd.ae2enhanced.storage.HugeCount;
 import com.github.aeddddd.ae2enhanced.specialcrafting.packet.PacketSpecialPlanInfo;
 import com.github.aeddddd.ae2enhanced.storage.ItemDescriptor;
 import com.github.aeddddd.ae2enhanced.terminal.packet.PacketMEMonitorableAction;
@@ -165,6 +166,7 @@ final class PacketWireCases {
         cases.put(60, new PacketOmniLayout(
                 "{\"version\":6,\"roots\":[{\"rootId\":\"root:repo\",\"bounds\":{\"x\":10,\"y\":20}}]}"));
         cases.put(63, new PacketSmartPatternEdit(POS, 42L, "addRecipe"));
+        cases.put(75, new PacketCraftRequestHuge(HugeCount.of(Long.MAX_VALUE).add(5L), true));
         return Collections.unmodifiableMap(cases);
     }
 

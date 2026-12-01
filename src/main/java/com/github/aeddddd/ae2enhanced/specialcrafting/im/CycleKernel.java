@@ -135,7 +135,7 @@ public final class CycleKernel {
      * {@code maxActivities} 只是形状上限，不是 topK 搜索或全局最优承诺；模型构建、精确求解与
      * 见证仍复用既有实现。
      */
-    public static CycleKernel createSmall(NetworkPatternIndex index, IAEItemStack root,
+    public static CycleKernel createSmallForTest(NetworkPatternIndex index, IAEItemStack root,
             Map<IAEItemStack, BigInteger> stock, BigInteger target, int maxActivities) {
         IAEItemStack rootKey = RecursiveCraftingHelper.canon(Objects.requireNonNull(root, "根键"));
         if (maxActivities < 2 || maxActivities > 4) {
@@ -153,7 +153,7 @@ public final class CycleKernel {
      * 多个真实需求键与数量（非负、至少一个为正）。所有需求键必须本来就是该单元的资源行，否则明确拒绝，
      * 绝不静默退化成免费输入。形状/SCC/种子/共产/变体/辅助约束检查与 {@link #createSmall} 完全一致。
      */
-    public static CycleKernel createForDemands(NetworkPatternIndex index, IAEItemStack unitRoot,
+    public static CycleKernel createForDemandsForTest(NetworkPatternIndex index, IAEItemStack unitRoot,
             Map<IAEItemStack, BigInteger> stock, Map<IAEItemStack, BigInteger> demands, int maxActivities) {
         IAEItemStack rootKey = RecursiveCraftingHelper.canon(Objects.requireNonNull(unitRoot, "单元根键"));
         if (maxActivities < 2 || maxActivities > 4) {
@@ -491,7 +491,7 @@ public final class CycleKernel {
     }
 
     /** 多需求版本：保留 index/root/初始库存/边界/活动上限，只替换全部需求映射（非负、至少一个为正）。 */
-    public CycleKernel withDemands(Map<IAEItemStack, BigInteger> demands) {
+    public CycleKernel withDemandsForTest(Map<IAEItemStack, BigInteger> demands) {
         if (this.status != Status.READY) {
             throw new IllegalStateException("被拒绝的循环核不可重新参数化: " + this.reason);
         }
@@ -625,7 +625,7 @@ public final class CycleKernel {
         return this.model;
     }
 
-    public List<Integer> demandRows() {
+    public List<Integer> demandRowsForTest() {
         return this.demandRows;
     }
 }

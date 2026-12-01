@@ -21,7 +21,6 @@ public final class PlayerInvPanel extends SlotHostPanel {
     public static final String MODULE_ID = SplicedTermSlotPolicy.MODULE_PLAYER;
 
     /** 槽带配色（参照 omnigui 的槽带规格）。 */
-    private static final int SLOT_SEPARATOR = 0xFF9A9FB4;
     private static final int SLOT_BG = 0xFFADB0C4;
 
     private static final int SLOT_SIZE = 18;

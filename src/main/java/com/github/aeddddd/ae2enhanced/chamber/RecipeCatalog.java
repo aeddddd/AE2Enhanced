@@ -137,11 +137,6 @@ public final class RecipeCatalog {
         return SingularityRecipeRegistry.findMatching(world, center, heldItem);
     }
 
-    public static List<SingularityFuelRecipe> singularityFuels() {
-        finalizeRecipes();
-        return SingularityFuelRegistry.getRecipes();
-    }
-
     @Nullable
     public static SingularityFuelRecipe findSingularityFuel(ItemStack stack) {
         finalizeRecipes();

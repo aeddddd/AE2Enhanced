@@ -6,6 +6,10 @@ import com.github.aeddddd.ae2enhanced.network.packet.PacketTerminalHugeRequest;
 import com.github.aeddddd.ae2enhanced.storage.HugeTerminalAccess;
 import net.minecraft.client.Minecraft;
 import net.minecraft.inventory.Container;
+import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
+import net.minecraftforge.fml.common.gameevent.TickEvent;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 /** 终端打开期间低频请求精确数量；非 ME 容器不发包。 */
 public final class TerminalHugeRequester {
@@ -16,6 +20,16 @@ public final class TerminalHugeRequester {
     private static int requestId;
 
     private TerminalHugeRequester() {
+    }
+
+    @SideOnly(Side.CLIENT)
+    public static final class TickHandler {
+        @SubscribeEvent
+        public void onClientTick(TickEvent.ClientTickEvent event) {
+            if (event.phase == TickEvent.Phase.END) {
+                TerminalHugeRequester.tick();
+            }
+        }
     }
 
     public static void tick() {

@@ -44,7 +44,7 @@ public class RecyclerBindingRegistry implements AutoCloseable {
         byPosition.clear();
     }
 
-    public int bindingCount() {
+    public int bindingCountForTest() {
         return exactMap.size();
     }
 

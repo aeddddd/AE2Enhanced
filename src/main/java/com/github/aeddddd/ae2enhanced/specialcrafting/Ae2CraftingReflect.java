@@ -211,23 +211,6 @@ public final class Ae2CraftingReflect {
         }
     }
 
-    public static IAEItemStack nodeRequest(CraftingTreeNode node, MECraftingInventory inv, long amount,
-            IActionSource src) throws CraftBranchFailure, InterruptedException {
-        try {
-            return (IAEItemStack) NODE_REQUEST.invoke(node, inv, amount, src);
-        } catch (java.lang.reflect.InvocationTargetException e) {
-            if (e.getCause() instanceof CraftBranchFailure) {
-                throw (CraftBranchFailure) e.getCause();
-            }
-            if (e.getCause() instanceof InterruptedException) {
-                throw (InterruptedException) e.getCause();
-            }
-            throw new IllegalStateException("CraftingTreeNode.request 执行异常", e.getCause());
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException("调用 CraftingTreeNode.request 失败", e);
-        }
-    }
-
     public static void nodeDive(CraftingTreeNode node, CraftingJob job) {
         try {
             NODE_DIVE.invoke(node, job);
@@ -416,23 +399,7 @@ public final class Ae2CraftingReflect {
         }
     }
 
-    public static void treeSetSimulate(CraftingTreeNode node) {
-        try {
-            NODE_SET_SIMULATE.invoke(node);
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException("调用 CraftingTreeNode.setSimulate 失败", e);
-        }
-    }
-
     /** MECraftingInventory.ignore(包私有):把某物在模拟库存中清零,防止"用存量合成自己". */
-    public static void invIgnore(MECraftingInventory inv, IAEItemStack what) {
-        try {
-            INV_IGNORE.invoke(inv, what);
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException("调用 MECraftingInventory.ignore 失败", e);
-        }
-    }
-
     /**
      * CraftingTreeProcess.addProcess(包私有,惰性):构造函数不建输入子节点,
      * 仅 request() 时惰性调用——需要提前访问子节点(如 DAG 物化)时显式触发.

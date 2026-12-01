@@ -60,7 +60,7 @@ public final class SpecialPlanDisplayHook {
     /**
      * 从 job 的合成树统计各主产出键的样板调用次数（普通计划显示用,测试可直接断言）.
      */
-    public static Map<IAEItemStack, Long> computeCallCounts(CraftingJob job) {
+    public static Map<IAEItemStack, Long> computeCallCountsForTest(CraftingJob job) {
         Map<IAEItemStack, Long> callCounts = new LinkedHashMap<>();
         collectCallCounts(job.getTree(), callCounts);
         return callCounts;

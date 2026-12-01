@@ -9,6 +9,8 @@ import appeng.api.storage.data.IAEItemStack;
 import com.github.aeddddd.ae2enhanced.storage.*;
 import com.github.aeddddd.ae2enhanced.tile.TileHyperdimensionalController;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
@@ -22,16 +24,18 @@ public final class GridHugeStockFactory {
         IMEMonitor<IAEItemStack> inventory = storage.getInventory(
                 AEApi.instance().storage().getStorageChannel(IItemStorageChannel.class));
         Map<ResourceKey, HugeCount> exact = new TreeMap<>();
+        List<HugeStockSource> exactSources = new ArrayList<>();
         for (appeng.api.networking.IGridNode node : grid.getMachines(TileHyperdimensionalController.class)) {
             if (!(node.getMachine() instanceof TileHyperdimensionalController)) continue;
             TileHyperdimensionalController tile = (TileHyperdimensionalController) node.getMachine();
             ItemStorageAdapter adapter = tile.getItemAdapter();
             if (adapter == null) continue;
+            exactSources.add(adapter);
             for (Map.Entry<ItemDescriptor, HugeCount> entry : adapter.hugeStockSnapshot().entrySet()) {
                 ResourceKey key = ResourceKey.of(entry.getKey().toItemStack());
                 exact.merge(key, entry.getValue(), HugeCount::add);
             }
         }
-        return new AeHugeStockSource(inventory, exact);
+        return new AeHugeStockSource(inventory, exact, exactSources);
     }
 }

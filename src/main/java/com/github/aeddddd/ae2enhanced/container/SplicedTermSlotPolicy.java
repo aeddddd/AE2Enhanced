@@ -183,10 +183,6 @@ public final class SplicedTermSlotPolicy {
         return slotsOf(MODULE_PATTERN);
     }
 
-    public List<Slot> patternFeedSlots() {
-        return slotsOf(MODULE_PATTERN_FEED);
-    }
-
     /** 槽位所属的模块 id，未登记返回 {@code null}。 */
     public String moduleOf(Slot slot) {
         return moduleOfSlot.get(slot);
@@ -204,7 +200,7 @@ public final class SplicedTermSlotPolicy {
         return MODULE_PLAYER.equals(moduleOfSlot.get(slot));
     }
 
-    public boolean isViewCellSlot(Slot slot) {
+    public boolean isViewCellSlotForTest(Slot slot) {
         return MODULE_VIEWCELL.equals(moduleOfSlot.get(slot));
     }
     /** 该槽位当前是否有面板承接（＝允许参与正常交互、不被清扫）。 */
@@ -297,28 +293,16 @@ public final class SplicedTermSlotPolicy {
     }
 
 
-    public List<Slot> playerSlots() {
+    public List<Slot> playerSlotsForTest() {
         return slotsOf(MODULE_PLAYER);
     }
 
-    public boolean isCraftingMatrixSlot(Slot slot) {
-        return MODULE_CRAFTING_MATRIX.equals(moduleOfSlot.get(slot));
-    }
-
-    public boolean isStorageSlot(Slot slot) {
-        return MODULE_STORAGE.equals(moduleOfSlot.get(slot));
-    }
-
-    public boolean isUpgradeSlot(Slot slot) {
-        return MODULE_UPGRADE.equals(moduleOfSlot.get(slot));
-    }
-
-    public boolean isRepoSlot(Slot slot) {
+    public boolean isRepoSlotForTest(Slot slot) {
         return MODULE_REPO.equals(moduleOfSlot.get(slot));
     }
 
     /** 当前所有有面板承接的槽位数（测试/调试用）。 */
-    public int hostedCount() {
+    public int hostedCountForTest() {
         return moduleOfSlot.size();
     }
 }

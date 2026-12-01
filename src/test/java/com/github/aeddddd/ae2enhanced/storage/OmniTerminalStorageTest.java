@@ -113,7 +113,7 @@ public class OmniTerminalStorageTest {
         storage.markDirty();
         assertThat(storage.isDirty()).isTrue();
 
-        storage.clearDirty();
+        storage.clearDirtyForTest();
         assertThat(storage.isDirty()).isFalse();
     }
 }

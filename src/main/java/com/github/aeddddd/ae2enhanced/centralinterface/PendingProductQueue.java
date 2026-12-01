@@ -58,7 +58,10 @@ public class PendingProductQueue {
         for (NBTTagCompound raw : this.preservedEntries) list.appendTag(raw.copy());
         for (ItemStack product : this.products) {
             if (product.isEmpty()) continue;
-            list.appendTag(product.serializeNBT());
+            NBTTagCompound itemTag = product.serializeNBT();
+            // 1.12.2 ItemStack.writeToNBT 把 Count 写成 byte；超过 127 会回绕。
+            itemTag.setInteger("Count", product.getCount());
+            list.appendTag(itemTag);
         }
         if (list.tagCount() > 0) {
             data.setTag("pendingVirtualProducts", list);
@@ -78,11 +81,16 @@ public class PendingProductQueue {
         }
         NBTTagList list = data.getTagList("pendingVirtualProducts", 10);
         for (int i = 0; i < list.tagCount(); i++) {
-            ItemStack stack = new ItemStack(list.getCompoundTagAt(i));
+            NBTTagCompound itemTag = list.getCompoundTagAt(i);
+            ItemStack stack = new ItemStack(itemTag);
+            // 写侧覆盖为 int Count；旧数据没有该键时保持 byte 语义。
+            if (itemTag.getTagId("Count") == 3) {
+                stack.setCount(itemTag.getInteger("Count"));
+            }
             if (!stack.isEmpty()) {
                 this.products.add(stack);
             } else {
-                this.preservedEntries.add(list.getCompoundTagAt(i).copy());
+                this.preservedEntries.add(itemTag.copy());
             }
         }
     }

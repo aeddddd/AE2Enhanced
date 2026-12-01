@@ -41,7 +41,7 @@ final class SeparatorSolver {
         }
     }
 
-    static IntegerSolver.Result trySolve(IntegerModel model, List<Integer> demandRows, SearchBudget budget,
+    static IntegerSolver.Result trySolveForTest(IntegerModel model, List<Integer> demandRows, SearchBudget budget,
             ImProfile.Solve profile) throws InterruptedException {
         int nodes = budget.nodes();
         int pivots = budget.pivots();

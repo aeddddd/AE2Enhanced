@@ -94,7 +94,7 @@ public class SpecialPlanInfoTest {
         env.addStoredItem(mult(stone, 64));
 
         CraftingJob job = env.runNative(mult(stick, 8));
-        Map<IAEItemStack, Long> callCounts = SpecialPlanDisplayHook.computeCallCounts(job);
+        Map<IAEItemStack, Long> callCounts = SpecialPlanDisplayHook.computeCallCountsForTest(job);
         assertThat(callCounts).hasSize(1);
         assertThat(callCounts.get(RecursiveCraftingHelper.canon(stick)))
                 .as("8 木棍 ÷ 每次 4 个 = 2 次调用")

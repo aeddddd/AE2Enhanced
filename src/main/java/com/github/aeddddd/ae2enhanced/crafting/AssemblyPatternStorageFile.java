@@ -111,7 +111,9 @@ public final class AssemblyPatternStorageFile {
             } catch (IOException | RuntimeException e) {
                 AE2Enhanced.LOGGER.error("[AE2E] Failed to read assembly pattern store {}: {}",
                         file.getAbsolutePath(), e.toString());
-                return null;
+                quarantine(file);
+                // base 损坏时保留原文件，并继续尝试用 WAL 恢复已确认的槽位。
+                index = new AssemblyPatternIndex(0);
             }
         }
         File wal = walFor(world, storeId);
@@ -267,6 +269,20 @@ public final class AssemblyPatternStorageFile {
     private static void deleteWal(File wal) {
         if (wal.exists() && !wal.delete()) {
             AE2Enhanced.LOGGER.warn("[AE2E] Failed to delete assembly WAL {}", wal);
+        }
+    }
+
+    private static void quarantine(File file) {
+        if (!file.isFile()) {
+            return;
+        }
+        File target = new File(file.getAbsolutePath() + ".corrupt-" + System.currentTimeMillis());
+        try {
+            Files.move(file.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            AE2Enhanced.LOGGER.warn("[AE2E] Quarantined corrupt assembly store {}", target.getAbsolutePath());
+        } catch (IOException e) {
+            AE2Enhanced.LOGGER.error("[AE2E] Failed to quarantine assembly store {}: {}",
+                    file.getAbsolutePath(), e.toString());
         }
     }
 

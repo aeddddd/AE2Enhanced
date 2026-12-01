@@ -146,7 +146,7 @@ public class RealCircuitStructureTest {
 
         IntegerCircuit circuit = IntegerCircuit.of(model, activities, EXECUTIONS, hardRows);
         assertSame(model, circuit.source(), "电路必须引用原模型而不是副本");
-        assertEquals(path.length, circuit.activityCount());
+        assertEquals(path.length, circuit.activityCountForTest());
         for (int row : hardRows) {
             BigInteger rowNet = BigInteger.ZERO;
             for (int at = 0; at < path.length; at++) {
@@ -229,7 +229,7 @@ public class RealCircuitStructureTest {
             assertEquals(entry.getValue(), model.columns.get(entry.getKey()), "求值不得修改源模型活动列");
         }
 
-        System.out.println("[REAL-CIRCUIT] status=READY activities=" + circuit.activityCount() + " indices="
+        System.out.println("[REAL-CIRCUIT] status=READY activities=" + circuit.activityCountForTest() + " indices="
                 + Arrays.toString(PATH_INDICES) + " columns=" + Arrays.toString(activities) + " hardRows="
                 + hardRows.length + " deficitRows=" + baseline.deficits.size() + " deficitFree="
                 + baseline.deficitFree + " output=" + StableOrder.keyOf(demanded) + " net=" + net
@@ -265,7 +265,7 @@ public class RealCircuitStructureTest {
             IAEItemStack demanded, BigInteger demand, NetworkPatternIndex index, Map<IAEItemStack, BigInteger> stock)
             throws InterruptedException {
         assertEquals(demand, model.rhs(model.keys.indexOf(demanded)), "传播需求必须与源模型 rhs 一致");
-        DemandPathPropagation.Candidate candidate = DemandPathPropagation.propagate(model, activities, demanded, demand);
+        DemandPathPropagation.Candidate candidate = DemandPathPropagation.propagateForTest(model, activities, demanded, demand);
         assertNotNull(candidate.assignment, "部分电路传播被拒绝: " + candidate.reason);
         ExecutionAssignment.Result result = candidate.assignment.evaluate();
         assertNull(result.reason, "部分电路原模型恢复失败: " + result.reason);

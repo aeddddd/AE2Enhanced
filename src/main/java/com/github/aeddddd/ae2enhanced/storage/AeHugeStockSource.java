@@ -6,7 +6,9 @@ import appeng.api.storage.IMEMonitor;
 import appeng.api.storage.data.IAEItemStack;
 import appeng.api.storage.data.IItemList;
 
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
@@ -14,10 +16,18 @@ import java.util.TreeMap;
 public final class AeHugeStockSource implements HugeStockSource {
     private final IMEMonitor<IAEItemStack> inventory;
     private final Map<ResourceKey, HugeCount> exactStock;
+    private final List<HugeStockSource> exactSources;
 
     public AeHugeStockSource(IMEMonitor<IAEItemStack> inventory, Map<ResourceKey, HugeCount> exactStock) {
+        this(inventory, exactStock, Collections.emptyList());
+    }
+
+    public AeHugeStockSource(IMEMonitor<IAEItemStack> inventory, Map<ResourceKey, HugeCount> exactStock,
+            List<HugeStockSource> exactSources) {
         this.inventory = inventory;
         this.exactStock = Collections.unmodifiableMap(new TreeMap<>(exactStock));
+        this.exactSources = exactSources == null
+                ? Collections.emptyList() : Collections.unmodifiableList(new ArrayList<>(exactSources));
     }
 
     @Override
@@ -25,8 +35,20 @@ public final class AeHugeStockSource implements HugeStockSource {
         IItemList<IAEItemStack> list = inventory.getStorageList();
         IAEItemStack stack = list.findPrecise(template);
         HugeCount legacy = stack == null ? HugeCount.ZERO : HugeCount.of(stack.getStackSize());
+        HugeCount aggregate = stack instanceof HugeStackView
+                ? ((HugeStackView) stack).ae2e$hugeCount() : null;
+        if (aggregate != null && aggregate.isZero() && stack.getStackSize() != 0L) {
+            aggregate = null;
+        }
         HugeCount exact = exactStock.get(ResourceKey.from(template));
-        return exact == null || legacy.compareTo(exact) >= 0 ? legacy : exact;
+        HugeCount best = legacy;
+        if (aggregate != null && aggregate.compareTo(best) > 0) {
+            best = aggregate;
+        }
+        if (exact != null && exact.compareTo(best) > 0) {
+            best = exact;
+        }
+        return best;
     }
 
     @Override
@@ -34,6 +56,17 @@ public final class AeHugeStockSource implements HugeStockSource {
             IActionSource source) {
         HugeCount remaining = amount;
         HugeCount extracted = HugeCount.ZERO;
+        // 精确来源先整单提取，避免把 2^64 以上库存拆成天文数量的 long 块。
+        for (HugeStockSource exactSource : this.exactSources) {
+            if (remaining.isZero()) {
+                break;
+            }
+            HugeCount got = exactSource.extractStock(template, remaining, mode, source);
+            if (got != null && !got.isZero()) {
+                extracted = extracted.add(got);
+                remaining = remaining.subtract(got);
+            }
+        }
         while (!remaining.isZero()) {
             HugeCount chunk = remaining.min(HugeCount.of(Long.MAX_VALUE));
             IAEItemStack request = template.copy();
@@ -54,6 +87,16 @@ public final class AeHugeStockSource implements HugeStockSource {
     @Override
     public HugeCount injectStock(IAEItemStack template, HugeCount amount, IActionSource source) {
         HugeCount remaining = amount;
+        for (HugeStockSource exactSource : this.exactSources) {
+            if (remaining.isZero()) {
+                break;
+            }
+            HugeCount left = exactSource.injectStock(template, remaining, source);
+            if (left == null) {
+                left = HugeCount.ZERO;
+            }
+            remaining = left;
+        }
         while (!remaining.isZero()) {
             HugeCount chunk = remaining.min(HugeCount.of(Long.MAX_VALUE));
             IAEItemStack request = template.copy();

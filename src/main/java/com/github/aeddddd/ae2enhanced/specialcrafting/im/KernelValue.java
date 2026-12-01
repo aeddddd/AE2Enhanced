@@ -131,11 +131,11 @@ public final class KernelValue {
                 BigInteger.ZERO, keys, domain, patternCounts, result.nodes, result.pivots);
     }
 
-    public boolean hasWitness() {
+    public boolean hasWitnessForTest() {
         return this.witness != null;
     }
 
-    public BigInteger total() {
+    public BigInteger totalForTest() {
         return this.objectives.isEmpty() ? null : this.objectives.get(0);
     }
 

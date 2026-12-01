@@ -142,7 +142,7 @@ public final class CollectorRegistry implements AutoCloseable {
         dimensionalCollectors.clear();
     }
 
-    public int registeredCollectorCount() {
+    public int registeredCollectorCountForTest() {
         int count = 0;
         for (Set<TileAdvancedMECollector> collectors : dimensionalCollectors.values()) {
             count += collectors.size();

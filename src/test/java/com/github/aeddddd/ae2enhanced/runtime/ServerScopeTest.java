@@ -75,19 +75,19 @@ class ServerScopeTest {
     @Test
     void serverShutdownDoesNotClearClientLayoutPreferences() {
         ClientSessionScope client = RuntimeScopes.connectClient();
-        client.putLayoutPreference("terminal.dock", "left");
-        client.putTransient("page", 3);
+        client.putLayoutPreferenceForTest("terminal.dock", "left");
+        client.putTransientForTest("page", 3);
         RuntimeScopes.startServer();
 
         RuntimeScopes.stopServer();
         RuntimeScopes.closeServer();
         RuntimeScopes.releaseServer();
 
-        assertThat(RuntimeScopes.currentClient()).containsSame(client);
-        assertThat(client.layoutPreference("terminal.dock")).contains("left");
+        assertThat(RuntimeScopes.currentClientForTest()).containsSame(client);
+        assertThat(client.layoutPreferenceForTest("terminal.dock")).contains("left");
         RuntimeScopes.disconnectClient();
         ClientSessionScope reconnected = RuntimeScopes.connectClient();
-        assertThat(reconnected.layoutPreference("terminal.dock")).contains("left");
-        assertThat(reconnected.transientValue("page")).isEmpty();
+        assertThat(reconnected.layoutPreferenceForTest("terminal.dock")).contains("left");
+        assertThat(reconnected.transientValueForTest("page")).isEmpty();
     }
 }

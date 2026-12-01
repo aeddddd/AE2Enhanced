@@ -43,7 +43,7 @@ public class AssemblyParallelBudgetTest {
         budget.beginPass(0L, 64L, 20L, UNLIMITED, Collections.singletonList(a));
         assertThat(budget.allowance(a)).isEqualTo(64L);
         budget.claim(a, 64L);
-        assertThat(budget.inFlightOps()).isEqualTo(64L);
+        assertThat(budget.inFlightOpsForTest()).isEqualTo(64L);
 
         // 周期内：额度已被自身在途占用
         for (long now = 1L; now < 20L; now++) {
@@ -54,7 +54,7 @@ public class AssemblyParallelBudgetTest {
         // 到期后额度恢复
         budget.beginPass(20L, 64L, 20L, UNLIMITED, Collections.singletonList(a));
         assertThat(budget.allowance(a)).isEqualTo(64L);
-        assertThat(budget.inFlightOps()).isZero();
+        assertThat(budget.inFlightOpsForTest()).isZero();
     }
 
     /** 同一 tick 内已获得份额的样板不会重复吃首轮额度（避免一趟内反复结算）。 */
@@ -94,7 +94,7 @@ public class AssemblyParallelBudgetTest {
             total += ops;
         }
         assertThat(total).isEqualTo(64L);
-        assertThat(budget.inFlightOps()).isEqualTo(64L);
+        assertThat(budget.inFlightOpsForTest()).isEqualTo(64L);
     }
 
     /** 某个样板需求不足时，未用完的额度回流给后续样板（总额度仍被吃满）。 */
@@ -113,7 +113,7 @@ public class AssemblyParallelBudgetTest {
 
         assertThat(smallOps).isEqualTo(1L);          // 只做了 1 份
         assertThat(midOps + bigOps).isEqualTo(63L);  // 剩余额度全部回流
-        assertThat(budget.inFlightOps()).isEqualTo(64L);
+        assertThat(budget.inFlightOpsForTest()).isEqualTo(64L);
     }
 
     /**
@@ -135,13 +135,13 @@ public class AssemblyParallelBudgetTest {
         budget.claim(rich, 1L); // 实际只结算 1 份
         assertThat(budget.allowance(other)).isEqualTo(63L);
         budget.claim(other, 1L);
-        assertThat(budget.inFlightOps()).isEqualTo(2L);
+        assertThat(budget.inFlightOpsForTest()).isEqualTo(2L);
 
         // 第二趟（同 tick）：已无样板在等首轮份额 → rich 吃下剩余额度
         budget.beginPass(0L, 64L, 20L, UNLIMITED, pending);
         assertThat(budget.allowance(rich)).isEqualTo(62L); // 64 - 1 - 1
         budget.claim(rich, 62L);
-        assertThat(budget.inFlightOps()).isEqualTo(64L);
+        assertThat(budget.inFlightOpsForTest()).isEqualTo(64L);
     }
 
     // ------------------------------------------------------------------
@@ -160,7 +160,7 @@ public class AssemblyParallelBudgetTest {
         assertThat(budget.allowance(a)).isEqualTo(64L); // 持槽者吃满额度
         budget.claim(a, 64L);
         assertThat(budget.allowance(b)).isZero();       // 槽位已满：本 tick 让位
-        assertThat(budget.activePatterns()).isEqualTo(1);
+        assertThat(budget.activePatternsForTest()).isEqualTo(1);
 
         // 下个周期（在途到期）才轮到 b
         budget.beginPass(20L, 64L, 20L, 1, pending);
@@ -182,7 +182,7 @@ public class AssemblyParallelBudgetTest {
         assertThat(budget.allowance(b)).isEqualTo(32L);
         budget.claim(b, 32L);
         assertThat(budget.allowance(c)).isZero(); // 槽位已满
-        assertThat(budget.activePatterns()).isEqualTo(2);
+        assertThat(budget.activePatternsForTest()).isEqualTo(2);
     }
 
     /**
@@ -204,7 +204,7 @@ public class AssemblyParallelBudgetTest {
         budget.beginPass(0L, 64L, 20L, 1, pending);
         assertThat(budget.allowance(active)).isEqualTo(63L);
         budget.claim(active, 63L);
-        assertThat(budget.inFlightOps()).isEqualTo(64L);
+        assertThat(budget.inFlightOpsForTest()).isEqualTo(64L);
     }
 
     /** 并发槽位满级（不限）时，全部待服务样板都能获得份额。 */
@@ -219,7 +219,7 @@ public class AssemblyParallelBudgetTest {
             total += settle(budget, pattern, 1000L);
         }
         assertThat(total).isEqualTo(64L);
-        assertThat(budget.activePatterns()).isEqualTo(3);
+        assertThat(budget.activePatternsForTest()).isEqualTo(3);
     }
 
     // ------------------------------------------------------------------
@@ -247,7 +247,7 @@ public class AssemblyParallelBudgetTest {
                     served[all.indexOf(pattern)] = true;
                 }
             }
-            assertThat(budget.inFlightOps()).isLessThanOrEqualTo(2L); // 上限始终成立
+            assertThat(budget.inFlightOpsForTest()).isLessThanOrEqualTo(2L); // 上限始终成立
         }
 
         assertThat(served).containsOnly(true);
@@ -270,7 +270,7 @@ public class AssemblyParallelBudgetTest {
                     served[all.indexOf(pattern)] = true;
                 }
             }
-            assertThat(budget.activePatterns()).isLessThanOrEqualTo(1);
+            assertThat(budget.activePatternsForTest()).isLessThanOrEqualTo(1);
         }
 
         assertThat(served).containsOnly(true);
@@ -327,7 +327,7 @@ public class AssemblyParallelBudgetTest {
         budget.claim(a, -5L);
         budget.claim(null, 10L);
 
-        assertThat(budget.inFlightOps()).isZero();
+        assertThat(budget.inFlightOpsForTest()).isZero();
         assertThat(budget.allowance(a)).isEqualTo(64L);
     }
 
@@ -341,8 +341,8 @@ public class AssemblyParallelBudgetTest {
         budget.claim(a, 64L);
         budget.clear();
 
-        assertThat(budget.inFlightOps()).isZero();
-        assertThat(budget.activePatterns()).isZero();
+        assertThat(budget.inFlightOpsForTest()).isZero();
+        assertThat(budget.activePatternsForTest()).isZero();
         budget.beginPass(0L, 64L, 20L, UNLIMITED, Collections.singletonList(a));
         assertThat(budget.allowance(a)).isEqualTo(64L);
     }

@@ -16,18 +16,6 @@ public final class ModProcessScope {
         this.bootConfig = Objects.requireNonNull(bootConfig, "bootConfig");
     }
 
-    public String modId() {
-        return modId;
-    }
-
-    public String modVersion() {
-        return modVersion;
-    }
-
-    public boolean dedicatedServer() {
-        return dedicatedServer;
-    }
-
     public <T> T bootConfig(Class<T> type) {
         return type.cast(bootConfig);
     }

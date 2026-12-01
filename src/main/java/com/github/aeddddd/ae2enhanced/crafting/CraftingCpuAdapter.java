@@ -105,7 +105,4 @@ public final class CraftingCpuAdapter implements com.github.aeddddd.ae2enhanced.
     }
 
 
-    public ICraftingLink lastLink() {
-        return access.ae2e$myLastLink();
     }
-}

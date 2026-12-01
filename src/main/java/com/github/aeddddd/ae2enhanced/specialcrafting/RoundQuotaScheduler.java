@@ -350,7 +350,7 @@ public final class RoundQuotaScheduler {
     /**
      * 配额过滤(测试与诊断用):从 totals 键集中筛出当前允许推送的 pattern.
      */
-    public static java.util.List<ICraftingPatternDetails> filterPushable(Quota quota,
+    public static java.util.List<ICraftingPatternDetails> filterPushableForTest(Quota quota,
             Map<ICraftingPatternDetails, Long> totals, Map<ICraftingPatternDetails, Long> remaining) {
         java.util.List<ICraftingPatternDetails> allowed = new java.util.ArrayList<>();
         for (ICraftingPatternDetails pattern : totals.keySet()) {

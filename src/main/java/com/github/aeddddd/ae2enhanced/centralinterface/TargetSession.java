@@ -81,7 +81,7 @@ public class TargetSession {
         return state == TargetState.UNAVAILABLE;
     }
 
-    public long getStartTime() {
+    public long getStartTimeForTest() {
         return startTime;
     }
 
@@ -101,7 +101,7 @@ public class TargetSession {
         return inputFluids != null ? inputFluids : Collections.emptyList();
     }
 
-    public long getPushTick() {
+    public long getPushTickForTest() {
         return pushTick;
     }
 

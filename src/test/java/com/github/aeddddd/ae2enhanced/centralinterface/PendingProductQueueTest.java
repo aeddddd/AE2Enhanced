@@ -128,6 +128,22 @@ public class PendingProductQueueTest {
         assertThat(data.hasKey("pendingVirtualProducts")).isFalse();
     }
 
+    /** Count 超过 byte 范围时必须走 int 覆盖，不能回绕成负数或空栈。 */
+    @Test
+    public void testNbtRoundTripPreservesCountAboveByteRange() {
+        queue.addAll(Arrays.asList(new ItemStack(Items.APPLE, 30000)));
+
+        NBTTagCompound data = new NBTTagCompound();
+        queue.writeToNBT(data);
+
+        PendingProductQueue restored = new PendingProductQueue();
+        restored.readFromNBT(data);
+
+        List<ItemStack> drained = restored.drainAll();
+        assertThat(drained).hasSize(1);
+        assertThat(drained.get(0).getCount()).isEqualTo(30000);
+    }
+
     /** 边界：写入时跳过空栈——队列仅含空栈时等同于空队列（removeTag）。 */
     @Test
     public void testWriteToNbtSkipsEmptyStacks() {

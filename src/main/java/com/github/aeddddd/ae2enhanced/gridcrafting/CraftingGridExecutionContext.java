@@ -64,7 +64,4 @@ public final class CraftingGridExecutionContext {
     }
 
 
-    public int assemblyHubCount() {
-        return assemblyHubCount;
     }
-}

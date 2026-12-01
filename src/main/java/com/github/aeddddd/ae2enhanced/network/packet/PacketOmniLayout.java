@@ -77,7 +77,7 @@ public class PacketOmniLayout implements IMessage {
     }
 
 
-    public String getLayoutJson() {
+    public String getLayoutJsonForTest() {
         return layoutJson;
     }
 }

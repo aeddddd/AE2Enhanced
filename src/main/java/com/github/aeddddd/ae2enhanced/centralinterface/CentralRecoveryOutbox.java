@@ -46,6 +46,11 @@ public final class CentralRecoveryOutbox {
         return entries.isEmpty() && rawEntries.isEmpty();
     }
 
+    /** 是否存在可重试的活条目；只有冻结的未知条目时不应保持 tick。 */
+    public boolean hasLiveWork() {
+        return !entries.isEmpty();
+    }
+
     public void writeToNBT(NBTTagCompound data) {
         NBTTagList list = new NBTTagList();
         for (NBTTagCompound raw : rawEntries) list.appendTag(raw.copy());

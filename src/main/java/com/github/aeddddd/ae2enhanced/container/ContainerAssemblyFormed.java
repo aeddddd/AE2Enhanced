@@ -119,6 +119,13 @@ public class ContainerAssemblyFormed extends Container {
                 }
 
                 @Override
+                public int getItemStackLimit(ItemStack stack) {
+                    // 父类 SlotItemHandler 的实现会临时 setStackInSlot(EMPTY) 再恢复，
+                    // 对样板槽等于 removePatternRecord+addPatternRecord，必须绕开。
+                    return 1;
+                }
+
+                @Override
                 public boolean isEnabled() {
                     return baseRow + absoluteRowOffset < tile.getUnlockedPatternRows();
                 }
@@ -178,10 +185,25 @@ public class ContainerAssemblyFormed extends Container {
         itemstack = stack.copy();
 
         if (index >= PLAYER_START) {
+            int upgradeTarget = -1;
             if (stack.getItem() instanceof ItemUpgradeCard) {
                 int meta = stack.getMetadata();
-                if (meta < 0 || meta >= UPGRADE_SLOTS
-                        || !this.mergeItemStack(stack, meta, meta + 1, false)) {
+                if (meta >= 0 && meta < UPGRADE_SLOTS) {
+                    upgradeTarget = meta;
+                }
+            }
+            if (upgradeTarget < 0) {
+                AssemblyHubUpgradeRegistry.UpgradeDefinition def =
+                        AssemblyHubUpgradeRegistry.findFor(stack);
+                if (def != null && def.type == AssemblyHubUpgradeRegistry.UpgradeType.PARALLEL) {
+                    upgradeTarget = 0;
+                } else if (def != null
+                        && def.type == AssemblyHubUpgradeRegistry.UpgradeType.SPEED) {
+                    upgradeTarget = 1;
+                }
+            }
+            if (upgradeTarget >= 0) {
+                if (!this.mergeItemStack(stack, upgradeTarget, upgradeTarget + 1, false)) {
                     return ItemStack.EMPTY;
                 }
             } else if (TileAssemblyController.isValidPattern(stack)) {

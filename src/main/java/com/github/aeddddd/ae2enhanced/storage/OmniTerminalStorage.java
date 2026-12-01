@@ -68,7 +68,7 @@ public class OmniTerminalStorage {
         this.dirty = true;
     }
 
-    public void clearDirty() {
+    public void clearDirtyForTest() {
         this.dirty = false;
     }
 

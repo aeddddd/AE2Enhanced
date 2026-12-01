@@ -56,10 +56,6 @@ public final class MMCEAdditionReflect {
         return INPUT_ASSEMBLY != null;
     }
 
-    public static boolean isInputAssembly(Object obj) {
-        return INPUT_ASSEMBLY != null && INPUT_ASSEMBLY.isInstance(obj);
-    }
-
     /**
      * 判定对象是否为可聚合发配的 MMCE 机械样板供应器
      * （仅 DEFAULT / ISOLATION_INPUT 工作模式；阻挡类模式不排除中间状态，不发配批量）.

@@ -1,7 +1,6 @@
 package com.github.aeddddd.ae2enhanced.mixin.late.terminal;
 
 import com.github.aeddddd.ae2enhanced.client.gui.HugeStackLabels;
-import com.github.aeddddd.ae2enhanced.client.gui.TerminalHugeRequester;
 import com.github.aeddddd.ae2enhanced.storage.HugeCount;
 import com.github.aeddddd.ae2enhanced.storage.QuantityFormatter;
 import net.minecraft.client.gui.GuiScreen;
@@ -23,7 +22,6 @@ public class MixinGuiContainerHugeTooltip {
     @Inject(method = "func_73863_a", at = @At("HEAD"))
     private void ae2e$beginHugeLabelFrame(int mouseX, int mouseY, float partialTicks, CallbackInfo ci) {
         HugeStackLabels.beginFrame();
-        TerminalHugeRequester.tick();
     }
 
     @Inject(method = "getItemToolTip", at = @At("RETURN"))

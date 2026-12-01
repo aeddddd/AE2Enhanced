@@ -144,10 +144,6 @@ public class HandlerRegistry implements AutoCloseable {
     }
 
     /** 加载并注册一个按<b>命名空间前缀</b>匹配的 handler. */
-    private void tryLoadPrefix(String modId, String className, String... prefixes) {
-        tryLoad(modId, className, NO_IDS, prefixes);
-    }
-
     private void tryLoad(String modId, String className, String[] exactBlockIds, String[] prefixes) {
         if (!Loader.isModLoaded(modId)) {
             return;
@@ -251,7 +247,7 @@ public class HandlerRegistry implements AutoCloseable {
     }
 
     /** 获取所有已注册的处理器副本(用于调试或列表展示). */
-    public List<IRemoteHandler> handlers() {
+    public List<IRemoteHandler> handlersForTest() {
         initialize();
         return new ArrayList<>(HANDLERS);
     }

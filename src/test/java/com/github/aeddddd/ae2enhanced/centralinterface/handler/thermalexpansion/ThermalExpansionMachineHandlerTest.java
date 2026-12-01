@@ -373,7 +373,7 @@ public class ThermalExpansionMachineHandlerTest {
                 Collections.singletonList(new ItemStack(Items.APPLE, 1)));
 
         assertThat(outcome.isSuccess()).isFalse();
-        assertThat(outcome.unplaced()).extracting(ItemStack::getItem).containsExactly(Items.APPLE);
+        assertThat(outcome.unplacedForTest()).extracting(ItemStack::getItem).containsExactly(Items.APPLE);
         assertThat(inventory[0].getItem()).isEqualTo(Items.BRICK);
         assertThat(inventory[0].getCount()).isEqualTo(64);
         verify(inv, never()).markDirty();

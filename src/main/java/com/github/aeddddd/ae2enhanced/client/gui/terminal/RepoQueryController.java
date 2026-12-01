@@ -158,10 +158,6 @@ final class RepoQueryController {
         repo.handleUpdateNotify();
     }
 
-    int updateNotifyCount() {
-        return updateNotifyCount;
-    }
-
     private void resetScroll() {
         scrollBar.setRange(0, 0, 1);
         lastScrollPosition = scrollBar.getCurrentScroll();

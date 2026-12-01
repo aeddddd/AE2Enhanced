@@ -28,10 +28,6 @@ public class TargetManager {
         return targets.add(target);
     }
 
-    public boolean removeTarget(TargetRef target) {
-        return targets.remove(target);
-    }
-
     public void clear() {
         targets.clear();
     }

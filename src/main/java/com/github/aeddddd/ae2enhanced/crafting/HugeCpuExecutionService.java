@@ -11,6 +11,7 @@ import appeng.container.ContainerNull;
 import com.github.aeddddd.ae2enhanced.craftingapi.HugeCpuHost;
 import com.github.aeddddd.ae2enhanced.craftingapi.HugeCpuPlan;
 import com.github.aeddddd.ae2enhanced.storage.HugeCount;
+import com.github.aeddddd.ae2enhanced.storage.HugeStackView;
 import com.github.aeddddd.ae2enhanced.storage.HugeStockSource;
 import com.github.aeddddd.ae2enhanced.storage.ResourceKey;
 import net.minecraft.inventory.InventoryCrafting;
@@ -30,6 +31,9 @@ import java.util.TreeMap;
  * 输出经 {@code injectItems} 回到整单库存；根产物在输出全部回收后交付。</p>
  */
 public final class HugeCpuExecutionService {
+
+    /** 每 tick 最多交付的 long 块数；防止天文数量在单 tick 内无限循环。 */
+    private static final int MAX_DELIVERY_CHUNKS_PER_TICK = 64;
 
     private HugeCpuExecutionService() {
     }
@@ -191,16 +195,57 @@ public final class HugeCpuExecutionService {
 
     private static boolean finish(HugeCpuHost host, HugeCpuJob job) {
         IAEItemStack root = job.rootOutput();
-        HugeCount required = HugeCount.of(root.getStackSize());
-        HugeCount present = job.inventory().stock(root);
-        if (present.compareTo(required) < 0) {
-            host.rejectHuge("根产物不足: " + present + "/" + required);
+        HugeCount required = job.rootAmount();
+        HugeCount delivered = job.deliveredRoot();
+        if (delivered.compareTo(required) > 0) {
+            host.rejectHuge("根产物交付记录超过需求: " + delivered + "/" + required);
             return true;
         }
-        HugeCount extracted = job.inventory().extractStock(root, required, Actionable.MODULATE, host.actionSource());
-        IAEItemStack delivered = root.copy();
-        delivered.setStackSize(extracted.toLongSaturated());
-        host.deliverFinal(delivered);
+        HugeCount remaining = required.subtract(delivered);
+        HugeCount present = job.inventory().stock(root);
+        if (present.compareTo(remaining) < 0) {
+            host.rejectHuge("根产物不足: " + present + "/" + remaining);
+            return true;
+        }
+        int budget = Math.min(Math.max(1, host.operationBudget()), MAX_DELIVERY_CHUNKS_PER_TICK);
+        while (!remaining.isZero() && budget-- > 0) {
+            HugeCount chunk = remaining.min(HugeCount.of(Long.MAX_VALUE));
+            HugeCount extracted = job.inventory().extractStock(root, chunk, Actionable.MODULATE,
+                    host.actionSource());
+            if (extracted.compareTo(chunk) < 0) {
+                job.inventory().injectStock(root, extracted, host.actionSource());
+                host.rejectHuge("根产物提取不足: " + extracted + "/" + chunk);
+                return true;
+            }
+            IAEItemStack deliveredStack = root.copy();
+            deliveredStack.setStackSize(extracted.toLongSaturated());
+            if (deliveredStack instanceof HugeStackView) {
+                ((HugeStackView) deliveredStack).ae2e$setHugeCount(extracted);
+            }
+            BigInteger acceptedLeft = host.deliverFinal(deliveredStack);
+            if (acceptedLeft == null) {
+                job.inventory().injectStock(root, extracted, host.actionSource());
+                host.markCpuDirty();
+                return false;
+            }
+            HugeCount leftover = HugeCount.of(acceptedLeft);
+            if (!leftover.isZero()) {
+                job.inventory().injectStock(root, leftover, host.actionSource());
+                host.markCpuDirty();
+                return false;
+            }
+            job.recordRootDelivered(extracted);
+            host.markCpuDirty();
+            remaining = remaining.subtract(extracted);
+        }
+        if (!remaining.isZero()) {
+            return false;
+        }
+        // 根产物已全部交付；副产物/剩余物料退回网络，拒收部分由宿主持久保留。
+        for (Map.Entry<ResourceKey, HugeCount> entry : job.inventory().snapshot().entrySet()) {
+            host.retainHuge(template(entry.getKey()), entry.getValue().toBigInteger());
+        }
+        host.completeHuge();
         return true;
     }
 

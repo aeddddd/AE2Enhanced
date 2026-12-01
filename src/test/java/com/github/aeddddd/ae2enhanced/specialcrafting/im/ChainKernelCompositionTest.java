@@ -186,7 +186,7 @@ public class ChainKernelCompositionTest {
         assertEquals(CycleKernel.Status.READY, middle.status, middle.reason);
         assertEquals(CycleKernel.Status.READY, last.status, last.reason);
 
-        KernelComposition chain = KernelComposition.composeChain(first, middle, last, firstRoot(), middleRoot(),
+        KernelComposition chain = KernelComposition.composeChainForTest(first, middle, last, firstRoot(), middleRoot(),
                 ONE, ONE, budget(), null);
         assertEquals(KernelComposition.Status.EXACT, chain.status, chain.reason);
         assertEquals(ONE, chain.upstreamDelivery);
@@ -242,7 +242,7 @@ public class ChainKernelCompositionTest {
         assertEquals(CycleKernel.Status.READY, last.status, last.reason);
 
         BigInteger max = BigInteger.valueOf(3);
-        KernelComposition chain = KernelComposition.composeChain(first, middle, last, firstRoot(), middleRoot(),
+        KernelComposition chain = KernelComposition.composeChainForTest(first, middle, last, firstRoot(), middleRoot(),
                 max, max, budget(), null);
         assertEquals(KernelComposition.Status.EXACT, chain.status, chain.reason);
         // second=1 不可行（第三段需要 2），second=2 与 3 同目标 → 取较小者 2：证明不是只取端点。
@@ -273,12 +273,12 @@ public class ChainKernelCompositionTest {
         CycleKernel middle = kernel(index, middleRoot(), stock(middlePartner(), 1, middleRaw(), 8), 1);
         CycleKernel last = kernel(index, lastRoot(), stock(lastRoot(), 1, lastPartner(), 1, lastRaw(), 8), 1);
 
-        KernelComposition zeroMax = KernelComposition.composeChain(first, middle, last, firstRoot(), middleRoot(),
+        KernelComposition zeroMax = KernelComposition.composeChainForTest(first, middle, last, firstRoot(), middleRoot(),
                 ZERO, ONE, budget(), null);
         assertEquals(KernelComposition.Status.REJECTED, zeroMax.status);
         assertTrue(zeroMax.reason.contains("正整数"), zeroMax.reason);
 
-        KernelComposition wrongFirst = KernelComposition.composeChain(first, middle, last, middleRoot(),
+        KernelComposition wrongFirst = KernelComposition.composeChainForTest(first, middle, last, middleRoot(),
                 middleRoot(), ONE, ONE, budget(), null);
         assertEquals(KernelComposition.Status.REJECTED, wrongFirst.status);
         assertTrue(wrongFirst.reason.contains("根键"), wrongFirst.reason);
@@ -292,7 +292,7 @@ public class ChainKernelCompositionTest {
                 stock(lastRoot(), 1, lastPartner(), 1, firstRaw(), 8), 1);
         assertEquals(CycleKernel.Status.READY, shareFirst.status, shareFirst.reason);
         assertEquals(CycleKernel.Status.READY, shareLast.status, shareLast.reason);
-        KernelComposition nonContiguous = KernelComposition.composeChain(shareFirst, shareMiddle, shareLast,
+        KernelComposition nonContiguous = KernelComposition.composeChainForTest(shareFirst, shareMiddle, shareLast,
                 firstRoot(), middleRoot(), ONE, ONE, budget(), null);
         assertEquals(KernelComposition.Status.REJECTED, nonContiguous.status);
         assertTrue(nonContiguous.reason.contains("不得共享资源"), nonContiguous.reason);
@@ -303,12 +303,12 @@ public class ChainKernelCompositionTest {
         CycleKernel multiMiddle = kernel(multiIndex, middleRoot(), stock(middlePartner(), 1, middleRaw(), 8), 1);
         CycleKernel multiLast = kernel(multiIndex, lastRoot(),
                 stock(lastRoot(), 1, lastPartner(), 1, lastRaw(), 8), 1);
-        KernelComposition multiShared = KernelComposition.composeChain(multiFirst, multiMiddle, multiLast,
+        KernelComposition multiShared = KernelComposition.composeChainForTest(multiFirst, multiMiddle, multiLast,
                 firstRoot(), middleRoot(), ONE, ONE, budget(), null);
         assertEquals(KernelComposition.Status.REJECTED, multiShared.status);
         assertTrue(multiShared.reason.contains("交集"), multiShared.reason);
 
-        KernelComposition sharedActivity = KernelComposition.composeChain(first, first, last, firstRoot(),
+        KernelComposition sharedActivity = KernelComposition.composeChainForTest(first, first, last, firstRoot(),
                 middleRoot(), ONE, ONE, budget(), null);
         assertEquals(KernelComposition.Status.REJECTED, sharedActivity.status);
 
@@ -319,7 +319,7 @@ public class ChainKernelCompositionTest {
                 stock(middlePartner(), 1, middleRaw(), 8), 1);
         CycleKernel interiorLast = kernel(interiorIndex, lastRoot(),
                 stock(lastRoot(), 1, lastPartner(), 1), 1);
-        KernelComposition insufficient = KernelComposition.composeChain(interiorFirst, interiorMiddle,
+        KernelComposition insufficient = KernelComposition.composeChainForTest(interiorFirst, interiorMiddle,
                 interiorLast, firstRoot(), middleRoot(), ONE, ONE, budget(), null);
         assertEquals(KernelComposition.Status.REJECTED, insufficient.status);
         assertEquals(KernelComposition.Failure.INFEASIBLE, insufficient.failure);
@@ -327,14 +327,14 @@ public class ChainKernelCompositionTest {
         assertNull(insufficient.gap);
 
         CycleKernel starvedFirst = kernel(index, firstRoot(), stock(firstPartner(), 1, firstRaw(), 0), 1);
-        KernelComposition noWitness = KernelComposition.composeChain(starvedFirst, middle, last, firstRoot(),
+        KernelComposition noWitness = KernelComposition.composeChainForTest(starvedFirst, middle, last, firstRoot(),
                 middleRoot(), ONE, ONE, budget(), null);
         assertEquals(KernelComposition.Status.REJECTED, noWitness.status);
         assertEquals(KernelComposition.Failure.INFEASIBLE, noWitness.failure);
         assertTrue(noWitness.reason.contains("见证") || noWitness.reason.contains("缺料"), noWitness.reason);
 
         SearchBudget starved = new SearchBudget(0, 0, 1, System.nanoTime() + 60000000000L);
-        KernelComposition unclosed = KernelComposition.composeChain(first, middle, last, firstRoot(),
+        KernelComposition unclosed = KernelComposition.composeChainForTest(first, middle, last, firstRoot(),
                 middleRoot(), ONE, ONE, starved, null);
         assertEquals(KernelComposition.Status.REJECTED, unclosed.status);
         assertTrue(unclosed.reason.contains("未闭合"), unclosed.reason);

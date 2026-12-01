@@ -313,15 +313,6 @@ public class TileMENetworkRecycler extends TileAENetworkBase
         return false;
     }
 
-    public boolean tryUnbindTarget(@Nonnull TargetRef target) {
-        if (targetManager.removeTarget(target)) {
-            RecyclerBindingRegistry.getInstance().unregister(target);
-            markDirty();
-            return true;
-        }
-        return false;
-    }
-
     public void clearTargets() {
         RecyclerBindingRegistry.getInstance().unregisterAll(networkHandler);
         RecyclerBindingRegistry.getInstance().unregisterAll(fluidNetworkHandler);

@@ -44,10 +44,6 @@ public class ModernTabButton extends GuiTabButton {
         return this;
     }
 
-    public float paintZ() {
-        return paintZ;
-    }
-
     public ModernTabButton setSelected(boolean selected) {
         this.selected = selected;
         return this;

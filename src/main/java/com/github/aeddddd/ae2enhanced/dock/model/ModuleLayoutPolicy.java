@@ -120,15 +120,4 @@ public final class ModuleLayoutPolicy {
     }
 
 
-    public ModuleLayoutPolicy withFloating(boolean floating) {
-        return new ModuleLayoutPolicy(visible, movable, resizable, floating, floating && pinned, showTerminalButton);
     }
-
-    public ModuleLayoutPolicy withPinned(boolean pinned) {
-        return new ModuleLayoutPolicy(visible, movable, resizable, floating, floating && pinned, showTerminalButton);
-    }
-
-    public ModuleLayoutPolicy withShowTerminalButton(boolean showTerminalButton) {
-        return new ModuleLayoutPolicy(visible, movable, resizable, floating, pinned, showTerminalButton);
-    }
-}

@@ -223,11 +223,11 @@ public final class DockWorkspace {
     }
 
 
-    public DockWorkspace withContentOffsets(Map<String, ContentOffset> newContentOffsets) {
+    public DockWorkspace withContentOffsetsForTest(Map<String, ContentOffset> newContentOffsets) {
         return new DockWorkspace(roots, policies, restoreSizes, newContentOffsets, fixedOptions);
     }
 
-    public ContentOffset contentOffset(String moduleId) {
+    public ContentOffset contentOffsetForTest(String moduleId) {
         return contentOffsets.getOrDefault(moduleId, ContentOffset.ZERO);
     }
 }

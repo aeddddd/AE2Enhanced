@@ -163,15 +163,6 @@ public final class RecipeMathematics {
         return result;
     }
 
-    public static boolean containsInput(ICraftingPatternDetails pattern, IAEItemStack containerKey) {
-        for (IAEItemStack input : pattern.getCondensedInputs()) {
-            if (input != null && containerKey.equals(input)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     /** 快照等无原生配方对象的数据源直接提供每次合成的返还表。 */
     public interface ReturnsProvider {
         Map<IAEItemStack, Long> returnsPerCraft();

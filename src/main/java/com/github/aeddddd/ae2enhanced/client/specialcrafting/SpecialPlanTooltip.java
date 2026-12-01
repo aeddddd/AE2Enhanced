@@ -18,13 +18,6 @@ public final class SpecialPlanTooltip {
     /**
      * 计划调用次数的兼容文案；实际展示位于 Tooltip，不显示调度轮次.
      */
-    public static String descriptionLine(SpecialPlanInfo.Entry entry) {
-        if (entry.kind == SpecialPlanInfo.KIND_SELF_DUP) {
-            return "\u00a77" + I18n.format("gui.ae2enhanced.special_plan.dup_desc", compact(entry.totalCrafts));
-        }
-        return "\u00a77" + I18n.format("gui.ae2enhanced.special_plan.normal_calls", compact(entry.totalCrafts));
-    }
-
     /**
      * 普通处理样板的行内描述:仅显示调用次数.
      */

@@ -155,8 +155,8 @@ class ModulePanelTest {
         TestPanel panel = panel();
         assertEquals(86, panel.preferredContentWidth());
         assertEquals(56, panel.preferredContentHeight());
-        assertEquals(100, panel.contentSlackX());
-        assertEquals(40, panel.contentSlackY());
+        assertEquals(100, panel.contentSlackXForTest());
+        assertEquals(40, panel.contentSlackYForTest());
     }
 
     @Test
@@ -164,7 +164,7 @@ class ModulePanelTest {
         TestPanel panel = new TestPanel();
         panel.width = 10;
         panel.height = 1;
-        panel.clampSize();
+        panel.clampSizeForTest();
         assertEquals(60, panel.width);
         assertEquals(ModulePanel.TITLE_BAR_HEIGHT + ModulePanel.CONTENT_PADDING + 18, panel.height);
         assertEquals(42, panel.height);
@@ -180,8 +180,8 @@ class ModulePanelTest {
 
         assertTrue(panel.inTitleBar(11, 21));
         assertFalse(panel.inTitleBar(11, 20 + ModulePanel.TITLE_BAR_HEIGHT));
-        assertTrue(panel.inResizeHandle(200, 130));
-        assertFalse(panel.inResizeHandle(180, 130));
+        assertTrue(panel.inResizeHandleForTest(200, 130));
+        assertFalse(panel.inResizeHandleForTest(180, 130));
 
         panel.hosted = true;
         assertFalse(panel.inTitleBar(11, 21));
@@ -252,7 +252,7 @@ class ModulePanelTest {
     void slotPrimitivesWrite112PositionsAndSkipHiddenSlots() {
         TestPanel panel = panel();
         Slot slot = null;
-        for (Slot owned : panel.ownedSlots()) {
+        for (Slot owned : panel.ownedSlotsForTest()) {
             slot = owned;
         }
         assertNotNull(slot);
@@ -260,8 +260,8 @@ class ModulePanelTest {
         assertFalse(panel.ownsSlot(new Slot(new InventoryBasic("other", false, 1), 0, 0, 0)));
 
         panel.layoutSlots();
-        assertEquals(19, ModulePanel.slotScreenX(slot));
-        assertEquals(39, ModulePanel.slotScreenY(slot));
+        assertEquals(19, ModulePanel.slotScreenXForTest(slot));
+        assertEquals(39, ModulePanel.slotScreenYForTest(slot));
         assertEquals(19, slot.xPos);
         assertEquals(39, slot.yPos);
 
@@ -294,7 +294,7 @@ class ModulePanelTest {
         panel.scrollbarReleased();
 
         assertTrue(panel.canSplice());
-        assertTrue(panel.canCombine());
+        assertTrue(panel.canCombineForTest());
         assertTrue(panel.visible);
         assertTrue(panel.rightmostInWindow);
         assertFalse(panel.expandsVertically());

@@ -48,16 +48,16 @@ class ProtocolRegistrationCompatibilityTest {
         for (com.github.aeddddd.ae2enhanced.network.PacketDescriptor descriptor
                 : com.github.aeddddd.ae2enhanced.network.PacketCatalog.descriptors()) {
             int id = descriptor.discriminator();
-            String direction = descriptor.receivingSide() == net.minecraftforge.fml.relauncher.Side.SERVER
+            String direction = descriptor.receivingSideForTest() == net.minecraftforge.fml.relauncher.Side.SERVER
                     ? "C2S" : "S2C";
-            String previous = actual.put(id, direction + ":" + descriptor.packetType().getSimpleName());
+            String previous = actual.put(id, direction + ":" + descriptor.packetTypeForTest().getSimpleName());
             assertThat(previous).as("重复 discriminator " + id).isNull();
         }
 
         Map<Integer, String> expected = new LinkedHashMap<>();
         baseline.entries.forEach((id, entry) -> expected.put(id, entry.direction + ":" + entry.packetClass));
         assertThat(actual).isEqualTo(expected);
-        assertThat(actual).hasSize(71);
+        assertThat(actual).hasSize(72);
         assertThat(com.github.aeddddd.ae2enhanced.network.PacketCatalog.NEXT_DISCRIMINATOR)
                 .isEqualTo(baseline.next);
     }
@@ -65,19 +65,19 @@ class ProtocolRegistrationCompatibilityTest {
     @Test
     void idsDirectionsAndRetiredHolesAreFrozen() throws IOException {
         Baseline baseline = loadBaseline();
-        assertThat(baseline.entries).hasSize(71);
+        assertThat(baseline.entries).hasSize(72);
         assertThat(baseline.entries.keySet()).doesNotContain(12, 13, 14, 47);
-        assertThat(baseline.entries.values()).filteredOn(e -> e.direction.equals("C2S")).hasSize(50);
+        assertThat(baseline.entries.values()).filteredOn(e -> e.direction.equals("C2S")).hasSize(51);
         assertThat(baseline.entries.values()).filteredOn(e -> e.direction.equals("S2C")).hasSize(21);
 
         Set<Integer> allocatedOrRetired = new HashSet<>(baseline.entries.keySet());
         allocatedOrRetired.addAll(Arrays.asList(12, 13, 14, 47));
         Set<Integer> completeRange = new HashSet<>();
-        for (int id = 0; id <= 74; id++) {
+        for (int id = 0; id <= 75; id++) {
             completeRange.add(id);
         }
         assertThat(allocatedOrRetired).isEqualTo(completeRange);
-        assertThat(baseline.next).isEqualTo(75);
+        assertThat(baseline.next).isEqualTo(76);
     }
 
     private static final class Baseline {

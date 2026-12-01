@@ -14,6 +14,8 @@ import appeng.hooks.TickHandler;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import com.github.aeddddd.ae2enhanced.observation.Observations;
 import com.github.aeddddd.ae2enhanced.specialcrafting.im.IntegerCraftingPlanner;
+import com.github.aeddddd.ae2enhanced.storage.HugeCount;
+import com.github.aeddddd.ae2enhanced.storage.HugeStackView;
 import com.github.aeddddd.ae2enhanced.specialcrafting.im.IntegerPlan;
 import com.github.aeddddd.ae2enhanced.specialcrafting.im.SearchBudget;
 import net.minecraft.world.World;
@@ -50,13 +52,22 @@ public class ImCraftingJob extends CraftingJob
         this.world = world;
     }
 
+    private static BigInteger exactAmount(IAEItemStack stack) {
+        HugeCount huge = stack instanceof HugeStackView
+                ? ((HugeStackView) stack).ae2e$hugeCount() : null;
+        if (huge != null && (!huge.isZero() || stack.getStackSize() == 0L)) {
+            return huge.toBigInteger();
+        }
+        return BigInteger.valueOf(stack.getStackSize());
+    }
+
     private static Map<IAEItemStack, BigInteger> fullStock(MECraftingInventory original) {
         MECraftingInventory copy = new MECraftingInventory(original, true, false, true);
         Map<IAEItemStack, BigInteger> stock = new HashMap<>();
         for (IAEItemStack stack : copy.getItemList()) {
-            if (stack.getStackSize() > 0) {
-                stock.merge(RecursiveCraftingHelper.canon(stack), BigInteger.valueOf(stack.getStackSize()),
-                        BigInteger::add);
+            BigInteger amount = exactAmount(stack);
+            if (amount.signum() > 0) {
+                stock.merge(RecursiveCraftingHelper.canon(stack), amount, BigInteger::add);
             }
         }
         return stock;
@@ -91,12 +102,12 @@ public class ImCraftingJob extends CraftingJob
     }
 
     @Nullable
-    public IntegerPlan integerPlan() {
+    public IntegerPlan integerPlanForTest() {
         return this.integerPlan;
     }
 
     @Nullable
-    public String unresolvedReason() {
+    public String unresolvedReasonForTest() {
         return this.unresolvedReason;
     }
 
@@ -204,8 +215,7 @@ public class ImCraftingJob extends CraftingJob
         Ae2CraftingReflect.setAvailableCheck(this, new MECraftingInventory(original, false, false, false));
         Map<IAEItemStack, BigInteger> stock = fullStock(original);
         IAEItemStack output = this.getOutput();
-        IntegerPlan plan = IntegerCraftingPlanner.solve(index, output, BigInteger.valueOf(output.getStackSize()), stock,
-                budget);
+        IntegerPlan plan = IntegerCraftingPlanner.solve(index, output, exactAmount(output), stock, budget);
         this.integerPlan = plan;
         if (plan.status == IntegerPlan.Status.UNRESOLVED
                 || (plan.status == IntegerPlan.Status.FEASIBLE || plan.status == IntegerPlan.Status.OPTIMAL)

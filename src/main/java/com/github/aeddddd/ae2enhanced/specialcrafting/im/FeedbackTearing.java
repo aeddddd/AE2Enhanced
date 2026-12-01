@@ -16,7 +16,7 @@ final class FeedbackTearing {
     private FeedbackTearing() {
     }
 
-    static List<BigInteger[]> candidates(IntegerModel model, IntegerSolver.Bounds bounds, SearchBudget budget,
+    static List<BigInteger[]> candidatesForTest(IntegerModel model, IntegerSolver.Bounds bounds, SearchBudget budget,
             ImProfile.Phase profile) throws InterruptedException {
         List<Integer> torn = selectColumns(model, budget);
         if (torn.isEmpty()) {

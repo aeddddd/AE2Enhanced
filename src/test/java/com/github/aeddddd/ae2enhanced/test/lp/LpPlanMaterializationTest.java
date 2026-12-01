@@ -85,7 +85,7 @@ public class LpPlanMaterializationTest {
         com.github.aeddddd.ae2enhanced.specialcrafting.ImCraftingJob job =
                 (com.github.aeddddd.ae2enhanced.specialcrafting.ImCraftingJob) env.runIm(mult(a, 10));
         assertEquals(com.github.aeddddd.ae2enhanced.specialcrafting.im.IntegerPlan.Status.UNRESOLVED,
-                job.integerPlan().status);
+                job.integerPlanForTest().status);
         assertTrue(PlanView.of(job).simulation());
         assertTrue(PlanView.of(job).missingItems().isEmpty());
     }
@@ -114,17 +114,17 @@ public class LpPlanMaterializationTest {
         env.addStoredItem(web.keys[25]);
         com.github.aeddddd.ae2enhanced.specialcrafting.ImCraftingJob job =
                 (com.github.aeddddd.ae2enhanced.specialcrafting.ImCraftingJob) env.runIm(mult(web.keys[0], 100));
-        IntegerPlan integerPlan = job.integerPlan();
+        IntegerPlan integerPlan = job.integerPlanForTest();
         assertEquals(IntegerPlan.Status.INFEASIBLE, integerPlan.status);
         assertTrue(integerPlan.approximate);
         assertTrue(integerPlan.reason.contains("未证明全局不可行"), integerPlan.reason);
-        assertTrue(integerPlan.partialSteps() > 0);
+        assertTrue(integerPlan.partialStepsForTest() > 0);
         assertFalse(integerPlan.materializable());
         Map<IAEItemStack, BigInteger> stock = new LinkedHashMap<>();
         for (IAEItemStack stack : env.networkStorage()) {
             stock.merge(canon(stack), BigInteger.valueOf(stack.getStackSize()), BigInteger::add);
         }
-        assertNull(integerPlan.verifyPartialWitness(NetworkPatternIndex.of(env.craftingGrid()), stock));
+        assertNull(integerPlan.verifyPartialWitnessForTest(NetworkPatternIndex.of(env.craftingGrid()), stock));
         assertTrue(PlanView.of(job).simulation());
         assertFalse(PlanView.of(job).missingItems().isEmpty());
     }

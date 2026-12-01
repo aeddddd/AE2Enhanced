@@ -142,5 +142,4 @@ public class PacketOmniToolConfig implements IMessage {
         ByteBufUtils.writeTag(buf, wrapper);
     }
 
-    public int getFortune() { return fortune; }
-}
+    }

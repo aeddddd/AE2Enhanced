@@ -451,7 +451,7 @@ public final class ItemTransferHelper {
         }
 
         /** 失败时未能放入的物品（用于日志与回退）。 */
-        public List<ItemStack> unplaced() {
+        public List<ItemStack> unplacedForTest() {
             return this.unplaced;
         }
 

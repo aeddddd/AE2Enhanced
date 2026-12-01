@@ -81,7 +81,6 @@ public final class DockManager {
     /** 前景内容相对所在根的 z 偏移；高于槽位内容且低于下一根。 */
     private static final float FOREGROUND_Z = 288.0F;
     /** 槽位高亮等覆盖层相对所在根的 z 偏移；介于槽位与前景之间。 */
-    private static final float OVERLAY_Z = 276.0F;
 
     private static final LayoutStyle LAYOUT_STYLE = new LayoutStyle(DockInsets.NONE, DIVIDER_THICKNESS);
     private static final Logger LOGGER = LogManager.getLogger(DockManager.class);
@@ -187,16 +186,6 @@ public final class DockManager {
     }
 
     /** 剪贴板导出：活动槽的完整文档（含名字与当前工作区）。 */
-    public String exportLayoutJson() {
-        if (layoutCodec == null) {
-            return null;
-        }
-        captureActivePreset();
-        DockWorkspace current = presetStore.data() == null ? workspace() : presetStore.data().workspaces()[presetStore.data().active()];
-        String name = presetStore.data() == null ? "" : presetStore.data().names()[presetStore.data().active()];
-        return LayoutPresetBank.encodeSlot(current, name, layoutCodec);
-    }
-
     private void applyPresetWorkspace(DockWorkspace target) {
         if (target == null) {
             return;
@@ -223,11 +212,6 @@ public final class DockManager {
 
     private void captureActivePreset() {
         presetStore.capture(workspace());
-    }
-
-    private void savePresetBank() throws IOException {
-        captureActivePreset();
-        presetStore.save();
     }
 
     private void savePresetBankQuietly() {
@@ -447,12 +431,12 @@ public final class DockManager {
         ensureProjection();
     }
 
-    public int structureVersion() {
+    public int structureVersionForTest() {
         return structureVersion;
     }
 
     /** Stable module-registration order, independent of floating-root Z order. */
-    public List<ModulePanel> panels() {
+    public List<ModulePanel> panelsForTest() {
         return panelsView;
     }
 
@@ -461,7 +445,7 @@ public final class DockManager {
     }
 
     /** 当前投影（必要时重建缓存）。渲染与命中测试之外，测试也用它观察"缓存是否被复用"。 */
-    public LayoutProjection projection() {
+    public LayoutProjection projectionForTest() {
         ensureProjection();
         return projection;
     }
@@ -753,7 +737,7 @@ public final class DockManager {
         }
         return workspace().policyFor(panel.id());
     }
-    public void toggleVisible(ModulePanel panel) {
+    public void toggleVisibleForTest(ModulePanel panel) {
         LeafNode leaf = leafForPanel(panel);
         boolean currentlyVisible = workspace().policyFor(leaf.moduleId()).visible();
         boolean nextVisible = !currentlyVisible;
@@ -785,7 +769,7 @@ public final class DockManager {
     }
 
     /** 重新显示一个模块（并把它所在窗口提到最上层）。 */
-    public void revealModule(ModulePanel panel) {
+    public void revealModuleForTest(ModulePanel panel) {
         ensureProjection();
         LeafNode leaf = leafForPanel(panel);
         DockWorkspace next = workspace();
@@ -914,10 +898,10 @@ public final class DockManager {
         save();
     }
 
-    public boolean isFloatingWindow(ModulePanel panel) {
+    public boolean isFloatingWindowForTest(ModulePanel panel) {
         return panel != null && workspace() != null && rootOf(panel).floating();
     }
-    public boolean isFloatingUnpinned(ModulePanel panel) {
+    public boolean isFloatingUnpinnedForTest(ModulePanel panel) {
         FloatingRoot root = rootOf(panel);
         return root.floating() && !root.pinned();
     }
@@ -1217,7 +1201,7 @@ public final class DockManager {
     }
 
     /** 是否有面板正在拖拽自己的滚动条（宿主可据此跳过 AE2 的槽位拖拽逻辑）。 */
-    public boolean isScrollbarDragging() {
+    public boolean isScrollbarDraggingForTest() {
         return scrollbarDragPanel != null;
     }
 
@@ -2051,7 +2035,7 @@ public final class DockManager {
     }
 
     /** 宿主可用它把 hover 的分隔条画成 1px 规则线（MEST 只在编辑器里画）。 */
-    public List<LayoutProjection.DividerPlacement> dividersOf(String rootId) {
+    public List<LayoutProjection.DividerPlacement> dividersOfForTest(String rootId) {
         ensureProjection();
         List<LayoutProjection.DividerPlacement> rules = new ArrayList<LayoutProjection.DividerPlacement>();
         FloatingRoot root = rootById(rootId);
@@ -2327,12 +2311,12 @@ public final class DockManager {
         return new ModuleCatalog(entries);
     }
     /** 供宿主使用：拖拽预览高亮的根叶子 bounds（无则为 null）。 */
-    public DockRect dragHoverBounds() {
+    public DockRect dragHoverBoundsForTest() {
         return dragHoverBounds;
     }
 
     /** 供宿主使用：当前是否会执行拼接（拖拽预览高亮用）。 */
-    public DropCandidate dropCandidate() {
+    public DropCandidate dropCandidateForTest() {
         return dropCandidate;
     }
 }

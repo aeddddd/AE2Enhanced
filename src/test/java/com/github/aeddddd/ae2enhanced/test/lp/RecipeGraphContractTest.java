@@ -126,10 +126,10 @@ public class RecipeGraphContractTest {
         RecipeCycleAnalysis.Summary analysis = RecipeCycleAnalysis.analyze(NetworkPatternIndex.of(env.craftingGrid()));
         assertTrue(analysis.classify(reused).has(RecipeCycleAnalysis.CycleRole.RETURN_INPUT));
         assertTrue(analysis.classify(reused).has(RecipeCycleAnalysis.CycleRole.SELF_PRESERVING));
-        assertTrue(analysis.classify(reused).isReducibleSelfOnly());
+        assertTrue(analysis.classify(reused).isReducibleSelfOnlyForTest());
         assertTrue(analysis.classify(gain).has(RecipeCycleAnalysis.CycleRole.SELF_GAIN));
-        assertFalse(analysis.classify(gain).isReducibleSelfOnly());
+        assertFalse(analysis.classify(gain).isReducibleSelfOnlyForTest());
         assertTrue(analysis.classify(consuming).has(RecipeCycleAnalysis.CycleRole.SELF_CONSUMING));
-        assertTrue(analysis.classify(consuming).isReducibleSelfOnly());
+        assertTrue(analysis.classify(consuming).isReducibleSelfOnlyForTest());
     }
 }

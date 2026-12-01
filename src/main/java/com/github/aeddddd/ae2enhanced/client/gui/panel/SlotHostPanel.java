@@ -52,14 +52,6 @@ public abstract class SlotHostPanel extends ModulePanel {
     }
 
     /** 全部自有槽位（构造期固定，不随可见性变化）。 */
-    protected final List<Slot> ownedSlotList() {
-        List<Slot> all = new ArrayList<Slot>();
-        for (List<Slot> group : slotGroups.values()) {
-            all.addAll(group);
-        }
-        return all;
-    }
-
     /** 面板可见 → 登记本面板的模块组；不可见 → 注销（槽位随之不参与交互）。 */
     protected final void syncHosting() {
         for (Map.Entry<String, List<Slot>> entry : slotGroups.entrySet()) {

@@ -1,0 +1,4 @@
+package beta;
+
+class B {
+}

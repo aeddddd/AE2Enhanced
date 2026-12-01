@@ -25,18 +25,6 @@ public final class SpecialCraftingRuntime {
         return ServerConfig.current().crafting.specialCrafting;
     }
 
-    public static void tagCluster(CraftingCPUCluster cluster) {
-        if ((Object) cluster instanceof SpecialClusterMarkAccess) {
-            ((SpecialClusterMarkAccess) (Object) cluster).ae2e$setSpecialMarked(true);
-        }
-    }
-
-    public static void untagCluster(CraftingCPUCluster cluster) {
-        if ((Object) cluster instanceof SpecialClusterMarkAccess) {
-            ((SpecialClusterMarkAccess) (Object) cluster).ae2e$setSpecialMarked(false);
-        }
-    }
-
     public static boolean isSpecialCluster(CraftingCPUCluster cluster) {
         return cluster != null && (Object) cluster instanceof SpecialClusterMarkAccess
                 && ((SpecialClusterMarkAccess) (Object) cluster).ae2e$isSpecialMarked();

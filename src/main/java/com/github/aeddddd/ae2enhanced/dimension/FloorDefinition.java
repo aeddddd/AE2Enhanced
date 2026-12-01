@@ -19,10 +19,6 @@ public final class FloorDefinition {
         }
     }
 
-    public static int dyeMetadata(EnumDyeColor color) {
-        return color == null ? 0 : color.getMetadata();
-    }
-
     private static int[] sanitizeColors(int[] colors) {
         int[] result = new int[COLOR_ROLES];
         for (int i = 0; i < COLOR_ROLES; i++) {

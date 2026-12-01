@@ -2,6 +2,7 @@ package com.github.aeddddd.ae2enhanced.mixin.late.world;
 
 import com.github.aeddddd.ae2enhanced.collector.CollectorRegistry;
 import com.github.aeddddd.ae2enhanced.collector.TileAdvancedMECollector;
+import com.github.aeddddd.ae2enhanced.drop.DropSink;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
@@ -21,6 +22,10 @@ public class MixinBlockSpawnAsEntity {
     @Inject(method = "spawnAsEntity", at = @At("HEAD"), cancellable = true)
     private static void ae2e$onSpawnAsEntity(World worldIn, BlockPos pos, ItemStack stack, CallbackInfo ci) {
         if (worldIn == null || worldIn.isRemote || stack.isEmpty()) return;
+        if (DropSink.tryRouteStack(worldIn, pos, stack)) {
+            ci.cancel();
+            return;
+        }
         if (!CollectorRegistry.hasCollectors(worldIn)) return;
 
         TileAdvancedMECollector collector = CollectorRegistry.findBestCollector(worldIn, pos);

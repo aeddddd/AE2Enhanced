@@ -26,14 +26,6 @@ public final class LayoutPresetBank {
     public static final int FILE_VERSION = 1;
     public static final String PRESETS_FILE = "presets.json";
 
-    public static String encodeSlot(DockWorkspace workspace, String name, DockLayoutCodec codec) {
-        JsonObject object = parseJson(codec.encode(workspace)).getAsJsonObject();
-        if (name != null && !isBlank(name)) {
-            object.addProperty("name", name);
-        }
-        return GSON.toJson(object);
-    }
-
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
 
     private LayoutPresetBank() {
@@ -75,15 +67,6 @@ public final class LayoutPresetBank {
             return new Data(active, names, workspaces);
         }
 
-        public Data withActive(int index) {
-            return new Data(index, names, workspaces);
-        }
-
-        public Data withName(int index, String name) {
-            String[] next = names.clone();
-            next[Math.floorMod(index, SLOT_COUNT)] = name;
-            return new Data(active, next, workspaces);
-        }
         public Data withWorkspace(int index, DockWorkspace workspace) {
             DockWorkspace[] next = workspaces.clone();
             next[Math.floorMod(index, SLOT_COUNT)] = Objects.requireNonNull(workspace, "workspace");

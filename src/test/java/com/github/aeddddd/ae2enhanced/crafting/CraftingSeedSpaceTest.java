@@ -62,15 +62,15 @@ public class CraftingSeedSpaceTest {
         Map<IAEItemStack, Long> inputs = RecipeMathematics.condensedInputs(pattern, Collections.emptyMap());
         Map<IAEItemStack, Long> outputs = outputs(pattern);
 
-        assertTrue(context.seedSpace().ensureSeeds(inventory, Mockito.mock(IActionSource.class), pattern,
+        assertTrue(context.seedSpaceForTest().ensureSeedsForTest(inventory, Mockito.mock(IActionSource.class), pattern,
                 Collections.emptyMap(), inputs, outputs, Collections.emptyMap()));
-        Map<IAEItemStack, Long> reduced = context.seedSpace().reducedInputs(pattern, Collections.emptyMap(), inputs,
+        Map<IAEItemStack, Long> reduced = context.seedSpaceForTest().reducedInputsForTest(pattern, Collections.emptyMap(), inputs,
                 outputs, Collections.emptyMap());
         assertEquals(1, reduced.size());
         assertEquals(2L, reduced.get(RecursiveCraftingHelper.canon(b)).longValue());
-        assertTrue(context.seedSpace().contains(pattern, Collections.emptyMap(), a, 1));
-        assertEquals(1, context.seedSpace().snapshot().size());
-        assertTrue(context.seedSpace().ensureSeeds(inventory, Mockito.mock(IActionSource.class), pattern,
+        assertTrue(context.seedSpaceForTest().contains(pattern, Collections.emptyMap(), a, 1));
+        assertEquals(1, context.seedSpaceForTest().snapshot().size());
+        assertTrue(context.seedSpaceForTest().ensureSeedsForTest(inventory, Mockito.mock(IActionSource.class), pattern,
                 Collections.emptyMap(), inputs, outputs, Collections.emptyMap()));
         assertEquals(1, extractions.get());
     }
@@ -90,20 +90,20 @@ public class CraftingSeedSpaceTest {
         Map<IAEItemStack, Long> outputs = outputs(first);
         Mockito.when(inventory.extractItems(any(), eq(Actionable.MODULATE), any()))
                 .thenAnswer(invocation -> ((IAEItemStack) invocation.getArgument(0)).copy());
-        assertTrue(space.ensureSeeds(inventory, Mockito.mock(IActionSource.class), first, Collections.emptyMap(),
+        assertTrue(space.ensureSeedsForTest(inventory, Mockito.mock(IActionSource.class), first, Collections.emptyMap(),
                 inputs, outputs, Collections.emptyMap()));
         Map<IAEItemStack, Long> secondInputs = RecipeMathematics.condensedInputs(second, Collections.emptyMap());
         assertFalse(space.contains(second, Collections.emptyMap(), a, 1));
-        assertEquals(inputs, space.reducedInputs(second, Collections.emptyMap(), secondInputs, outputs(second),
+        assertEquals(inputs, space.reducedInputsForTest(second, Collections.emptyMap(), secondInputs, outputs(second),
                 Collections.emptyMap()));
 
         SeedSpace incomplete = new SeedSpace();
         IMEInventory<IAEItemStack> empty = Mockito.mock(IMEInventory.class);
         Mockito.when(empty.extractItems(any(), eq(Actionable.MODULATE), any())).thenReturn(null);
-        assertFalse(incomplete.ensureSeeds(empty, Mockito.mock(IActionSource.class), first, Collections.emptyMap(),
+        assertFalse(incomplete.ensureSeedsForTest(empty, Mockito.mock(IActionSource.class), first, Collections.emptyMap(),
                 inputs, outputs, Collections.emptyMap()));
         assertTrue(incomplete.snapshot().isEmpty());
-        assertEquals(inputs, incomplete.reducedInputs(first, Collections.emptyMap(), inputs, outputs,
+        assertEquals(inputs, incomplete.reducedInputsForTest(first, Collections.emptyMap(), inputs, outputs,
                 Collections.emptyMap()));
     }
 
@@ -124,7 +124,7 @@ public class CraftingSeedSpaceTest {
             return null;
         });
         Map<IAEItemStack, Long> inputs = RecipeMathematics.condensedInputs(pattern, Collections.emptyMap());
-        assertFalse(space.ensureSeeds(inventory, Mockito.mock(IActionSource.class), pattern, Collections.emptyMap(),
+        assertFalse(space.ensureSeedsForTest(inventory, Mockito.mock(IActionSource.class), pattern, Collections.emptyMap(),
                 inputs, outputs(pattern), Collections.emptyMap()));
         assertTrue(space.snapshot().isEmpty());
         Mockito.verify(inventory).injectItems(any(), eq(Actionable.MODULATE), any());
@@ -151,11 +151,11 @@ public class CraftingSeedSpaceTest {
         Map<IAEItemStack, Long> inputs = RecipeMathematics.condensedInputs(pattern, Collections.emptyMap());
         Map<IAEItemStack, Long> outputs = outputs(pattern);
         org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
-                () -> space.ensureSeeds(inventory, Mockito.mock(IActionSource.class), pattern,
+                () -> space.ensureSeedsForTest(inventory, Mockito.mock(IActionSource.class), pattern,
                         Collections.emptyMap(), inputs, outputs, Collections.emptyMap()));
-        assertTrue(space.isFailed());
+        assertTrue(space.isFailedForTest());
         assertTrue(space.snapshot().isEmpty());
         org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
-                () -> space.reducedInputs(pattern, Collections.emptyMap(), inputs, outputs, Collections.emptyMap()));
+                () -> space.reducedInputsForTest(pattern, Collections.emptyMap(), inputs, outputs, Collections.emptyMap()));
     }
 }

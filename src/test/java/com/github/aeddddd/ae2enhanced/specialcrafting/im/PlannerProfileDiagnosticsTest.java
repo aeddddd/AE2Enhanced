@@ -177,7 +177,7 @@ public class PlannerProfileDiagnosticsTest {
         assertEquals(shortfall.status, plain.status);
         assertEquals(shortfall.approximate, plain.approximate);
         assertEquals(shortfall.missing, plain.missing);
-        assertEquals(shortfall.partialSteps(), plain.partialSteps());
+        assertEquals(shortfall.partialStepsForTest(), plain.partialStepsForTest());
     }
 
     @Test

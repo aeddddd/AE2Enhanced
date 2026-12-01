@@ -55,7 +55,7 @@ public class ExtremeDemandTest {
 
         // 全额交付:无根键记缺,非缺料计划
         assertThat(plan.simulation()).as("全额交付非缺料计划: %s",
-                ((com.github.aeddddd.ae2enhanced.specialcrafting.ImCraftingJob) plan.job()).unresolvedReason())
+                ((com.github.aeddddd.ae2enhanced.specialcrafting.ImCraftingJob) plan.job()).unresolvedReasonForTest())
                 .isFalse();
         assertThat(plan.missingItems().get(RecursiveCraftingHelper.canon(d)))
                 .as("全额交付无根键记缺").isNull();

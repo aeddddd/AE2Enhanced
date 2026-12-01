@@ -152,10 +152,10 @@ public class IntegerCircuitTest {
     public void acceptsLongCircuitAndOpenChainWithoutActivityCap() throws Exception {
         IntegerModel ringModel = matrix(ring(6), zeros(6), null);
         IntegerCircuit ring = IntegerCircuit.of(ringModel, range(6), ones(6), range(6));
-        assertEquals(6, ring.activityCount(), "活动数不得被 2..4 上限截断");
+        assertEquals(6, ring.activityCountForTest(), "活动数不得被 2..4 上限截断");
         assertEquals(ringModel, ring.source(), "电路必须引用原模型而不是副本");
-        assertEquals(Arrays.asList(0, 1, 2, 3, 4, 5), ring.activities());
-        assertEquals(Arrays.asList(0, 1, 2, 3, 4, 5), ring.hardRows());
+        assertEquals(Arrays.asList(0, 1, 2, 3, 4, 5), ring.activitiesForTest());
+        assertEquals(Arrays.asList(0, 1, 2, 3, 4, 5), ring.hardRowsForTest());
         IntegerCircuit.Result scaled = ring.evaluate(value(2));
         assertNull(scaled.reason);
         assertTrue(scaled.enabled());
@@ -170,7 +170,7 @@ public class IntegerCircuitTest {
         // 开链：没有硬行要求，最后一行由唯一消费者产生精确缺料。
         IntegerModel chainModel = matrix(chain(6), zeros(7), null);
         IntegerCircuit open = IntegerCircuit.of(chainModel, range(6), ones(6), new int[0]);
-        assertEquals(6, open.activityCount());
+        assertEquals(6, open.activityCountForTest());
         IntegerCircuit.Result recovered = open.evaluate(ONE);
         assertNull(recovered.reason);
         assertFalse(recovered.deficitFree);
@@ -258,7 +258,7 @@ public class IntegerCircuitTest {
 
         // 同一硬行在没有不平衡时是合法的，说明拒绝来自净流量而不是硬行本身。
         IntegerCircuit balanced = IntegerCircuit.of(model, range(6), ones(6), new int[] { 0 });
-        assertEquals(1, balanced.hardRows().size());
+        assertEquals(1, balanced.hardRowsForTest().size());
     }
 
     @Test

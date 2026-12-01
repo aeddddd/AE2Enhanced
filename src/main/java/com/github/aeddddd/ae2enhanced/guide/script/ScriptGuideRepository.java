@@ -15,7 +15,6 @@ public final class ScriptGuideRepository {
 
     private final Map<String, Map<String, String>> pages = new TreeMap<>();
     private long revision;
-    private int totalBytes;
 
     private static void validatePage(ScriptGuidePage page) {
         if (page == null || page.getContent() == null) {

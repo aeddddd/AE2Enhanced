@@ -95,7 +95,7 @@ class LayoutEngineTest {
                         .collect(Collectors.<String>toList()));
         assertEquals(
                 Arrays.asList("c", "a", "b"),
-                projection.visibleLeavesInPaintOrder().stream()
+                projection.visibleLeavesInPaintOrderForTest().stream()
                         .map(LayoutProjection.LeafPlacement::moduleId)
                         .collect(Collectors.<String>toList()));
     }

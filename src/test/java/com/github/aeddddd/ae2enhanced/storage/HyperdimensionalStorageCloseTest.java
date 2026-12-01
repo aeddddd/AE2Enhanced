@@ -49,7 +49,7 @@ class HyperdimensionalStorageCloseTest {
     static void boot() throws Exception {
         AE2TestBootstrap.boot();
         try {
-            com.github.aeddddd.ae2enhanced.runtime.RuntimeScopes.requireProcess();
+            com.github.aeddddd.ae2enhanced.runtime.RuntimeScopes.requireProcessForTest();
         } catch (IllegalStateException absent) {
             com.github.aeddddd.ae2enhanced.runtime.RuntimeScopes.startProcess(
                     new com.github.aeddddd.ae2enhanced.runtime.ModProcessScope(
@@ -154,8 +154,8 @@ class HyperdimensionalStorageCloseTest {
         assertThat(executor.firstTaskEntered.await(5, TimeUnit.SECONDS)).isTrue();
 
         CloseResult timedOut = file.close();
-        assertThat(timedOut.getInitialLoad()).isEqualTo(CloseResult.Status.TIMEOUT);
-        assertThat(timedOut.getPending()).isEqualTo(CloseResult.Status.TIMEOUT);
+        assertThat(timedOut.getInitialLoadForTest()).isEqualTo(CloseResult.Status.TIMEOUT);
+        assertThat(timedOut.getPendingForTest()).isEqualTo(CloseResult.Status.TIMEOUT);
         assertThat(file.isClosed()).isFalse();
         assertThat(file.isCloseBlocked()).isTrue();
 
@@ -170,9 +170,9 @@ class HyperdimensionalStorageCloseTest {
         fixture.inject(4, 42);
         fixture.faults.blockWal = true;
         CloseResult timedOut = fixture.file.close();
-        assertThat(timedOut.getInitialLoad()).isEqualTo(CloseResult.Status.SUCCESS);
-        assertThat(timedOut.getWal()).isEqualTo(CloseResult.Status.TIMEOUT);
-        assertThat(timedOut.getCheckpoint()).isEqualTo(CloseResult.Status.TIMEOUT);
+        assertThat(timedOut.getInitialLoadForTest()).isEqualTo(CloseResult.Status.SUCCESS);
+        assertThat(timedOut.getWalForTest()).isEqualTo(CloseResult.Status.TIMEOUT);
+        assertThat(timedOut.getCheckpointForTest()).isEqualTo(CloseResult.Status.TIMEOUT);
         assertThat(fixture.file.isClosed()).isFalse();
 
         fixture.faults.releaseWal.countDown();
@@ -203,9 +203,9 @@ class HyperdimensionalStorageCloseTest {
         fixture.faults.transientWalFailures.set(1);
 
         CloseResult failed = fixture.file.close();
-        assertThat(failed.getWal()).isEqualTo(CloseResult.Status.FAILED);
-        assertThat(failed.getPending()).isEqualTo(CloseResult.Status.FAILED);
-        assertThat(failed.getCheckpoint()).isEqualTo(CloseResult.Status.SUCCESS);
+        assertThat(failed.getWalForTest()).isEqualTo(CloseResult.Status.FAILED);
+        assertThat(failed.getPendingForTest()).isEqualTo(CloseResult.Status.FAILED);
+        assertThat(failed.getCheckpointForTest()).isEqualTo(CloseResult.Status.SUCCESS);
         assertThat(fixture.file.isSectionFailed(StorageSection.ITEM)).isFalse();
         assertThat(fixture.file.isClosed()).isFalse();
 
@@ -219,14 +219,14 @@ class HyperdimensionalStorageCloseTest {
     void permanentWalFailureKeepsSafeModeAndOriginalFiles() throws Exception {
         Fixture fixture = fixture(UUID.randomUUID());
         fixture.inject(4, 42);
-        fixture.file.flushNow();
+        fixture.file.flushNowForTest();
         assertThat(fixture.basePath()).exists();
         long baseSize = Files.size(fixture.basePath());
         fixture.inject(1, 7);
         fixture.faults.permanentWal = true;
 
         CloseResult failed = fixture.file.close();
-        assertThat(failed.getWal()).isEqualTo(CloseResult.Status.FAILED);
+        assertThat(failed.getWalForTest()).isEqualTo(CloseResult.Status.FAILED);
         assertThat(fixture.file.isSectionFailed(StorageSection.ITEM)).isTrue();
         assertThat(fixture.file.isClosed()).isFalse();
         assertThat(Files.size(fixture.basePath())).isEqualTo(baseSize);
@@ -240,8 +240,8 @@ class HyperdimensionalStorageCloseTest {
         fixture.faults.checkpointFailures.set(1);
 
         CloseResult failed = fixture.file.close();
-        assertThat(failed.getCheckpoint()).isEqualTo(CloseResult.Status.FAILED);
-        assertThat(failed.getWal()).isEqualTo(CloseResult.Status.SUCCESS);
+        assertThat(failed.getCheckpointForTest()).isEqualTo(CloseResult.Status.FAILED);
+        assertThat(failed.getWalForTest()).isEqualTo(CloseResult.Status.SUCCESS);
         assertThat(fixture.file.isClosed()).isFalse();
         assertThat(fixture.file.close().isSuccess()).isTrue();
     }
@@ -253,7 +253,7 @@ class HyperdimensionalStorageCloseTest {
         fixture.faults.truncationFailures.set(1);
 
         CloseResult failed = fixture.file.close();
-        assertThat(failed.getTruncation()).isEqualTo(CloseResult.Status.FAILED);
+        assertThat(failed.getTruncationForTest()).isEqualTo(CloseResult.Status.FAILED);
         assertThat(fixture.file.isClosed()).isFalse();
         assertThat(Files.size(fixture.walPath())).isGreaterThan(0L);
         assertThat(fixture.file.close().isSuccess()).isTrue();
@@ -304,7 +304,7 @@ class HyperdimensionalStorageCloseTest {
         StorageQuarantine.Entry entry = StorageQuarantine.read(rootA.toFile(), id);
         assertThat(entry.key).endsWith(":" + id);
         assertThat(entry.reason).isEqualTo("close-all");
-        assertThat(entry.result.getCheckpoint()).isEqualTo(CloseResult.Status.FAILED);
+        assertThat(entry.result.getCheckpointForTest()).isEqualTo(CloseResult.Status.FAILED);
         assertThat(Files.exists(rootA.resolve("ae2enhanced/storage/" + id + "/items.wal"))).isTrue();
 
         HyperdimensionalStorageManager.NexusSession sessionB = HyperdimensionalStorageManager.acquire(worldB, id);

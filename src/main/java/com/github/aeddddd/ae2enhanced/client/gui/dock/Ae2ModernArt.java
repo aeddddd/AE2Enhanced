@@ -451,9 +451,4 @@ public final class Ae2ModernArt {
 
 
     /** AE2 19.x 页签（22x22：普通 / 选中 / 聚焦）。 */
-    public static void drawTab(int x, int y, boolean selected, boolean focused, float zLevel) {
-        Icon icon = focused ? Icon.HORIZONTAL_TAB_FOCUS
-                : (selected ? Icon.HORIZONTAL_TAB_SELECTED : Icon.HORIZONTAL_TAB);
-        drawIcon(icon, x, y, zLevel);
     }
-}

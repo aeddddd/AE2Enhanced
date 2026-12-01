@@ -153,7 +153,7 @@ public class TileSmartPatternInterface extends TileEntity {
     }
 
     @Nonnull
-    public String getBoundBlockId() {
+    public String getBoundBlockIdForTest() {
         return boundBlockId;
     }
 
@@ -193,17 +193,6 @@ public class TileSmartPatternInterface extends TileEntity {
             case "unstack": recipe.unstackInputs(); break;
             default: break;
         }
-    }
-
-    public void setBinding(@Nullable BlockPos pos, int dim, @Nonnull String blockId) {
-        this.boundPos = pos;
-        this.boundDim = dim;
-        this.boundBlockId = blockId;
-        clearPatternSnapshot();
-        this.lockedRecipeIndex = -1;
-        clearMiniGuiInventory();
-        markDirty();
-        syncToClient();
     }
 
     public boolean bindWithData(@Nullable BlockPos pos, int dim, @Nonnull String blockId,
@@ -261,22 +250,6 @@ public class TileSmartPatternInterface extends TileEntity {
 
     public long getPatternRevision() {
         return patternRevision;
-    }
-
-    public void setPatternData(@Nullable SmartPatternData data) {
-        if (data == null) {
-            clearPatternSnapshot();
-        } else if (world != null && !world.isRemote) {
-            bindWithData(boundPos, boundDim, data.getTargetBlockId(), data);
-            return;
-        } else {
-            this.patternDataId = data.getPatternDataId();
-            this.patternData = data;
-        }
-        this.lockedRecipeIndex = -1;
-        clearMiniGuiInventory();
-        markDirty();
-        syncToClient();
     }
 
     private void clearPatternSnapshot() {

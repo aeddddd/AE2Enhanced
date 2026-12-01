@@ -14,6 +14,7 @@ import net.minecraft.world.World;
 
 import javax.annotation.Nullable;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Map;
@@ -174,16 +175,14 @@ public final class TerminationRegistry implements AutoCloseable {
         Key key = new Key(target.dimension, target.getEntityId());
         Pending existing = pending.get(key);
         if (existing != null && existing.type == target.getClass()) {
-            if (!existing.player) {
-                ensureDead(target);
-            }
             return;
         }
         if (pending.size() >= config.maxPending) {
             evictOne();
         }
 
-        Pending entry = new Pending(target.getClass(), config.ttl, target instanceof EntityPlayer);
+        Pending entry = new Pending(target.getClass(), config.ttl, target instanceof EntityPlayer,
+                target.world.getTotalWorldTime(), deathGraceTicks(target));
         pending.put(key, entry);
         recent.put(key, new Recent(target.getClass(), target.dimension, target.posX, target.posY, target.posZ,
                 target.world.getTotalWorldTime() + config.substituteWindow));
@@ -210,7 +209,6 @@ public final class TerminationRegistry implements AutoCloseable {
         } catch (Throwable failure) {
             logOnce("living death entry", target, failure);
         }
-        ensureDead(target);
     }
 
     private void registerPlayer(EntityPlayer player) {
@@ -226,7 +224,8 @@ public final class TerminationRegistry implements AutoCloseable {
         if (pending.size() >= config.maxPending) {
             evictOne();
         }
-        pending.put(key, new Pending(player.getClass(), config.ttl, true));
+        pending.put(key, new Pending(player.getClass(), config.ttl, true,
+                player.world.getTotalWorldTime(), config.ttl));
     }
 
     /** 服务器 tick 复核；有界预算、有界 TTL，只持 ID 不持引用。 */
@@ -268,12 +267,27 @@ public final class TerminationRegistry implements AutoCloseable {
                 }
                 continue;
             }
-            if (!entity.isDead) {
-                ensureDead(entity);
-            }
-            world.removeEntity(entity);
-            if (--record.ttl <= 0) {
+            if (entity.isDead) {
+                // 实体自己的死亡流程已完成（普通生物 20 tick，末影龙 200 tick）。
+                world.removeEntity(entity);
                 iterator.remove();
+                continue;
+            }
+            long now = world.getTotalWorldTime();
+            if (now - record.deathStartTick >= record.graceTicks) {
+                // 宽限期结束仍未自行移除：强制终止，防止阶段 Boss/复活逻辑卡住。
+                ensureDead(entity);
+                world.removeEntity(entity);
+                iterator.remove();
+                continue;
+            }
+            EntityLivingBase living = (EntityLivingBase) entity;
+            if (living.getHealth() > 0.0f) {
+                try {
+                    living.setHealth(0.0f);
+                } catch (Throwable failure) {
+                    logOnce("death grace health reassert", living, failure);
+                }
             }
         }
     }
@@ -376,13 +390,17 @@ public final class TerminationRegistry implements AutoCloseable {
     private static final class Pending {
         private final Class<?> type;
         private final boolean player;
+        private final long deathStartTick;
+        private final int graceTicks;
         private int ttl;
         private int reasserts;
 
-        private Pending(Class<?> type, int ttl, boolean player) {
+        private Pending(Class<?> type, int ttl, boolean player, long deathStartTick, int graceTicks) {
             this.type = type;
             this.ttl = ttl;
             this.player = player;
+            this.deathStartTick = deathStartTick;
+            this.graceTicks = graceTicks;
         }
     }
 
@@ -405,11 +423,39 @@ public final class TerminationRegistry implements AutoCloseable {
     }
 
     private static final int TERMINATION_TTL_TICKS = 40;
+    private static final int DEFAULT_DEATH_GRACE_TICKS = 30;
+    private static final int BOSS_DEATH_GRACE_TICKS = 260;
     private static final int TERMINATION_MAX_PENDING = 64;
     private static final int TERMINATION_TICK_BUDGET = 8;
     private static final int SUBSTITUTE_WINDOW_TICKS = 20;
     private static final int PLAYER_REASSERT_ATTEMPTS = 5;
     private static final double SUBSTITUTE_RADIUS = 8.0D;
+
+    /**
+     * 死亡宽限期：让实体自己的 {@code onDeathUpdate} 跑完，保留经验球、龙蛋和
+     * 模组死亡 tick 中的掉落。
+     */
+    private static int deathGraceTicks(EntityLivingBase target) {
+        if (target instanceof EntityPlayer) {
+            return TERMINATION_TTL_TICKS;
+        }
+        if (target.getClass().getName().contains("Dragon") || overridesDeathUpdate(target.getClass())) {
+            return BOSS_DEATH_GRACE_TICKS;
+        }
+        return DEFAULT_DEATH_GRACE_TICKS;
+    }
+
+    private static boolean overridesDeathUpdate(Class<?> type) {
+        for (Class<?> current = type; current != null && current != EntityLivingBase.class; current = current.getSuperclass()) {
+            for (Method method : current.getDeclaredMethods()) {
+                if (method.getParameterCount() == 0 && method.getReturnType() == void.class
+                        && ("onDeathUpdate".equals(method.getName()) || "func_70609_aI".equals(method.getName()))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
 
     private static final class ConfigSnapshot {
         private final int ttl;

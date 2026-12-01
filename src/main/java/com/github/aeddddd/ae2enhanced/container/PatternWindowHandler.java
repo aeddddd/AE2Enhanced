@@ -29,10 +29,6 @@ public final class PatternWindowHandler implements IItemHandlerModifiable {
         this.baseSlot = 0;
     }
 
-    public int getBaseSlot() {
-        return baseSlot;
-    }
-
     public void setBaseSlot(int baseSlot) {
         this.baseSlot = Math.max(0, baseSlot);
     }

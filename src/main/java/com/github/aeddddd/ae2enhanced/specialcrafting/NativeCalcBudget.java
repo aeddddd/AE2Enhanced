@@ -21,7 +21,7 @@ public final class NativeCalcBudget {
      * 进入原生计算路径前挂上时间预算.仅本模组 job 类(实现了预算访问器)生效;
      * 普通原生 job 不受影响.
      */
-    public static void arm(CraftingJob job, int configuredBudgetMs) {
+    public static void armForTest(CraftingJob job, int configuredBudgetMs) {
         if (job instanceof CraftingJobBudgetAccess) {
             long budgetMs = Math.max(1, configuredBudgetMs);
             ((CraftingJobBudgetAccess) job)
@@ -54,7 +54,7 @@ public final class NativeCalcBudget {
      *
      * @return 是否发生了超预算中断
      */
-    public static boolean warnIfAborted(CraftingJob job, int configuredBudgetMs) {
+    public static boolean warnIfAbortedForTest(CraftingJob job, int configuredBudgetMs) {
         if (job instanceof CraftingJobBudgetAccess
                 && ((CraftingJobBudgetAccess) job).ae2enhanced$nativeCalcAborted()) {
             AE2Enhanced.LOGGER.warn("[合成计划] 原生计算超预算({}ms)已中断,计划按缺料处理(不可提交): {}",

@@ -652,7 +652,7 @@ public class DualityCentralInterface implements appeng.util.inv.IAEAppEngInvento
     }
 
     private boolean hasWorkToDo() {
-        if (!this.inflightSessions.isEmpty() || !this.recoveryOutbox.isEmpty()) {
+        if (!this.inflightSessions.isEmpty() || this.recoveryOutbox.hasLiveWork()) {
             return true;
         }
         if (isOnGlobalVirtualCooldown()) {
@@ -882,6 +882,10 @@ public class DualityCentralInterface implements appeng.util.inv.IAEAppEngInvento
             NBTTagList records = data.getTagList("inflightSessions", 10);
             for (int i = 0; i < records.tagCount(); i++) {
                 PhysicalSessionRecord record = PhysicalSessionRecord.readFromNBT(records.getCompoundTagAt(i));
+                if (record.id == null) {
+                    AE2Enhanced.LOGGER.warn("[AE2E] 忽略缺少 UUID 的 inflight 记录");
+                    continue;
+                }
                 this.inflightSessions.put(record.id, record);
             }
         }

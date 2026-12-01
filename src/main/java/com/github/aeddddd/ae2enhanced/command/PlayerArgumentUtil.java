@@ -25,28 +25,6 @@ public final class PlayerArgumentUtil {
      * @param arg    参数
      * @return 在线玩家，若不存在返回 null
      */
-    @Nullable
-    public static EntityPlayerMP parseOnlinePlayer(@Nonnull MinecraftServer server, @Nonnull ICommandSender sender, @Nonnull String arg) {
-        if ("@s".equals(arg)) {
-            return sender instanceof EntityPlayerMP ? (EntityPlayerMP) sender : null;
-        }
-        if ("@p".equals(arg)) {
-            return sender instanceof EntityPlayerMP ? (EntityPlayerMP) sender : null;
-        }
-        // 先按玩家名解析
-        EntityPlayerMP byName = server.getPlayerList().getPlayerByUsername(arg);
-        if (byName != null) {
-            return byName;
-        }
-        // 再按 UUID 解析
-        try {
-            UUID id = UUID.fromString(arg);
-            return server.getPlayerList().getPlayerByUUID(id);
-        } catch (IllegalArgumentException ignored) {
-            return null;
-        }
-    }
-
     /**
      * 解析参数为 UUID。支持玩家名（在线）和 UUID 字符串。
      *

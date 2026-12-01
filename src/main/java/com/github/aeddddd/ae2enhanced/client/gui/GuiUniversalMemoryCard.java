@@ -74,7 +74,6 @@ public class GuiUniversalMemoryCard extends GuiContainer {
     private static final int INFO_X = 206;
     private static final int INFO_Y = 31;
     private static final int INFO_W = 128;
-    private static final int INFO_LINES = 5;
 
     // 操作面板(纹理内区 198×72,三行 20px 芯片,行间留 4px)
     private static final int OPS_X = 136;

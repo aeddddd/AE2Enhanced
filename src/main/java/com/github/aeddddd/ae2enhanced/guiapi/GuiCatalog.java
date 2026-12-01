@@ -56,7 +56,4 @@ public final class GuiCatalog {
     }
 
     /** 11 是已退役的旧终端 GUI id，冻结保留但不再路由；可用终端只有 15。 */
-    public static boolean isOmniTerminal(int id) {
-        return id == GUI_SPLICED_TERMINAL;
-    }
 }

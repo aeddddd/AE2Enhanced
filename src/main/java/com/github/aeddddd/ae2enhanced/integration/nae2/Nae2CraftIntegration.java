@@ -81,7 +81,7 @@ public final class Nae2CraftIntegration {
     }
 
     /** 供单测/诊断：确认 NBT 里带了 NAE2 的合成开关。 */
-    public static boolean hasCraftTag(NBTTagCompound tag) {
+    public static boolean hasCraftTagForTest(NBTTagCompound tag) {
         return tag != null && tag.hasKey("nae2", Constants.NBT.TAG_COMPOUND)
                 && tag.getCompoundTag("nae2").getBoolean("craft");
     }

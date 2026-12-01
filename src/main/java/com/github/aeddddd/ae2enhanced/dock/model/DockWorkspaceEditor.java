@@ -366,7 +366,7 @@ public final class DockWorkspaceEditor {
     }
 
     /** Makes the window combined module {@code group}, taking the slot from any other window. */
-    public DockWorkspace setRootGroup(DockWorkspace workspace, String rootId, int group) {
+    public DockWorkspace setRootGroupForTest(DockWorkspace workspace, String rootId, int group) {
         validate(workspace);
         ArrayList<FloatingRoot> roots = new ArrayList<FloatingRoot>(workspace.roots());
         for (int i = 0; i < roots.size(); i++) {

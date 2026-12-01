@@ -63,7 +63,7 @@ class RecipeBindingConservationTest {
         return result;
     }
 
-    private static long total(List<ItemStack> stacks, net.minecraft.item.Item item) {
+    private static long totalForTest(List<ItemStack> stacks, net.minecraft.item.Item item) {
         long total = 0;
         for (ItemStack stack : stacks) if (stack.getItem() == item) total += stack.getCount();
         return total;
@@ -86,8 +86,8 @@ class RecipeBindingConservationTest {
         assertThat(binding).isNotNull();
         assertThat(binding.getRecipe()).isSameAs(recipe);
         List<ItemStack> products = scaler.scaleOutputsByCount(binding.getOutputs(), 2);
-        assertThat(total(products, Items.APPLE)).isEqualTo(6);
-        assertThat(total(products, Items.STICK)).isEqualTo(multiOutput ? 2 : 0);
+        assertThat(totalForTest(products, Items.APPLE)).isEqualTo(6);
+        assertThat(totalForTest(products, Items.STICK)).isEqualTo(multiOutput ? 2 : 0);
     }
 
     @ParameterizedTest(name = "{0}: 虚高数量、错误 NBT、额外输出均拒绝")

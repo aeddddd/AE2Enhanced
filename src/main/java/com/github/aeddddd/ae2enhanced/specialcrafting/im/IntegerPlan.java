@@ -96,23 +96,23 @@ public final class IntegerPlan {
                 && this.witness != null && this.missing.isEmpty();
     }
 
-    public int partialSteps() {
+    public int partialStepsForTest() {
         return partialWitness == null ? 0 : partialWitness.steps.size();
     }
 
-    public int partialRemaining() {
+    public int partialRemainingForTest() {
         return partialWitness == null ? 0 : partialWitness.remaining.size();
     }
 
     /** 用本计划的根目标重放部分见证；返回 null 表示一致，不表示剩余执行或整单可完成。 */
-    public String verifyPartialWitness(NetworkPatternIndex index, Map<IAEItemStack, BigInteger> stock)
+    public String verifyPartialWitnessForTest(NetworkPatternIndex index, Map<IAEItemStack, BigInteger> stock)
             throws InterruptedException {
         return IntegerScheduler.verifyPartial(index, executions, stock, Collections.singletonMap(root, target),
                 partialWitness);
     }
 
     /** 仅当上界与合法下界都存在时给出差值；否则为 null（UNKNOWN），不伪造 0。 */
-    public BigInteger gap() {
+    public BigInteger gapForTest() {
         if (this.upperBound == null || this.lowerBound == null) {
             return null;
         }

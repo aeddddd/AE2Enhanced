@@ -157,7 +157,7 @@ public class DemandPathPropagationTest {
     @Test
     public void propagatesOrdinaryDagWithCeilAndBoundary() throws Exception {
         IntegerModel model = chain(value(5), null);
-        DemandPathPropagation.Candidate candidate = DemandPathPropagation.propagate(model, new int[] { 0, 1, 2 },
+        DemandPathPropagation.Candidate candidate = DemandPathPropagation.propagateForTest(model, new int[] { 0, 1, 2 },
                 canon(0), value(5));
         assertNull(candidate.reason);
         assertNotNull(candidate.assignment);
@@ -187,7 +187,7 @@ public class DemandPathPropagationTest {
         a[1][1] = ONE.negate();
         a[2][1] = ONE.negate();
         IntegerModel model = matrix(a, new BigInteger[] { value(6), ZERO, ZERO, ZERO, ZERO }, null);
-        DemandPathPropagation.Candidate candidate = DemandPathPropagation.propagate(model, new int[] { 0, 1 },
+        DemandPathPropagation.Candidate candidate = DemandPathPropagation.propagateForTest(model, new int[] { 0, 1 },
                 canon(0), value(6));
         assertNull(candidate.reason);
         assertEquals(value(3), candidate.assignment.countOf(1), "末活动 ceil(6/2) = 3");
@@ -209,7 +209,7 @@ public class DemandPathPropagationTest {
         a[1][1] = ONE.negate();
         a[2][1] = ONE;
         IntegerModel model = matrix(a, new BigInteger[] { value(1000), ZERO, ZERO, ZERO }, null);
-        DemandPathPropagation.Candidate candidate = DemandPathPropagation.propagate(model, new int[] { 0, 1 },
+        DemandPathPropagation.Candidate candidate = DemandPathPropagation.propagateForTest(model, new int[] { 0, 1 },
                 canon(0), value(1000));
         assertNull(candidate.reason);
         assertEquals(value(250), candidate.assignment.countOf(1), "末活动 ceil(1000/4) = 250");
@@ -222,7 +222,7 @@ public class DemandPathPropagationTest {
         assertEquals(value(250), recovered.vector[1], "末活动仍只执行 250 次，没有被反馈放大");
         assertTrue(candidate.ready());
 
-        DemandPathPropagation.Candidate unit = DemandPathPropagation.propagate(model, new int[] { 0, 1 }, canon(0),
+        DemandPathPropagation.Candidate unit = DemandPathPropagation.propagateForTest(model, new int[] { 0, 1 }, canon(0),
                 ONE);
         assertEquals(value(1), unit.assignment.countOf(1));
         assertEquals(Collections.singletonMap(2, value(1)), unit.boundary);
@@ -252,7 +252,7 @@ public class DemandPathPropagationTest {
     public void trinityLikeDemandOneAndThousandDoNotForceWholeBatch() throws Exception {
         BigInteger[] primitive = { ONE, value(2), value(32), value(32), value(128) };
         IntegerModel unitModel = trinity(ONE);
-        DemandPathPropagation.Candidate unit = DemandPathPropagation.propagate(unitModel, new int[] { 0, 1, 2, 3, 4 },
+        DemandPathPropagation.Candidate unit = DemandPathPropagation.propagateForTest(unitModel, new int[] { 0, 1, 2, 3, 4 },
                 canon(0), ONE);
         assertNull(unit.reason);
         BigInteger[] unitCounts = { unit.assignment.countOf(0), unit.assignment.countOf(1),
@@ -266,7 +266,7 @@ public class DemandPathPropagationTest {
         assertTrue(recoveredUnit.deficits.isEmpty(), "净产出 4-1=3 ≥ 1");
 
         IntegerModel thousandModel = trinity(value(1000));
-        DemandPathPropagation.Candidate thousand = DemandPathPropagation.propagate(thousandModel,
+        DemandPathPropagation.Candidate thousand = DemandPathPropagation.propagateForTest(thousandModel,
                 new int[] { 0, 1, 2, 3, 4 }, canon(0), value(1000));
         assertNull(thousand.reason);
         BigInteger[] thousandCounts = { thousand.assignment.countOf(0), thousand.assignment.countOf(1),
@@ -286,7 +286,7 @@ public class DemandPathPropagationTest {
                 "净锭 1000-2=998，启动反馈 2 只能由库存/缺料承担");
 
         IntegerModel batchModel = trinity(value(511));
-        DemandPathPropagation.Candidate batch = DemandPathPropagation.propagate(batchModel,
+        DemandPathPropagation.Candidate batch = DemandPathPropagation.propagateForTest(batchModel,
                 new int[] { 0, 1, 2, 3, 4 }, canon(0), value(511));
         assertArrayEquals(primitive, new BigInteger[] { batch.assignment.countOf(0), batch.assignment.countOf(1),
                 batch.assignment.countOf(2), batch.assignment.countOf(3), batch.assignment.countOf(4) });
@@ -308,7 +308,7 @@ public class DemandPathPropagationTest {
         a[2][2] = ONE.negate();
         a[4][2] = ONE;
         IntegerModel model = matrix(a, new BigInteger[] { ONE, ZERO, ZERO, ZERO, ZERO }, null);
-        DemandPathPropagation.Candidate candidate = DemandPathPropagation.propagate(model, new int[] { 0, 1, 2 },
+        DemandPathPropagation.Candidate candidate = DemandPathPropagation.propagateForTest(model, new int[] { 0, 1, 2 },
                 canon(0), ONE);
         assertNull(candidate.assignment);
         assertTrue(candidate.reason.contains("回边"), candidate.reason);
@@ -317,15 +317,15 @@ public class DemandPathPropagationTest {
     @Test
     public void rejectsDuplicateActivitiesProducersAndWrongTarget() {
         IntegerModel model = chain(ONE, null);
-        DemandPathPropagation.Candidate duplicate = DemandPathPropagation.propagate(model, new int[] { 0, 0 },
+        DemandPathPropagation.Candidate duplicate = DemandPathPropagation.propagateForTest(model, new int[] { 0, 0 },
                 canon(0), ONE);
         assertTrue(duplicate.reason.contains("重复"), duplicate.reason);
 
-        DemandPathPropagation.Candidate unknown = DemandPathPropagation.propagate(model, new int[] { 0, 1, 2 },
+        DemandPathPropagation.Candidate unknown = DemandPathPropagation.propagateForTest(model, new int[] { 0, 1, 2 },
                 canon(6), ONE);
         assertTrue(unknown.reason.contains("不在模型行"), unknown.reason);
 
-        DemandPathPropagation.Candidate nonLast = DemandPathPropagation.propagate(model, new int[] { 0 }, canon(2),
+        DemandPathPropagation.Candidate nonLast = DemandPathPropagation.propagateForTest(model, new int[] { 0 }, canon(2),
                 ONE);
         assertTrue(nonLast.reason.contains("末活动"), nonLast.reason);
 
@@ -336,7 +336,7 @@ public class DemandPathPropagationTest {
         a[0][1] = ONE;
         a[1][1] = ONE;
         IntegerModel shared = matrix(a, new BigInteger[] { ONE, ZERO }, null);
-        DemandPathPropagation.Candidate producers = DemandPathPropagation.propagate(shared, new int[] { 0, 1 },
+        DemandPathPropagation.Candidate producers = DemandPathPropagation.propagateForTest(shared, new int[] { 0, 1 },
                 canon(0), ONE);
         assertTrue(producers.reason.contains("重复生产者"), producers.reason);
     }
@@ -354,7 +354,7 @@ public class DemandPathPropagationTest {
                 Collections.emptyMap(), Collections.singletonMap(target, ONE));
         assertEquals(1, model.variables.size());
         assertEquals(1, model.activityLinks.size());
-        DemandPathPropagation.Candidate candidate = DemandPathPropagation.propagate(model, new int[] { 0 }, target,
+        DemandPathPropagation.Candidate candidate = DemandPathPropagation.propagateForTest(model, new int[] { 0 }, target,
                 ONE);
         assertNull(candidate.assignment);
         assertTrue(candidate.reason.contains("自输入"), candidate.reason);
@@ -369,7 +369,7 @@ public class DemandPathPropagationTest {
         external.put(0, Collections.singletonMap(raw, ONE));
         IntegerModel externalModel = model(Collections.singletonList(target), a, new BigInteger[] { ONE }, null,
                 external, null);
-        DemandPathPropagation.Candidate externalCandidate = DemandPathPropagation.propagate(externalModel,
+        DemandPathPropagation.Candidate externalCandidate = DemandPathPropagation.propagateForTest(externalModel,
                 new int[] { 0 }, target, ONE);
         assertTrue(externalCandidate.reason.contains("外部输入"), externalCandidate.reason);
 
@@ -377,7 +377,7 @@ public class DemandPathPropagationTest {
         activation.put(0, Collections.singletonMap(raw, ONE));
         IntegerModel activationModel = model(Collections.singletonList(target), a, new BigInteger[] { ONE }, null,
                 null, activation);
-        DemandPathPropagation.Candidate activationCandidate = DemandPathPropagation.propagate(activationModel,
+        DemandPathPropagation.Candidate activationCandidate = DemandPathPropagation.propagateForTest(activationModel,
                 new int[] { 0 }, target, ONE);
         assertTrue(activationCandidate.reason.contains("激活输入"), activationCandidate.reason);
     }
@@ -391,11 +391,11 @@ public class DemandPathPropagationTest {
         IntegerModel model = model(Arrays.asList(first, second), a, zeros(2), null, null, null);
         assertEquals(2, model.keys.size());
 
-        DemandPathPropagation.Candidate accepted = DemandPathPropagation.propagate(model, new int[] { 0 }, first, ONE);
+        DemandPathPropagation.Candidate accepted = DemandPathPropagation.propagateForTest(model, new int[] { 0 }, first, ONE);
         assertNull(accepted.reason, accepted.reason);
         assertEquals(Collections.singletonMap(1, ONE), accepted.boundary);
 
-        DemandPathPropagation.Candidate rejected = DemandPathPropagation.propagate(model, new int[] { 0 }, second,
+        DemandPathPropagation.Candidate rejected = DemandPathPropagation.propagateForTest(model, new int[] { 0 }, second,
                 ONE);
         assertNull(rejected.assignment);
         assertTrue(rejected.reason.contains("末活动"), rejected.reason);
@@ -410,7 +410,7 @@ public class DemandPathPropagationTest {
         NetworkPatternIndex seedIndex = NetworkPatternIndex.of(seedEnv.craftingGrid());
         IntegerModel seedModel = IntegerModelBuilder.build(seedIndex, Collections.singletonList(item),
                 Collections.singletonMap(item, ONE), Collections.singletonMap(item, value(2)));
-        DemandPathPropagation.Candidate seed = DemandPathPropagation.propagate(seedModel, new int[] { 0 }, item,
+        DemandPathPropagation.Candidate seed = DemandPathPropagation.propagateForTest(seedModel, new int[] { 0 }, item,
                 value(2));
         assertNull(seed.reason);
         assertEquals(value(2), seed.assignment.countOf(0), "净产出 1/次 -> 2 次");
@@ -442,7 +442,7 @@ public class DemandPathPropagationTest {
         for (int column = 0; column < linkModel.variables.size(); column++) {
             columnOf.put(linkModel.variables.get(column).pattern, column);
         }
-        DemandPathPropagation.Candidate link = DemandPathPropagation.propagate(linkModel,
+        DemandPathPropagation.Candidate link = DemandPathPropagation.propagateForTest(linkModel,
                 new int[] { columnOf.get(producer), columnOf.get(consumer) }, target, value(4));
         assertNull(link.reason);
         assertEquals(value(4), link.assignment.countOf(columnOf.get(producer)),
@@ -459,7 +459,7 @@ public class DemandPathPropagationTest {
     public void largeDemandStaysExactAndUpperIsRejectedByComplete() throws Exception {
         BigInteger huge = BigInteger.TEN.pow(25);
         IntegerModel model = chain(huge, null);
-        DemandPathPropagation.Candidate candidate = DemandPathPropagation.propagate(model, new int[] { 0, 1, 2 },
+        DemandPathPropagation.Candidate candidate = DemandPathPropagation.propagateForTest(model, new int[] { 0, 1, 2 },
                 canon(0), huge);
         assertNull(candidate.reason);
         BigInteger expected = huge.add(value(3)).divide(value(4));
@@ -471,7 +471,7 @@ public class DemandPathPropagationTest {
         model.verify(recovered.vector);
 
         IntegerModel bounded = chain(value(10), new BigInteger[] { null, null, ONE });
-        DemandPathPropagation.Candidate over = DemandPathPropagation.propagate(bounded, new int[] { 0, 1, 2 },
+        DemandPathPropagation.Candidate over = DemandPathPropagation.propagateForTest(bounded, new int[] { 0, 1, 2 },
                 canon(0), value(10));
         assertNull(over.reason);
         assertEquals(value(3), over.assignment.countOf(2));
@@ -502,7 +502,7 @@ public class DemandPathPropagationTest {
             }
             BigInteger demand = value(1 + random.nextInt(80));
             IntegerModel model = matrix(a, zeros(activities + 1), null);
-            DemandPathPropagation.Candidate candidate = DemandPathPropagation.propagate(model, range(activities),
+            DemandPathPropagation.Candidate candidate = DemandPathPropagation.propagateForTest(model, range(activities),
                     canon(activities - 1), demand);
             assertNull(candidate.reason, "iteration " + iteration + ": " + candidate.reason);
 
@@ -535,16 +535,16 @@ public class DemandPathPropagationTest {
     @Test
     public void rejectsIllegalInputs() {
         IntegerModel model = chain(ONE, null);
-        assertTrue(DemandPathPropagation.propagate(null, new int[] { 0 }, canon(0), ONE).reason.contains("源模型"));
-        assertTrue(DemandPathPropagation.propagate(model, null, canon(0), ONE).reason.contains("路径"));
-        assertTrue(DemandPathPropagation.propagate(model, new int[0], canon(0), ONE).reason.contains("路径"));
-        assertTrue(DemandPathPropagation.propagate(model, new int[] { 0 }, null, ONE).reason.contains("目标键"));
-        assertTrue(DemandPathPropagation.propagate(model, new int[] { 0 }, canon(0), null).reason.contains("需求"));
-        assertTrue(DemandPathPropagation.propagate(model, new int[] { 0 }, canon(0), ZERO).reason.contains("需求"));
-        assertTrue(DemandPathPropagation.propagate(model, new int[] { 0 }, canon(0), ONE.negate()).reason.contains("需求"));
-        assertTrue(DemandPathPropagation.propagate(model, new int[] { -1 }, canon(0), ONE).reason.contains("越界"));
-        assertTrue(DemandPathPropagation.propagate(model, new int[] { 3 }, canon(0), ONE).reason.contains("越界"));
-        DemandPathPropagation.Candidate valid = DemandPathPropagation.propagate(model, new int[] { 0, 1, 2 },
+        assertTrue(DemandPathPropagation.propagateForTest(null, new int[] { 0 }, canon(0), ONE).reason.contains("源模型"));
+        assertTrue(DemandPathPropagation.propagateForTest(model, null, canon(0), ONE).reason.contains("路径"));
+        assertTrue(DemandPathPropagation.propagateForTest(model, new int[0], canon(0), ONE).reason.contains("路径"));
+        assertTrue(DemandPathPropagation.propagateForTest(model, new int[] { 0 }, null, ONE).reason.contains("目标键"));
+        assertTrue(DemandPathPropagation.propagateForTest(model, new int[] { 0 }, canon(0), null).reason.contains("需求"));
+        assertTrue(DemandPathPropagation.propagateForTest(model, new int[] { 0 }, canon(0), ZERO).reason.contains("需求"));
+        assertTrue(DemandPathPropagation.propagateForTest(model, new int[] { 0 }, canon(0), ONE.negate()).reason.contains("需求"));
+        assertTrue(DemandPathPropagation.propagateForTest(model, new int[] { -1 }, canon(0), ONE).reason.contains("越界"));
+        assertTrue(DemandPathPropagation.propagateForTest(model, new int[] { 3 }, canon(0), ONE).reason.contains("越界"));
+        DemandPathPropagation.Candidate valid = DemandPathPropagation.propagateForTest(model, new int[] { 0, 1, 2 },
                 canon(0), ONE);
         assertNotNull(valid.assignment);
         assertThrows(NullPointerException.class, () -> valid.assignment.evaluate(null));
@@ -560,7 +560,7 @@ public class DemandPathPropagationTest {
         for (int column = 0; column < 3; column++) {
             before.put(column, new TreeMap<>(model.columns.get(column)));
         }
-        DemandPathPropagation.Candidate candidate = DemandPathPropagation.propagate(model, new int[] { 0, 1, 2 },
+        DemandPathPropagation.Candidate candidate = DemandPathPropagation.propagateForTest(model, new int[] { 0, 1, 2 },
                 canon(0), value(5));
         candidate.assignment.evaluate(budget());
         assertArrayEquals(b, model.b());

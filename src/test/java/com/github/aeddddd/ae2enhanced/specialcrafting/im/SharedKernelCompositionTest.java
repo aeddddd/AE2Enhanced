@@ -150,7 +150,7 @@ public class SharedKernelCompositionTest {
         assertEquals(CycleKernel.Status.READY, first.status, first.reason);
         assertEquals(CycleKernel.Status.READY, second.status, second.reason);
 
-        KernelComposition merged = KernelComposition.composeShared(first, second, sharedRaw(), ONE, budget(), null);
+        KernelComposition merged = KernelComposition.composeSharedForTest(first, second, sharedRaw(), ONE, budget(), null);
         assertEquals(KernelComposition.Status.EXACT, merged.status, merged.reason);
         assertEquals(canon(sharedRaw()), merged.sharedKey);
         assertNotNull(merged.leftShare);
@@ -179,7 +179,7 @@ public class SharedKernelCompositionTest {
         assertNull(merged.finalStock);
         assertTrue(merged.deficits.getOrDefault(canon(sharedRaw()), ZERO).signum() > 0);
 
-        KernelComposition repeated = KernelComposition.composeShared(first, second, sharedRaw(), ONE, budget(),
+        KernelComposition repeated = KernelComposition.composeSharedForTest(first, second, sharedRaw(), ONE, budget(),
                 null);
         assertEquals(merged.objectives, repeated.objectives);
         assertEquals(merged.leftShare, repeated.leftShare);
@@ -195,7 +195,7 @@ public class SharedKernelCompositionTest {
         CycleKernel second = CycleKernel.create(index, rootSecond(),
                 stock(rootSecond(), 1, cycleSecond(), 1, sharedRaw(), 1), ONE);
         BigInteger total = BigInteger.valueOf(2);
-        KernelComposition merged = KernelComposition.composeShared(first, second, sharedRaw(), total, budget(),
+        KernelComposition merged = KernelComposition.composeSharedForTest(first, second, sharedRaw(), total, budget(),
                 null);
         assertEquals(KernelComposition.Status.EXACT, merged.status, merged.reason);
         assertEquals(ONE, merged.leftShare);
@@ -236,7 +236,7 @@ public class SharedKernelCompositionTest {
         CycleKernel second = CycleKernel.create(index, rootSecond(),
                 stock(rootSecond(), 1, cycleSecond(), 1, sharedRaw(), 2), ONE);
         BigInteger total = BigInteger.valueOf(3);
-        KernelComposition merged = KernelComposition.composeShared(first, second, sharedRaw(), total, budget(),
+        KernelComposition merged = KernelComposition.composeSharedForTest(first, second, sharedRaw(), total, budget(),
                 null);
         assertEquals(KernelComposition.Status.EXACT, merged.status, merged.reason);
         assertEquals(BigInteger.valueOf(3), merged.initialStock.get(canon(sharedRaw())));
@@ -266,19 +266,19 @@ public class SharedKernelCompositionTest {
         assertEquals(CycleKernel.Status.READY, first.status, first.reason);
         assertEquals(CycleKernel.Status.READY, second.status, second.reason);
 
-        KernelComposition zero = KernelComposition.composeShared(first, second, sharedRaw(), ZERO, budget(), null);
+        KernelComposition zero = KernelComposition.composeSharedForTest(first, second, sharedRaw(), ZERO, budget(), null);
         assertEquals(KernelComposition.Status.REJECTED, zero.status);
         assertTrue(zero.reason.contains("正整数"), zero.reason);
         assertNull(zero.gap);
         assertNull(zero.lowerBound);
         assertNull(zero.rightShare);
 
-        KernelComposition mismatch = KernelComposition.composeShared(first, second, sharedRaw(),
+        KernelComposition mismatch = KernelComposition.composeSharedForTest(first, second, sharedRaw(),
                 BigInteger.valueOf(5), budget(), null);
         assertEquals(KernelComposition.Status.REJECTED, mismatch.status);
         assertTrue(mismatch.reason.contains("之和"), mismatch.reason);
 
-        KernelComposition missing = KernelComposition.composeShared(first, second, unrelatedKey(), ONE, budget(),
+        KernelComposition missing = KernelComposition.composeSharedForTest(first, second, unrelatedKey(), ONE, budget(),
                 null);
         assertEquals(KernelComposition.Status.REJECTED, missing.status);
         assertTrue(missing.reason.contains("资源域内"), missing.reason);
@@ -291,20 +291,20 @@ public class SharedKernelCompositionTest {
                 stock(rootSecond(), 1, cycleSecond(), 1, sharedRaw(), 1), ONE);
         assertEquals(CycleKernel.Status.READY, twoFirst.status, twoFirst.reason);
         assertEquals(CycleKernel.Status.READY, twoSecond.status, twoSecond.reason);
-        KernelComposition multi = KernelComposition.composeShared(twoFirst, twoSecond, sharedRaw(), ONE, budget(),
+        KernelComposition multi = KernelComposition.composeSharedForTest(twoFirst, twoSecond, sharedRaw(), ONE, budget(),
                 null);
         assertEquals(KernelComposition.Status.REJECTED, multi.status);
         assertTrue(multi.reason.contains("交集"), multi.reason);
 
         CycleKernel sameRoot = CycleKernel.create(index, rootFirst(),
                 stock(rootFirst(), 1, cycleFirst(), 1), ONE);
-        KernelComposition sharedActivity = KernelComposition.composeShared(first, sameRoot, sharedRaw(), ONE,
+        KernelComposition sharedActivity = KernelComposition.composeSharedForTest(first, sameRoot, sharedRaw(), ONE,
                 budget(), null);
         assertEquals(KernelComposition.Status.REJECTED, sharedActivity.status);
         assertTrue(sharedActivity.reason.contains("交集"), sharedActivity.reason);
 
         SearchBudget starved = new SearchBudget(0, 0, 1, System.nanoTime() + 60000000000L);
-        KernelComposition unclosed = KernelComposition.composeShared(first, second, sharedRaw(), ONE, starved, null);
+        KernelComposition unclosed = KernelComposition.composeSharedForTest(first, second, sharedRaw(), ONE, starved, null);
         assertEquals(KernelComposition.Status.REJECTED, unclosed.status);
         assertTrue(unclosed.reason.contains("未闭合"), unclosed.reason);
         assertNull(unclosed.gap);

@@ -3,6 +3,8 @@ package com.github.aeddddd.ae2enhanced.client.gui;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import com.github.aeddddd.ae2enhanced.container.ContainerAssemblyFormed;
 import com.github.aeddddd.ae2enhanced.network.packet.PacketAssemblyAction;
+import com.github.aeddddd.ae2enhanced.storage.HugeCount;
+import com.github.aeddddd.ae2enhanced.storage.QuantityFormatter;
 import com.github.aeddddd.ae2enhanced.tile.TileAssemblyController;
 import net.minecraft.client.audio.PositionedSoundRecord;
 import net.minecraft.client.gui.GuiTextField;
@@ -55,16 +57,11 @@ public class GuiAssemblyFormed extends GuiContainer {
         this.ySize = 240;
     }
 
-    private static String parallelText(long value) {
-        return value >= Long.MAX_VALUE / 2 ? "∞" : Long.toString(value);
-    }
-
-    private static String limitText(int value) {
-        return value >= Integer.MAX_VALUE ? "∞" : Integer.toString(value);
-    }
-
-    private static String limitText(long value) {
-        return value >= Integer.MAX_VALUE ? "∞" : Long.toString(value);
+    private static String compact(long value) {
+        if (value >= Long.MAX_VALUE / 2 || value == Integer.MAX_VALUE) {
+            return "∞";
+        }
+        return QuantityFormatter.compact(HugeCount.of(Math.max(0L, value)));
     }
 
     @Override
@@ -118,15 +115,20 @@ public class GuiAssemblyFormed extends GuiContainer {
         int x = 201;
         int y = 86;
         int line = 12;
-        this.fontRenderer.drawString("P " + parallelText(tile.getParallelCap()), x, y, TEXT_COLOR);
-        this.fontRenderer.drawString("C " + limitText(tile.getConcurrentRecipeLimit()),
-                x, y + line, TEXT_COLOR);
-        this.fontRenderer.drawString("S " + tile.getPatternCount() + "/"
-                + (tile.isPatternCapacityInfinite() ? "∞" : limitText(tile.getPatternSlotCount())),
+        this.fontRenderer.drawString(I18n.format("gui.ae2enhanced.formed.short.parallel",
+                compact(tile.getParallelCap())), x, y, TEXT_COLOR);
+        this.fontRenderer.drawString(I18n.format("gui.ae2enhanced.formed.short.concurrent",
+                compact(tile.getConcurrentRecipeLimit())), x, y + line, TEXT_COLOR);
+        this.fontRenderer.drawString(I18n.format("gui.ae2enhanced.formed.short.patterns",
+                compact(tile.getPatternCount()),
+                tile.isPatternCapacityInfinite() ? "∞" : compact(tile.getPatternSlotCount())),
                 x, y + line * 2, TEXT_COLOR);
-        this.fontRenderer.drawString("U " + tile.getUniquePatternCount(), x, y + line * 3, TEXT_COLOR);
-        this.fontRenderer.drawString("T " + tile.getCraftingTicks() + "t", x, y + line * 4, TEXT_COLOR);
-        this.fontRenderer.drawString("E " + tile.getEnergyPerCraft() + "FE", x, y + line * 5, TEXT_COLOR);
+        this.fontRenderer.drawString(I18n.format("gui.ae2enhanced.formed.short.unique",
+                compact(tile.getUniquePatternCount())), x, y + line * 3, TEXT_COLOR);
+        this.fontRenderer.drawString(I18n.format("gui.ae2enhanced.formed.short.ticks",
+                tile.getCraftingTicks()), x, y + line * 4, TEXT_COLOR);
+        this.fontRenderer.drawString(I18n.format("gui.ae2enhanced.formed.short.energy",
+                compact(tile.getEnergyPerCraft())), x, y + line * 5, TEXT_COLOR);
 
         String net;
         int netColor;
@@ -199,9 +201,11 @@ public class GuiAssemblyFormed extends GuiContainer {
         super.handleMouseInput();
         int wheel = Mouse.getEventDWheel();
         if (wheel != 0) {
-            int delta = wheel > 0 ? -1 : 1;
-            this.container.scrollRows(delta);
-            sendAction(PacketAssemblyAction.SCROLL, this.container.getBaseRow(), "");
+            int before = this.container.getBaseRow();
+            this.container.scrollRows(wheel > 0 ? -1 : 1);
+            if (this.container.getBaseRow() != before) {
+                sendAction(PacketAssemblyAction.SCROLL, this.container.getBaseRow(), "");
+            }
         }
     }
 

@@ -233,7 +233,7 @@ public final class CraftingCpuExecutionContext
     }
 
 
-    public com.github.aeddddd.ae2enhanced.craftingapi.SeedSpace seedSpace() {
+    public com.github.aeddddd.ae2enhanced.craftingapi.SeedSpace seedSpaceForTest() {
         return this.seedSpace;
     }
 

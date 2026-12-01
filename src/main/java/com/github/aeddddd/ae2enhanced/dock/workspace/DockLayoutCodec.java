@@ -953,11 +953,11 @@ public final class DockLayoutCodec {
             return sourceVersion;
         }
 
-        public boolean migrated() {
+        public boolean migratedForTest() {
             return migrated;
         }
 
-        public boolean reconciled() {
+        public boolean reconciledForTest() {
             return reconciled;
         }
 
@@ -1067,7 +1067,4 @@ public final class DockLayoutCodec {
      * modules receive deterministic default roots appended in catalog order. This keeps a single
      * added, removed, or renamed module from invalidating an otherwise usable layout.</p>
      */
-    public DockWorkspace reconcileWorkspace(DockWorkspace workspace) throws DockLayoutFormatException {
-        return reconcile(workspace).workspace();
     }
-}

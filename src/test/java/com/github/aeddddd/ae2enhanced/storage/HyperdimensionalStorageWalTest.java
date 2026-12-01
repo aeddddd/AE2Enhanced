@@ -92,7 +92,7 @@ public class HyperdimensionalStorageWalTest {
         a1.injectItems(com.github.aeddddd.ae2enhanced.storage.energy.AEEnergyStack.create(Long.MAX_VALUE),
             appeng.api.config.Actionable.MODULATE, null);
         HugeCount total = a1.getTotalCount();
-        assertThat(total.isBig()).isTrue();
+        assertThat(total.isBigForTest()).isTrue();
         f1.onServerTick();
         f1.debugFlushWalSync();
         f1.debugSimulateCrash();
@@ -153,7 +153,7 @@ public class HyperdimensionalStorageWalTest {
         UUID id = UUID.randomUUID();
         Fixture f1 = new Fixture(tempDir, id);
         f1.inject("a", 4, 64);
-        f1.file.flushNow(); // 强制 checkpoint
+        f1.file.flushNowForTest(); // 强制 checkpoint
         assertThat(basePath(id).toFile().exists()).isTrue();
         assertThat(walPath(id).toFile().length()).as("收敛后 WAL 应被截断").isEqualTo(0L);
 
@@ -187,7 +187,7 @@ public class HyperdimensionalStorageWalTest {
         UUID id = UUID.randomUUID();
         Fixture f1 = new Fixture(tempDir, id);
         f1.inject("a", 4, 64);
-        f1.file.flushNow();
+        f1.file.flushNowForTest();
         f1.extractAll(4);
         f1.tickAndFlushWal();
         f1.file.debugSimulateCrash();
@@ -268,7 +268,7 @@ public class HyperdimensionalStorageWalTest {
         Fixture f1 = new Fixture(tempDir, id);
         f1.inject("a", 4, 1000);
         f1.tickAndFlushWal();          // 帧 1: a=1000
-        f1.file.flushNow();            // checkpoint: base 固化 a=1000, WAL 截断
+        f1.file.flushNowForTest();            // checkpoint: base 固化 a=1000, WAL 截断
 
         f1.inject("a", 4, 500);        // a=1500
         f1.tickAndFlushWal();          // 帧 2: a=1500
@@ -408,7 +408,7 @@ public class HyperdimensionalStorageWalTest {
         f1.inject("a", 1, 111);
         f1.inject("b", 2, 222);
         f1.inject("c", 3, 333);
-        f1.file.flushNow(); // base 固化 3 条目, WAL 截断
+        f1.file.flushNowForTest(); // base 固化 3 条目, WAL 截断
         // WAL 新增一代（崩溃重放应能恢复它）
         f1.inject("d", 9, 999);
         f1.tickAndFlushWal();
@@ -434,7 +434,7 @@ public class HyperdimensionalStorageWalTest {
         assertThat(quarantined).isNotNull().isNotEmpty();
 
         // 挽救性 checkpoint 异步执行后,新 base 含挽救态且再次加载一致
-        f2.file.flushNow();
+        f2.file.flushNowForTest();
         Fixture f3 = new Fixture(tempDir, id);
         assertThat(f3.countOf(9)).isEqualTo(999L);
         assertThat(f3.file.isSectionFailed(StorageSection.ITEM)).isFalse();

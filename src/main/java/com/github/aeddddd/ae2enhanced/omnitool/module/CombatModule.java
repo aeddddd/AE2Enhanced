@@ -1,8 +1,13 @@
 package com.github.aeddddd.ae2enhanced.omnitool.module;
 
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
+import com.github.aeddddd.ae2enhanced.drop.DropDestination;
+import com.github.aeddddd.ae2enhanced.drop.DropRoute;
+import com.github.aeddddd.ae2enhanced.drop.DropSession;
+import com.github.aeddddd.ae2enhanced.drop.DropSessions;
 import com.github.aeddddd.ae2enhanced.omnitool.ItemAdvancedMEOmniTool;
 import com.github.aeddddd.ae2enhanced.omnitool.OmniToolNBT;
+import com.github.aeddddd.ae2enhanced.omnitool.network.AeDropDestination;
 import com.github.aeddddd.ae2enhanced.util.BossDropHelper;
 import com.github.aeddddd.ae2enhanced.util.ForceKillHelper;
 import com.github.aeddddd.ae2enhanced.util.reflection.VanillaReflectionHelper;
@@ -12,6 +17,7 @@ import net.minecraft.entity.MultiPartEntityPart;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.DamageSource;
+import net.minecraft.util.EntityDamageSource;
 import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraft.util.math.MathHelper;
 
@@ -57,10 +63,9 @@ public class CombatModule implements IOmniToolModule {
             }
 
             if (ItemAdvancedMEOmniTool.hasChaosCore(stack) && ItemAdvancedMEOmniTool.isChaosForceKillEnabled(stack)) {
-                applyChaosDamage(target, player, ItemAdvancedMEOmniTool.getFortuneLevel(stack));
+                applyChaosDamage(stack, target, player, ItemAdvancedMEOmniTool.getFortuneLevel(stack));
             } else {
-                applyTrueDamage(target, player, getBaseDamage(), ItemAdvancedMEOmniTool.OMNITOOL_DAMAGE,
-                        ItemAdvancedMEOmniTool.getFortuneLevel(stack));
+                applyTrueDamage(stack, target, player, getBaseDamage(), ItemAdvancedMEOmniTool.getFortuneLevel(stack));
             }
             return true; // 阻止默认攻击逻辑（绕过攻击冷却衰减）
         }
@@ -92,9 +97,9 @@ public class CombatModule implements IOmniToolModule {
         for (EntityLivingBase target : hits) {
             if (target == null || !target.isEntityAlive()) continue;
             if (chaosKill) {
-                applyChaosDamage(target, player, fortune);
+                applyChaosDamage(stack, target, player, fortune);
             } else {
-                applyTrueDamage(target, player, baseDamage, ItemAdvancedMEOmniTool.OMNITOOL_DAMAGE, fortune);
+                applyTrueDamage(stack, target, player, baseDamage, fortune);
             }
         }
     }
@@ -103,7 +108,7 @@ public class CombatModule implements IOmniToolModule {
      * 应用混沌伤害：扣除配置指定的混沌伤害值，越过 LivingHurtEvent、护甲、药水、难度缩放、护盾等一切保护。
      * 视觉效果（受击动画、击退）保留在本方法中；核心强制击杀逻辑委托给 {@link ForceKillHelper}。
      */
-    private void applyChaosDamage(EntityLivingBase target, EntityPlayer player, int fortune) {
+    private void applyChaosDamage(ItemStack stack, EntityLivingBase target, EntityPlayer player, int fortune) {
         if (target.world.isRemote) return;
         if (target.getHealth() <= 0.0f) return;
 
@@ -132,24 +137,29 @@ public class CombatModule implements IOmniToolModule {
         // 施加禁疗效果（必须在 onDeath 之前，因为 Mixin 注入会检查此标志）
         applyAntiHeal(target);
 
-        // 设置玩家击杀标记，帮助自定义 Boss 掉落逻辑识别击杀来源
-        markAsPlayerKill(target, player);
-
-        // 核心强制击杀逻辑
-        ForceKillHelper.applyForceKill(target, player, CHAOS_DAMAGE_VALUE, ItemAdvancedMEOmniTool.CHAOS_DAMAGE);
-
-        // 尝试生成特殊 Boss 掉落物（如额外植物学盖亚 III 等自定义掉落实体）
-        if (!target.world.isRemote && !target.isEntityAlive()) {
-            BossDropHelper.trySpawnBossDrops(target, player, ItemAdvancedMEOmniTool.CHAOS_DAMAGE, fortune);
+        DamageSource source = createPlayerDamageSource(player, true);
+        DropSession session = openDropSession(stack, target, player);
+        DropSessions.runWith(session, () -> {
+            // 登记攻击历史：盖亚等 Boss 只在 attackEntityFrom 中记录攻击者
+            registerAttackHistory(target, player);
+            // 设置玩家击杀标记，帮助自定义 Boss 掉落逻辑识别击杀来源
+            markAsPlayerKill(target, player);
+            // 核心强制击杀逻辑
+            ForceKillHelper.applyForceKill(target, player, CHAOS_DAMAGE_VALUE, source);
+            // 尝试生成特殊 Boss 掉落物（如额外植物学盖亚 III 等自定义掉落实体）
+            if (!target.world.isRemote && !target.isEntityAlive()) {
+                BossDropHelper.trySpawnBossDrops(target, player, source, fortune);
+            }
+        });
+        if (session != null && target.isEntityAlive()) {
+            DropSessions.closeEntity(target);
         }
-
-        // 终止登记会在有界窗口内复核 isDead 并交给世界 tick 移除，这里不再安排一次性兜底任务。
     }
 
     /**
      * 应用完全锁定的真实伤害：直接修改血量，绕过 LivingHurtEvent / LivingDamageEvent / 护甲 / 药水 / 难度缩放。
      */
-    private void applyTrueDamage(EntityLivingBase target, EntityPlayer player, float damage, DamageSource source, int fortune) {
+    private void applyTrueDamage(ItemStack stack, EntityLivingBase target, EntityPlayer player, float damage, int fortune) {
         if (target.world.isRemote) return;
         if (target.getHealth() <= 0.0f) return;
 
@@ -185,22 +195,74 @@ public class CombatModule implements IOmniToolModule {
 
         // 直接血量修改（绕过所有伤害计算事件和修饰）
         if (newHealth <= 0.0f) {
-            // 设置玩家击杀标记，帮助自定义 Boss 掉落逻辑识别击杀来源。
-            // 必须隔离异常：服务端数据包任务会静默吞掉异常（FutureTask），
-            // 一旦此处抛异常，击杀分支将整体中断，表现为"只能削血、永远无法击杀"。
-            try {
-                markAsPlayerKill(target, player);
-            } catch (Throwable t) {
-                AE2Enhanced.LOGGER.warn("[AE2E] markAsPlayerKill failed for {}", target.getClass().getName(), t);
-            }
-            // L4：一次死亡入口 + isDead + 有界复核；真实伤害路径不重复经过指环防护。
-            ForceKillHelper.applyTermination(target, player, source);
-            // 尝试生成特殊 Boss 掉落物
-            if (!target.world.isRemote && !target.isEntityAlive()) {
-                BossDropHelper.trySpawnBossDrops(target, player, source, fortune);
+            DamageSource source = createPlayerDamageSource(player, false);
+            DropSession session = openDropSession(stack, target, player);
+            DropSessions.runWith(session, () -> {
+                // 登记攻击历史：盖亚等 Boss 只在 attackEntityFrom 中记录攻击者
+                registerAttackHistory(target, player);
+                // 设置玩家击杀标记，帮助自定义 Boss 掉落逻辑识别击杀来源。
+                // 必须隔离异常：服务端数据包任务会静默吞掉异常（FutureTask），
+                // 一旦此处抛异常，击杀分支将整体中断，表现为"只能削血、永远无法击杀"。
+                try {
+                    markAsPlayerKill(target, player);
+                } catch (Throwable t) {
+                    AE2Enhanced.LOGGER.warn("[AE2E] markAsPlayerKill failed for {}", target.getClass().getName(), t);
+                }
+                // L4：一次死亡入口 + 有界复核；真实伤害路径不重复经过指环防护。
+                ForceKillHelper.applyTermination(target, player, source);
+                // 尝试生成特殊 Boss 掉落物
+                if (!target.world.isRemote && !target.isEntityAlive()) {
+                    BossDropHelper.trySpawnBossDrops(target, player, source, fortune);
+                }
+            });
+            if (session != null && target.isEntityAlive()) {
+                DropSessions.closeEntity(target);
             }
         } else {
             target.setHealth(newHealth);
+        }
+    }
+
+    private static DropSession openDropSession(ItemStack stack, EntityLivingBase target, EntityPlayer player) {
+        int mode = ItemAdvancedMEOmniTool.getDropMode(stack);
+        DropRoute route = mode == ItemAdvancedMEOmniTool.DROP_INVENTORY
+                ? DropRoute.INVENTORY
+                : mode == ItemAdvancedMEOmniTool.DROP_AE ? DropRoute.AE : DropRoute.NORMAL;
+        if (route == DropRoute.NORMAL) {
+            return null;
+        }
+        DropDestination destination = route == DropRoute.AE ? new AeDropDestination(stack, player) : null;
+        return DropSessions.openEntitySession(target, player, route, destination);
+    }
+
+    private static DamageSource createPlayerDamageSource(EntityPlayer player, boolean chaos) {
+        DamageSource source = new EntityDamageSource("player", player).setDamageBypassesArmor();
+        if (chaos) {
+            source.setDamageIsAbsolute();
+        }
+        return source;
+    }
+
+    /**
+     * 用 0 伤害的玩家命中登记攻击历史。
+     *
+     * <p>部分 Boss（例如植物魔法盖亚）只在 {@code attackEntityFrom} 中记录攻击者，
+     * 真实伤害直接写血量会绕过该记录。这里只登记、不改变血量；失败时静默降级。</p>
+     */
+    private static void registerAttackHistory(EntityLivingBase target, EntityPlayer player) {
+        if (target.world == null || target.world.isRemote) {
+            return;
+        }
+        int previousHurtResistantTime = target.hurtResistantTime;
+        int previousHurtTime = target.hurtTime;
+        target.hurtResistantTime = 0;
+        try {
+            target.attackEntityFrom(createPlayerDamageSource(player, false), 0.0f);
+        } catch (Throwable ignored) {
+            // 第三方 Boss 拒绝 0 伤害时不影响主击杀路径
+        } finally {
+            target.hurtResistantTime = previousHurtResistantTime;
+            target.hurtTime = previousHurtTime;
         }
     }
 

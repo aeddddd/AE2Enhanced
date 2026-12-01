@@ -57,6 +57,14 @@ class TileComputationCoreClientSyncTest {
     }
 
     @Test
+    void taskSummaryPreservesCountAboveByteRange() {
+        NBTTagCompound tag = new ComputationCoreTaskSummary(
+                "big", new ItemStack(Items.STICK, 300), 1, 1, 1).writeToNBT();
+        assertThat(tag.getCompoundTag("output").getInteger("Count")).isEqualTo(300);
+        assertThat(ComputationCoreTaskSummary.readFromNBT(tag).output.getCount()).isEqualTo(300);
+    }
+
+    @Test
     void repeatedClientSyncClearsOldSummariesWithoutCreatingCpuPool() throws Exception {
         World clientWorld = mock(World.class);
         java.lang.reflect.Field remote = World.class.getDeclaredField("isRemote");

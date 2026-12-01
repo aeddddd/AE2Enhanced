@@ -74,6 +74,28 @@ class AssemblyPatternStorageTest {
     }
 
     @Test
+    void corruptBaseIsQuarantinedAndWalStillReplays() throws Exception {
+        File directory = Files.createTempDirectory("assembly-pattern-corrupt-test").toFile();
+        World world = world(directory);
+        UUID id = UUID.randomUUID();
+
+        AssemblyPatternIndex index = new AssemblyPatternIndex(4);
+        index.add(0, record(1));
+        assertThat(AssemblyPatternStorageFile.save(world, id, index)).isTrue();
+        AssemblyPatternStorageFile.appendAdd(world, id, 1, record(2));
+
+        File base = AssemblyPatternStorageFile.fileFor(world, id);
+        Files.write(base.toPath(), new byte[] { 0, 1, 2, 3 });
+
+        AssemblyPatternIndex loaded = AssemblyPatternStorageFile.load(world, id);
+        assertThat(loaded).isNotNull();
+        assertThat(loaded.recordAt(1)).isNotNull();
+        assertThat(new File(base.getAbsolutePath()).isFile()).isFalse();
+        assertThat(base.getParentFile().listFiles((dir, name) ->
+                name.startsWith(base.getName() + ".corrupt-"))).isNotEmpty();
+    }
+
+    @Test
     void snapshotRoundTripKeepsSlotsAndLazyRecords() throws Exception {
         File directory = Files.createTempDirectory("assembly-pattern-test").toFile();
         World world = world(directory);

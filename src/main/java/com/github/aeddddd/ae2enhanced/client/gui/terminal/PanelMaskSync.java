@@ -57,14 +57,6 @@ final class PanelMaskSync {
         push(local);
     }
 
-    String diagnose() {
-        return " lastPushed=0x" + Integer.toHexString(lastPushed)
-                + " pending=0x" + Integer.toHexString(pending)
-                + " pendingTicks=" + pendingTicks
-                + " retries=" + retries
-                + " init=" + initialized;
-    }
-
     void push(int mask) {
         send(mask, true);
     }

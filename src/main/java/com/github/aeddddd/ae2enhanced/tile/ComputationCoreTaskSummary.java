@@ -20,7 +20,14 @@ public final class ComputationCoreTaskSummary {
     }
 
     public static ComputationCoreTaskSummary readFromNBT(NBTTagCompound tag) {
-        ItemStack output = tag.hasKey("output", 10) ? new ItemStack(tag.getCompoundTag("output")) : ItemStack.EMPTY;
+        ItemStack output = ItemStack.EMPTY;
+        if (tag.hasKey("output", 10)) {
+            NBTTagCompound outputTag = tag.getCompoundTag("output");
+            output = new ItemStack(outputTag);
+            if (outputTag.getTagId("Count") == 3) {
+                output.setCount(outputTag.getInteger("Count"));
+            }
+        }
         return new ComputationCoreTaskSummary(tag.getString("name"), output, tag.getLong("start"),
                 tag.getLong("remaining"), tag.getLong("elapsed"));
     }
@@ -28,7 +35,11 @@ public final class ComputationCoreTaskSummary {
     public NBTTagCompound writeToNBT() {
         NBTTagCompound tag = new NBTTagCompound();
         tag.setString("name", name);
-        if (!output.isEmpty()) tag.setTag("output", output.serializeNBT());
+        if (!output.isEmpty()) {
+            NBTTagCompound outputTag = output.serializeNBT();
+            outputTag.setInteger("Count", output.getCount());
+            tag.setTag("output", outputTag);
+        }
         tag.setLong("start", startItemCount);
         tag.setLong("remaining", remainingItemCount);
         tag.setLong("elapsed", elapsedTime);

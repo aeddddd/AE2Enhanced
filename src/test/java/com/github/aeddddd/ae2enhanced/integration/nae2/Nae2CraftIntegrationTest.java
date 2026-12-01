@@ -28,12 +28,12 @@ class Nae2CraftIntegrationTest {
             assertTrue(tag.hasKey("#" + slot), "missing recipe slot #" + slot);
         }
         assertTrue(tag.hasKey("outputs"));
-        assertTrue(Nae2CraftIntegration.hasCraftTag(tag));
+        assertTrue(Nae2CraftIntegration.hasCraftTagForTest(tag));
         assertTrue(tag.getCompoundTag("nae2").getBoolean("autoStart"));
 
         NBTTagCompound noAuto = Nae2CraftIntegration.buildRecipeTag(inputs, outputs, false);
         assertFalse(noAuto.getCompoundTag("nae2").getBoolean("autoStart"));
-        assertTrue(Nae2CraftIntegration.hasCraftTag(noAuto));
+        assertTrue(Nae2CraftIntegration.hasCraftTagForTest(noAuto));
     }
 
     @Test

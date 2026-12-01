@@ -45,7 +45,7 @@ public final class SeedSpace {
         return copy;
     }
 
-    public boolean ensureSeeds(IMEInventory<IAEItemStack> inventory, IActionSource source,
+    public boolean ensureSeedsForTest(IMEInventory<IAEItemStack> inventory, IActionSource source,
             ICraftingPatternDetails pattern, Map<IAEItemStack, Long> variant, Map<IAEItemStack, Long> inputs,
             Map<IAEItemStack, Long> outputs, Map<IAEItemStack, Long> returns) {
         if (this.rollbackFailed) {
@@ -92,7 +92,7 @@ public final class SeedSpace {
         }
     }
 
-    public Map<IAEItemStack, Long> reducedInputs(ICraftingPatternDetails pattern, Map<IAEItemStack, Long> variant,
+    public Map<IAEItemStack, Long> reducedInputsForTest(ICraftingPatternDetails pattern, Map<IAEItemStack, Long> variant,
             Map<IAEItemStack, Long> inputs, Map<IAEItemStack, Long> outputs, Map<IAEItemStack, Long> returns) {
         if (this.rollbackFailed) {
             throw new IllegalStateException("种子空间此前回滚失败，禁止继续约化");
@@ -125,7 +125,7 @@ public final class SeedSpace {
         return seed != null && seed.getStackSize() >= amount;
     }
 
-    public boolean isFailed() {
+    public boolean isFailedForTest() {
         return this.rollbackFailed;
     }
 
@@ -182,10 +182,6 @@ public final class SeedSpace {
 
         public ICraftingPatternDetails pattern() {
             return this.pattern;
-        }
-
-        public Map<IAEItemStack, Long> variant() {
-            return this.variant;
         }
 
         public IAEItemStack resource() {

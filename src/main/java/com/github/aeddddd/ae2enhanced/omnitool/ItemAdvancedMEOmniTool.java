@@ -404,7 +404,4 @@ public class ItemAdvancedMEOmniTool extends Item implements INetworkEncodable {
     }
 
 
-    public static boolean isAEBound(ItemStack stack) {
-        return WirelessTransmitterNetworkLink.INSTANCE.isLinked(stack);
     }
-}

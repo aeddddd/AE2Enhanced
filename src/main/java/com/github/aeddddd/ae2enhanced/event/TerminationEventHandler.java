@@ -1,5 +1,6 @@
 package com.github.aeddddd.ae2enhanced.event;
 
+import com.github.aeddddd.ae2enhanced.drop.DropSessions;
 import com.github.aeddddd.ae2enhanced.util.termination.TerminationRegistry;
 import net.minecraft.server.MinecraftServer;
 import net.minecraftforge.event.entity.EntityJoinWorldEvent;
@@ -15,12 +16,13 @@ public final class TerminationEventHandler {
         if (event.phase != TickEvent.Phase.START) {
             return;
         }
-        TerminationRegistry registry = TerminationRegistry.active();
-        if (registry == null) {
+        MinecraftServer server = FMLCommonHandler.instance().getMinecraftServerInstance();
+        if (server == null) {
             return;
         }
-        MinecraftServer server = FMLCommonHandler.instance().getMinecraftServerInstance();
-        if (server != null) {
+        DropSessions.tick(server);
+        TerminationRegistry registry = TerminationRegistry.active();
+        if (registry != null) {
             registry.tick(server);
         }
     }

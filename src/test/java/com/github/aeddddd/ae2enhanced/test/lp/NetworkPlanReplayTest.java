@@ -117,9 +117,9 @@ public class NetworkPlanReplayTest {
             } else {
                 org.junit.jupiter.api.Assertions.assertEquals(expectedMissing, view.missingItems());
             }
-            IntegerPlan plan = job.integerPlan();
+            IntegerPlan plan = job.integerPlanForTest();
             System.out.println("[REPLAY] Job#" + (repeat + 1) + " 状态=" + (plan == null ? "UNRESOLVED" : plan.status)
-                    + " 未解决=" + job.unresolvedUnits() + " 原因=" + job.unresolvedReason() + " 缺料="
+                    + " 未解决=" + job.unresolvedUnits() + " 原因=" + job.unresolvedReasonForTest() + " 缺料="
                     + view.missingItems() + " 耗时=" + wall + "ms");
         }
     }

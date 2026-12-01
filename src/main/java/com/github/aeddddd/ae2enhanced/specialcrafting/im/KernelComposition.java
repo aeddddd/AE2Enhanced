@@ -153,7 +153,7 @@ public final class KernelComposition {
     }
 
     /** 多核确定性合并：先按资源域签名稳定排序，再从左到右两两合并。 */
-    public static KernelComposition composeAll(List<KernelValue> values) {
+    public static KernelComposition composeAllForTest(List<KernelValue> values) {
         if (values == null || values.size() < 2) {
             return rejected("至少需要两个核才能合并");
         }
@@ -189,7 +189,7 @@ public final class KernelComposition {
      * 任一分配未闭合或被拒绝即整体拒绝，绝不跳过差方案。五段目标按字典序取最优，
      * 同目标取 leftShare 较小者；只有精确成立才令 {@code lowerBound == upperBound} 且 gap 为 0。</p>
      */
-    public static KernelComposition composeShared(CycleKernel left, CycleKernel right, IAEItemStack sharedKey,
+    public static KernelComposition composeSharedForTest(CycleKernel left, CycleKernel right, IAEItemStack sharedKey,
             BigInteger totalStock, SearchBudget budget, ImProfile.Solve profile) throws InterruptedException {
         Objects.requireNonNull(left, "左侧循环核");
         Objects.requireNonNull(right, "右侧循环核");
@@ -365,7 +365,7 @@ public final class KernelComposition {
      * secondProduct = middle终态 + last终态 − secondDelivery，均不得为负；两段派生库存都不计入
      * initialStock。见证顺序必须是 first→middle→last。</p>
      */
-    public static KernelComposition composeChain(CycleKernel first, CycleKernel middle, CycleKernel last,
+    public static KernelComposition composeChainForTest(CycleKernel first, CycleKernel middle, CycleKernel last,
             IAEItemStack firstProduct, IAEItemStack secondProduct, BigInteger maxFirst, BigInteger maxSecond,
             SearchBudget budget, ImProfile.Solve profile) throws InterruptedException {
         Objects.requireNonNull(first, "第一段循环核");
@@ -555,7 +555,7 @@ public final class KernelComposition {
      * 任一候选未闭合即整体拒绝。{@code U == L} 时以精确证书标 EXACT、gap=0；否则标
      * {@link Status#BOUNDED_APPROXIMATE}，lowerBound=L、upperBound=U、gap=U−L，绝不当成全局最优。</p>
      */
-    public static KernelComposition composeSharedBounded(CycleKernel left, CycleKernel right,
+    public static KernelComposition composeSharedBoundedForTest(CycleKernel left, CycleKernel right,
             IAEItemStack sharedKey, BigInteger totalStock, SearchBudget budget, ImProfile.Solve profile)
             throws InterruptedException {
         Objects.requireNonNull(left, "左侧循环核");

@@ -19,7 +19,7 @@ class CentralFluidBufferTest {
         buffer.add(new FluidStack(FluidRegistry.WATER, Integer.MAX_VALUE));
         buffer.add(new FluidStack(FluidRegistry.WATER, 1));
 
-        assertThat(buffer.totalAmount()).isEqualTo((long) Integer.MAX_VALUE + 1L);
+        assertThat(buffer.totalAmountForTest()).isEqualTo((long) Integer.MAX_VALUE + 1L);
         assertThat(buffer.entries()).hasSize(2);
         assertThat(buffer.entries()).allMatch(entry -> entry.fluid().amount > 0);
 
@@ -27,7 +27,7 @@ class CentralFluidBufferTest {
         buffer.writeToNBT(nbt);
         CentralFluidBuffer restored = new CentralFluidBuffer();
         restored.readFromNBT(nbt);
-        assertThat(restored.totalAmount()).isEqualTo((long) Integer.MAX_VALUE + 1L);
+        assertThat(restored.totalAmountForTest()).isEqualTo((long) Integer.MAX_VALUE + 1L);
         assertThat(restored.entries()).hasSize(2);
     }
 

@@ -38,7 +38,6 @@ public class CentralFluidBuffer {
     public static final int MAX_RETRY_ATTEMPTS = 200;
 
     private static final String NBT_LIST = "centralFluidBuffer";
-    private static final String NBT_FLUID = "Fluid";
     private static final String NBT_ATTEMPTS = "Attempts";
 
     private final List<Entry> entries = new ArrayList<>();
@@ -206,7 +205,7 @@ public class CentralFluidBuffer {
     }
 
 
-    public long totalAmount() {
+    public long totalAmountForTest() {
         long total = 0;
         for (Entry entry : this.entries) {
             total += entry.fluid.amount;

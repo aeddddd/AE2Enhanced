@@ -108,22 +108,22 @@ public class RoundQuotaSchedulerTest {
 
         // 初始:全部剩余 4 → round 0 → 全部允许
         Map<ICraftingPatternDetails, Long> remaining = new LinkedHashMap<>(totals);
-        assertThat(RoundQuotaScheduler.filterPushable(quota, totals, remaining))
+        assertThat(RoundQuotaScheduler.filterPushableForTest(quota, totals, remaining))
                 .containsExactlyInAnyOrder(p.crush, p.charge, p.back);
 
         // crush 推满(剩余 0)→ round 仍 0(back/charge 未动)→ crush 超配额被闸
         remaining.put(p.crush, 0L);
-        assertThat(RoundQuotaScheduler.filterPushable(quota, totals, remaining))
+        assertThat(RoundQuotaScheduler.filterPushableForTest(quota, totals, remaining))
                 .containsExactlyInAnyOrder(p.charge, p.back);
 
         // back 也推 1 轮(剩余 3)→ round 仍 0(charge 未动)→ back 配额用尽
         remaining.put(p.back, 3L);
-        assertThat(RoundQuotaScheduler.filterPushable(quota, totals, remaining))
+        assertThat(RoundQuotaScheduler.filterPushableForTest(quota, totals, remaining))
                 .containsExactly(p.charge);
 
         // charge 推 1 轮 → 最慢进度 round=1 → 配额放宽到 2 轮
         remaining.put(p.charge, 3L);
-        assertThat(RoundQuotaScheduler.filterPushable(quota, totals, remaining))
+        assertThat(RoundQuotaScheduler.filterPushableForTest(quota, totals, remaining))
                 .containsExactlyInAnyOrder(p.charge, p.back);
     }
 
@@ -141,7 +141,7 @@ public class RoundQuotaSchedulerTest {
 
         Map<ICraftingPatternDetails, Long> remaining = new LinkedHashMap<>(totals);
         remaining.put(p.crush, 0L); // 先行推满,触发闸门
-        List<ICraftingPatternDetails> allowed = RoundQuotaScheduler.filterPushable(quota, totals, remaining);
+        List<ICraftingPatternDetails> allowed = RoundQuotaScheduler.filterPushableForTest(quota, totals, remaining);
         assertThat(allowed).contains(p.external);
         assertThat(allowed).doesNotContain(p.crush);
     }

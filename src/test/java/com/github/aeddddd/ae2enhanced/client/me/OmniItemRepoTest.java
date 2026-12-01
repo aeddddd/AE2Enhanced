@@ -97,7 +97,7 @@ class OmniItemRepoTest {
 
         repo.setSlotsPerPage(18 * 8);
 
-        assertEquals(18 * 8, repo.getSlotsPerPage());
+        assertEquals(18 * 8, repo.getSlotsPerPageForTest());
         assertEquals(18 * 8 * 3, repo.cacheCapacity());
         // 容量变化后旧缓存整段失效，必须立刻重新拉取
         assertEquals(1, repo.requests.size());

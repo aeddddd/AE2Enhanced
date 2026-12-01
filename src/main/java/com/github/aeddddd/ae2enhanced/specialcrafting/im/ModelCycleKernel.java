@@ -643,7 +643,7 @@ public final class ModelCycleKernel {
     }
 
     /** 切片行到原模型行的映射（升序原行号）；未就绪时为空。 */
-    List<Integer> sourceRows() {
+    List<Integer> sourceRowsForTest() {
         return this.sourceRows;
     }
 }

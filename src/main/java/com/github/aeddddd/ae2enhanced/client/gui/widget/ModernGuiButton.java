@@ -21,10 +21,6 @@ public class ModernGuiButton extends GuiButton {
         return this;
     }
 
-    public boolean isSelected() {
-        return selected;
-    }
-
     /** 左缘 16px 工具条按钮：底图与 ModernImgButton 相同（18×20 toolbar sprite）。 */
     public ModernGuiButton setToolbarStyle(boolean toolbarStyle) {
         this.toolbarStyle = toolbarStyle;

@@ -50,10 +50,10 @@ class PacketGoldenCompatibilityTest {
     }
 
     @Test
-    void goldenAndFactoryCoverExactlyTheSame58Discriminators() throws IOException {
+    void goldenAndFactoryCoverExactlyTheSame59Discriminators() throws IOException {
         Map<Integer, Golden> golden = loadGolden();
         assertThat(PacketWireCases.createAll().keySet()).containsExactlyInAnyOrderElementsOf(golden.keySet());
-        assertThat(golden).hasSize(58);
+        assertThat(golden).hasSize(59);
         assertThat(golden.keySet()).doesNotContain(12, 13, 14, 47);
     }
 

@@ -122,7 +122,7 @@ public class PlayerDimEntry {
     /**
      * 将指定玩家从组队白名单中移除。
      */
-    public void removePlayer(UUID playerId) {
+    public void removePlayerForTest(UUID playerId) {
         allowedPlayers.remove(playerId);
     }
 }

@@ -18,9 +18,9 @@ class ModuleGeometryTest {
     void craftingGridPlusOutputFitsItsPanel() {
         assertEquals(160, CraftingPanel.contentWidthForGrid());
         assertEquals(66, CraftingPanel.contentHeightForGrid());
-        assertEquals(126, CraftingPanel.outputCellOffsetX());
+        assertEquals(126, CraftingPanel.outputCellOffsetXForTest());
         // 输出槽与矩阵中间一行对齐 → 偏移必须落在网格内部
-        assertTrue(CraftingPanel.outputCellOffsetX() + 18 <= CraftingPanel.contentWidthForGrid());
+        assertTrue(CraftingPanel.outputCellOffsetXForTest() + 18 <= CraftingPanel.contentWidthForGrid());
 
         assertEquals(CraftingPanel.contentWidthForGrid() + 2 * ModulePanel.CONTENT_PADDING,
                 CraftingPanel.panelWidthForGrid());

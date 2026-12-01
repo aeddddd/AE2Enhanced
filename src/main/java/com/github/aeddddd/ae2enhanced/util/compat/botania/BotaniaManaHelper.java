@@ -21,7 +21,6 @@ public final class BotaniaManaHelper {
     private static final String IMANA_RECEIVER = "vazkii.botania.api.mana.IManaReceiver";
     private static final String TILE_SPECIAL_FLOWER = "vazkii.botania.common.block.tile.TileSpecialFlower";
     private static final String SUB_TILE_GENERATING = "vazkii.botania.api.subtile.SubTileGenerating";
-    private static final String SUB_TILE_ENTITY = "vazkii.botania.api.subtile.SubTileEntity";
     private static final String BLOCK_MANA_VOID = "vazkii.botania.common.block.mana.BlockManaVoid";
     private static final String BOTANIA_STATE_PROPS = "vazkii.botania.api.state.BotaniaStateProps";
     private static final String POOL_VARIANT_ENUM = "vazkii.botania.api.state.enums.PoolVariant";

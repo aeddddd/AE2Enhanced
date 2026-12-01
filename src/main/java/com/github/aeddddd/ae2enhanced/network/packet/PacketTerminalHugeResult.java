@@ -72,6 +72,7 @@ public final class PacketTerminalHugeResult implements IMessage {
         int count = buf.readUnsignedShort();
         if (count == 0 || count > MAX_ENTRIES) {
             this.entries = Collections.emptyList();
+            buf.skipBytes(buf.readableBytes());
             return;
         }
         List<Entry> parsed = new ArrayList<>(count);

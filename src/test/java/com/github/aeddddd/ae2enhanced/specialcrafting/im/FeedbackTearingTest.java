@@ -129,7 +129,7 @@ public class FeedbackTearingTest {
                 FeedbackMotifFixtures fixture = FeedbackMotifFixtures.create(motifs, chain, 0, 0, BigInteger.ONE,
                         BigInteger.valueOf(4));
                 SearchBudget budget = budget();
-                List<BigInteger[]> candidates = FeedbackTearing.candidates(fixture.model,
+                List<BigInteger[]> candidates = FeedbackTearing.candidatesForTest(fixture.model,
                         IntegerSolver.rootBounds(fixture.model, fixture.model.columns.size()), budget, null);
                 assertFalse(candidates.isEmpty(), fixture.description);
                 for (BigInteger[] candidate : candidates) {

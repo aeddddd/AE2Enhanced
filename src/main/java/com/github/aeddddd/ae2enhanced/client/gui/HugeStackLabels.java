@@ -62,6 +62,10 @@ public final class HugeStackLabels {
         }
     }
 
+    public static boolean hasSession() {
+        return !SESSION.isEmpty();
+    }
+
     public static void clearSession() {
         SESSION.clear();
         sessionWindow = Integer.MIN_VALUE;

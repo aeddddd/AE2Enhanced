@@ -241,24 +241,6 @@ public final class InterfaceTerminalPanel extends ModulePanel {
         return TITLE_BAR_HEIGHT + 12 * SLOT_SIZE;
     }
 
-    private boolean recipeIsBroken(ItemStack stack) {
-        if (stack == null || stack.isEmpty()) {
-            return false;
-        }
-        if (stack.getTagCompound() == null) {
-            return true;
-        }
-        if (Minecraft.getMinecraft().world == null) {
-            return false;
-        }
-        try {
-            new PatternHelper(stack, Minecraft.getMinecraft().world);
-            return false;
-        } catch (Throwable exception) {
-            return true;
-        }
-    }
-
     @Override
     public int contentTop() {
         return y + 17;
@@ -793,35 +775,6 @@ public final class InterfaceTerminalPanel extends ModulePanel {
         }
     }
     /** 返回 {0, 标题行 top}；provider 不在可见范围时返回 null。 */
-    private int[] providerHeaderTop(String name) {
-        List<Provider> visible = visibleProviders();
-        int top = contentTop() + FILTER_HEIGHT;
-        for (int index = scrollOffset; index < visible.size(); index++) {
-            Provider provider = visible.get(index);
-            int rows = provider.upgrades + 1;
-            if (top + PROVIDER_HEADER + rows * SLOT_SIZE > contentTop() + contentHeight()) {
-                break;
-            }
-            if (provider.inventory.getName().equals(name)) {
-                return new int[] {0, top};
-            }
-            top += PROVIDER_HEADER + rows * SLOT_SIZE;
-        }
-        return null;
-    }
-    private Slot providerSlot(String providerName, int slotIndex) {
-        for (Slot slot : dynamicSlots) {
-            if (!(slot instanceof appeng.client.me.SlotDisconnected)) {
-                continue;
-            }
-            appeng.client.me.SlotDisconnected disconnected = (appeng.client.me.SlotDisconnected) slot;
-            if (disconnected.getSlot().getName().equals(providerName)
-                    && disconnected.getSlotIndex() == slotIndex) {
-                return slot;
-            }
-        }
-        return null;
-    }
     /** 样板搜索范围：只查输入、只查输出、或两者都查。 */
     public enum SearchScope {
         INPUT("gui.ae2enhanced.spliced_term.interface_terminal.search.scope.input"),

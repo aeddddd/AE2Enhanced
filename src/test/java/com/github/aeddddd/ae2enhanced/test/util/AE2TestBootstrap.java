@@ -31,7 +31,7 @@ public final class AE2TestBootstrap {
 
     public static synchronized void boot() {
         try {
-            com.github.aeddddd.ae2enhanced.runtime.RuntimeScopes.requireProcess();
+            com.github.aeddddd.ae2enhanced.runtime.RuntimeScopes.requireProcessForTest();
         } catch (IllegalStateException absent) {
             com.github.aeddddd.ae2enhanced.runtime.RuntimeScopes.startProcess(
                     new com.github.aeddddd.ae2enhanced.runtime.ModProcessScope(

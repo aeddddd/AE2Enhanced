@@ -81,7 +81,7 @@ public final class SplicedTermModules {
         return MODULE_IDS;
     }
 
-    public static boolean isMaskable(String moduleId) {
+    public static boolean isMaskableForTest(String moduleId) {
         return MODULE_IDS.contains(moduleId);
     }
 
@@ -124,7 +124,7 @@ public final class SplicedTermModules {
     }
 
     /** 从模块 id 列表构造掩码（未登记的模块忽略）。 */
-    public static int maskOf(Iterable<String> visibleModuleIds) {
+    public static int maskOfForTest(Iterable<String> visibleModuleIds) {
         int mask = ALWAYS_VISIBLE;
         if (visibleModuleIds != null) {
             for (String moduleId : visibleModuleIds) {

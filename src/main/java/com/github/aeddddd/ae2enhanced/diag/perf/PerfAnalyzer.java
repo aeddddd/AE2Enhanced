@@ -72,10 +72,7 @@ public final class PerfAnalyzer {
             this.avgNanos = avgNanos;
         }
 
-        public double avgMs() {
-            return avgNanos / 1_000_000.0;
         }
-    }
 
     /** 一次扫描的完整结果。 */
     public static final class ScanResult {

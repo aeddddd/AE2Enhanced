@@ -80,10 +80,6 @@ public class AssemblyInterfaceTracker {
         return dim;
     }
 
-    public int getNumUpgrades() {
-        return numUpgrades;
-    }
-
     /**
      * 将当前跟踪数据写入 NBT，格式与原版 InvTracker.addItems 一致。
      */

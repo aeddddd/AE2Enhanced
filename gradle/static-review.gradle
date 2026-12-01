@@ -1,7 +1,11 @@
 import groovy.json.JsonSlurper
 
-// AE2Enhanced 源码级静态审查。只读文件，不编译、不启动游戏、不跑测试。
-// 规则编号与 AGENTS.md 对应；新增规则时同步文档。
+// AE2Enhanced 源码级静态审查,
+/*
+*   静态审查文件
+* 需要通过静态审查才允许提交或合并
+* 包括但不限于代码质量,基础要求,bug审查
+*/
 
 def srPackage = 'com.github.aeddddd.ae2enhanced'
 def srJavaRoot = new File(rootDir, 'src/main/java/' + srPackage.replace('.', '/'))
@@ -23,6 +27,112 @@ def srFiles = { File dir, String suffix ->
 }
 def srIssue = { String level, String message -> [level: level, message: message] }
 
+def srAstCache = [:]
+
+def srParseJava = { File file ->
+    def cached = srAstCache[file]
+    if (cached != null) {
+        return cached
+    }
+    def compiler = javax.tools.ToolProvider.getSystemJavaCompiler()
+    def diagnostics = new javax.tools.DiagnosticCollector<javax.tools.JavaFileObject>()
+    def manager = compiler.getStandardFileManager(diagnostics, null, java.nio.charset.StandardCharsets.UTF_8)
+    try {
+        def task = (com.sun.source.util.JavacTask) compiler.getTask(null, manager, diagnostics,
+                ['-proc:none'], null, manager.getJavaFileObjects(file))
+        def iterator = task.parse().iterator()
+        if (!iterator.hasNext()) {
+            throw new IllegalStateException("javac 未返回 AST: ${file}")
+        }
+        def unit = iterator.next()
+        def parsed = [
+                unit: unit,
+                task: task,
+                positions: com.sun.source.util.Trees.instance(task).getSourcePositions()
+        ]
+        srAstCache[file] = parsed
+        return parsed
+    } finally {
+        manager.close()
+    }
+}
+
+def srLineOf = { parsed, tree ->
+    long position = parsed.positions.getStartPosition(parsed.unit, tree)
+    if (position < 0) {
+        return 0
+    }
+    return parsed.unit.lineMap.getLineNumber(position) as int
+}
+
+def srWalkTree = { parsed, tree, Closure visitor ->
+    def pathStack = new ArrayDeque<com.sun.source.util.TreePath>()
+    pathStack.push(new com.sun.source.util.TreePath(parsed.unit))
+    def scanner = new com.sun.source.util.TreeScanner<Void, Void>() {
+        @Override
+        Void scan(com.sun.source.tree.Tree node, Void unused) {
+            if (node == null) {
+                return null
+            }
+            def parent = pathStack.peek()
+            def path = (parent != null && parent.getLeaf() == node)
+                    ? parent : new com.sun.source.util.TreePath(parent, node)
+            pathStack.push(path)
+            try {
+                visitor.call(node, path)
+                return super.scan((com.sun.source.tree.Tree) node, (Void) unused)
+            } finally {
+                pathStack.pop()
+            }
+        }
+    }
+    scanner.scan((com.sun.source.tree.Tree) tree, (Void) null)
+}
+
+def srWalkFile = { parsed, Closure visitor ->
+    srWalkTree(parsed, parsed.unit, visitor)
+}
+
+def srInvocationName = { com.sun.source.tree.MethodInvocationTree tree ->
+    def select = tree.methodSelect
+    if (select instanceof com.sun.source.tree.IdentifierTree) {
+        return select.name.toString()
+    }
+    if (select instanceof com.sun.source.tree.MemberSelectTree) {
+        return select.identifier.toString()
+    }
+    return ''
+}
+
+def srInvocationReceiver = { com.sun.source.tree.MethodInvocationTree tree ->
+    def select = tree.methodSelect
+    if (select instanceof com.sun.source.tree.MemberSelectTree) {
+        def expression = select.expression
+        if (expression instanceof com.sun.source.tree.IdentifierTree) {
+            return expression.name.toString()
+        }
+    }
+    return null
+}
+
+def srMethodBody = { String text, String signature ->
+    def matcher = (text =~ signature)
+    if (!matcher.find()) return null
+    int start = text.indexOf('{', matcher.end())
+    if (start < 0) return null
+    int depth = 0
+    for (int i = start; i < text.length(); i++) {
+        char current = text.charAt(i)
+        if (current == ('{' as char)) {
+            depth++
+        } else if (current == ('}' as char)) {
+            depth--
+            if (depth == 0) return text.substring(start, i + 1)
+        }
+    }
+    return null
+}
+
 def srReadProps = { File file ->
     def result = [:]
     if (file.isFile()) {
@@ -37,16 +147,18 @@ def srReadProps = { File file ->
     return result
 }
 
-def srScanImports = {
+def srScanImports = { File root = null ->
+    def actualRoot = root == null ? srJavaRoot : root
     def edges = new TreeSet<String>()
-    def pattern = ~/^\s*import\s+(?:static\s+)?com\.github\.aeddddd\.ae2enhanced\.([A-Za-z0-9_.]+)\s*;/
-    srFiles(srJavaRoot, '.java').each { File file ->
-        def relative = srJavaRoot.toPath().relativize(file.toPath())
+    srFiles(actualRoot, '.java').each { File file ->
+        def relative = actualRoot.toPath().relativize(file.toPath())
         def source = relative.nameCount > 1 ? relative.getName(0).toString() : '(root)'
-        file.eachLine('UTF-8') { String line ->
-            def matcher = pattern.matcher(line)
-            if (matcher.find()) {
-                def target = matcher.group(1).split('\\.')[0]
+        def parsed = srParseJava(file)
+        parsed.unit.imports.each { importTree ->
+            def qualified = importTree.qualifiedIdentifier.toString()
+            if (qualified.startsWith('com.github.aeddddd.ae2enhanced.')) {
+                def target = qualified.substring('com.github.aeddddd.ae2enhanced.'.length())
+                        .split('\\.')[0]
                 if (target != source) {
                     edges << "${source}>${target}".toString()
                 }
@@ -116,12 +228,20 @@ def srCheckVersion = {
     def modVersion = properties['mod_version']
     if (!modVersion) issues << srIssue('error', 'gradle.properties 缺少 mod_version')
 
-    def mainText = new File(srJavaRoot, 'AE2Enhanced.java').getText('UTF-8')
-    def matcher = (mainText =~ /public\s+static\s+final\s+String\s+VERSION\s*=\s*"([^"]+)"/)
-    if (!matcher.find()) {
-        issues << srIssue('error', 'AE2Enhanced.java 缺少 public static final String VERSION')
-    } else if (modVersion && matcher.group(1) != modVersion) {
-        issues << srIssue('error', "AE2Enhanced.VERSION=${matcher.group(1)} 与 mod_version=${modVersion} 不一致")
+    def mainFile = new File(srJavaRoot, 'AE2Enhanced.java')
+    def parsed = srParseJava(mainFile)
+    String version = null
+    srWalkFile(parsed) { node, path ->
+        if (node instanceof com.sun.source.tree.VariableTree
+                && node.name.toString() == 'VERSION'
+                && node.initializer instanceof com.sun.source.tree.LiteralTree) {
+            version = node.initializer.value as String
+        }
+    }
+    if (version == null) {
+        issues << srIssue('error', 'AE2Enhanced.java 缺少字符串常量 VERSION')
+    } else if (modVersion && version != modVersion) {
+        issues << srIssue('error', "AE2Enhanced.VERSION=${version} 与 mod_version=${modVersion} 不一致")
     }
     def buildText = new File(rootDir, 'build.gradle').getText('UTF-8')
     if (!(buildText =~ /(?m)^\s*version\s*=\s*project\.mod_version\s*$/).find()) {
@@ -194,31 +314,59 @@ def srCheckProtocol = {
         }
     }
     def actual = [:]
-    def catalog = new File(srJavaRoot, 'network/PacketCatalog.java').getText('UTF-8')
-    def matcher = (catalog =~ /packet\(\s*(\d+)\s*,\s*Side\.(SERVER|CLIENT)\s*,\s*([A-Za-z0-9_$.]+)\.class/)
-    while (matcher.find()) {
-        int id = matcher.group(1) as int
-        def direction = matcher.group(2) == 'SERVER' ? 'C2S' : 'S2C'
-        def simpleName = matcher.group(3).split('\\.')[-1]
+    def catalogFile = new File(srJavaRoot, 'network/PacketCatalog.java')
+    def catalogParsed = srParseJava(catalogFile)
+    int catalogNext = -1
+    srWalkFile(catalogParsed) { node, path ->
+        if (node instanceof com.sun.source.tree.VariableTree
+                && node.name.toString() == 'NEXT_DISCRIMINATOR'
+                && node.initializer instanceof com.sun.source.tree.LiteralTree) {
+            catalogNext = node.initializer.value as int
+        }
+        if (!(node instanceof com.sun.source.tree.MethodInvocationTree)
+                || srInvocationName(node) != 'packet'
+                || node.arguments.size() < 3) {
+            return
+        }
+        def idArg = node.arguments.get(0)
+        def sideArg = node.arguments.get(1)
+        def classArg = node.arguments.get(2)
+        if (!(idArg instanceof com.sun.source.tree.LiteralTree)
+                || !(sideArg instanceof com.sun.source.tree.MemberSelectTree)
+                || !(classArg instanceof com.sun.source.tree.MemberSelectTree)) {
+            return
+        }
+        int id = idArg.value as int
+        def side = sideArg.identifier.toString()
+        def direction = side == 'SERVER' ? 'C2S' : (side == 'CLIENT' ? 'S2C' : null)
+        if (direction == null) {
+            return
+        }
+        def classExpression = classArg.expression
+        def className = classExpression instanceof com.sun.source.tree.IdentifierTree
+                ? classExpression.name.toString()
+                : classExpression instanceof com.sun.source.tree.MemberSelectTree
+                ? classExpression.identifier.toString() : null
+        if (className == null) {
+            return
+        }
         if (actual.containsKey(id)) issues << srIssue('error', "重复 discriminator ${id}")
-        actual[id] = [direction, simpleName]
+        actual[id] = [direction, className]
     }
     (actual.keySet() + expected.keySet()).unique().sort().each { int id ->
         if (actual[id] != expected[id]) {
             issues << srIssue('error', "discriminator ${id} 目录不一致: PacketCatalog=${actual[id]} baseline=${expected[id]}")
         }
     }
-    def nextMatcher = (catalog =~ /NEXT_DISCRIMINATOR\s*=\s*(\d+)\s*;/)
-    int catalogNext = nextMatcher.find() ? (nextMatcher.group(1) as int) : -1
     if (catalogNext != nextId) {
         issues << srIssue('error', "PacketCatalog.NEXT_DISCRIMINATOR=${catalogNext} 与 protocol-v1.tsv next=${nextId} 不一致")
     }
-    if (nextId != 75) issues << srIssue('error', "protocol-v1.tsv next 必须保持 75，实际 ${nextId}")
-    if (expected.size() != 71) issues << srIssue('error', "protocol-v1.tsv 有效条目必须为 71，实际 ${expected.size()}")
+    if (nextId != 76) issues << srIssue('error', "protocol-v1.tsv next 必须保持 76，实际 ${nextId}")
+    if (expected.size() != 72) issues << srIssue('error', "protocol-v1.tsv 有效条目必须为 72，实际 ${expected.size()}")
     def holes = [12, 13, 14, 47] as Set
     holes.intersect(actual.keySet()).each { int id -> issues << srIssue('error', "协议空号不得复用: ${id}") }
-    if (expected.keySet() != ((0..74).toSet() - holes)) {
-        issues << srIssue('error', '协议 ID 必须覆盖 0..72 且仅保留 12/13/14/47 空洞')
+    if (expected.keySet() != ((0..75).toSet() - holes)) {
+        issues << srIssue('error', '协议 ID 必须覆盖 0..75 且仅保留 12/13/14/47 空洞')
     }
     return [detail: "${actual.size()} 个有效 discriminator，next=${catalogNext}", issues: issues]
 }
@@ -237,27 +385,39 @@ def srCheckGui = {
             }
         }
     }
-    def catalog = new File(srJavaRoot, 'guiapi/GuiCatalog.java').getText('UTF-8')
+    def catalogFile = new File(srJavaRoot, 'guiapi/GuiCatalog.java')
     def actual = [:]
-    def catalogMatcher = (catalog =~ /public\s+static\s+final\s+int\s+(GUI_[A-Z0-9_]+)\s*=\s*(\d+)\s*;/)
-    while (catalogMatcher.find()) {
-        actual[catalogMatcher.group(1)] = catalogMatcher.group(2) as int
+    def catalogParsed = srParseJava(catalogFile)
+    srWalkFile(catalogParsed) { node, path ->
+        if (node instanceof com.sun.source.tree.VariableTree
+                && node.name.toString().startsWith('GUI_')
+                && node.initializer instanceof com.sun.source.tree.LiteralTree) {
+            actual[node.name.toString()] = node.initializer.value as int
+        }
     }
     (actual.keySet() + expected.keySet()).each { String name ->
         if (actual[name] != expected[name]) {
             issues << srIssue('error', "GuiCatalog.${name}=${actual[name]} 与基线 ${expected[name]} 不一致")
         }
     }
-    def handler = new File(srJavaRoot, 'gui/GuiHandler.java').getText('UTF-8')
-    def aliasMatcher = (handler =~ /public\s+static\s+final\s+int\s+(GUI_[A-Z0-9_]+)\s*=\s*GuiCatalog\.(GUI_[A-Z0-9_]+)\s*;/)
-    while (aliasMatcher.find()) {
-        if (aliasMatcher.group(1) != aliasMatcher.group(2)) {
-            issues << srIssue('error', "GuiHandler.${aliasMatcher.group(1)} 别名必须指向同名 GuiCatalog 常量")
+    def handlerFile = new File(srJavaRoot, 'gui/GuiHandler.java')
+    def handlerParsed = srParseJava(handlerFile)
+    srWalkFile(handlerParsed) { node, path ->
+        if (!(node instanceof com.sun.source.tree.VariableTree)
+                || !node.name.toString().startsWith('GUI_')) {
+            return
         }
-    }
-    def numericMatcher = (handler =~ /public\s+static\s+final\s+int\s+(GUI_[A-Z0-9_]+)\s*=\s*\d+\s*;/)
-    while (numericMatcher.find()) {
-        issues << srIssue('error', "GuiHandler.${numericMatcher.group(1)} 必须别名 GuiCatalog，不得写死数值")
+        def initializer = node.initializer
+        if (initializer instanceof com.sun.source.tree.LiteralTree) {
+            issues << srIssue('error', "${srRel(handlerFile)} ${node.name} 必须别名 GuiCatalog，不得写死数值")
+        } else if (initializer instanceof com.sun.source.tree.MemberSelectTree) {
+            def expression = initializer.expression
+            if (!(expression instanceof com.sun.source.tree.IdentifierTree)
+                    || expression.name.toString() != 'GuiCatalog'
+                    || initializer.identifier.toString() != node.name.toString()) {
+                issues << srIssue('error', "${srRel(handlerFile)} ${node.name} 别名必须指向同名 GuiCatalog 常量")
+            }
+        }
     }
     return [detail: "${expected.size()} 个 GUI ID", issues: issues]
 }
@@ -276,6 +436,7 @@ def srLangKeys = { File file ->
     return [keys: keys.toSet(), duplicates: duplicates]
 }
 
+def srLangUsageIssues
 def srCheckLang = {
     def issues = []
     def langDir = new File(rootDir, 'src/main/resources/assets/ae2enhanced/lang')
@@ -285,7 +446,9 @@ def srCheckLang = {
     zh.duplicates.each { issues << srIssue('error', "zh_cn.lang 重复键: ${it}") }
     (en.keys - zh.keys).each { issues << srIssue('error', "zh_cn.lang 缺少键: ${it}") }
     (zh.keys - en.keys).each { issues << srIssue('error', "en_us.lang 缺少键: ${it}") }
-    return [detail: "en_us=${en.keys.size()} keys, zh_cn=${zh.keys.size()} keys", issues: issues]
+    def usage = srLangUsageIssues(en.keys, zh.keys, srJavaRoot)
+    issues.addAll(usage.issues)
+    return [detail: "en_us=${en.keys.size()} keys, zh_cn=${zh.keys.size()} keys, ${usage.checked} 个使用点", issues: issues]
 }
 
 def srCheckGuide = {
@@ -399,16 +562,24 @@ def srCheckMixinContracts = {
     return [detail: "${rows} 条契约", issues: issues]
 }
 
-def srCheckDebugOutput = {
+def srCheckDebugOutput = { File root = null ->
+    def actualRoot = root == null ? srJavaRoot : root
     def issues = []
-    def pattern = ~/\bSystem\.(?:out|err)\b|\.printStackTrace\s*\(/
-    def files = srFiles(srJavaRoot, '.java')
+    def files = srFiles(actualRoot, '.java')
     files.each { File file ->
-        int number = 0
-        file.eachLine('UTF-8') { String line ->
-            number++
-            if (pattern.matcher(line).find()) {
-                issues << srIssue('error', "${srRel(file)}:${number} 使用调试输出，改用 LOGGER")
+        def parsed = srParseJava(file)
+        srWalkFile(parsed) { node, path ->
+            if (node instanceof com.sun.source.tree.MemberSelectTree) {
+                def identifier = node.identifier.toString()
+                def expression = node.expression
+                if ((identifier == 'out' || identifier == 'err')
+                        && expression instanceof com.sun.source.tree.IdentifierTree
+                        && expression.name.toString() == 'System') {
+                    issues << srIssue('error', "${srRel(file)}:${srLineOf(parsed, node)} 使用 System.${identifier}，改用 LOGGER")
+                }
+            } else if (node instanceof com.sun.source.tree.MethodInvocationTree
+                    && srInvocationName(node) == 'printStackTrace') {
+                issues << srIssue('error', "${srRel(file)}:${srLineOf(parsed, node)} 使用 printStackTrace，改用 LOGGER")
             }
         }
     }
@@ -438,37 +609,47 @@ def srCheckGuideLinks = {
     return [detail: "${links} 条 .md 链接", issues: issues]
 }
 
-def srCheckSingleEntrypoints = {
+def srCheckSingleEntrypoints = { File root = null ->
+    def actualRoot = root == null ? srJavaRoot : root
     def issues = []
-    def packetCatalog = new File(srJavaRoot, 'network/PacketCatalog.java').canonicalFile
-    def registryRoot = new File(srJavaRoot, 'registry').canonicalPath + File.separator
-    srFiles(srJavaRoot, '.java').each { File file ->
-        def text = file.getText('UTF-8')
-        if (file.canonicalFile != packetCatalog && text.contains('new PacketDescriptor')) {
-            issues << srIssue('error', "${srRel(file)} 不得自行构造 PacketDescriptor；只允许 PacketCatalog")
-        }
-        if (file.name != 'PacketDescriptor.java' && text.contains('registerMessage(')) {
-            issues << srIssue('error', "${srRel(file)} 直接 registerMessage；只允许 PacketDescriptor")
-        }
-        if (!file.canonicalPath.startsWith(registryRoot)) {
-            def matcher = (text =~ /\bGameRegistry\.(?:register|registerTileEntity)\b/)
-            while (matcher.find()) {
-                issues << srIssue('error', "${srRel(file)} 直接注册内容；只允许 registry/GameRegistryManager")
+    def packetCatalog = new File(actualRoot, 'network/PacketCatalog.java').canonicalFile
+    def registryRoot = new File(actualRoot, 'registry').canonicalPath + File.separator
+    srFiles(actualRoot, '.java').each { File file ->
+        def parsed = srParseJava(file)
+        srWalkFile(parsed) { node, path ->
+            if (node instanceof com.sun.source.tree.NewClassTree
+                    && file.canonicalFile != packetCatalog
+                    && node.identifier.toString() == 'PacketDescriptor') {
+                issues << srIssue('error', "${srRel(file)}:${srLineOf(parsed, node)} 不得自行构造 PacketDescriptor；只允许 PacketCatalog")
+            }
+            if (node instanceof com.sun.source.tree.MethodInvocationTree) {
+                String name = srInvocationName(node)
+                if (name == 'registerMessage' && file.name != 'PacketDescriptor.java') {
+                    issues << srIssue('error', "${srRel(file)}:${srLineOf(parsed, node)} 直接 registerMessage；只允许 PacketDescriptor")
+                }
+                if ((name == 'register' || name == 'registerTileEntity')
+                        && srInvocationReceiver(node) == 'GameRegistry'
+                        && !file.canonicalPath.startsWith(registryRoot)) {
+                    issues << srIssue('error', "${srRel(file)}:${srLineOf(parsed, node)} 直接注册内容；只允许 registry/GameRegistryManager")
+                }
             }
         }
     }
     return [detail: 'PacketDescriptor/registerMessage 与 GameRegistry 入口', issues: issues]
 }
 
-def srCheckLegacyRecipes = {
+def srCheckLegacyRecipes = { File root = null ->
+    def actualRoot = root == null ? srJavaRoot : root
     def issues = []
-    def pattern = ~/\bGameRegistry\.(?:addShapedRecipe|addShapelessRecipe)\b/
-    srFiles(srJavaRoot, '.java').each { File file ->
-        int number = 0
-        file.eachLine('UTF-8') { String line ->
-            number++
-            if (pattern.matcher(line).find()) {
-                issues << srIssue('error', "${srRel(file)}:${number} 使用 Java 工作台配方；静态配方应放 assets/ae2enhanced/recipes")
+    srFiles(actualRoot, '.java').each { File file ->
+        def parsed = srParseJava(file)
+        srWalkFile(parsed) { node, path ->
+            if (node instanceof com.sun.source.tree.MethodInvocationTree) {
+                String name = srInvocationName(node)
+                if ((name == 'addShapedRecipe' || name == 'addShapelessRecipe')
+                        && srInvocationReceiver(node) == 'GameRegistry') {
+                    issues << srIssue('error', "${srRel(file)}:${srLineOf(parsed, node)} 使用 Java 工作台配方；静态配方应放 assets/ae2enhanced/recipes")
+                }
             }
         }
     }
@@ -480,17 +661,29 @@ def srFqnPattern = ~/com\.github\.aeddddd\.ae2enhanced\./
 def srFqnCounts = {
     def files = [:]
     srFiles(srJavaRoot, '.java').each { File file ->
-        int count = 0
-        file.eachLine('UTF-8') { String line ->
-            def text = line.trim()
-            if (text.startsWith('import ') || text.startsWith('package ') ||
-                text.startsWith('*') || text.startsWith('//') || text.startsWith('/*') ||
-                text.contains('Class.forName(')) {
+        def parsed = srParseJava(file)
+        def sourceLines = file.readLines('UTF-8')
+        def lines = new HashSet<Integer>()
+        srWalkFile(parsed) { node, path ->
+            if (!(node instanceof com.sun.source.tree.MemberSelectTree)) {
                 return
             }
-            if (srFqnPattern.matcher(text).find()) count++
+            if (!node.toString().startsWith('com.github.aeddddd.ae2enhanced.')) {
+                return
+            }
+            int lineNumber = srLineOf(parsed, node)
+            if (lineNumber <= 0 || lineNumber > sourceLines.size()) {
+                return
+            }
+            def lineText = sourceLines.get(lineNumber - 1).trim()
+            if (lineText.startsWith('import ') || lineText.startsWith('package ')) {
+                return
+            }
+            lines << lineNumber
         }
-        if (count > 0) files[srRel(file)] = count
+        if (!lines.isEmpty()) {
+            files[srRel(file)] = lines.size()
+        }
     }
     return files
 }
@@ -523,14 +716,11 @@ def srCheckFqn = {
         counts.each { String path, int count ->
             def allowed = baseline[path]
             if (allowed == null) {
-                issues << srIssue('error', "${path} 新增全限定名引用（${count} 处）；优先 import，确有必要再更新基线")
+                issues << srIssue('error', "${path} 新增全限定名引用（${count} 处）;优先 import 确有必要再更新基线")
             } else if (count > allowed) {
-                issues << srIssue('error', "${path} 全限定名引用从 ${allowed} 增至 ${count}；优先 import 或说明必要性")
+                issues << srIssue('error', "${path} 全限定名引用从 ${allowed} 增至 ${count};优先 import 或说明必要性")
             }
         }
-        def total = counts.values().sum()
-        def sample = counts.entrySet().sort { -it.value }.take(3).collect { "${it.key}(${it.value})" }.join(', ')
-        issues << srIssue('warn', "${total} 处全限定名引用，${counts.size()} 个文件；存量已冻结，新增会失败。示例: ${sample}")
     }
     return [detail: "${counts.size()} 个文件使用全限定名", issues: issues]
 }
@@ -560,21 +750,57 @@ def srCheckRegistry = {
     int conditional = rows.count { it.condition != 'always' }
     if (conditional != 12) issues << srIssue('error', "registry-v1.tsv 条件注册必须为 12，实际 ${conditional}")
 
-    def definitionText = new File(srJavaRoot, 'registry/content/ContentDefinition.java').getText('UTF-8')
+    def definitionFile = new File(srJavaRoot, 'registry/content/ContentDefinition.java')
+    def definitionParsed = srParseJava(definitionFile)
     def definitions = [:]
-    def contentMatcher = (definitionText =~ /(?:block|item|simple|part)\("([a-z0-9_]+)"[\s\S]*?->\s*(BlockRegistry|ItemRegistry|PartRegistry)\.([A-Z0-9_]+)/)
-    while (contentMatcher.find()) {
-        def holder = contentMatcher.group(2) + '.' + contentMatcher.group(3)
-        def name = 'ae2enhanced:' + contentMatcher.group(1)
-        if (definitions.containsKey(holder)) issues << srIssue('error', "ContentDefinition 重复声明: ${holder}")
-        definitions[holder] = name
-    }
     def tiles = [:]
-    def tileMatcher = (definitionText =~ /tile\("([a-z0-9_]+)",\s*(Tile\w+)\.class/)
-    while (tileMatcher.find()) {
-        def holder = tileMatcher.group(2)
-        if (tiles.containsKey(holder)) issues << srIssue('error', "ContentDefinition 重复 tile: ${holder}")
-        tiles[holder] = 'ae2enhanced:' + tileMatcher.group(1)
+    srWalkFile(definitionParsed) { node, path ->
+        if (!(node instanceof com.sun.source.tree.MethodInvocationTree)) {
+            return
+        }
+        String method = srInvocationName(node)
+        if (!(method in ['block', 'item', 'simple', 'part', 'tile']) || node.arguments.isEmpty()) {
+            return
+        }
+        def nameArg = node.arguments.get(0)
+        if (!(nameArg instanceof com.sun.source.tree.LiteralTree)) {
+            return
+        }
+        String name = nameArg.value as String
+        if (method == 'tile') {
+            if (node.arguments.size() < 2) {
+                return
+            }
+            def classArg = node.arguments.get(1)
+            if (!(classArg instanceof com.sun.source.tree.MemberSelectTree)
+                    || classArg.identifier.toString() != 'class') {
+                return
+            }
+            String holder = classArg.expression.toString().split('\\.')[-1]
+            if (tiles.containsKey(holder)) {
+                issues << srIssue('error', "ContentDefinition 重复 tile: ${holder}")
+            }
+            tiles[holder] = 'ae2enhanced:' + name
+            return
+        }
+        String holder = null
+        node.arguments.each { argument ->
+            srWalkTree(definitionParsed, argument) { inner, innerPath ->
+                if (inner instanceof com.sun.source.tree.MemberSelectTree
+                        && inner.expression instanceof com.sun.source.tree.IdentifierTree
+                        && inner.expression.name.toString() in ['BlockRegistry', 'ItemRegistry', 'PartRegistry']
+                        && holder == null) {
+                    holder = inner.expression.name.toString() + '.' + inner.identifier.toString()
+                }
+            }
+        }
+        if (holder == null) {
+            return
+        }
+        if (definitions.containsKey(holder)) {
+            issues << srIssue('error', "ContentDefinition 重复声明: ${holder}")
+        }
+        definitions[holder] = 'ae2enhanced:' + name
     }
     ['block', 'item', 'part'].each { String kind ->
         def prefix = kind == 'block' ? 'BlockRegistry.' : (kind == 'item' ? 'ItemRegistry.' : 'PartRegistry.')
@@ -596,6 +822,60 @@ def srCheckRegistry = {
         if (expectedTiles[holder] != tiles[holder]) {
             issues << srIssue('error', "${holder} 注册名不一致: ${tiles[holder]} vs ${expectedTiles[holder]}")
         }
+    }
+    def registryFields = { String owner, String registryClass ->
+        def file = new File(srJavaRoot, owner + '/' + registryClass + '.java')
+        if (!file.isFile()) {
+            return [] as Set
+        }
+        def parsed = srParseJava(file)
+        def fields = [] as Set
+        srWalkFile(parsed) { node, path ->
+            if (node instanceof com.sun.source.tree.VariableTree
+                    && node.modifiers.flags.contains(javax.lang.model.element.Modifier.PUBLIC)
+                    && node.modifiers.flags.contains(javax.lang.model.element.Modifier.STATIC)
+                    && node.name.toString() ==~ /[A-Z][A-Z0-9_]*/) {
+                fields << node.name.toString()
+            }
+        }
+        return fields
+    }
+    [['block', 'block', 'BlockRegistry'], ['item', 'item', 'ItemRegistry'],
+     ['part', 'part', 'PartRegistry']].each { List spec ->
+        String kind = spec[0]
+        String owner = spec[1]
+        String registryClass = spec[2]
+        def expectedShort = rows.findAll { it.kind == kind && it.holder.startsWith(registryClass + '.') }
+                .collect { it.holder.substring(it.holder.lastIndexOf('.') + 1) } as Set
+        def actualFields = registryFields(owner, registryClass)
+        if (actualFields != expectedShort) {
+            issues << srIssue('error', "${registryClass} 字段与 registry-v1.tsv 不一致: 缺 ${expectedShort - actualFields}, 多 ${actualFields - expectedShort}")
+        }
+    }
+    def managerFile = new File(srJavaRoot, 'registry/GameRegistryManager.java')
+    if (managerFile.isFile()) {
+        String manager = managerFile.getText('UTF-8')
+        if (!manager.contains('ContentDefinition.BLOCKS') || !manager.contains('ContentDefinition.TILES')
+                || !manager.contains('ContentDefinition.ITEMS')) {
+            issues << srIssue('error', 'GameRegistryManager 必须通过 ContentDefinition 注册 block/tile/item')
+        }
+    }
+    def clientFile = new File(srJavaRoot, 'proxy/ClientProxy.java')
+    if (clientFile.isFile()) {
+        String client = clientFile.getText('UTF-8')
+        if (!client.contains('ContentDefinition.BLOCKS') || !client.contains('ContentDefinition.ITEMS')
+                || !client.contains('partModels().registerModels(definition.partModels.get())')
+                || client.contains('registerItemModel(PartRegistry.')) {
+            issues << srIssue('error', 'ClientProxy 必须通过 ContentDefinition 注册模型，不得直接注册 Part 模型')
+        }
+    }
+    def aliasRows = rows.findAll { it.kind == 'alias' }
+    if (aliasRows.size() != 7) {
+        issues << srIssue('error', "registry-v1.tsv alias 数必须为 7，实际 ${aliasRows.size()}")
+    }
+    if (!aliasRows.any { it.holder == 'item->ae2enhanced:omni_wireless_terminal_ii'
+            && it.name == 'ae2enhanced:omni_wireless_terminal' }) {
+        issues << srIssue('error', '缺少 omni_wireless_terminal -> omni_wireless_terminal_ii 迁移别名')
     }
     return [detail: "${rows.size()} 条注册", issues: issues]
 }
@@ -782,6 +1062,907 @@ def srCheckResources = {
     return [detail: "${modelCount} 个模型，${blockstateCount} 个 blockstate，${recipeCount} 个配方", issues: issues]
 }
 
+srLangUsageIssues = { Set<String> enKeys, Set<String> zhKeys, File root ->
+    def issues = []
+    int checked = 0
+    srFiles(root, '.java').each { File file ->
+        def parsed = srParseJava(file)
+        srWalkFile(parsed) { node, path ->
+            String key = null
+            if (node instanceof com.sun.source.tree.MethodInvocationTree
+                    && srInvocationName(node) == 'format'
+                    && srInvocationReceiver(node) == 'I18n'
+                    && !node.arguments.isEmpty()) {
+                def first = node.arguments.get(0)
+                if (first instanceof com.sun.source.tree.LiteralTree) {
+                    key = first.value as String
+                }
+            } else if (node instanceof com.sun.source.tree.NewClassTree
+                    && node.identifier.toString() == 'TextComponentTranslation'
+                    && !node.arguments.isEmpty()) {
+                def first = node.arguments.get(0)
+                if (first instanceof com.sun.source.tree.LiteralTree) {
+                    key = first.value as String
+                }
+            }
+            if (key == null || !key.contains('ae2enhanced')) {
+                return
+            }
+            checked++
+            if (!enKeys.contains(key)) {
+                issues << srIssue('error', "${srRel(file)}:${srLineOf(parsed, node)} 缺少 en_us 键: ${key}")
+            }
+            if (!zhKeys.contains(key)) {
+                issues << srIssue('error', "${srRel(file)}:${srLineOf(parsed, node)} 缺少 zh_cn 键: ${key}")
+            }
+        }
+    }
+    return [issues: issues, checked: checked]
+}
+
+def srCheckSlotHandlerLimitsAst = { File root = null ->
+    def actualRoot = root == null ? srJavaRoot : root
+    def issues = []
+    int files = 0
+    int slots = 0
+    srFiles(actualRoot, '.java').each { File file ->
+        def parsed = srParseJava(file)
+        boolean found = false
+        srWalkFile(parsed) { node, path ->
+            if (!(node instanceof com.sun.source.tree.NewClassTree)) {
+                return
+            }
+            def body = node.classBody
+            if (body == null || !node.identifier.toString().endsWith('SlotItemHandler')) {
+                return
+            }
+            found = true
+            slots++
+            def methods = body.members.findAll { it instanceof com.sun.source.tree.MethodTree }
+                    .collect { it.name.toString() } as Set<String>
+            if (methods.contains('getSlotStackLimit') && !methods.contains('getItemStackLimit')) {
+                issues << srIssue('error',
+                        "${srRel(file)}:${srLineOf(parsed, node)} SlotItemHandler 覆写 getSlotStackLimit 时必须同时覆写 getItemStackLimit(ItemStack)")
+            }
+        }
+        if (found) {
+            files++
+        }
+    }
+    return [detail: "${files} 个文件、${slots} 个 SlotItemHandler 匿名子类", issues: issues]
+}
+
+def srCheckTileUpdateTagsAst = { File root = null ->
+    def actualRoot = root == null ? srJavaRoot : root
+    def issues = []
+    int checked = 0
+    srFiles(actualRoot, '.java').each { File file ->
+        def parsed = srParseJava(file)
+        srWalkFile(parsed) { node, path ->
+            if (!(node instanceof com.sun.source.tree.ClassTree)) {
+                return
+            }
+            def methods = node.members.findAll { it instanceof com.sun.source.tree.MethodTree }
+            def getters = methods.findAll { it.name.toString() == 'getUpdateTag' }
+            def handlers = methods.findAll { it.name.toString() == 'handleUpdateTag' }
+            if (getters.isEmpty() || handlers.isEmpty()) {
+                return
+            }
+            checked++
+            boolean fullTag = false
+            getters.each { method ->
+                if (method.body == null) return
+                srWalkTree(parsed, method.body) { inner, innerPath ->
+                    if (inner instanceof com.sun.source.tree.MethodInvocationTree) {
+                        String name = srInvocationName(inner)
+                        String receiver = srInvocationReceiver(inner)
+                        if ((name == 'writeToNBT' || name == 'writeInternal')
+                                && (receiver == null || receiver == 'this' || receiver == 'super')) {
+                            fullTag = true
+                        }
+                    }
+                }
+            }
+            handlers.each { method ->
+                if (method.body == null) return
+                boolean fullRead = false
+                boolean interprets = false
+                def parameterNames = method.parameters.collect { it.name.toString() } as Set<String>
+                srWalkTree(parsed, method.body) { inner, innerPath ->
+                    if (inner instanceof com.sun.source.tree.MethodInvocationTree) {
+                        String name = srInvocationName(inner)
+                        String receiver = srInvocationReceiver(inner)
+                        if (name == 'readFromNBT' || (name == 'handleUpdateTag' && receiver == 'super')) {
+                            fullRead = true
+                        }
+                        if (receiver != null && parameterNames.contains(receiver) && name.startsWith('get')) {
+                            interprets = true
+                        }
+                    }
+                }
+                if (!fullTag && fullRead && !interprets) {
+                    issues << srIssue('error',
+                            "${srRel(file)}:${srLineOf(parsed, method)} getUpdateTag 只写瘦身字段，但 handleUpdateTag 走完整 read")
+                }
+            }
+        }
+    }
+    return [detail: "${checked} 个 Tile 同时覆写 get/handleUpdateTag", issues: issues]
+}
+
+def srGuiConditionId(com.sun.source.tree.Tree condition) {
+    def node = condition
+    while (node instanceof com.sun.source.tree.ParenthesizedTree) {
+        node = node.expression
+    }
+    if (node instanceof com.sun.source.tree.BinaryTree) {
+        if (node.kind == com.sun.source.tree.Tree.Kind.EQUAL_TO) {
+            def left = node.leftOperand
+            def right = node.rightOperand
+            if (left instanceof com.sun.source.tree.IdentifierTree
+                    && left.name.toString().startsWith('GUI_')) {
+                return left.name.toString()
+            }
+            if (right instanceof com.sun.source.tree.IdentifierTree
+                    && right.name.toString().startsWith('GUI_')) {
+                return right.name.toString()
+            }
+        }
+        return srGuiConditionId(node.leftOperand) ?: srGuiConditionId(node.rightOperand)
+    }
+    return null
+}
+
+def srEndpointBranches = { File file ->
+    def result = [:]
+    def parsed = srParseJava(file)
+    srWalkFile(parsed) { node, path ->
+        if (!(node instanceof com.sun.source.tree.NewClassTree)) {
+            return
+        }
+        def current = path
+        String id = null
+        while (current != null) {
+            if (current.leaf instanceof com.sun.source.tree.IfTree) {
+                String candidate = srGuiConditionId(current.leaf.condition)
+                if (candidate != null) {
+                    id = candidate
+                    break
+                }
+            }
+            current = current.parentPath
+        }
+        if (id == null) {
+            return
+        }
+        result.computeIfAbsent(id, { new LinkedHashSet<String>() }).add(node.identifier.toString())
+    }
+    return result
+}
+
+def srGuiContainerMap = { File root ->
+    def result = [:]
+    def guiRoot = new File(root, 'client/gui')
+    srFiles(guiRoot, '.java').each { File file ->
+        def name = file.name
+        if (!name.startsWith('Gui') || !name.endsWith('.java')) {
+            return
+        }
+        def guiName = name.substring(0, name.length() - 5)
+        def parsed = srParseJava(file)
+        def containers = new LinkedHashSet<String>()
+        srWalkFile(parsed) { node, path ->
+            if (node instanceof com.sun.source.tree.MethodInvocationTree
+                    && srInvocationName(node) == 'super') {
+                node.arguments.each { argument ->
+                    if (argument instanceof com.sun.source.tree.NewClassTree) {
+                        String type = argument.identifier.toString().split('\\.')[-1]
+                        if (type.startsWith('Container')) {
+                            containers.add(type)
+                        }
+                    }
+                }
+            }
+        }
+        if (!containers.isEmpty()) {
+            result[guiName] = containers
+        }
+    }
+    return result
+}
+
+def srCheckGuiRouteContract = { File root = null ->
+    def actualRoot = root == null ? srJavaRoot : root
+    def issues = []
+    def catalogFile = new File(actualRoot, 'guiapi/GuiCatalog.java')
+    def serverFile = new File(actualRoot, 'gui/GuiServerEndpoint.java')
+    def clientFile = new File(actualRoot, 'client/gui/GuiClientEndpoint.java')
+    if (!catalogFile.isFile() || !serverFile.isFile() || !clientFile.isFile()) {
+        return [detail: 'GUI 路由文件缺失', issues: [srIssue('error', 'GuiCatalog/GuiServerEndpoint/GuiClientEndpoint 不完整')]]
+    }
+    def catalog = [:]
+    def catalogParsed = srParseJava(catalogFile)
+    srWalkTree(catalogParsed, catalogParsed.unit) { node, path ->
+        if (node instanceof com.sun.source.tree.VariableTree
+                && node.name.toString().startsWith('GUI_')
+                && node.initializer instanceof com.sun.source.tree.LiteralTree) {
+            catalog[node.name.toString()] = node.initializer.value as int
+        }
+    }
+    def server = srEndpointBranches(serverFile)
+    def client = srEndpointBranches(clientFile)
+    def guiContainers = srGuiContainerMap(actualRoot)
+    def retired = ['GUI_OMNI_TERMINAL'] as Set<String>
+    int active = 0
+    int paired = 0
+    catalog.keySet().sort().each { String id ->
+        if (retired.contains(id)) {
+            return
+        }
+        active++
+        def serverContainers = (server[id] ?: []).findAll { it.startsWith('Container') } as Set<String>
+        def clientGuis = (client[id] ?: []).findAll { it.startsWith('Gui') } as Set<String>
+        if (serverContainers.isEmpty()) {
+            issues << srIssue('error', "${srRel(serverFile)} ${id} 没有服务端容器分支")
+        }
+        if (clientGuis.isEmpty()) {
+            issues << srIssue('error', "${srRel(clientFile)} ${id} 没有客户端 GUI 分支")
+        }
+        boolean idPaired = false
+        def clientContainers = (client[id] ?: [])
+                .findAll { it.startsWith('Container') } as Set<String>
+        if (!clientContainers.isEmpty()) {
+            if (clientContainers.intersect(serverContainers).isEmpty()) {
+                issues << srIssue('error',
+                        "${id} 的客户端分支直接构造 ${clientContainers}，服务端返回 ${serverContainers}")
+            } else {
+                idPaired = true
+            }
+        }
+        clientGuis.each { String gui ->
+            def containers = guiContainers[gui]
+            if (containers == null || containers.isEmpty()) {
+                return
+            }
+            def overlap = containers.intersect(serverContainers)
+            if (overlap.isEmpty()) {
+                issues << srIssue('error',
+                        "${id} 的客户端 ${gui} 使用 ${containers}，服务端返回 ${serverContainers}")
+            } else {
+                idPaired = true
+            }
+        }
+        if (idPaired) {
+            paired++
+        }
+    }
+    return [detail: "${active} 个活动 GUI ID，${paired} 个 GUI/容器配对", issues: issues]
+}
+
+// ---------------------------------------------------------------------------
+// R25/R26: 死方法与 test-only 方法棘轮
+// ---------------------------------------------------------------------------
+
+def srMethodFrameworkAnnotations = [
+        'Override', 'SubscribeEvent', 'EventHandler', 'Inject', 'Redirect', 'WrapOperation',
+        'ModifyVariable', 'ModifyArg', 'ModifyConstant', 'Accessor', 'Invoker', 'Shadow',
+        'Unique', 'ZenMethod', 'MENetworkEventSubscribe'
+] as Set<String>
+
+def srMethodIndexCache = [:]
+
+def srMethodAnnotations = { com.sun.source.tree.MethodTree method ->
+    method.modifiers.annotations.collect {
+        it.annotationType.toString().tokenize('.').last()
+    } as Set<String>
+}
+
+def srAnnotationStringValues = { com.sun.source.tree.AnnotationTree annotation ->
+    annotation.arguments.findAll {
+        it instanceof com.sun.source.tree.LiteralTree && it.value instanceof String
+    }.collect { it.value.toString() } as Set<String>
+}
+
+def srBuildMethodIndex = { File mainRoot, File testRoot, File verificationRoot = null ->
+    String cacheKey = mainRoot.absolutePath + '|' + (testRoot == null ? '' : testRoot.absolutePath) +
+            '|' + (verificationRoot == null ? '' : verificationRoot.absolutePath)
+    if (srMethodIndexCache.containsKey(cacheKey)) {
+        return srMethodIndexCache[cacheKey]
+    }
+    Map<String, Integer> mainCalls = [:]
+    Map<String, Integer> testCalls = [:]
+    Set<String> reflectedNames = [] as Set<String>
+
+    def collectCalls = { File root, Map<String, Integer> counts ->
+        if (root == null || !root.exists()) {
+            return
+        }
+        srFiles(root, '.java').each { File file ->
+            def parsed = srParseJava(file)
+            srWalkFile(parsed) { node, path ->
+                if (node instanceof com.sun.source.tree.MethodInvocationTree) {
+                    String name = srInvocationName(node)
+                    if (name) {
+                        counts[name] = (counts[name] ?: 0) + 1
+                    }
+                    if (name in ['getMethod', 'getDeclaredMethod', 'getField', 'getDeclaredField']) {
+                        def arguments = node.arguments
+                        if (!arguments.isEmpty()
+                                && arguments[0] instanceof com.sun.source.tree.LiteralTree
+                                && arguments[0].value instanceof String) {
+                            reflectedNames << arguments[0].value.toString()
+                        }
+                    }
+                } else if (node instanceof com.sun.source.tree.MemberReferenceTree) {
+                    String name = node.name.toString()
+                    if (name) {
+                        counts[name] = (counts[name] ?: 0) + 1
+                    }
+                }
+            }
+        }
+    }
+    collectCalls(mainRoot, mainCalls)
+    collectCalls(testRoot, testCalls)
+    collectCalls(verificationRoot, mainCalls)
+
+    def declarations = []
+    Set<String> overriddenNames = [] as Set<String>
+    srFiles(mainRoot, '.java').each { File file ->
+        if (srRel(file).contains('/mixin/')) {
+            return
+        }
+        def parsed = srParseJava(file)
+        srWalkFile(parsed) { node, path ->
+            if (!(node instanceof com.sun.source.tree.MethodTree) || node.returnType == null
+                    || node.body == null) {
+                return
+            }
+            def enclosing = path.parentPath == null ? null : path.parentPath.leaf
+            if (enclosing instanceof com.sun.source.tree.ClassTree
+                    && (enclosing.kind == com.sun.source.tree.Tree.Kind.INTERFACE
+                            || enclosing.kind == com.sun.source.tree.Tree.Kind.ANNOTATION_TYPE)) {
+                return
+            }
+            String name = node.name.toString()
+            if (name == 'main' || name == '<init>' || name == '<clinit>') {
+                return
+            }
+            Set<String> annotations = srMethodAnnotations(node)
+            if (annotations.contains('Override')) {
+                overriddenNames << name
+            }
+            if (annotations.any { srMethodFrameworkAnnotations.contains(it) }) {
+                return
+            }
+            declarations << [
+                    file: file,
+                    name: name,
+                    line: srLineOf(parsed, node),
+                    public: node.modifiers.flags.contains(javax.lang.model.element.Modifier.PUBLIC),
+                    protected: node.modifiers.flags.contains(javax.lang.model.element.Modifier.PROTECTED),
+                    private: node.modifiers.flags.contains(javax.lang.model.element.Modifier.PRIVATE)
+            ]
+        }
+    }
+    def result = [
+            declarations: declarations,
+            mainCalls: mainCalls,
+            testCalls: testCalls,
+            reflected: reflectedNames,
+            overridden: overriddenNames
+    ]
+    srMethodIndexCache[cacheKey] = result
+    return result
+}
+
+def srIsTestSeamName = { String name ->
+    name.endsWith('ForTest') || name.endsWith('ForTests') || name.startsWith('debug')
+            || name.endsWith('TestOnly') || name.endsWith('TestHook')
+}
+
+def srMethodKey = { File file, String name -> srRel(file) + '#' + name }
+
+def srCheckUnusedMethods = { File root = null ->
+    boolean real = root == null
+    File mainRoot = real ? new File(rootDir, 'src/main/java') : new File(root, 'main')
+    File testRoot = real ? new File(rootDir, 'src/test/java') : new File(root, 'test')
+    File verificationRoot = real ? new File(rootDir, 'src/verification/java') : null
+    def index = srBuildMethodIndex(mainRoot, testRoot, verificationRoot)
+    Set<String> current = [] as Set<String>
+    def issues = []
+    index.declarations.each { declaration ->
+        if (srRel(declaration.file).contains('/api/') || index.overridden.contains(declaration.name)) {
+            return
+        }
+        if (((index.mainCalls[declaration.name] ?: 0) > 0)
+                || ((index.testCalls[declaration.name] ?: 0) > 0)
+                || index.reflected.contains(declaration.name)) {
+            return
+        }
+        current << srMethodKey(declaration.file, declaration.name)
+        issues << srIssue('error',
+                "${srRel(declaration.file)}:${declaration.line} ${declaration.name} 在 main/test 中均无调用；删除或补调用/测试")
+    }
+    return [detail: "${index.declarations.size()} 个方法，${current.size()} 个零调用", issues: issues]
+}
+
+def srCheckTestOnlyMethods = { File root = null ->
+    boolean real = root == null
+    File mainRoot = real ? new File(rootDir, 'src/main/java') : new File(root, 'main')
+    File testRoot = real ? new File(rootDir, 'src/test/java') : new File(root, 'test')
+    File verificationRoot = real ? new File(rootDir, 'src/verification/java') : null
+    def index = srBuildMethodIndex(mainRoot, testRoot, verificationRoot)
+    Set<String> current = [] as Set<String>
+    def issues = []
+    index.declarations.each { declaration ->
+        if (srRel(declaration.file).contains('/api/') || srIsTestSeamName(declaration.name)
+                || index.overridden.contains(declaration.name)) {
+            return
+        }
+        if (((index.mainCalls[declaration.name] ?: 0) > 0)
+                || ((index.testCalls[declaration.name] ?: 0) == 0)
+                || index.reflected.contains(declaration.name)) {
+            return
+        }
+        current << srMethodKey(declaration.file, declaration.name)
+        issues << srIssue('error',
+                "${srRel(declaration.file)}:${declaration.line} ${declaration.name} 只被测试调用；生产代码没有调用方")
+    }
+    return [detail: "${index.declarations.size()} 个方法，${current.size()} 个 test-only", issues: issues]
+}
+
+// ---------------------------------------------------------------------------
+// R27: 测试方法必须包含断言/验证或同测试类 helper 调用
+// ---------------------------------------------------------------------------
+
+def srCheckTestAssertions = { File root = null ->
+    boolean real = root == null
+    File testRoot = real ? new File(rootDir, 'src/test/java') : root
+    Set<String> current = [] as Set<String>
+    Set<String> diagnosticTags = ['replay', 'benchmark', 'census', 'repro', 'diagnostic',
+                                 'fixture', 'legacy'] as Set<String>
+    def issues = []
+    int testMethods = 0
+    int exempt = 0
+    srFiles(testRoot, '.java').each { File file ->
+        if (srRel(file).contains('/test/bench/') || srRel(file).contains('/test/modpack/')) {
+            return
+        }
+        def parsed = srParseJava(file)
+        srWalkFile(parsed) { node, path ->
+            if (!(node instanceof com.sun.source.tree.ClassTree)) {
+                return
+            }
+            Set<String> classTags = [] as Set<String>
+            node.modifiers.annotations.each { annotation ->
+                if (annotation.annotationType.toString().tokenize('.').last() == 'Tag') {
+                    classTags.addAll(srAnnotationStringValues(annotation))
+                }
+            }
+            def methods = node.members.findAll { it instanceof com.sun.source.tree.MethodTree }
+            Set<String> methodNames = methods.collect { it.name.toString() } as Set<String>
+            methods.each { com.sun.source.tree.MethodTree method ->
+                Set<String> annotations = srMethodAnnotations(method)
+                if (!(annotations.contains('Test') || annotations.contains('ParameterizedTest')
+                        || annotations.contains('RepeatedTest'))) {
+                    return
+                }
+                Set<String> tags = new HashSet<String>(classTags)
+                method.modifiers.annotations.each { annotation ->
+                    if (annotation.annotationType.toString().tokenize('.').last() == 'Tag') {
+                        tags.addAll(srAnnotationStringValues(annotation))
+                    }
+                }
+                if (tags.any { diagnosticTags.contains(it) }) {
+                    exempt++
+                    return
+                }
+                testMethods++
+                boolean asserted = false
+                if (method.body != null) {
+                    srWalkTree(parsed, method.body) { inner, innerPath ->
+                        if (asserted) {
+                            return
+                        }
+                        if (inner instanceof com.sun.source.tree.MethodInvocationTree) {
+                            String name = srInvocationName(inner)
+                            if (name == 'fail' || name.startsWith('assert') || name.startsWith('verify')) {
+                                asserted = true
+                            } else if (methodNames.contains(name)
+                                    && name != method.name.toString()) {
+                                asserted = true
+                            }
+                        } else if (inner instanceof com.sun.source.tree.NewClassTree
+                                && inner.identifier.toString() == 'AssertionError') {
+                            asserted = true
+                        }
+                    }
+                }
+                if (!asserted) {
+                    current << (srRel(file) + '#' + method.name.toString())
+                    issues << srIssue('error',
+                            "${srRel(file)}:${srLineOf(parsed, method)} ${method.name} 没有断言/验证，也没有调用同测试类 helper")
+                }
+            }
+        }
+    }
+    return [detail: "${testMethods} 个测试方法，${exempt} 个诊断 tag 豁免，${current.size()} 个无断言",
+            issues: issues]
+}
+
+// ---------------------------------------------------------------------------
+// R28: 测试不得解析 src/main/java 源码；机械规则应进 staticReview
+// ---------------------------------------------------------------------------
+
+def srCheckTestSourceScan = { File root = null ->
+    boolean real = root == null
+    File testRoot = real ? new File(rootDir, 'src/test/java') : root
+    Set<String> current = [] as Set<String>
+    def issues = []
+    srFiles(testRoot, '.java').each { File file ->
+        def parsed = srParseJava(file)
+        boolean parsesMain = false
+        srWalkFile(parsed) { node, path ->
+            if (node instanceof com.sun.source.tree.LiteralTree
+                    && node.value instanceof String
+                    && node.value.toString().contains('src/main/java')) {
+                parsesMain = true
+            }
+        }
+        if (parsesMain) {
+            current << srRel(file)
+            issues << srIssue('error',
+                    "${srRel(file)} 读取/解析 src/main/java；机械源码检查必须写进 gradle/static-review.gradle")
+        }
+    }
+    return [detail: "${current.size()} 个测试解析主源码", issues: issues]
+}
+
+// ---------------------------------------------------------------------------
+// R29/R30: 死字段 / 死嵌套类
+// ---------------------------------------------------------------------------
+
+def srFrameworkMemberAnnotations = [
+        'Shadow', 'Unique', 'Inject', 'Redirect', 'WrapOperation', 'ModifyVariable',
+        'ModifyArg', 'ModifyConstant', 'Accessor', 'Invoker', 'SideOnly', 'ZenMethod',
+        'SubscribeEvent', 'EventHandler', 'MENetworkEventSubscribe'
+] as Set<String>
+
+def srMemberIndexCache = [:]
+
+def srBuildMemberIndex = { File mainRoot, File testRoot, File verificationRoot ->
+    String cacheKey = mainRoot.absolutePath + '|' +
+            (testRoot == null ? '' : testRoot.absolutePath) + '|' +
+            (verificationRoot == null ? '' : verificationRoot.absolutePath)
+    if (srMemberIndexCache.containsKey(cacheKey)) {
+        return srMemberIndexCache[cacheKey]
+    }
+    Map<String, Integer> raw = [:]
+    def addRaw = { File root ->
+        if (root != null && root.exists()) {
+            srFiles(root, '.java').each { File file ->
+                file.getText('UTF-8').findAll(/[A-Za-z_]\w*/).each { String token ->
+                    raw[token] = (raw[token] ?: 0) + 1
+                }
+            }
+        }
+    }
+    addRaw(mainRoot); addRaw(testRoot); addRaw(verificationRoot)
+    if (mainRoot == new File(rootDir, 'src/main/java')) {
+        def resources = new File(rootDir, 'src/main/resources')
+        if (resources.exists()) {
+            resources.eachFileRecurse { File file ->
+                if (!file.isFile()) return
+                try {
+                    file.getText('UTF-8').findAll(/[A-Za-z_]\w*/).each { String token ->
+                        raw[token] = (raw[token] ?: 0) + 1
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+        }
+    }
+
+    def fields = []
+    def nestedClasses = []
+    srFiles(mainRoot, '.java').each { File file ->
+        String rel = srRel(file)
+        if (rel.contains('/mixin/') || rel.contains('/api/')) {
+            return
+        }
+        def parsed = srParseJava(file)
+        srWalkFile(parsed) { node, path ->
+            Set<String> annotations = [] as Set<String>
+            if (node instanceof com.sun.source.tree.ClassTree) {
+                annotations = node.modifiers.annotations.collect {
+                    it.annotationType.toString().tokenize('.').last()
+                } as Set<String>
+                if (annotations.any { srFrameworkMemberAnnotations.contains(it) }) {
+                    return
+                }
+                def parent = path.parentPath
+                boolean nested = parent != null && parent.leaf instanceof com.sun.source.tree.ClassTree
+                boolean isPrivate = node.modifiers.flags.contains(javax.lang.model.element.Modifier.PRIVATE)
+                boolean isPublic = node.modifiers.flags.contains(javax.lang.model.element.Modifier.PUBLIC)
+                boolean isProtected = node.modifiers.flags.contains(javax.lang.model.element.Modifier.PROTECTED)
+                if (nested && !isPublic && !isProtected) {
+                    nestedClasses << [
+                            file: file,
+                            name: node.simpleName.toString(),
+                            line: srLineOf(parsed, node),
+                            annotations: annotations
+                    ]
+                }
+            } else if (node instanceof com.sun.source.tree.VariableTree) {
+                def parent = path.parentPath
+                if (parent == null || !(parent.leaf instanceof com.sun.source.tree.ClassTree)) {
+                    return
+                }
+                Set<String> fieldAnnotations = node.modifiers.annotations.collect {
+                    it.annotationType.toString().tokenize('.').last()
+                } as Set<String>
+                if (fieldAnnotations.any { srFrameworkMemberAnnotations.contains(it) }) {
+                    return
+                }
+                String name = node.name.toString()
+                if (name == 'serialVersionUID' || name == 'serialPersistentFields') {
+                    return
+                }
+                boolean isPrivate = node.modifiers.flags.contains(javax.lang.model.element.Modifier.PRIVATE)
+                boolean isPublic = node.modifiers.flags.contains(javax.lang.model.element.Modifier.PUBLIC)
+                boolean isProtected = node.modifiers.flags.contains(javax.lang.model.element.Modifier.PROTECTED)
+                if (!isPublic && !isProtected) {
+                    fields << [file: file, name: name, line: srLineOf(parsed, node)]
+                }
+            }
+        }
+    }
+    def result = [raw: raw, fields: fields, nestedClasses: nestedClasses]
+    srMemberIndexCache[cacheKey] = result
+    return result
+}
+
+def srCheckUnusedFields = { File root = null ->
+    boolean real = root == null
+    File mainRoot = real ? new File(rootDir, 'src/main/java') : root
+    def index = srBuildMemberIndex(mainRoot,
+            real ? new File(rootDir, 'src/test/java') : null,
+            real ? new File(rootDir, 'src/verification/java') : null)
+    def issues = []
+    index.fields.each { field ->
+        if ((index.raw[field.name] ?: 0) <= 1) {
+            issues << srIssue('error',
+                    "${srRel(field.file)}:${field.line} ${field.name} 是私有/包级字段但没有任何读写；删除或补使用")
+        }
+    }
+    return [detail: "${index.fields.size()} 个私有/包级字段", issues: issues]
+}
+
+def srCheckUnusedNestedClasses = { File root = null ->
+    boolean real = root == null
+    File mainRoot = real ? new File(rootDir, 'src/main/java') : root
+    def index = srBuildMemberIndex(mainRoot,
+            real ? new File(rootDir, 'src/test/java') : null,
+            real ? new File(rootDir, 'src/verification/java') : null)
+    def issues = []
+    index.nestedClasses.each { nested ->
+        if ((index.raw[nested.name] ?: 0) <= 1) {
+            issues << srIssue('error',
+                    "${srRel(nested.file)}:${nested.line} ${nested.name} 是私有/包级嵌套类但没有任何类型引用；删除或补使用")
+        }
+    }
+    return [detail: "${index.nestedClasses.size()} 个私有/包级嵌套类", issues: issues]
+}
+
+// ---------------------------------------------------------------------------
+// R31: 名为 *Test 的测试类必须至少有一个测试方法
+// ---------------------------------------------------------------------------
+
+def srCheckTestClasses = { File root = null ->
+    boolean real = root == null
+    File testRoot = real ? new File(rootDir, 'src/test/java') : root
+    def issues = []
+    int classes = 0
+    srFiles(testRoot, '.java').each { File file ->
+        String rel = srRel(file)
+        if (real && !rel.contains('/com/github/aeddddd/ae2enhanced/')) {
+            return
+        }
+        if (rel.contains('/test/support/') || rel.contains('/test/util/')
+                || rel.contains('/test/bench/') || rel.contains('/test/modpack/')) {
+            return
+        }
+        def parsed = srParseJava(file)
+        srWalkFile(parsed) { node, path ->
+            if (!(node instanceof com.sun.source.tree.ClassTree)) {
+                return
+            }
+            def parent = path.parentPath
+            if (parent != null && parent.leaf instanceof com.sun.source.tree.ClassTree) {
+                return
+            }
+            String name = node.simpleName.toString()
+            if (!name.endsWith('Test')) {
+                return
+            }
+            if (node.modifiers.flags.contains(javax.lang.model.element.Modifier.ABSTRACT)) {
+                return
+            }
+            classes++
+            boolean hasTest = false
+            srWalkTree(parsed, node) { inner, innerPath ->
+                if (inner instanceof com.sun.source.tree.MethodTree) {
+                    Set<String> annotations = inner.modifiers.annotations.collect {
+                        it.annotationType.toString().tokenize('.').last()
+                    } as Set<String>
+                    if (annotations.contains('Test') || annotations.contains('ParameterizedTest')
+                            || annotations.contains('RepeatedTest')) {
+                        hasTest = true
+                    }
+                }
+            }
+            if (!hasTest) {
+                issues << srIssue('error',
+                        "${srRel(file)}:${srLineOf(parsed, node)} 类 ${name} 没有任何 @Test/@ParameterizedTest/@RepeatedTest")
+            }
+        }
+    }
+    return [detail: "${classes} 个 *Test 测试类", issues: issues]
+}
+
+def srCheckTerminalChrome = {
+    def issues = []
+    def terminal = new File(srJavaRoot, 'client/gui/terminal')
+    def chromeFile = new File(terminal, 'FixedTerminalChrome.java')
+    def widgetsFile = new File(terminal, 'SplicedTermWidgetLayer.java')
+    def hostFile = new File(terminal, 'GuiSplicedTerm.java')
+    if (!chromeFile.isFile() || !widgetsFile.isFile() || !hostFile.isFile()) {
+        return [detail: '终端 chrome 源文件缺失', issues: [srIssue('error', '终端 chrome 源文件缺失')]]
+    }
+    String chrome = chromeFile.getText('UTF-8')
+    String widgets = widgetsFile.getText('UTF-8')
+    String host = hostFile.getText('UTF-8')
+    if (!chrome.contains('stripFixed(texture, sourceY, height, root.x(), footerTop, 195, zLevel)')) {
+        issues << srIssue('error', 'FixedTerminalChrome footer 必须直接贴 19.x 原生底部条带')
+    }
+    ['fillFooterRightMargin', 'drawFooterFrame', 'drawFooterExtension',
+     'Math.max(195, options.mainWidth())'].each { String forbidden ->
+        if (chrome.contains(forbidden)) {
+            issues << srIssue('error', "FixedTerminalChrome 不得恢复 footer 扩列逻辑: ${forbidden}")
+        }
+    }
+    def workspaceAt = widgets.indexOf('void layoutWorkspaceCraft')
+    if (workspaceAt < 0) {
+        issues << srIssue('error', 'SplicedTermWidgetLayer 缺少 layoutWorkspaceCraft')
+    } else {
+        String body = widgets.substring(workspaceAt, Math.min(widgets.length(), workspaceAt + 700))
+        if (!body.contains('panel.x + 8 + PatternEncodingPanel.MODE_TAB_X')
+                || !body.contains('panel.y + 15 + PatternEncodingPanel.MODE_TAB_Y')) {
+            issues << srIssue('error', 'workspaceCraftTab 必须复用原生 mode-tab 格')
+        }
+        if (body.contains('panel.y - 16') || body.contains('panel.x + panel.width - 24')) {
+            issues << srIssue('error', 'workspaceCraftTab 不得贴 LIST 末行或 footer 右缘')
+        }
+    }
+    if (host.contains('TerminalTooltipBridge.onRenderHoveredToolTip')) {
+        issues << srIssue('error', 'GuiSplicedTerm 不得再显式调用 TooltipBridge，避免与 Mixin 重复绘制')
+    }
+    if (!host.contains('settingsOpen && settingsRect().contains')) {
+        issues << srIssue('error', 'GuiSplicedTerm 设置面板命中条件缺失')
+    }
+    def textures = new File(rootDir,
+            'src/main/resources/assets/ae2enhanced/textures/gui/ae2modern')
+    def cases = [['terminal.png', 71], ['crafting.png', 71], ['pattern.png', 71],
+                 ['patternaccessterminal.png', 125]]
+    cases.each { testCase ->
+        def imageFile = new File(textures, testCase[0])
+        if (!imageFile.isFile()) {
+            issues << srIssue('error', "终端纹理缺失: ${testCase[0]}")
+            return
+        }
+        def image = javax.imageio.ImageIO.read(imageFile)
+        int top = testCase[1] as int
+        if (image == null || (image.getRGB(180, top) >>> 24) == 0) {
+            issues << srIssue('error', "${testCase[0]} footer 顶行必须不透明")
+        }
+        [top + 9, top + 40, top + 90].each { int y ->
+            if (image != null && (image.getRGB(180, y) >>> 24) != 0) {
+                issues << srIssue('error', "${testCase[0]} body x=180 y=${y} 必须透明")
+            }
+        }
+    }
+    return [detail: '终端 chrome/tooltip 契约', issues: issues]
+}
+
+def srCheckVirtualHandlerBinding = {
+    def issues = []
+    def handlers = [
+            'bloodmagic/BloodMagicHandler.java', 'botania/BotaniaHandler.java',
+            'extendedcrafting/CompressorHandler.java', 'extendedcrafting/EnderCrafterHandler.java',
+            'extendedcrafting/ExtendedCraftingTableHandler.java',
+            'extendedcrafting/ExtendedCraftingHandler.java',
+            'avaritia/ExtremeCraftingTableHandler.java', 'astralsorcery/AstralSorceryHandler.java',
+            'thaumcraft/ThaumcraftHandler.java', 'thaumcraft/ThaumcraftCrucibleHandler.java']
+    def root = new File(srJavaRoot, 'centralinterface/handler')
+    handlers.each { String rel ->
+        def file = new File(root, rel)
+        if (!file.isFile()) {
+            issues << srIssue('error', "虚拟 handler 不存在: ${rel}")
+            return
+        }
+        String text = file.getText('UTF-8')
+        if (!text.contains('RecipeBinding') || !text.contains('binding.getOutputs()')) {
+            issues << srIssue('error', "${rel} 必须使用 RecipeBinding/binding.getOutputs()")
+        }
+        if (text.contains('scaleOutputsByCount(outputs, count)')) {
+            issues << srIssue('error', "${rel} 不得使用 pattern outputs 缩放合成产物")
+        }
+    }
+    return [detail: "${handlers.size()} 个虚拟 handler", issues: issues]
+}
+
+def srCheckCentralArchitecture = {
+    def issues = []
+    def required = ['MixinCraftingCPUClusterAggregate', 'MixinCraftingCPUClusterBatch',
+                    'MixinCraftingCPUClusterVirtualBatch', 'MixinCraftingCPUClusterRemaining',
+                    'MixinCraftingCPUClusterPushCooldown']
+    def mixinFile = new File(rootDir, 'src/main/resources/mixins.ae2enhanced.late.json')
+    def mixinText = mixinFile.getText('UTF-8')
+    def declared = []
+    def matcher = (mixinText =~ /"ae2\.(MixinCraftingCPUCluster[A-Za-z]*)"/
+            )
+    while (matcher.find()) {
+        def name = matcher.group(1)
+        if (required.contains(name)) {
+            declared << name
+        }
+    }
+    if (declared != required) {
+        issues << srIssue('error', "pushPattern 包装顺序必须为 ${required}，实际 ${declared}")
+    }
+
+    def allowlist = [
+            'NetworkAccess.java': ['appeng.me.GridAccessException', 'appeng.me.helpers.AENetworkProxy',
+                                   'appeng.me.helpers.MachineSource'] as Set,
+            'IGridConnection.java': ['appeng.me.GridAccessException'] as Set,
+            'ICentralInterfaceHost.java': ['appeng.me.helpers.IGridProxyable'] as Set,
+            'DualityCentralInterface.java': ['appeng.me.GridAccessException'] as Set,
+            'VirtualBatchEngine.java': ['appeng.me.GridAccessException'] as Set
+    ]
+    def coreRoot = new File(srJavaRoot, 'centralinterface')
+    coreRoot.listFiles()?.findAll { it.isFile() && it.name.endsWith('.java') }?.each { File file ->
+        def parsed = srParseJava(file)
+        def hits = [] as Set
+        parsed.unit.imports.each { importTree ->
+            def qualified = importTree.qualifiedIdentifier.toString()
+            if (qualified.startsWith('appeng.me.')) {
+                hits << qualified
+            }
+        }
+        if (!hits.isEmpty()) {
+            def allowed = allowlist[file.name] ?: ([] as Set)
+            def extra = hits - allowed
+            if (!extra.isEmpty()) {
+                issues << srIssue('error', "${file.name} 新增 appeng.me 依赖: ${extra}")
+            }
+        }
+    }
+
+    def handlerRoot = new File(srJavaRoot, 'centralinterface/handler')
+    srFiles(handlerRoot, '.java').each { File file ->
+        def parsed = srParseJava(file)
+        srWalkFile(parsed) { node, path ->
+            if (node instanceof com.sun.source.tree.MethodTree
+                    && node.name.toString() in ['isInputMaterial', 'matchesLoosely']
+                    && node.modifiers.flags.contains(javax.lang.model.element.Modifier.PRIVATE)) {
+                issues << srIssue('error', "${srRel(file)}:${srLineOf(parsed, node)} 不得重复声明 ${node.name}，使用 HandlerUtils")
+            }
+        }
+    }
+    return [detail: "pushPattern 顺序、appeng.me 白名单、handler 公共 helper", issues: issues]
+}
+
 def staticReviewChecks = [
     'R01 version-sync': srCheckVersion,
     'R02 dependency-ratchet': srCheckRatchet,
@@ -802,7 +1983,20 @@ def staticReviewChecks = [
     'R17 registry-ratchet': srCheckRegistry,
     'R18 lang-format': srCheckLangFormat,
     'R19 service-providers': srCheckServices,
-    'R20 resource-references': srCheckResources
+    'R20 resource-references': srCheckResources,
+    'R22 slot-handler-limit': srCheckSlotHandlerLimitsAst,
+    'R23 tile-update-tag-symmetry': srCheckTileUpdateTagsAst,
+    'R24 gui-route-contract': srCheckGuiRouteContract,
+    'R25 unused-method-ratchet': srCheckUnusedMethods,
+    'R26 test-only-method-ratchet': srCheckTestOnlyMethods,
+    'R27 test-method-assertion': srCheckTestAssertions,
+    'R28 test-source-scan': srCheckTestSourceScan,
+    'R29 unused-field': srCheckUnusedFields,
+    'R30 unused-nested-class': srCheckUnusedNestedClasses,
+    'R31 test-class-without-test': srCheckTestClasses,
+    'R32 terminal-chrome': srCheckTerminalChrome,
+    'R33 virtual-handler-binding': srCheckVirtualHandlerBinding,
+    'R34 central-architecture': srCheckCentralArchitecture
 ]
 
 tasks.register('staticReview') {
@@ -834,6 +2028,109 @@ tasks.register('staticReview') {
         }
     }
 }
+
+tasks.register('staticReviewSelfTest') {
+    group = 'verification'
+    description = 'Runs AST rules against invalid/valid fixtures to prove they can fail.'
+    outputs.upToDateWhen { false }
+    doLast {
+        def fixtureRoot = new File(rootDir, 'src/test/resources/static-review')
+        def verify = { String label, File root, Closure rule, boolean shouldFail ->
+            def result = rule.call(root)
+            boolean failed = result.issues.any { it.level == 'error' }
+            if (failed != shouldFail) {
+                throw new GradleException(
+                        "staticReviewSelfTest ${label}: expected ${shouldFail ? 'failure' : 'pass'}, got ${failed ? 'failure' : 'pass'}")
+            }
+        }
+        verify('R22 invalid', new File(fixtureRoot, 'slot-handler-invalid'),
+                srCheckSlotHandlerLimitsAst, true)
+        verify('R22 valid', new File(fixtureRoot, 'slot-handler-valid'),
+                srCheckSlotHandlerLimitsAst, false)
+        verify('R23 invalid', new File(fixtureRoot, 'tile-update-invalid'),
+                srCheckTileUpdateTagsAst, true)
+        verify('R23 valid', new File(fixtureRoot, 'tile-update-valid'),
+                srCheckTileUpdateTagsAst, false)
+        verify('R24 invalid', new File(fixtureRoot, 'gui-route-invalid'),
+                srCheckGuiRouteContract, true)
+        verify('R24 valid', new File(fixtureRoot, 'gui-route-valid'),
+                srCheckGuiRouteContract, false)
+        verify('R12 invalid', new File(fixtureRoot, 'debug-output-invalid'),
+                srCheckDebugOutput, true)
+        verify('R12 valid', new File(fixtureRoot, 'debug-output-valid'),
+                srCheckDebugOutput, false)
+        verify('R14 invalid', new File(fixtureRoot, 'single-entry-invalid'),
+                srCheckSingleEntrypoints, true)
+        verify('R14 valid', new File(fixtureRoot, 'single-entry-valid'),
+                srCheckSingleEntrypoints, false)
+        verify('R15 invalid', new File(fixtureRoot, 'legacy-recipe-invalid'),
+                srCheckLegacyRecipes, true)
+        verify('R15 valid', new File(fixtureRoot, 'legacy-recipe-valid'),
+                srCheckLegacyRecipes, false)
+        def unusedInvalid = new File(fixtureRoot, 'unused-method-invalid')
+        verify('R25 invalid', unusedInvalid, { File fixture ->
+            srCheckUnusedMethods(fixture)
+        }, true)
+        def unusedValid = new File(fixtureRoot, 'unused-method-valid')
+        verify('R25 valid', unusedValid, { File fixture ->
+            srCheckUnusedMethods(fixture)
+        }, false)
+        def testOnlyInvalid = new File(fixtureRoot, 'test-only-method-invalid')
+        verify('R26 invalid', testOnlyInvalid, { File fixture ->
+            srCheckTestOnlyMethods(fixture)
+        }, true)
+        def testOnlyValid = new File(fixtureRoot, 'test-only-method-valid')
+        verify('R26 valid', testOnlyValid, { File fixture ->
+            srCheckTestOnlyMethods(fixture)
+        }, false)
+        def assertionInvalid = new File(fixtureRoot, 'test-assertion-invalid')
+        verify('R27 invalid', assertionInvalid, { File fixture ->
+            srCheckTestAssertions(fixture)
+        }, true)
+        def assertionValid = new File(fixtureRoot, 'test-assertion-valid')
+        verify('R27 valid', assertionValid, { File fixture ->
+            srCheckTestAssertions(fixture)
+        }, false)
+        def sourceScanInvalid = new File(fixtureRoot, 'test-source-scan-invalid')
+        verify('R28 invalid', sourceScanInvalid, { File fixture ->
+            srCheckTestSourceScan(fixture)
+        }, true)
+        def sourceScanValid = new File(fixtureRoot, 'test-source-scan-valid')
+        verify('R28 valid', sourceScanValid, { File fixture ->
+            srCheckTestSourceScan(fixture)
+        }, false)
+        def unusedFieldInvalid = new File(fixtureRoot, 'unused-field-invalid')
+        verify('R29 invalid', unusedFieldInvalid, { File fixture ->
+            srCheckUnusedFields(fixture)
+        }, true)
+        def unusedFieldValid = new File(fixtureRoot, 'unused-field-valid')
+        verify('R29 valid', unusedFieldValid, { File fixture ->
+            srCheckUnusedFields(fixture)
+        }, false)
+        def unusedNestedInvalid = new File(fixtureRoot, 'unused-nested-invalid')
+        verify('R30 invalid', unusedNestedInvalid, { File fixture ->
+            srCheckUnusedNestedClasses(fixture)
+        }, true)
+        def unusedNestedValid = new File(fixtureRoot, 'unused-nested-valid')
+        verify('R30 valid', unusedNestedValid, { File fixture ->
+            srCheckUnusedNestedClasses(fixture)
+        }, false)
+        def testClassInvalid = new File(fixtureRoot, 'test-class-invalid')
+        verify('R31 invalid', testClassInvalid, { File fixture ->
+            srCheckTestClasses(fixture)
+        }, true)
+        def testClassValid = new File(fixtureRoot, 'test-class-valid')
+        verify('R31 valid', testClassValid, { File fixture ->
+            srCheckTestClasses(fixture)
+        }, false)
+        def dependencyEdges = srScanImports(new File(fixtureRoot, 'dependency-import'))
+        if (!dependencyEdges.contains('alpha>beta')) {
+            throw new GradleException("staticReviewSelfTest dependency-import: AST import edge alpha>beta not found")
+        }
+    }
+}
+
+staticReview.dependsOn staticReviewSelfTest
 
 check.dependsOn staticReview
 

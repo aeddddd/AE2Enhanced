@@ -31,7 +31,7 @@ class OmniToolRingTest {
         RingNBT.setTier(legacy, 2);
         RingNBT.setAscended(legacy, true);
         RingNBT.setEnergy(legacy, 123456);
-        RingNBT.setNetworkEncryptionKey(legacy, "network-key");
+        RingNBT.setNetworkEncryptionKeyForTest(legacy, "network-key");
         RingNBT.setBool(legacy, RingNBT.FORCE_FLIGHT, true);
 
         ItemStack installed = OmniToolRing.install(tool, legacy);
@@ -41,7 +41,7 @@ class OmniToolRingTest {
         assertThat(RingNBT.getTier(installed)).isEqualTo(2);
         assertThat(RingNBT.isAscended(installed)).isTrue();
         assertThat(RingNBT.getEnergy(installed)).isEqualTo(123456);
-        assertThat(RingNBT.getNetworkEncryptionKey(installed)).isEqualTo("network-key");
+        assertThat(RingNBT.getNetworkEncryptionKeyForTest(installed)).isEqualTo("network-key");
         assertThat(RingNBT.getBool(installed, RingNBT.FORCE_FLIGHT, false)).isTrue();
         assertThat(RingNBT.hasRingModule(legacy)).isFalse();
     }

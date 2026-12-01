@@ -35,7 +35,7 @@ class AssemblyPendingOutputPersistenceTest {
     @Test
     void registeredCapabilityAndLargeCountSurvivePendingOutputRoundTrip() {
         TileAssemblyController tile = new TileAssemblyController();
-        assertThat(tile.addPendingOutput(new ItemStack(capabilityItem, 500))).isTrue();
+        assertThat(tile.addPendingOutputForTest(new ItemStack(capabilityItem, 500))).isTrue();
         NBTTagCompound saved = tile.writeToNBT(new NBTTagCompound());
         NBTTagCompound entry = saved.getTagList("pendingOutputs", 10).getCompoundTagAt(0);
         assertThat(entry.getInteger("Count")).isEqualTo(500);

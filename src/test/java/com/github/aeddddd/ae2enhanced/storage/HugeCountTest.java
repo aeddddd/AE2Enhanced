@@ -50,14 +50,14 @@ public class HugeCountTest {
     @Test
     public void overflowUpgradesToBigInteger() {
         HugeCount big = HugeCount.of(Long.MAX_VALUE).add(1);
-        assertThat(big.isBig()).isTrue();
+        assertThat(big.isBigForTest()).isTrue();
         assertThat(big.exceedsLong()).isTrue();
         assertThat(big.toLongSaturated()).isEqualTo(Long.MAX_VALUE);
         assertThat(big.toBigInteger()).isEqualTo(BigInteger.valueOf(Long.MAX_VALUE).add(BigInteger.ONE));
         // 大值回落到 long 范围后仍保持正确
         HugeCount back = big.subtract(HugeCount.of(Long.MAX_VALUE));
         assertThat(back.toLongSaturated()).isEqualTo(1L);
-        assertThat(back.isBig()).isFalse();
+        assertThat(back.isBigForTest()).isFalse();
     }
 
     /** 磁盘格式不变式：与 BigInteger.toByteArray 完全一致。 */

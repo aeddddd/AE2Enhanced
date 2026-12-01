@@ -129,10 +129,6 @@ public class OmniItemRepo extends ItemRepo {
         }
     }
 
-    public boolean hasPendingRefresh() {
-        return this.pendingRefresh;
-    }
-
     /** 给定页容量所需的缓存槽位数（纯函数，便于单测）。 */
     public static int capacityFor(int slotsPerPage) {
         return Math.max(1, slotsPerPage) * CACHE_PAGES;
@@ -143,7 +139,7 @@ public class OmniItemRepo extends ItemRepo {
         return this.cache.length;
     }
 
-    public int getSlotsPerPage() {
+    public int getSlotsPerPageForTest() {
         return this.slotsPerPage;
     }
 

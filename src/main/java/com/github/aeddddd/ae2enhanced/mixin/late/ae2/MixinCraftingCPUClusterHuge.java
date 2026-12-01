@@ -39,6 +39,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import java.math.BigInteger;
 import java.util.*;
 
 /**
@@ -76,6 +77,11 @@ public abstract class MixinCraftingCPUClusterHuge implements HugeCpuHost {
     private NBTTagCompound ae2e$pendingHugeResume;
     @Unique
     private boolean ae2e$resumeErrorLogged;
+    @Unique
+    private int ae2e$resumeAttempts;
+
+    @Unique
+    private static final int RESUME_RETRY_TICKS = 200;
 
     @Unique
     private static UUID playerUuid(IActionSource src) {
@@ -181,7 +187,7 @@ public abstract class MixinCraftingCPUClusterHuge implements HugeCpuHost {
     }
 
     @Override
-    public void deliverFinal(IAEItemStack delivered) {
+    public BigInteger deliverFinal(IAEItemStack delivered) {
         IAEItemStack leftover = delivered;
         if (this.myLastLink instanceof CraftingLink) {
             leftover = ((CraftingLink) this.myLastLink).injectItems(delivered.copy(), Actionable.MODULATE);
@@ -195,18 +201,41 @@ public abstract class MixinCraftingCPUClusterHuge implements HugeCpuHost {
                         .injectItems(leftover, Actionable.MODULATE, this.machineSrc);
             }
         }
-        HugeCpuJob job = ae2e$huge();
-        if (leftover != null && leftover.getStackSize() > 0) {
-            if (job != null) {
-                job.inventory().injectStock(leftover, HugeCount.of(leftover.getStackSize()), null);
-            }
-            AE2Enhanced.LOGGER.warn("[HugeCPU] 根产物交付未完成，保留重试: {}", leftover);
-            markDirty();
+        return leftover == null ? BigInteger.ZERO
+                : BigInteger.valueOf(Math.max(0L, leftover.getStackSize()));
+    }
+
+    @Override
+    public void retainHuge(IAEItemStack template, BigInteger amount) {
+        if (template == null || amount == null || amount.signum() <= 0) {
             return;
         }
+        HugeCount count = HugeCount.of(amount);
+        HugeCount left = count;
+        try {
+            IGrid grid = getGrid();
+            if (grid != null) {
+                left = GridHugeStockFactory.fromGrid(grid).injectStock(template, count, this.machineSrc);
+            }
+        } catch (Throwable failure) {
+            AE2Enhanced.LOGGER.warn("[HugeCPU] 退回非根余量失败，转入 recovery: {}", failure.toString());
+            left = count;
+        }
+        if (!left.isZero()) {
+            if (this.ae2e$recovery == null) {
+                this.ae2e$recovery = new HugeCpuInventory();
+            }
+            this.ae2e$recovery.injectStock(template, left, this.machineSrc);
+        }
+    }
+
+    @Override
+    public void completeHuge() {
+        HugeCpuJob job = ae2e$huge();
+        HugeCount rootAmount = job == null ? HugeCount.ZERO : job.rootAmount();
         ae2e$hugeContext().hugeJob(null);
         if (this.finalOutput != null) {
-            this.finalOutput.decStackSize(delivered.getStackSize());
+            this.finalOutput.decStackSize(rootAmount.toLongSaturated());
         }
         if (this.finalOutput == null || this.finalOutput.getStackSize() <= 0L) {
             completeJob();
@@ -277,6 +306,13 @@ public abstract class MixinCraftingCPUClusterHuge implements HugeCpuHost {
         List<HugeStockSource> sources = Collections.singletonList(GridHugeStockFactory.fromGrid(grid));
         HugeCpuExecutionService.SubmitResult result = HugeCpuExecutionService.submit(view, sources, src);
         if (!result.started()) {
+            if (result.recovery() != null && !result.recovery().isEmpty()) {
+                if (this.ae2e$recovery == null) {
+                    this.ae2e$recovery = result.recovery();
+                } else {
+                    this.ae2e$recovery.mergeFrom(result.recovery());
+                }
+            }
             ResourceKey key = ResourceKey.from(job.getOutput());
             ae2e$hugeContext().resources().recordKey(BlockReason.Code.CAPACITY_LIMIT, key, getWorldTime(), null, 0L);
             AE2Enhanced.LOGGER.warn("[HugeCPU] 提交失败: {} 缺料 {} 拒收 {}",
@@ -414,21 +450,21 @@ public abstract class MixinCraftingCPUClusterHuge implements HugeCpuHost {
     private void ae2e$readHugeState(NBTTagCompound data, CallbackInfo ci) {
         if (HugeCpuJobCodec.present(data.getCompoundTag(HugeCpuJobCodec.KEY))) {
             this.ae2e$pendingHugeResume = data.getCompoundTag(HugeCpuJobCodec.KEY).copy();
+            this.ae2e$resumeAttempts = 0;
             this.isComplete = true;
             this.finalOutput = null;
             this.requestingPlayerUUID = null;
             AE2Enhanced.LOGGER.info("[HugeCPU] 检测到中断的 Huge 作业，等待网络样板重新绑定");
-            return;
         }
-        if (!data.hasKey("ae2eHugeRecovery")) {
-            return;
-        }
-        try {
-            HugeCpuInventory recovery = new HugeCpuInventory();
-            recovery.readNbt(data.getCompoundTag("ae2eHugeRecovery"));
-            this.ae2e$recovery = recovery;
-        } catch (RuntimeException exception) {
-            AE2Enhanced.LOGGER.error("[HugeCPU] 无法读取 Huge 退款队列，保留原始 NBT 待人工处理", exception);
+        // pending 作业与 recovery 队列可以同时存在，不能因前者提前返回而丢后者。
+        if (data.hasKey("ae2eHugeRecovery")) {
+            try {
+                HugeCpuInventory recovery = new HugeCpuInventory();
+                recovery.readNbt(data.getCompoundTag("ae2eHugeRecovery"));
+                this.ae2e$recovery = recovery;
+            } catch (RuntimeException exception) {
+                AE2Enhanced.LOGGER.error("[HugeCPU] 无法读取 Huge 退款队列，保留原始 NBT 待人工处理", exception);
+            }
         }
     }
 
@@ -451,11 +487,13 @@ public abstract class MixinCraftingCPUClusterHuge implements HugeCpuHost {
                 ? HugeCpuPlanCodec.read(pending, (CraftingGridAccess) crafting) : null;
         if (plan != null) {
             try {
-                ae2e$hugeContext().hugeJob(HugeCpuJob.begin(plan, inventory));
+                ae2e$hugeContext().hugeJob(HugeCpuJob.begin(plan, inventory,
+                        HugeCpuJobCodec.readDeliveredRoot(pending)));
                 this.finalOutput = plan.rootOutput();
                 this.isComplete = false;
                 this.ae2e$pendingHugeResume = null;
                 this.ae2e$resumeErrorLogged = false;
+                this.ae2e$resumeAttempts = 0;
                 prepareElapsedTime();
                 markDirty();
                 updateCPU();
@@ -464,10 +502,18 @@ public abstract class MixinCraftingCPUClusterHuge implements HugeCpuHost {
             } catch (RuntimeException exception) {
                 AE2Enhanced.LOGGER.error("[HugeCPU] 恢复作业失败，转入退款", exception);
             }
+        } else if (++this.ae2e$resumeAttempts < RESUME_RETRY_TICKS) {
+            // 网络样板缓存可能尚未重建；等待重试而不是立即退款。
+            return;
         }
         this.ae2e$pendingHugeResume = null;
+        this.ae2e$resumeAttempts = 0;
         this.ae2e$resumeErrorLogged = false;
-        this.ae2e$recovery = inventory;
+        if (this.ae2e$recovery == null) {
+            this.ae2e$recovery = inventory;
+        } else {
+            this.ae2e$recovery.mergeFrom(inventory);
+        }
         if (this.myLastLink != null) {
             this.myLastLink.cancel();
             this.myLastLink = null;

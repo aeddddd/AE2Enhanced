@@ -348,10 +348,10 @@ public class PlannerBenchmarkTest {
                         + " 执行=" + plan.executions.size() + " 缺料键=" + plan.missing.size()
                         + " 缺料量=" + missingTotal(plan)
                         + " 完整见证=" + (plan.witness == null ? 0 : plan.witness.steps.size())
-                        + " 部分见证=" + plan.partialSteps() + " 部分余量=" + plan.partialRemaining()
+                        + " 部分见证=" + plan.partialStepsForTest() + " 部分余量=" + plan.partialRemainingForTest()
                         + " U=" + (plan.upperBound == null ? "UNKNOWN" : plan.upperBound)
                         + " L=" + (plan.lowerBound == null ? "UNKNOWN" : plan.lowerBound)
-                        + " gap=" + (plan.gap() == null ? "UNKNOWN" : plan.gap())
+                        + " gap=" + (plan.gapForTest() == null ? "UNKNOWN" : plan.gapForTest())
                         + " 节点=" + plan.nodes + " 主元=" + plan.pivots
                         + " index=" + indexNanos / 1000000L + "ms stock=" + stockNanos / 1000000L
                         + "ms planner=" + plannerMs + "ms total=" + (System.nanoTime() - totalStart) / 1000000L
@@ -399,7 +399,7 @@ public class PlannerBenchmarkTest {
                         "合法计划必须携带完整调度见证");
                 org.junit.jupiter.api.Assertions.assertTrue(plan.missing.isEmpty(),
                         "合法计划不得有缺料: " + plan.missing);
-                org.junit.jupiter.api.Assertions.assertEquals(0, plan.partialSteps(),
+                org.junit.jupiter.api.Assertions.assertEquals(0, plan.partialStepsForTest(),
                         "合法计划不得混用部分见证");
                 break;
             case INFEASIBLE:
@@ -410,9 +410,9 @@ public class PlannerBenchmarkTest {
                 if (plan.approximate) {
                     org.junit.jupiter.api.Assertions.assertNull(plan.witness,
                             "近似缺料不得混用完整见证");
-                    org.junit.jupiter.api.Assertions.assertTrue(plan.partialSteps() > 0,
+                    org.junit.jupiter.api.Assertions.assertTrue(plan.partialStepsForTest() > 0,
                             "近似缺料必须给出非空部分见证");
-                    org.junit.jupiter.api.Assertions.assertNull(plan.verifyPartialWitness(index, replayStock),
+                    org.junit.jupiter.api.Assertions.assertNull(plan.verifyPartialWitnessForTest(index, replayStock),
                             "近似缺料的部分见证必须能用规划前原始库存重放");
                 }
                 break;
@@ -428,7 +428,7 @@ public class PlannerBenchmarkTest {
             boolean approximateFeasible = plan.status == IntegerPlan.Status.FEASIBLE && plan.approximate
                     && plan.materializable();
             boolean approximateShortfall = plan.status == IntegerPlan.Status.INFEASIBLE && plan.approximate
-                    && !plan.missing.isEmpty() && plan.witness == null && plan.partialSteps() > 0;
+                    && !plan.missing.isEmpty() && plan.witness == null && plan.partialStepsForTest() > 0;
             org.junit.jupiter.api.Assertions.assertTrue(exactOptimal || approximateFeasible || approximateShortfall,
                     "LEAVES 既有语义只接受精确最优/近似可行/近似缺料: " + plan.status + " " + plan.reason);
         }

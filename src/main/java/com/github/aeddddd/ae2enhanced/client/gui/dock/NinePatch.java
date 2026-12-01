@@ -129,16 +129,6 @@ public final class NinePatch {
      * chrome，因此 {@code skipRightShadow} 只保留参数语义，由调用方决定；{@link #drawRootChrome}
      * 会把 {@code DockManager} 的判断透传进来。</p>
      */
-    public static void drawDropShadow(int x, int y, int width, int height, boolean skipRightShadow,
-            float zLevel) {
-        boolean pushed = pushZLevel(zLevel);
-        Gui.drawRect(x + 2, y + height, x + width + 2, y + height + 2, ChromeLayout.DROP_SHADOW_COLOR);
-        if (!skipRightShadow) {
-            Gui.drawRect(x + width, y + 2, x + width + 2, y + height + 2, ChromeLayout.DROP_SHADOW_COLOR);
-        }
-        popZLevel(pushed);
-    }
-
     /**
      * 一个拼接根窗口的完整 chrome：生成式背景，不使用投影。
      *
@@ -289,7 +279,4 @@ public final class NinePatch {
      * <p>透明边让面板底（#CBCCD4）透出，正好复现 AE2 19.x 终端里槽与槽之间 2px 间隙的观感；
      * 旧版"逐格凹陷 + 右下高光"的 vanilla 画法已删除。</p>
      */
-    public static void drawSlotCell(int x, int y, float zLevel) {
-        Ae2ModernArt.drawSlot(x, y, zLevel);
     }
-}

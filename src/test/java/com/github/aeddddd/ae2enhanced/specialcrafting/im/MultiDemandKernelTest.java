@@ -168,7 +168,7 @@ public class MultiDemandKernelTest {
         SimulationEnv env = new SimulationEnv();
         NetworkPatternIndex index = twoCycleIndex(env);
         Map<IAEItemStack, BigInteger> demands = amounts(rootA(), 2, rootB(), 1);
-        CycleKernel kernel = CycleKernel.createForDemands(index, rootA(),
+        CycleKernel kernel = CycleKernel.createForDemandsForTest(index, rootA(),
                 stock(rootA(), 1, rootB(), 1, rawR(), 4), demands, 2);
         assertEquals(CycleKernel.Status.READY, kernel.status, kernel.reason);
         assertEquals(2, kernel.demands.size());
@@ -185,7 +185,7 @@ public class MultiDemandKernelTest {
                 "rootDeficit 必须是全部需求行缺料之和");
         assertNotNull(value.witness, String.valueOf(value.witnessFailure));
 
-        CycleKernel reshaped = kernel.withDemands(amounts(rootA(), 2, rootB(), 4));
+        CycleKernel reshaped = kernel.withDemandsForTest(amounts(rootA(), 2, rootB(), 4));
         assertEquals(CycleKernel.Status.READY, reshaped.status, reshaped.reason);
         assertEquals(BigInteger.valueOf(4), reshaped.demands.get(canon(rootB())));
         KernelValue reshapedValue = reshaped.evaluate(budget(), null);
@@ -211,7 +211,7 @@ public class MultiDemandKernelTest {
         SimulationEnv env = new SimulationEnv();
         NetworkPatternIndex index = threeCycleIndex(env);
         Map<IAEItemStack, BigInteger> demands = amounts(rootA(), 2, rootB(), 1);
-        CycleKernel kernel = CycleKernel.createForDemands(index, rootA(),
+        CycleKernel kernel = CycleKernel.createForDemandsForTest(index, rootA(),
                 stock(rootA(), 1, rootB(), 1, rootC(), 1, rawR(), 3), demands, 3);
         assertEquals(CycleKernel.Status.READY, kernel.status, kernel.reason);
         assertEquals(3, kernel.patterns.size());
@@ -232,33 +232,33 @@ public class MultiDemandKernelTest {
         NetworkPatternIndex index = twoCycleIndex(env);
         Map<IAEItemStack, BigInteger> stock = stock(rootA(), 1, rootB(), 1, rawR(), 4);
 
-        CycleKernel empty = CycleKernel.createForDemands(index, rootA(), stock, new LinkedHashMap<>(), 2);
+        CycleKernel empty = CycleKernel.createForDemandsForTest(index, rootA(), stock, new LinkedHashMap<>(), 2);
         assertEquals(CycleKernel.Status.REJECTED, empty.status);
         assertTrue(empty.reason.contains("非零需求"), empty.reason);
 
-        CycleKernel zero = CycleKernel.createForDemands(index, rootA(), stock, amounts(rootA(), 0), 2);
+        CycleKernel zero = CycleKernel.createForDemandsForTest(index, rootA(), stock, amounts(rootA(), 0), 2);
         assertEquals(CycleKernel.Status.REJECTED, zero.status);
         assertTrue(zero.reason.contains("非零需求"), zero.reason);
 
-        CycleKernel negative = CycleKernel.createForDemands(index, rootA(), stock,
+        CycleKernel negative = CycleKernel.createForDemandsForTest(index, rootA(), stock,
                 amounts(rootA(), 1, rootB(), -2), 2);
         assertEquals(CycleKernel.Status.REJECTED, negative.status);
         assertTrue(negative.reason.contains("不能为负"), negative.reason);
 
-        CycleKernel foreign = CycleKernel.createForDemands(index, rootA(), stock,
+        CycleKernel foreign = CycleKernel.createForDemandsForTest(index, rootA(), stock,
                 amounts(rootA(), 1, foreignKey(), 1), 2);
         assertEquals(CycleKernel.Status.REJECTED, foreign.status);
         assertTrue(foreign.reason.contains("资源行"), foreign.reason);
 
-        CycleKernel badLimit = CycleKernel.createForDemands(index, rootA(), stock, amounts(rootA(), 1), 5);
+        CycleKernel badLimit = CycleKernel.createForDemandsForTest(index, rootA(), stock, amounts(rootA(), 1), 5);
         assertEquals(CycleKernel.Status.REJECTED, badLimit.status);
         assertTrue(badLimit.reason.contains("2..4"), badLimit.reason);
 
-        CycleKernel ready = CycleKernel.createForDemands(index, rootA(), stock, amounts(rootA(), 1), 2);
+        CycleKernel ready = CycleKernel.createForDemandsForTest(index, rootA(), stock, amounts(rootA(), 1), 2);
         assertEquals(CycleKernel.Status.READY, ready.status, ready.reason);
-        assertThrows(IllegalArgumentException.class, () -> ready.withDemands(new LinkedHashMap<>()));
-        assertThrows(IllegalArgumentException.class, () -> ready.withDemands(amounts(rootA(), 0)));
-        assertThrows(IllegalArgumentException.class, () -> ready.withDemands(amounts(rootA(), -1)));
+        assertThrows(IllegalArgumentException.class, () -> ready.withDemandsForTest(new LinkedHashMap<>()));
+        assertThrows(IllegalArgumentException.class, () -> ready.withDemandsForTest(amounts(rootA(), 0)));
+        assertThrows(IllegalArgumentException.class, () -> ready.withDemandsForTest(amounts(rootA(), -1)));
     }
 
     @Test
@@ -273,9 +273,9 @@ public class MultiDemandKernelTest {
         env.addPattern(pattern(otherB, otherA, null));
         NetworkPatternIndex index = NetworkPatternIndex.of(env.craftingGrid());
 
-        CycleKernel left = CycleKernel.createForDemands(index, rootA(),
+        CycleKernel left = CycleKernel.createForDemandsForTest(index, rootA(),
                 stock(rootA(), 1, rootB(), 1, rawR(), 4), amounts(rootA(), 2, rootB(), 1), 2);
-        CycleKernel right = CycleKernel.createForDemands(index, otherA,
+        CycleKernel right = CycleKernel.createForDemandsForTest(index, otherA,
                 stock(otherA, 1, otherB, 1, otherRaw, 4), amounts(otherA, 2, otherB, 1), 2);
         assertEquals(CycleKernel.Status.READY, left.status, left.reason);
         assertEquals(CycleKernel.Status.READY, right.status, right.reason);

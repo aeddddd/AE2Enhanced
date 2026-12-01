@@ -44,8 +44,12 @@ public final class AssemblyBatchSupport {
     }
 
     /** 按 Huge 批次缩放；超出 long 的部分保留在载体上，不参与 long 计算。 */
-    public static IAEItemStack scaledCopyHuge(IAEItemStack template, HugeCount operations) {
-        HugeCount amount = checkedAmountHuge(HugeCount.of(template.getStackSize()), operations);
+    public static IAEItemStack scaledCopyHugeForTest(IAEItemStack template, HugeCount operations) {
+        HugeCount carrier = template instanceof HugeStackView
+                ? ((HugeStackView) template).ae2e$hugeCount() : null;
+        HugeCount base = carrier != null && (!carrier.isZero() || template.getStackSize() == 0L)
+                ? carrier : HugeCount.of(template.getStackSize());
+        HugeCount amount = checkedAmountHuge(base, operations);
         IAEItemStack result = template.copy();
         result.setStackSize(amount.toLongSaturated());
         if (result instanceof HugeStackView) {
@@ -55,19 +59,23 @@ public final class AssemblyBatchSupport {
     }
 
     /** 把请求按资源身份汇集成 Huge 总量；缺少资源身份的条目会被拒绝。 */
-    public static Map<ResourceKey, HugeCount> aggregateHuge(Iterable<IAEItemStack> requests) {
+    public static Map<ResourceKey, HugeCount> aggregateHugeForTest(Iterable<IAEItemStack> requests) {
         Map<ResourceKey, HugeCount> aggregated = new TreeMap<>();
         for (IAEItemStack request : requests) {
-            if (request == null || request.getStackSize() <= 0L) {
+            if (request == null) {
+                continue;
+            }
+            HugeCount exact = request instanceof HugeStackView
+                    ? ((HugeStackView) request).ae2e$hugeCount() : null;
+            HugeCount amount = exact != null && (!exact.isZero() || request.getStackSize() == 0L)
+                    ? exact : HugeCount.of(request.getStackSize());
+            if (amount.isZero()) {
                 continue;
             }
             ResourceKey key = ResourceKey.from(request);
             if (key == null) {
                 throw new IllegalArgumentException("Batch request lacks resource identity: " + request);
             }
-            HugeCount exact = request instanceof HugeStackView
-                    ? ((HugeStackView) request).ae2e$hugeCount() : null;
-            HugeCount amount = exact != null ? exact : HugeCount.of(request.getStackSize());
             aggregated.merge(key, amount, HugeCount::add);
         }
         return aggregated;

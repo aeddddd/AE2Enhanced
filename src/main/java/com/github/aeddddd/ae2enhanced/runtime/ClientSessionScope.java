@@ -20,22 +20,22 @@ public final class ClientSessionScope implements AutoCloseable {
         this.layoutPreferences = layoutPreferences;
     }
 
-    public synchronized void putLayoutPreference(String key, String value) {
+    public synchronized void putLayoutPreferenceForTest(String key, String value) {
         layoutPreferences.put(key, value);
     }
 
-    public synchronized Optional<String> layoutPreference(String key) {
+    public synchronized Optional<String> layoutPreferenceForTest(String key) {
         return Optional.ofNullable(layoutPreferences.get(key));
     }
 
-    public synchronized void putTransient(String key, Object value) {
+    public synchronized void putTransientForTest(String key, Object value) {
         if (closed) {
             throw new IllegalStateException("Client session is closed");
         }
         transientState.put(key, value);
     }
 
-    public synchronized Optional<Object> transientValue(String key) {
+    public synchronized Optional<Object> transientValueForTest(String key) {
         return Optional.ofNullable(transientState.get(key));
     }
 
@@ -43,10 +43,6 @@ public final class ClientSessionScope implements AutoCloseable {
     public synchronized void close() {
         closed = true;
         transientState.clear();
-    }
-
-    public UUID sessionId() {
-        return sessionId;
     }
 
     public synchronized boolean closed() {

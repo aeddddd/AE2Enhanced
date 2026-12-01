@@ -13,6 +13,7 @@ import com.github.aeddddd.ae2enhanced.craftingapi.HugeCpuPlan;
 import com.github.aeddddd.ae2enhanced.craftingapi.HugeCpuPlanBuilder;
 import com.github.aeddddd.ae2enhanced.specialcrafting.HugeCpuPlanCodec;
 import com.github.aeddddd.ae2enhanced.storage.HugeCount;
+import com.github.aeddddd.ae2enhanced.storage.HugeStackView;
 import com.github.aeddddd.ae2enhanced.storage.HugeStockSource;
 import com.github.aeddddd.ae2enhanced.storage.ResourceKey;
 import com.github.aeddddd.ae2enhanced.test.util.AE2TestBootstrap;
@@ -27,6 +28,7 @@ import java.util.*;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.withSettings;
 import static org.mockito.Mockito.when;
 
 class HugeCpuJobTest {
@@ -161,6 +163,49 @@ class HugeCpuJobTest {
     }
 
     @Test
+    void rootAmountAndDeliveredCounterUseHugeCarrier() {
+        Fixture fixture = fixture(HugeCount.of(1L));
+        IAEItemStack root = hugeRoot();
+        HugeCpuPlan plan = HugeCpuPlanBuilder.of(root, Collections.emptyMap(), fixture.plan.steps());
+
+        HugeCpuJob job = HugeCpuJob.begin(plan, new HugeCpuInventory());
+        assertThat(job.rootAmount()).isEqualTo(HugeCount.of(OVER_LONG));
+
+        job.recordRootDelivered(HugeCount.of(3L));
+        NBTTagCompound tag = HugeCpuJobCodec.write(job);
+        assertThat(HugeCpuJobCodec.readDeliveredRoot(tag)).isEqualTo(HugeCount.of(3L));
+        assertThat(tag.getCompoundTag("Root").getByteArray("HugeAmount")).isNotEmpty();
+    }
+
+    @Test
+    void finishDeliversOverLongRootInLongChunks() throws Exception {
+        Fixture fixture = fixture(HugeCount.of(1L));
+        IAEItemStack root = hugeRoot();
+        HugeCpuPlan plan = HugeCpuPlanBuilder.of(root, Collections.emptyMap(), fixture.plan.steps());
+        HugeCpuInventory inventory = new HugeCpuInventory();
+        inventory.injectStock(root, HugeCount.of(OVER_LONG), null);
+        HugeCpuJob job = HugeCpuJob.begin(plan, inventory, HugeCount.ZERO);
+
+        java.lang.reflect.Field cursor = HugeCpuJob.class.getDeclaredField("cursor");
+        cursor.setAccessible(true);
+        cursor.setInt(job, job.stepCount());
+
+        FakeHost host = new FakeHost();
+        assertThat(HugeCpuExecutionService.tick(host, job)).isTrue();
+        assertThat(host.completed).isTrue();
+        assertThat(job.deliveredRoot()).isEqualTo(HugeCount.of(OVER_LONG));
+    }
+
+    private static IAEItemStack hugeRoot() {
+        IAEItemStack root = mock(IAEItemStack.class, withSettings().extraInterfaces(HugeStackView.class));
+        when(root.copy()).thenReturn(root);
+        when(root.getStackSize()).thenReturn(5L);
+        when(root.getDefinition()).thenReturn(new ItemStack(Items.GOLD_INGOT));
+        when(((HugeStackView) root).ae2e$hugeCount()).thenReturn(HugeCount.of(OVER_LONG));
+        return root;
+    }
+
+    @Test
     void serviceSubmitPrefetchesOverLongExtraction() {
         Fixture fixture = fixture(HugeCount.of(1L));
         BigInteger required = OVER_LONG;
@@ -219,6 +264,8 @@ class HugeCpuJobTest {
         private final IEnergyGrid energy = mock(IEnergyGrid.class);
         private int pushed;
         private IAEItemStack delivered;
+        private boolean completed;
+        private final List<IAEItemStack> retained = new ArrayList<>();
         private String failure;
 
         private FakeHost() {
@@ -253,8 +300,21 @@ class HugeCpuJobTest {
         }
 
         @Override
-        public void deliverFinal(IAEItemStack stack) {
+        public BigInteger deliverFinal(IAEItemStack stack) {
             this.delivered = stack;
+            return BigInteger.ZERO;
+        }
+
+        @Override
+        public void retainHuge(IAEItemStack template, BigInteger amount) {
+            IAEItemStack copy = template.copy();
+            copy.setStackSize(amount.min(BigInteger.valueOf(Long.MAX_VALUE)).longValue());
+            this.retained.add(copy);
+        }
+
+        @Override
+        public void completeHuge() {
+            this.completed = true;
         }
 
         @Override

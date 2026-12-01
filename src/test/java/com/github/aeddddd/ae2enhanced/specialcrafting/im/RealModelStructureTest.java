@@ -175,7 +175,7 @@ public class RealModelStructureTest {
         SearchBudget budget = new SearchBudget(20000, 100000, 1000000, System.nanoTime() + deadline * 1000000L);
         ImProfile.Solve profile = new ImProfile.Solve();
         long started = System.nanoTime();
-        IntegerSolver.Result result = SeparatorSolver.trySolve(model, demands, budget, profile);
+        IntegerSolver.Result result = SeparatorSolver.trySolveForTest(model, demands, budget, profile);
         System.out.println("[REAL-SEPARATOR] result=" + (result == null ? "NOT_APPLICABLE" : result.status)
                 + " kind=" + profile.kind + " millis=" + (System.nanoTime() - started) / 1000000L + " nodes="
                 + budget.nodes() + " pivots=" + budget.pivots() + " reason=" + (result == null ? "" : result.reason));
@@ -192,7 +192,7 @@ public class RealModelStructureTest {
         int limit = Integer.getInteger("ae2e.imKernelMax", 3);
         int maxActivities = Integer.getInteger("ae2e.imKernelMaxActivities", 2);
         for (IAEItemStack key : StableOrder.sortedKeys(index.keyGraphKeys())) {
-            CycleKernel candidate = CycleKernel.createSmall(index, key, stock, BigInteger.ONE, maxActivities);
+            CycleKernel candidate = CycleKernel.createSmallForTest(index, key, stock, BigInteger.ONE, maxActivities);
             if (candidate.status != CycleKernel.Status.READY) {
                 continue;
             }
@@ -200,7 +200,7 @@ public class RealModelStructureTest {
             KernelValue value = candidate.evaluate(new SearchBudget(20000, 100000, 1000000,
                     System.nanoTime() + 1000000000L), null);
             System.out.println("[REAL-KERNEL] root=" + StableOrder.keyOf(key) + " status=" + value.status
-                    + " objectives=" + value.objectives + " witness=" + value.hasWitness() + " millis="
+                    + " objectives=" + value.objectives + " witness=" + value.hasWitnessForTest() + " millis="
                     + (System.nanoTime() - started) / 1000000L + " reason=" + value.reason);
             ready.add(candidate);
             if (ready.size() >= limit) {
@@ -214,7 +214,7 @@ public class RealModelStructureTest {
                 values.add(kernel.evaluate(new SearchBudget(20000, 100000, 1000000,
                         System.nanoTime() + 1000000000L), null));
             }
-            KernelComposition merged = KernelComposition.composeAll(values);
+            KernelComposition merged = KernelComposition.composeAllForTest(values);
             System.out.println("[REAL-KERNEL] compose=" + merged.status + " objectives=" + merged.objectives
                     + " reason=" + merged.reason + " gap=" + merged.gap);
         }
@@ -242,13 +242,13 @@ public class RealModelStructureTest {
                     + boundary.producerKeys.size() + " reason=" + kernel.reason);
             if (kernel.status == ModelCycleKernel.Status.READY) {
                 Map<IAEItemStack, BigInteger> demands = new LinkedHashMap<>();
-                for (int local = 0; local < kernel.sourceRows().size(); local++) {
-                    BigInteger rhs = model.rhs(kernel.sourceRows().get(local));
+                for (int local = 0; local < kernel.sourceRowsForTest().size(); local++) {
+                    BigInteger rhs = model.rhs(kernel.sourceRowsForTest().get(local));
                     if (rhs.signum() > 0) {
                         demands.put(kernel.keys.get(local), rhs);
                     }
                 }
-                int demandedRow = kernel.sourceRows().get(0);
+                int demandedRow = kernel.sourceRowsForTest().get(0);
                 if (!boundary.consumerKeys.isEmpty()) {
                     demandedRow = boundary.consumerKeys.iterator().next();
                 }
@@ -266,7 +266,7 @@ public class RealModelStructureTest {
                         System.nanoTime() + 1000000000L), null);
                 System.out.println("[REAL-MODEL-KERNEL] model=" + label + " activities=" + kernel.activities
                         + " demand=" + StableOrder.keyOf(demanded) + " value=" + value.status + " objectives="
-                        + value.objectives + " deficits=" + value.deficits + " witness=" + value.hasWitness()
+                        + value.objectives + " deficits=" + value.deficits + " witness=" + value.hasWitnessForTest()
                         + " failure=" + value.witnessFailure);
             }
         }

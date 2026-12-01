@@ -504,7 +504,7 @@ public final class IntegerSolver {
                 budget.pivots() - startPivots, false);
     }
 
-    static ContinuousResult solveContinuous(IntegerModel model, List<Integer> demandRows, SearchBudget budget,
+    static ContinuousResult solveContinuousForTest(IntegerModel model, List<Integer> demandRows, SearchBudget budget,
             ImProfile.Solve profile) throws InterruptedException {
         Problem base = baseProblem(model);
         List<ContinuousObjective> fixed = new ArrayList<>();

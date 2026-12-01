@@ -15,7 +15,8 @@
     "world.MixinGameRegistry",
     "world.MixinInventoryHelperDropItems",
     "world.MixinPlayerInteractionManager",
-    "world.MixinWorldSpawnEntity"
+    "world.MixinWorldSpawnEntity",
+    "world.MixinWorldUpdateEntity"
   ],
   "client": [
     "terminal.MixinGuiContainerHugeTooltip",
