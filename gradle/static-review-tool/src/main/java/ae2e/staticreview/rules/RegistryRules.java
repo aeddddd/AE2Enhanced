@@ -1,0 +1,277 @@
+package ae2e.staticreview.rules;
+
+import ae2e.staticreview.Context;
+import ae2e.staticreview.Facts;
+import ae2e.staticreview.FileFacts;
+import ae2e.staticreview.Issue;
+import ae2e.staticreview.Result;
+import ae2e.staticreview.Rule;
+import ae2e.staticreview.Util;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+/** R17 注册表棘轮：registry-v1.tsv 与 ContentDefinition / Registry 字段 / 代理入口一致。 */
+public final class RegistryRules {
+
+    private static final Pattern CONSTANT_FIELD = Pattern.compile("[A-Z][A-Z0-9_]*");
+
+    private RegistryRules() {
+    }
+
+    public static List<Rule> rules() {
+        return List.of(new RegistryRatchet());
+    }
+
+    private record Row(String kind, String name, String holder, String condition) {
+    }
+
+    private static List<Row> rows(Context context) {
+        List<Row> rows = new ArrayList<>();
+        File table = new File(context.projectRoot(), "src/test/resources/protocol/registry-v1.tsv");
+        for (String line : Util.readLines(table)) {
+            String text = line.trim();
+            if (text.isEmpty() || text.startsWith("#") || text.startsWith("kind\t")) {
+                continue;
+            }
+            String[] columns = text.split("\t");
+            if (columns.length != 4) {
+                throw new IllegalStateException("registry-v1.tsv 非法行: " + text);
+            }
+            rows.add(new Row(columns[0], columns[1], columns[2], columns[3]));
+        }
+        return rows;
+    }
+
+    private static final class RegistryRatchet extends Rule {
+        RegistryRatchet() {
+            super("R17", "registry-ratchet");
+        }
+
+        @Override
+        public Result run(Context context) {
+            List<Issue> issues = new ArrayList<>();
+            List<Row> rows = rows(context);
+            Map<String, Integer> counts = new LinkedHashMap<>();
+            for (Row row : rows) {
+                counts.merge(row.kind, 1, Integer::sum);
+            }
+            Map<String, Integer> expectedCounts = new LinkedHashMap<>();
+            expectedCounts.put("block", 32);
+            expectedCounts.put("item", 52);
+            expectedCounts.put("part", 4);
+            expectedCounts.put("tile", 20);
+            expectedCounts.put("alias", 7);
+            for (Map.Entry<String, Integer> entry : expectedCounts.entrySet()) {
+                int actual = counts.getOrDefault(entry.getKey(), 0);
+                if (actual != entry.getValue()) {
+                    issues.add(Issue.error("registry-v1.tsv " + entry.getKey() + " 数必须为 "
+                            + entry.getValue() + "，实际 " + actual));
+                }
+            }
+            if (rows.size() != 115) {
+                issues.add(Issue.error("registry-v1.tsv 必须为 115 行，实际 " + rows.size()));
+            }
+            int conditional = 0;
+            for (Row row : rows) {
+                if (!row.condition.equals("always")) {
+                    conditional++;
+                }
+            }
+            if (conditional != 12) {
+                issues.add(Issue.error("registry-v1.tsv 条件注册必须为 12，实际 " + conditional));
+            }
+
+            FileFacts definition = GuiRules.require(context,
+                    new File(context.srcRoot(), "registry/content/ContentDefinition.java"));
+            Map<String, String> definitions = new LinkedHashMap<>();
+            Map<String, String> tiles = new LinkedHashMap<>();
+            for (Facts.Call call : definition.calls) {
+                String method = call.name;
+                if (!(method.equals("block") || method.equals("item") || method.equals("simple")
+                        || method.equals("part") || method.equals("tile")) || call.args == null || call.args.isEmpty()) {
+                    continue;
+                }
+                Facts.Arg nameArg = call.args.get(0);
+                if (nameArg.kind != Facts.ArgKind.STRING) {
+                    continue;
+                }
+                String name = nameArg.stringValue;
+                if (method.equals("tile")) {
+                    if (call.args.size() < 2) {
+                        continue;
+                    }
+                    Facts.Arg classArg = call.args.get(1);
+                    if (classArg.kind != Facts.ArgKind.SELECT || !"class".equals(classArg.ident)) {
+                        continue;
+                    }
+                    String holder = classArg.exprText == null ? "" : Util.lastSegment(classArg.exprText);
+                    if (tiles.containsKey(holder)) {
+                        issues.add(Issue.error("ContentDefinition 重复 tile: " + holder));
+                    }
+                    tiles.put(holder, "ae2enhanced:" + name);
+                    continue;
+                }
+                String holder = null;
+                for (Facts.Arg argument : call.args) {
+                    if (argument.selects == null) {
+                        continue;
+                    }
+                    for (Facts.SelectFact select : argument.selects) {
+                        if (holder == null) {
+                            holder = select.exprName() + "." + select.ident();
+                        }
+                    }
+                }
+                if (holder == null) {
+                    continue;
+                }
+                if (definitions.containsKey(holder)) {
+                    issues.add(Issue.error("ContentDefinition 重复声明: " + holder));
+                }
+                definitions.put(holder, "ae2enhanced:" + name);
+            }
+
+            for (String kind : List.of("block", "item", "part")) {
+                String prefix = kind.equals("block") ? "BlockRegistry."
+                        : kind.equals("item") ? "ItemRegistry." : "PartRegistry.";
+                Map<String, String> expected = new LinkedHashMap<>();
+                for (Row row : rows) {
+                    if (row.kind.equals(kind) && row.holder.startsWith(prefix)) {
+                        expected.put(row.holder, row.name);
+                    }
+                }
+                Map<String, String> actual = new LinkedHashMap<>();
+                for (Map.Entry<String, String> entry : definitions.entrySet()) {
+                    if (entry.getKey().startsWith(prefix)) {
+                        actual.put(entry.getKey(), entry.getValue());
+                    }
+                }
+                for (String holder : expected.keySet()) {
+                    if (!actual.containsKey(holder)) {
+                        issues.add(Issue.error(kind + " 缺少声明: " + holder));
+                    }
+                }
+                for (String holder : actual.keySet()) {
+                    if (!expected.containsKey(holder)) {
+                        issues.add(Issue.error(kind + " 新增未登记声明: " + holder));
+                    }
+                }
+                for (String holder : expected.keySet()) {
+                    if (actual.containsKey(holder) && !expected.get(holder).equals(actual.get(holder))) {
+                        issues.add(Issue.error(holder + " 注册名不一致: " + actual.get(holder)
+                                + " vs " + expected.get(holder)));
+                    }
+                }
+            }
+
+            Map<String, String> expectedTiles = new LinkedHashMap<>();
+            for (Row row : rows) {
+                if (row.kind.equals("tile")) {
+                    expectedTiles.put(row.holder, row.name);
+                }
+            }
+            for (String holder : expectedTiles.keySet()) {
+                if (!tiles.containsKey(holder)) {
+                    issues.add(Issue.error("tile 缺少声明: " + holder));
+                }
+            }
+            for (String holder : tiles.keySet()) {
+                if (!expectedTiles.containsKey(holder)) {
+                    issues.add(Issue.error("tile 新增未登记: " + holder));
+                }
+            }
+            for (String holder : expectedTiles.keySet()) {
+                if (tiles.containsKey(holder) && !expectedTiles.get(holder).equals(tiles.get(holder))) {
+                    issues.add(Issue.error(holder + " 注册名不一致: " + tiles.get(holder)
+                            + " vs " + expectedTiles.get(holder)));
+                }
+            }
+
+            String[][] specs = {{"block", "block", "BlockRegistry"}, {"item", "item", "ItemRegistry"},
+                    {"part", "part", "PartRegistry"}};
+            for (String[] spec : specs) {
+                String kind = spec[0];
+                String owner = spec[1];
+                String registryClass = spec[2];
+                Set<String> expectedShort = new LinkedHashSet<>();
+                for (Row row : rows) {
+                    if (row.kind.equals(kind) && row.holder.startsWith(registryClass + ".")) {
+                        expectedShort.add(row.holder.substring(row.holder.lastIndexOf('.') + 1));
+                    }
+                }
+                Set<String> actualFields = registryFields(context, owner, registryClass);
+                if (!actualFields.equals(expectedShort)) {
+                    Set<String> missing = new LinkedHashSet<>(expectedShort);
+                    missing.removeAll(actualFields);
+                    Set<String> extra = new LinkedHashSet<>(actualFields);
+                    extra.removeAll(expectedShort);
+                    issues.add(Issue.error(registryClass + " 字段与 registry-v1.tsv 不一致: 缺 "
+                            + missing + ", 多 " + extra));
+                }
+            }
+
+            File managerFile = new File(context.srcRoot(), "registry/GameRegistryManager.java");
+            if (managerFile.isFile()) {
+                String manager = Util.readText(managerFile);
+                if (!manager.contains("ContentDefinition.BLOCKS") || !manager.contains("ContentDefinition.TILES")
+                        || !manager.contains("ContentDefinition.ITEMS")) {
+                    issues.add(Issue.error("GameRegistryManager 必须通过 ContentDefinition 注册 block/tile/item"));
+                }
+            }
+            File clientFile = new File(context.srcRoot(), "proxy/ClientProxy.java");
+            if (clientFile.isFile()) {
+                String client = Util.readText(clientFile);
+                if (!client.contains("ContentDefinition.BLOCKS") || !client.contains("ContentDefinition.ITEMS")
+                        || !client.contains("partModels().registerModels(definition.partModels.get())")
+                        || client.contains("registerItemModel(PartRegistry.")) {
+                    issues.add(Issue.error("ClientProxy 必须通过 ContentDefinition 注册模型，不得直接注册 Part 模型"));
+                }
+            }
+
+            List<Row> aliasRows = new ArrayList<>();
+            for (Row row : rows) {
+                if (row.kind.equals("alias")) {
+                    aliasRows.add(row);
+                }
+            }
+            if (aliasRows.size() != 7) {
+                issues.add(Issue.error("registry-v1.tsv alias 数必须为 7，实际 " + aliasRows.size()));
+            }
+            boolean alias = false;
+            for (Row row : aliasRows) {
+                if (row.holder.equals("item->ae2enhanced:omni_wireless_terminal_ii")
+                        && row.name.equals("ae2enhanced:omni_wireless_terminal")) {
+                    alias = true;
+                    break;
+                }
+            }
+            if (!alias) {
+                issues.add(Issue.error("缺少 omni_wireless_terminal -> omni_wireless_terminal_ii 迁移别名"));
+            }
+            return Result.of(rows.size() + " 条注册", issues);
+        }
+
+        private static Set<String> registryFields(Context context, String owner, String registryClass) {
+            File file = new File(context.srcRoot(), owner + "/" + registryClass + ".java");
+            Set<String> fields = new LinkedHashSet<>();
+            if (!file.isFile()) {
+                return fields;
+            }
+            FileFacts facts = GuiRules.require(context, file);
+            for (Facts.VarFact variable : facts.vars) {
+                if (variable.parentIsClass && variable.isPublic && variable.isStatic
+                        && CONSTANT_FIELD.matcher(variable.name).matches()) {
+                    fields.add(variable.name);
+                }
+            }
+            return fields;
+        }
+    }
+}
