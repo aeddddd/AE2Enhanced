@@ -5,6 +5,8 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.fml.common.Loader;
 
+import java.util.List;
+
 /**
  * 在玩家身上定位第一枚生效的旧指环或含指环模块的 ME 工具.
  * 搜索顺序：主手 → 副手 → 物品栏 → Baubles(反射,避免硬引用).
@@ -63,6 +65,29 @@ public final class RingLocator {
     private static boolean isAscendedCredential(ItemStack stack) {
         return !stack.isEmpty() && (stack.getItem() instanceof ItemNetworkLinkCredential || RingNBT.hasRingModule(stack))
                 && RingNBT.isAscended(stack);
+    }
+
+    /**
+     * 把玩家 Baubles 槽位中的非空物品加入 out.
+     * 反射成员复用本类静态缓存；Baubles 缺席或拿不到 handler 时不写入任何物品.
+     */
+    static void collectBaubleStacks(EntityPlayer player, List<ItemStack> out) {
+        if (!resolveBaubles()) {
+            return;
+        }
+        try {
+            Object handler = GET_BAUBLES_HANDLER.invoke(null, player);
+            if (handler == null) return;
+            int slots = (int) GET_SLOTS.invoke(handler);
+            for (int i = 0; i < slots; i++) {
+                ItemStack stack = (ItemStack) GET_STACK_IN_SLOT.invoke(handler, i);
+                if (!stack.isEmpty()) {
+                    out.add(stack);
+                }
+            }
+        } catch (Exception e) {
+            AE2Enhanced.LOGGER.error("[AE2E] Failed to scan Baubles for ring feed", e);
+        }
     }
 
     private static ItemStack findInBaubles(EntityPlayer player) {

@@ -6,8 +6,10 @@ import com.github.aeddddd.ae2enhanced.storage.HugeCount;
 import com.github.aeddddd.ae2enhanced.storage.HugeStackView;
 import com.github.aeddddd.ae2enhanced.storage.ItemDescriptor;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
 
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -19,8 +21,18 @@ import java.util.Map;
  */
 public final class HugeStackLabels {
 
+    private static final int MAX_CACHED_DESCRIPTORS = 4096;
     private static final Map<ItemDescriptor, HugeCount> LABELS = new HashMap<>();
     private static final Map<ItemDescriptor, HugeCount> SESSION = new HashMap<>();
+    // AEItemStack.getDefinition() 返回共享定义对象，按引用复用描述符（含 NBT 拷贝），
+    // 避免每帧 × 每个可见物品重复构造 ItemDescriptor。
+    private static final Map<ItemStack, ItemDescriptor> DESCRIPTORS =
+            new LinkedHashMap<ItemStack, ItemDescriptor>(64, 0.75F, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<ItemStack, ItemDescriptor> eldest) {
+                    return size() > MAX_CACHED_DESCRIPTORS;
+                }
+            };
     private static int sessionWindow = Integer.MIN_VALUE;
 
     private HugeStackLabels() {
@@ -35,16 +47,21 @@ public final class HugeStackLabels {
         if (!(stack instanceof HugeStackView)) {
             return;
         }
+        HugeCount count = ((HugeStackView) stack).ae2e$hugeCount();
+        boolean huge = count != null && count.exceedsLong();
+        // 非超 long 条目只需撤销可能的旧值；beginFrame 已清空时无需再建描述符。
+        if (!huge && LABELS.isEmpty()) {
+            return;
+        }
         ItemStack definition = stack.getDefinition();
         if (definition == null || definition.isEmpty()) {
             return;
         }
-        ItemDescriptor key = new ItemDescriptor(definition);
-        HugeCount count = ((HugeStackView) stack).ae2e$hugeCount();
-        if (count == null || !count.exceedsLong()) {
-            LABELS.remove(key);
-        } else {
+        ItemDescriptor key = descriptorOf(definition);
+        if (huge) {
             LABELS.put(key, count);
+        } else {
+            LABELS.remove(key);
         }
     }
 
@@ -57,7 +74,7 @@ public final class HugeStackLabels {
         for (PacketTerminalHugeResult.Entry entry : entries) {
             ItemStack definition = entry.stack().getDefinition();
             if (definition != null && !definition.isEmpty()) {
-                SESSION.put(new ItemDescriptor(definition), entry.count());
+                SESSION.put(descriptorOf(definition), entry.count());
             }
         }
     }
@@ -75,8 +92,31 @@ public final class HugeStackLabels {
         if (stack == null || stack.isEmpty()) {
             return null;
         }
-        ItemDescriptor key = new ItemDescriptor(stack);
+        ItemDescriptor key = descriptorOf(stack);
         HugeCount count = LABELS.get(key);
         return count != null ? count : SESSION.get(key);
+    }
+
+    private static ItemDescriptor descriptorOf(ItemStack definition) {
+        ItemDescriptor descriptor = DESCRIPTORS.get(definition);
+        // 同一个 ItemStack 对象可能被复用并改写 NBT（如悬停槽位），命中后必须按当前定义校验。
+        if (descriptor != null && !sameDefinition(descriptor, definition)) {
+            DESCRIPTORS.remove(definition);
+            descriptor = null;
+        }
+        if (descriptor == null) {
+            descriptor = new ItemDescriptor(definition);
+            DESCRIPTORS.put(definition, descriptor);
+        }
+        return descriptor;
+    }
+
+    private static boolean sameDefinition(ItemDescriptor descriptor, ItemStack stack) {
+        if (descriptor.getItem() != stack.getItem() || descriptor.getMeta() != stack.getMetadata()) {
+            return false;
+        }
+        NBTTagCompound nbt = stack.getTagCompound();
+        NBTTagCompound cached = descriptor.getNbtRaw();
+        return nbt == null ? cached == null : nbt.equals(cached);
     }
 }

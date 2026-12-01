@@ -1,11 +1,16 @@
 package com.github.aeddddd.ae2enhanced.config;
 
 import com.github.aeddddd.ae2enhanced.runtime.RuntimeScopes;
-
-import java.util.Optional;
+import com.github.aeddddd.ae2enhanced.runtime.ServerScope;
 
 /** 单个服务器配置版本的不可变深快照。 */
 public final class ServerConfig {
+    /**
+     * 当前活动 server scope 已发布快照的直读缓存。热路径只读这一个 volatile 引用；
+     * 为空时才回退到 scope 查找（首次活动、停止中或关闭后）。
+     */
+    private static volatile Published active;
+
     public final long version;
     public final Storage storage;
     public final BlackHole blackHole;
@@ -59,11 +64,23 @@ public final class ServerConfig {
     }
 
     public static ServerConfig current() {
-        Optional<com.github.aeddddd.ae2enhanced.runtime.ServerScope> scope = RuntimeScopes.currentServer();
-        return scope.isPresent() ? current(scope.get()) : new ServerConfig(0L);
+        Published cached = active;
+        if (cached != null) {
+            return cached.config;
+        }
+        ServerScope scope = RuntimeScopes.currentServerOrNull();
+        if (scope == null) {
+            return new ServerConfig(0L);
+        }
+        if (!scope.acceptingWork()) {
+            return current(scope);
+        }
+        Store store = scope.service(Store.class, Store::new);
+        activate(scope, store);
+        return store.current;
     }
 
-    public static ServerConfig current(com.github.aeddddd.ae2enhanced.runtime.ServerScope scope) {
+    public static ServerConfig current(ServerScope scope) {
         if (scope.acceptingWork()) {
             return scope.service(Store.class, Store::new).current;
         }
@@ -73,19 +90,58 @@ public final class ServerConfig {
 
     /** Forge reload 和运行期命令在同步原始字段后调用，发布一个全新版本。 */
     public static ServerConfig publish() {
-        Optional<com.github.aeddddd.ae2enhanced.runtime.ServerScope> scope = RuntimeScopes.currentServer();
-        if (!scope.isPresent() || !scope.get().acceptingWork()) {
+        ServerScope scope = RuntimeScopes.currentServerOrNull();
+        if (scope == null || !scope.acceptingWork()) {
             return current();
         }
-        Store store = scope.get().service(Store.class, Store::new);
+        Store store = scope.service(Store.class, Store::new);
         synchronized (store) {
-            store.current = new ServerConfig(store.current.version + 1L);
-            return store.current;
+            ServerConfig published = store.current = new ServerConfig(store.current.version + 1L);
+            if (!store.retired && RuntimeScopes.currentServerOrNull() == scope) {
+                active = new Published(store, published);
+            }
+            return published;
         }
     }
 
-    private static final class Store {
-        private ServerConfig current = new ServerConfig(1L);
+    /**
+     * 把 store 的最新快照登记为热路径直读缓存。只在它仍属于当前活动 scope 且未关闭时登记；
+     * 与 {@link Store#close()} 共用 store 监视器，保证关服后不会留下旧快照。
+     */
+    private static void activate(ServerScope scope, Store store) {
+        synchronized (store) {
+            if (store.retired || RuntimeScopes.currentServerOrNull() != scope) {
+                return;
+            }
+            active = new Published(store, store.current);
+        }
+    }
+
+    /** 已登记快照及其所属 store，供关服时按归属精确清理。 */
+    private static final class Published {
+        private final Store store;
+        private final ServerConfig config;
+
+        private Published(Store store, ServerConfig config) {
+            this.store = store;
+            this.config = config;
+        }
+    }
+
+    private static final class Store implements AutoCloseable {
+        private volatile ServerConfig current = new ServerConfig(1L);
+        private boolean retired;
+
+        @Override
+        public void close() {
+            synchronized (this) {
+                retired = true;
+                Published cached = active;
+                if (cached != null && cached.store == this) {
+                    active = null;
+                }
+            }
+        }
     }
 
     public static final class Storage {

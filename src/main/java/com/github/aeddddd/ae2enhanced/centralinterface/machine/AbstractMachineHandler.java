@@ -69,7 +69,7 @@ public abstract class AbstractMachineHandler implements MachineStorageAccess {
 
     @Override
     public final ISlotCatalog catalog(World world, BlockPos pos) {
-        return catalogFor(world, pos);
+        return CatalogScope.catalog(world, pos, this, () -> catalogFor(world, pos));
     }
 
     @Override

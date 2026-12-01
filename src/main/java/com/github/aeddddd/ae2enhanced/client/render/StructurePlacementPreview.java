@@ -24,6 +24,7 @@ import net.minecraft.world.IBlockAccess;
 import net.minecraft.world.WorldType;
 import net.minecraft.world.biome.Biome;
 import net.minecraftforge.client.event.RenderWorldLastEvent;
+import net.minecraftforge.event.world.WorldEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.relauncher.Side;
@@ -45,6 +46,12 @@ public class StructurePlacementPreview {
 
     private static final IBlockAccess GHOST_WORLD = new GhostBlockAccess();
     private static final Map<Block, IBakedModel> SCALED_MODEL_CACHE = new HashMap<>();
+
+    /** 附近控制器缓存: 每 tick 从 loadedTileEntityList 重建一次, 世界卸载时清空. */
+    private static net.minecraft.world.World cachedControllerWorld;
+    private static EntityPlayer cachedControllerPlayer;
+    private static int cachedControllerTick = -1;
+    private static List<TileEntity> cachedNearbyControllers = Collections.emptyList();
 
     @SubscribeEvent
     public static void onRenderWorldLast(RenderWorldLastEvent event) {
@@ -135,9 +142,14 @@ public class StructurePlacementPreview {
     }
 
     private static List<TileEntity> collectNearbyControllers(EntityPlayer player) {
+        net.minecraft.world.World world = player.world;
+        if (world == cachedControllerWorld && player == cachedControllerPlayer
+                && player.ticksExisted == cachedControllerTick) {
+            return cachedNearbyControllers;
+        }
+
         List<TileEntity> result = new ArrayList<>();
         double maxDistSq = MAX_PREVIEW_DISTANCE * MAX_PREVIEW_DISTANCE;
-        net.minecraft.world.World world = player.world;
 
         // 复制列表避免 ConcurrentModificationException(区块加载/卸载时 loadedTileEntityList 会被修改)
         List<TileEntity> snapshot = new ArrayList<>(world.loadedTileEntityList);
@@ -154,7 +166,22 @@ public class StructurePlacementPreview {
                 result.add(te);
             }
         }
+
+        cachedControllerWorld = world;
+        cachedControllerPlayer = player;
+        cachedControllerTick = player.ticksExisted;
+        cachedNearbyControllers = result;
         return result;
+    }
+
+    @SubscribeEvent
+    public static void onWorldUnload(WorldEvent.Unload event) {
+        if (event.getWorld() == cachedControllerWorld) {
+            cachedControllerWorld = null;
+            cachedControllerPlayer = null;
+            cachedControllerTick = -1;
+            cachedNearbyControllers = Collections.emptyList();
+        }
     }
 
     private static void collectAssemblyGhosts(net.minecraft.world.World world, BlockPos controllerPos, EnumFacing facing,
@@ -256,6 +283,8 @@ public class StructurePlacementPreview {
     private static class ScaledBakedModel implements IBakedModel {
         private final IBakedModel original;
         private final float scale;
+        /** 缩放后的 quad 列表缓存: 键为 (state, side, rand), 同一模型每面只缩放一次. */
+        private final Map<ScaledQuadKey, List<BakedQuad>> quadCache = new HashMap<>();
 
         ScaledBakedModel(IBakedModel original, float scale) {
             this.original = original;
@@ -264,12 +293,22 @@ public class StructurePlacementPreview {
 
         @Override
         public List<BakedQuad> getQuads(IBlockState state, EnumFacing side, long rand) {
+            ScaledQuadKey key = new ScaledQuadKey(state, side, rand);
+            List<BakedQuad> cached = quadCache.get(key);
+            if (cached != null) return cached;
+
             List<BakedQuad> quads = original.getQuads(state, side, rand);
-            if (quads.isEmpty()) return quads;
-            List<BakedQuad> result = new ArrayList<>(quads.size());
-            for (BakedQuad quad : quads) {
-                result.add(scaleQuad(quad));
+            List<BakedQuad> result;
+            if (quads.isEmpty()) {
+                result = quads;
+            } else {
+                List<BakedQuad> scaled = new ArrayList<>(quads.size());
+                for (BakedQuad quad : quads) {
+                    scaled.add(scaleQuad(quad));
+                }
+                result = Collections.unmodifiableList(scaled);
             }
+            quadCache.put(key, result);
             return result;
         }
 
@@ -294,6 +333,37 @@ public class StructurePlacementPreview {
         @Override public TextureAtlasSprite getParticleTexture() { return original.getParticleTexture(); }
         @Override public ItemCameraTransforms getItemCameraTransforms() { return original.getItemCameraTransforms(); }
         @Override public ItemOverrideList getOverrides() { return original.getOverrides(); }
+    }
+
+    /**
+     * 缩放 quad 缓存键: 同一 (方块状态, 面, rand) 的缩放结果完全相同.
+     */
+    private static final class ScaledQuadKey {
+        private final IBlockState state;
+        private final EnumFacing side;
+        private final long rand;
+
+        ScaledQuadKey(IBlockState state, EnumFacing side, long rand) {
+            this.state = state;
+            this.side = side;
+            this.rand = rand;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            if (this == other) return true;
+            if (!(other instanceof ScaledQuadKey)) return false;
+            ScaledQuadKey key = (ScaledQuadKey) other;
+            return rand == key.rand && side == key.side && Objects.equals(state, key.state);
+        }
+
+        @Override
+        public int hashCode() {
+            int result = Objects.hashCode(state);
+            result = 31 * result + Objects.hashCode(side);
+            result = 31 * result + (int) (rand ^ (rand >>> 32));
+            return result;
+        }
     }
 
     /**

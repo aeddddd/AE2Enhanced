@@ -261,9 +261,13 @@ public final class RingManager {
 
     // ==================== 全身供能 ====================
 
+    /** 供能目标复用列表：只在服务器 tick 线程内使用, 每次调用前清空. */
+    private static final List<ItemStack> FEED_TARGETS = new ArrayList<>(64);
+
     private static void tickFeedItems(EntityPlayerMP player, ItemStack ring) {
         int mode = RingNBT.getFeedMode(ring);
-        List<ItemStack> targets = new ArrayList<>();
+        List<ItemStack> targets = FEED_TARGETS;
+        targets.clear();
         targets.add(player.getHeldItemMainhand());
         targets.add(player.getHeldItemOffhand());
         for (ItemStack armor : player.inventory.armorInventory) {
@@ -274,41 +278,33 @@ public final class RingManager {
                 targets.add(player.inventory.mainInventory.get(i));
             }
         }
-        collectBaubleStacks(player, targets);
+        RingLocator.collectBaubleStacks(player, targets);
 
-        for (ItemStack stack : targets) {
-            if (stack.isEmpty() || stack.getItem() instanceof ItemNetworkLinkCredential) continue;
-            IEnergyStorage cap = stack.getCapability(CapabilityEnergy.ENERGY, null);
-            if (cap == null || !cap.canReceive()) continue;
-            int demand = cap.receiveEnergy(Integer.MAX_VALUE, true);
-            if (demand <= 0) continue;
-            // 供能按阶段倍率计价：低阶段充能效率低下(充 1 RF 扣 mult RF)
-            double mult = (double) RingEnergyHandler.price(ring, 1000) / 1000.0;
-            long budget = RingEnergyHandler.available(player, ring, demand);
-            if (budget <= 0) return; // 能量耗尽,停止后续供能
-            int actual = cap.receiveEnergy((int) Math.min(demand, budget), false);
-            if (actual > 0) {
-                RingEnergyHandler.consume(player, ring, (long) Math.ceil(actual * mult));
-            }
-        }
-    }
-
-    private static void collectBaubleStacks(EntityPlayer player, List<ItemStack> out) {
-        if (!Loader.isModLoaded("baubles")) return;
+        // 供能按阶段倍率计价：低阶段充能效率低下(充 1 RF 扣 mult RF)
+        double mult = (double) RingEnergyHandler.price(ring, 1000) / 1000.0;
+        // 指环可用量只随本次供能扣费单调下降：先探测一次, 之后本地递减,
+        // 避免每个可充能物品都做一次 ME 模拟提取. 单次需求是 int,
+        // 探测到 Integer.MAX_VALUE 即视为本 tick 充足(此时无法精确递减, 扣费后重探测).
+        long remaining = -1L;
         try {
-            Object handler = Class.forName("baubles.api.BaublesApi")
-                    .getMethod("getBaublesHandler", EntityPlayer.class)
-                    .invoke(null, player);
-            int slots = (int) handler.getClass().getMethod("getSlots").invoke(handler);
-            for (int i = 0; i < slots; i++) {
-                ItemStack stack = (ItemStack) handler.getClass()
-                        .getMethod("getStackInSlot", int.class).invoke(handler, i);
-                if (!stack.isEmpty()) {
-                    out.add(stack);
+            for (ItemStack stack : targets) {
+                if (stack.isEmpty() || stack.getItem() instanceof ItemNetworkLinkCredential) continue;
+                IEnergyStorage cap = stack.getCapability(CapabilityEnergy.ENERGY, null);
+                if (cap == null || !cap.canReceive()) continue;
+                int demand = cap.receiveEnergy(Integer.MAX_VALUE, true);
+                if (demand <= 0) continue;
+                if (remaining < 0L) {
+                    remaining = RingEnergyHandler.available(player, ring, Integer.MAX_VALUE);
+                    if (remaining <= 0L) return; // 能量耗尽,停止后续供能
+                }
+                int actual = cap.receiveEnergy((int) Math.min(demand, remaining), false);
+                if (actual > 0) {
+                    long spent = RingEnergyHandler.consume(player, ring, (long) Math.ceil(actual * mult));
+                    remaining = remaining == Integer.MAX_VALUE ? -1L : remaining - spent;
                 }
             }
-        } catch (Exception e) {
-            AE2Enhanced.LOGGER.error("[AE2E] Failed to scan Baubles for ring feed", e);
+        } finally {
+            targets.clear();
         }
     }
 

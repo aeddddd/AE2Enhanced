@@ -36,6 +36,7 @@ public final class HugeCpuJob {
     private final Map<ResourceKey, HugeCount> receivedOutputs = new TreeMap<>();
     private final Map<ResourceKey, IAEItemStack> templates = new TreeMap<>();
     private HugeCount deliveredRoot = HugeCount.ZERO;
+    private boolean rootDeliveryInProgress;
     private int cursor;
 
     private HugeCpuJob(IAEItemStack rootOutput, HugeCpuInventory inventory, List<HugeCpuPlan.Step> steps,
@@ -157,6 +158,22 @@ public final class HugeCpuJob {
         }
     }
 
+    /**
+     * 根产物正回落到网络（requester 未接收时的兜底）；此期间本作业不得再把它当成
+     * 待回收产物吸收，否则交付回落会被自己吞回库存并被误记为已交付。
+     */
+    public boolean deliveringRoot() {
+        return this.rootDeliveryInProgress;
+    }
+
+    public void beginRootDelivery() {
+        this.rootDeliveryInProgress = true;
+    }
+
+    public void endRootDelivery() {
+        this.rootDeliveryInProgress = false;
+    }
+
     public HugeCpuInventory inventory() {
         return this.inventory;
     }
@@ -264,20 +281,29 @@ public final class HugeCpuJob {
         return key != null && this.expectedOutputs.containsKey(key);
     }
 
-    /** 合成输出回到整单库存，并抵消对应的待回收义务。 */
-    public void recordInjected(IAEItemStack stack, IActionSource source) {
+    /**
+     * 合成输出回到整单库存，并抵消对应的待回收义务。
+     *
+     * <p>只接受本作业已登记的产物；其他物品与库存拒收的余量都原样返回给调用方，
+     * 由调用方退回网络或保留，不得在此吞掉。</p>
+     *
+     * @return 未被本作业库存接受的余量；零表示已全部接收
+     */
+    public HugeCount recordInjected(IAEItemStack stack, IActionSource source) {
         if (stack == null || stack.getStackSize() <= 0L) {
-            return;
+            return HugeCount.ZERO;
         }
         ResourceKey key = resourceKey(stack, "回收");
         HugeCount amount = HugeCount.of(stack.getStackSize());
+        if (!this.expectedOutputs.containsKey(key)) {
+            return amount;
+        }
         HugeCount rejected = this.inventory.injectStock(stack, amount, source);
-        if (!rejected.isZero()) {
-            throw new IllegalStateException("Huge CPU 库存拒绝合成输出: " + key);
+        HugeCount accepted = amount.subtract(rejected);
+        if (!accepted.isZero()) {
+            this.receivedOutputs.merge(key, accepted, HugeCount::add);
         }
-        if (this.expectedOutputs.containsKey(key)) {
-            this.receivedOutputs.merge(key, amount, HugeCount::add);
-        }
+        return rejected;
     }
 
     /** 所有见证步已推进且输出全部回收。 */

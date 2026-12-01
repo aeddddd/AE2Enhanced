@@ -12,14 +12,16 @@ import com.jaquadro.minecraft.storagedrawers.api.capabilities.IItemRepository;
 import com.jaquadro.minecraft.storagedrawers.api.storage.IDrawer;
 import com.jaquadro.minecraft.storagedrawers.api.storage.IDrawerGroup;
 import com.jaquadro.minecraft.storagedrawers.block.tile.TileEntityController;
+import com.jaquadro.minecraft.storagedrawers.util.ItemMetaCollectionRegistry;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.NonNullList;
 
 import java.lang.reflect.Field;
-import java.lang.reflect.Method;
-import java.util.*;
+import java.util.Collection;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * StorageDrawers Hash 索引适配器, 包装 {@link IItemRepository}. 对 TileEntityController
@@ -32,25 +34,21 @@ public class StorageDrawersAdapter implements IDrawerIndexAdapter {
     private final IItemStorageChannel channel;
     private final TileEntityController controller;
     private final Object lookup;
-    private final Method entrySetMethod;
 
     // SlotRecord 反射缓存
-    private static final Class<?> SLOT_RECORD_CLASS;
     private static final Field SLOT_RECORD_GROUP_FIELD;
     private static final Field SLOT_RECORD_SLOT_FIELD;
 
     static {
-        Class<?> clazz = null;
         Field groupField = null;
         Field slotField = null;
         try {
-            clazz = Class.forName("com.jaquadro.minecraft.storagedrawers.block.tile.TileEntityController$SlotRecord");
+            Class<?> clazz = Class.forName("com.jaquadro.minecraft.storagedrawers.block.tile.TileEntityController$SlotRecord");
             groupField = clazz.getDeclaredField("group");
             groupField.setAccessible(true);
             slotField = clazz.getDeclaredField("slot");
             slotField.setAccessible(true);
         } catch (Exception ignored) {}
-        SLOT_RECORD_CLASS = clazz;
         SLOT_RECORD_GROUP_FIELD = groupField;
         SLOT_RECORD_SLOT_FIELD = slotField;
     }
@@ -61,20 +59,15 @@ public class StorageDrawersAdapter implements IDrawerIndexAdapter {
         if (tile instanceof TileEntityController) {
             this.controller = (TileEntityController) tile;
             Object lk = null;
-            Method es = null;
             try {
                 Field lookupField = TileEntityController.class.getDeclaredField("drawerPrimaryLookup");
                 lookupField.setAccessible(true);
                 lk = lookupField.get(this.controller);
-                es = lk.getClass().getDeclaredMethod("entrySet");
-                es.setAccessible(true);
             } catch (Exception ignored) {}
             this.lookup = lk;
-            this.entrySetMethod = es;
         } else {
             this.controller = null;
             this.lookup = null;
-            this.entrySetMethod = null;
         }
     }
 
@@ -114,104 +107,89 @@ public class StorageDrawersAdapter implements IDrawerIndexAdapter {
         return result;
     }
 
-    /**
-     * 比较两个 ItemStack 是否属于同一物品类型,忽略 count.
-     *
-     * <p>与 Minecraft 原版的 {@link ItemStack#areItemStacksEqual} 不同,
-     * 本方法在比较时会忽略 stackSize,专门用于把 count 聚合到同一 IAEItemStack.</p>
-     */
-    private static boolean itemStackEqualsIgnoreCount(ItemStack a, ItemStack b) {
-        if (a == b) {
-            return true;
-        }
-        if (a == null || b == null) {
-            return a == b;
-        }
-        if (a.isEmpty() != b.isEmpty()) {
-            return false;
-        }
-        if (a.isEmpty()) {
-            return true;
-        }
-        return a.getItem() == b.getItem()
-                && a.getMetadata() == b.getMetadata()
-                && ItemStack.areItemStackTagsEqual(a, b);
-    }
-
-    private static final class PrototypeCount {
-        ItemStack prototype;
-        long count;
-
-        PrototypeCount(ItemStack prototype, long count) {
-            this.prototype = prototype;
-            this.count = count;
-        }
-    }
-
     @Override
-    @SuppressWarnings("unchecked")
     public IItemList<IAEItemStack> getAvailableItems(IItemList<IAEItemStack> out) {
-        if (this.lookup != null && this.entrySetMethod != null && SLOT_RECORD_CLASS != null
-                && SLOT_RECORD_GROUP_FIELD != null && SLOT_RECORD_SLOT_FIELD != null) {
+        Set<Map.Entry<Item, Map<Integer, Collection<?>>>> lookupEntries = this.primaryLookupEntries();
+        if (lookupEntries != null) {
+            int sizeBefore = out.size();
             try {
-                Set<Map.Entry<Item, Map<Integer, Collection<?>>>> entries =
-                        (Set<Map.Entry<Item, Map<Integer, Collection<?>>>>) this.entrySetMethod.invoke(this.lookup);
-                for (Map.Entry<Item, Map<Integer, Collection<?>>> itemEntry : entries) {
-                    for (Map.Entry<Integer, Collection<?>> metaEntry : itemEntry.getValue().entrySet()) {
-                        // 同一 Item+meta 的抽屉可能因 NBT 不同而属于不同 IAEItemStack,
-                        // 必须按完整 ItemStack(Item+meta+NBT) 细分,避免把不同 NBT 的物品合并成一份.
-                        List<PrototypeCount> groups = new ArrayList<>();
-                        for (Object recordObj : metaEntry.getValue()) {
-                            IDrawerGroup group = (IDrawerGroup) SLOT_RECORD_GROUP_FIELD.get(recordObj);
-                            int slot = (int) SLOT_RECORD_SLOT_FIELD.get(recordObj);
-                            if (group == null) {
-                                continue;
-                            }
-                            IDrawer drawer = group.getDrawer(slot);
-                            if (drawer == null || !drawer.isEnabled() || drawer.isEmpty()) {
-                                continue;
-                            }
-                            long count = drawer.getStoredItemCount();
-                            ItemStack prototype = drawer.getStoredItemPrototype();
-                            if (prototype != null) {
-                                prototype = prototype.copy();
-                                prototype.setCount(1);
-                            }
-                            PrototypeCount match = null;
-                            for (PrototypeCount candidate : groups) {
-                                if (itemStackEqualsIgnoreCount(candidate.prototype, prototype)) {
-                                    match = candidate;
-                                    break;
-                                }
-                            }
-                            if (match != null) {
-                                match.count += count;
-                            } else {
-                                groups.add(new PrototypeCount(prototype, count));
-                            }
-                        }
-                        for (PrototypeCount group : groups) {
-                            ItemStack prototype = group.prototype;
-                            if (prototype == null || prototype.isEmpty()) {
-                                prototype = new ItemStack(itemEntry.getKey(), 1, metaEntry.getKey());
-                            }
-                            if (group.count > 0) {
-                                IAEItemStack aeStack = this.channel.createStack(prototype);
-                                if (aeStack != null) {
-                                    aeStack.setStackSize(group.count);
-                                    out.add(aeStack);
-                                }
-                            }
-                        }
-                    }
-                }
+                this.collectLookupEntries(lookupEntries, out);
                 return out;
             } catch (Exception ignored) {
-                // 反射失败,回退到默认路径
+                // 反射读取失败: 已写入部分时直接使用局部结果, 避免与默认路径重复累加
+                if (out.size() != sizeBefore) {
+                    return out;
+                }
             }
         }
+        return this.collectRepositoryItems(out);
+    }
 
-        // 默认路径：委托给 IItemRepository.getAllItems()
+    /**
+     * drawerPrimaryLookup 是 StorageDrawers 的 ItemMetaCollectionRegistry, 其 entrySet() 直接
+     * 返回底层 {@code Map<Item, Map<Integer, Collection<SlotRecord>>>} 的 entrySet, 因此可以按普通
+     * Map 迭代, 不需要反射 invoke entrySet().
+     */
+    @SuppressWarnings("unchecked")
+    private Set<Map.Entry<Item, Map<Integer, Collection<?>>>> primaryLookupEntries() {
+        if (!(this.lookup instanceof ItemMetaCollectionRegistry)
+                || SLOT_RECORD_GROUP_FIELD == null || SLOT_RECORD_SLOT_FIELD == null) {
+            return null;
+        }
+        Set<?> entries = ((ItemMetaCollectionRegistry<?>) this.lookup).entrySet();
+        return (Set<Map.Entry<Item, Map<Integer, Collection<?>>>>) entries;
+    }
+
+    /**
+     * 逐槽位把抽屉内容累加进 out, 由 {@link IItemList#add} 按 Item+meta+NBT 完成合并,
+     * 不再手写分组表, 也不逐格复制原型 (createStack 内部按 count=1 的副本注册).
+     */
+    private void collectLookupEntries(Set<Map.Entry<Item, Map<Integer, Collection<?>>>> lookupEntries,
+                                      IItemList<IAEItemStack> out) throws IllegalAccessException {
+        for (Map.Entry<Item, Map<Integer, Collection<?>>> itemEntry : lookupEntries) {
+            Item item = itemEntry.getKey();
+            Map<Integer, Collection<?>> metaEntries = itemEntry.getValue();
+            if (item == null || metaEntries == null) {
+                continue;
+            }
+            for (Map.Entry<Integer, Collection<?>> metaEntry : metaEntries.entrySet()) {
+                Collection<?> records = metaEntry.getValue();
+                if (records == null) {
+                    continue;
+                }
+                for (Object record : records) {
+                    this.collectDrawer(item, metaEntry.getKey(), record, out);
+                }
+            }
+        }
+    }
+
+    private void collectDrawer(Item item, Integer meta, Object record, IItemList<IAEItemStack> out)
+            throws IllegalAccessException {
+        IDrawerGroup group = (IDrawerGroup) SLOT_RECORD_GROUP_FIELD.get(record);
+        if (group == null) {
+            return;
+        }
+        IDrawer drawer = group.getDrawer(SLOT_RECORD_SLOT_FIELD.getInt(record));
+        if (drawer == null || !drawer.isEnabled() || drawer.isEmpty()) {
+            return;
+        }
+        long count = drawer.getStoredItemCount();
+        if (count <= 0) {
+            return;
+        }
+        ItemStack prototype = drawer.getStoredItemPrototype();
+        if (prototype == null || prototype.isEmpty()) {
+            prototype = new ItemStack(item, 1, meta == null ? 0 : meta);
+        }
+        IAEItemStack aeStack = this.channel.createStack(prototype);
+        if (aeStack != null) {
+            aeStack.setStackSize(count);
+            out.add(aeStack);
+        }
+    }
+
+    private IItemList<IAEItemStack> collectRepositoryItems(IItemList<IAEItemStack> out) {
         NonNullList<IItemRepository.ItemRecord> records = this.repository.getAllItems();
         for (IItemRepository.ItemRecord record : records) {
             if (record == null || record.itemPrototype == null) continue;

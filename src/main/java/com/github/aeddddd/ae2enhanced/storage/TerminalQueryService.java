@@ -14,6 +14,7 @@ import java.util.*;
 /** 每个终端容器独立持有，直接查询所属网络的聚合物品视图。 */
 public final class TerminalQueryService implements IMEMonitorHandlerReceiver<IAEItemStack> {
     private static final int MAX_SEARCH_CACHE = 32;
+    private static final int MAX_TOOLTIP_CACHE = 4096;
 
     private final IMEMonitor<IAEItemStack> monitor;
     private final Runnable changeSubscriber;
@@ -27,6 +28,27 @@ public final class TerminalQueryService implements IMEMonitorHandlerReceiver<IAE
             };
     private final Map<String, Set<ItemDescriptor>> nameIndex = new HashMap<>();
     private final Map<String, Set<ItemDescriptor>> modIndex = new HashMap<>();
+    // AEItemStack.getDefinition() 返回共享定义对象（副本共享同一引用），按引用复用描述符，
+    // 避免 search/applyFilters/ensureSnapshot 对同一物品重复复制 NBT。快照重建时清空。
+    private final Map<net.minecraft.item.ItemStack, ItemDescriptor> descriptors = new IdentityHashMap<>();
+    // tooltip 文本按定义缓存，跨快照复用；仅在定义数量超过上限时淘汰最旧条目。
+    private final Map<net.minecraft.item.ItemStack, List<String>> tooltipCache =
+            new LinkedHashMap<net.minecraft.item.ItemStack, List<String>>(64, 0.75F, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<net.minecraft.item.ItemStack, List<String>> eldest) {
+                    return size() > MAX_TOOLTIP_CACHE;
+                }
+            };
+    // 快照级去重集合与拼音结果缓存：拼音匹配无法建倒排索引，但同一快照内同一个搜索词
+    // 只应全表扫描一次；重建快照时清空，避免读到旧物品集合。
+    private final Set<ItemDescriptor> allDescriptors = new HashSet<>();
+    private final Map<String, Set<ItemDescriptor>> pinyinCache =
+            new LinkedHashMap<String, Set<ItemDescriptor>>(32, 0.75F, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, Set<ItemDescriptor>> eldest) {
+                    return size() > MAX_SEARCH_CACHE;
+                }
+            };
     private List<IAEItemStack> networkSnapshot = Collections.emptyList();
     private boolean dirty = true;
     private boolean closed;
@@ -131,23 +153,74 @@ public final class TerminalQueryService implements IMEMonitorHandlerReceiver<IAE
         return new PageResult(total, query.offset, page);
     }
 
+    /**
+     * tooltip 反射句柄：类名、枚举与方法只解析一次；客户端类不可用（专用服务端）或解析
+     * 失败时字段保持 null，后续调用直接返回空列表，不再重复 Class.forName。
+     */
     @SuppressWarnings({"unchecked", "rawtypes"})
+    private static final class TooltipBridge {
+        private static final java.lang.reflect.Method GET_TOOLTIP;
+        private static final Object NORMAL_FLAG;
+
+        static {
+            java.lang.reflect.Method method = null;
+            Object normal = null;
+            try {
+                Class<?> flagClass = Class.forName("net.minecraft.client.util.ITooltipFlag");
+                Class<?> flagsClass = Class.forName("net.minecraft.client.util.ITooltipFlag$TooltipFlags");
+                normal = Enum.valueOf((Class<? extends Enum>) flagsClass, "NORMAL");
+                method = net.minecraft.item.ItemStack.class.getMethod("getTooltip",
+                        net.minecraft.entity.player.EntityPlayer.class, flagClass);
+            } catch (Throwable ignored) {
+                method = null;
+                normal = null;
+            }
+            GET_TOOLTIP = method;
+            NORMAL_FLAG = normal;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
     private static java.util.List<String> tooltipLines(net.minecraft.item.ItemStack stack) {
         if (stack == null || stack.isEmpty()) {
             return java.util.Collections.emptyList();
         }
+        java.lang.reflect.Method method = TooltipBridge.GET_TOOLTIP;
+        if (method == null) {
+            return java.util.Collections.emptyList();
+        }
         try {
-            Class<?> flagClass = Class.forName("net.minecraft.client.util.ITooltipFlag");
-            Class<?> flagsClass = Class.forName("net.minecraft.client.util.ITooltipFlag$TooltipFlags");
-            Object normal = Enum.valueOf((Class<? extends Enum>) flagsClass, "NORMAL");
-            java.lang.reflect.Method method = net.minecraft.item.ItemStack.class
-                    .getMethod("getTooltip", net.minecraft.entity.player.EntityPlayer.class, flagClass);
-            Object lines = method.invoke(stack, (net.minecraft.entity.player.EntityPlayer) null, normal);
+            Object lines = method.invoke(stack, (net.minecraft.entity.player.EntityPlayer) null,
+                    TooltipBridge.NORMAL_FLAG);
             return lines instanceof java.util.List
                     ? (java.util.List<String>) lines : java.util.Collections.<String>emptyList();
         } catch (Throwable ignored) {
             return java.util.Collections.emptyList();
         }
+    }
+
+    /** 按定义复用描述符；快照重建后同一物品的 search/过滤/tooltip 索引不再各自复制 NBT。 */
+    private ItemDescriptor descriptorFor(net.minecraft.item.ItemStack definition) {
+        ItemDescriptor descriptor = descriptors.get(definition);
+        if (descriptor == null) {
+            descriptor = new ItemDescriptor(definition);
+            descriptors.put(definition, descriptor);
+        }
+        return descriptor;
+    }
+
+    private ItemDescriptor descriptorOf(IAEItemStack stack) {
+        return descriptorFor(stack.getDefinition());
+    }
+
+    /** 同一物品定义只反射一次 getTooltip，存储变化重建快照时复用已算出的文本。 */
+    private List<String> cachedTooltipLines(net.minecraft.item.ItemStack definition) {
+        List<String> lines = tooltipCache.get(definition);
+        if (lines == null) {
+            lines = tooltipLines(definition);
+            tooltipCache.put(definition, lines);
+        }
+        return lines;
     }
 
     private List<IAEItemStack> search(List<IAEItemStack> sorted, Query query) {
@@ -163,7 +236,7 @@ public final class TerminalQueryService implements IMEMonitorHandlerReceiver<IAE
                 ? modCandidates(needle) : nameCandidates(needle);
         result = new ArrayList<>();
         for (IAEItemStack stack : sorted) {
-            if (candidates.contains(new ItemDescriptor(stack.getDefinition()))) {
+            if (candidates.contains(descriptorOf(stack))) {
                 result.add(stack.copy());
             }
         }
@@ -199,14 +272,20 @@ public final class TerminalQueryService implements IMEMonitorHandlerReceiver<IAE
                     matches.addAll(entry.getValue());
                 }
             }
-            for (Set<ItemDescriptor> descriptors : nameIndex.values()) {
-                for (ItemDescriptor descriptor : descriptors) {
+            // 拼音匹配无法建倒排索引，但同一快照内同一个搜索词只全表扫描一次。
+            // 不能只在“原文无命中”时回退，否则会丢掉与原文命中并存的“仅拼音命中”结果。
+            Set<ItemDescriptor> pinyin = pinyinCache.get(term);
+            if (pinyin == null) {
+                pinyin = new HashSet<>();
+                for (ItemDescriptor descriptor : allDescriptors) {
                     if (com.github.aeddddd.ae2enhanced.util.PinyinSearch.contains(
                             descriptor.getDisplayName(), term)) {
-                        matches.add(descriptor);
+                        pinyin.add(descriptor);
                     }
                 }
+                pinyinCache.put(term, pinyin);
             }
+            matches.addAll(pinyin);
             if (matches.isEmpty()) return Collections.emptySet();
             if (result == null) {
                 result = matches;
@@ -248,7 +327,7 @@ public final class TerminalQueryService implements IMEMonitorHandlerReceiver<IAE
         for (IAEItemStack stack : source) {
             if (stack == null) continue;
             if (viewCellFilter != null && !viewCellFilter.isListed(stack)) continue;
-            if (clientFilter != null && !clientFilter.contains(new ItemDescriptor(stack.getDefinition()))) continue;
+            if (clientFilter != null && !clientFilter.contains(descriptorOf(stack))) continue;
             result.add(stack);
         }
         return result;
@@ -265,8 +344,15 @@ public final class TerminalQueryService implements IMEMonitorHandlerReceiver<IAE
         networkSnapshot = snapshot;
         nameIndex.clear();
         modIndex.clear();
+        descriptors.clear();
+        allDescriptors.clear();
+        pinyinCache.clear();
+        // tooltip 可能随 mod 配置/机器状态变化，跨快照不保留；同一次重建内仍按定义复用。
+        tooltipCache.clear();
         for (IAEItemStack stack : snapshot) {
-            ItemDescriptor descriptor = new ItemDescriptor(stack.getDefinition());
+            net.minecraft.item.ItemStack definition = stack.getDefinition();
+            ItemDescriptor descriptor = descriptorFor(definition);
+            allDescriptors.add(descriptor);
             String displayName = descriptor.getDisplayName().toLowerCase(Locale.ROOT);
             // 整名也入索引：单字符查询（"g"）必须能命中 "gold ingot" 这类名字，
             // 只索引分词会漏掉 1 字符（splitWords 明确跳过长度 1 的 token）。
@@ -276,7 +362,7 @@ public final class TerminalQueryService implements IMEMonitorHandlerReceiver<IAE
             }
             // UEL 的 SEARCH_TOOLTIPS：名称不命中时按 tooltip 文本匹配。tooltip 只在客户端
             // 类可用时取（专用服务端没有 client flag 类），反射调用避免 storage 反向依赖 client。
-            for (String line : tooltipLines(stack.getDefinition())) {
+            for (String line : cachedTooltipLines(definition)) {
                 index(nameIndex, line.toLowerCase(Locale.ROOT), descriptor);
             }
             index(modIndex, descriptor.getModId().toLowerCase(Locale.ROOT), descriptor);
@@ -319,6 +405,10 @@ public final class TerminalQueryService implements IMEMonitorHandlerReceiver<IAE
         searchCache.clear();
         nameIndex.clear();
         modIndex.clear();
+        descriptors.clear();
+        tooltipCache.clear();
+        allDescriptors.clear();
+        pinyinCache.clear();
         networkSnapshot = Collections.emptyList();
     }
 

@@ -4,6 +4,7 @@ import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.networking.security.IActionSource;
 import appeng.api.storage.data.IAEItemStack;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
+import com.github.aeddddd.ae2enhanced.centralinterface.machine.CatalogScope;
 import net.minecraft.inventory.InventoryCrafting;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.math.BlockPos;
@@ -66,6 +67,18 @@ public class PhysicalDispatcher {
                             InventoryCrafting originalTable,
                             TargetBinding target,
                             IRemoteHandler handler) {
+        // 一次发配的多个 handler 调用（isValidTarget/clearOutputs/canStart/pushMaterials/startProcess）
+        // 复用同一份槽位目录，避免每一步都重新构造。
+        try (CatalogScope scope = CatalogScope.open()) {
+            return dispatchScoped(grid, patternDetails, originalTable, target, handler);
+        }
+    }
+
+    private boolean dispatchScoped(IGridConnection grid,
+                                   ICraftingPatternDetails patternDetails,
+                                   InventoryCrafting originalTable,
+                                   TargetBinding target,
+                                   IRemoteHandler handler) {
         World world = owner.host.getTileEntity().getWorld();
         if (world.provider.getDimension() != target.dimension) {
             return false;
@@ -185,6 +198,13 @@ public class PhysicalDispatcher {
      * @return 是否在本 tick 中实际做了收集/推进工作
      */
     public boolean tick(IGridConnection grid, World world, int timeoutTicks) {
+        // PROCESSING 判定与随后 COLLECTING 的 collect/hasFinished 在同一 tick 内复用槽位目录。
+        try (CatalogScope scope = CatalogScope.open()) {
+            return tickScoped(grid, world, timeoutTicks);
+        }
+    }
+
+    private boolean tickScoped(IGridConnection grid, World world, int timeoutTicks) {
         boolean didWork = false;
 
         // 阶段 1：PROCESSING -> COLLECTING
@@ -290,6 +310,12 @@ public class PhysicalDispatcher {
 
     /** 恢复已提交但接口卸载时仍未完成的物理批次；余量先落 outbox 再删除原记录。 */
     public boolean recoverPending(IGridConnection grid, World world) {
+        try (CatalogScope scope = CatalogScope.open()) {
+            return recoverPendingScoped(grid, world);
+        }
+    }
+
+    private boolean recoverPendingScoped(IGridConnection grid, World world) {
         boolean didWork = false;
         for (PhysicalSessionRecord record : new ArrayList<>(owner.inflightSessions.values())) {
             TargetBinding target = record.binding;
@@ -360,6 +386,12 @@ public class PhysicalDispatcher {
      * 紧急收集指定目标的产物（用于移除绑定前清理、超时清理、异常清理）。
      */
     public void emergencyCollect(TargetBinding binding) {
+        try (CatalogScope scope = CatalogScope.open()) {
+            emergencyCollectScoped(binding);
+        }
+    }
+
+    private void emergencyCollectScoped(TargetBinding binding) {
         TargetSession session = owner.sessions.get(binding);
         if (session == null) return;
 

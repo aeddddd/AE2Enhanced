@@ -179,6 +179,38 @@ class TerminalQueryServiceTest {
     }
 
     @Test
+    void multiTermSearchRequiresEveryTermToMatch() {
+        IItemList<IAEItemStack> aggregate = channel.createList();
+        aggregate.add(stack(Items.GOLD_INGOT, 5, false));
+        aggregate.add(stack(Items.DIAMOND, 1, false));
+        TerminalQueryService service = new TerminalQueryService(monitor(aggregate));
+
+        assertThat(service.query(query("gold ingot", (byte) 0, null)).items)
+                .extracting(s -> s.getDefinition().getItem()).containsExactly(Items.GOLD_INGOT);
+        assertThat(service.query(query("gold diamond", (byte) 0, null)).totalCount).isZero();
+        service.close();
+    }
+
+    @Test
+    void searchAndFiltersStayStableAcrossSnapshotRebuilds() {
+        IItemList<IAEItemStack> aggregate = channel.createList();
+        aggregate.add(stack(Items.GOLD_INGOT, 5, false));
+        aggregate.add(stack(Items.DIAMOND, 1, false));
+        TerminalQueryService service = new TerminalQueryService(monitor(aggregate));
+        HashSet<ItemDescriptor> gold = descriptors(Items.GOLD_INGOT);
+
+        // 快照重建会换掉 networkSnapshot 与描述符缓存；缓存的搜索/过滤结果必须与首次查询一致。
+        assertThat(service.query(query("gold", (byte) 0, gold)).totalCount).isEqualTo(1);
+        service.onListUpdate();
+        assertThat(service.query(query("gold", (byte) 0, gold)).totalCount).isEqualTo(1);
+        assertThat(service.query(query("gold", (byte) 0, null)).items)
+                .extracting(s -> s.getDefinition().getItem()).containsExactly(Items.GOLD_INGOT);
+        assertThat(service.query(query("diamond", (byte) 0, null)).items)
+                .extracting(s -> s.getDefinition().getItem()).containsExactly(Items.DIAMOND);
+        service.close();
+    }
+
+    @Test
     void networksAndExplicitSubscriptionsAreIsolatedAndCloseIsIdentitySafe() {
         IItemList<IAEItemStack> firstItems = channel.createList();
         firstItems.add(stack(Items.DIAMOND, 12, false));

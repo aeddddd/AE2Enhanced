@@ -79,9 +79,17 @@ public abstract class MixinCraftingCPUClusterHuge implements HugeCpuHost {
     private boolean ae2e$resumeErrorLogged;
     @Unique
     private int ae2e$resumeAttempts;
+    @Unique
+    private int ae2e$recoveryCooldown;
+    @Unique
+    private HugeCpuInventory ae2e$recoveryBackoffFor;
+    @Unique
+    private Map<ResourceKey, HugeCount> ae2e$recoveryRefused;
 
     @Unique
     private static final int RESUME_RETRY_TICKS = 200;
+    @Unique
+    private static final int RECOVERY_RETRY_TICKS = 20;
 
     @Unique
     private static UUID playerUuid(IActionSource src) {
@@ -196,9 +204,20 @@ public abstract class MixinCraftingCPUClusterHuge implements HugeCpuHost {
             IGrid grid = getGrid();
             if (grid != null) {
                 IStorageGrid storage = grid.getCache(IStorageGrid.class);
-                leftover = storage.getInventory(AEApi.instance().storage()
-                        .getStorageChannel(IItemStorageChannel.class))
-                        .injectItems(leftover, Actionable.MODULATE, this.machineSrc);
+                // 交付回落不能被本 CPU 的 canAccept/inject 重新吞回作业库存。
+                HugeCpuJob job = ae2e$huge();
+                if (job != null) {
+                    job.beginRootDelivery();
+                }
+                try {
+                    leftover = storage.getInventory(AEApi.instance().storage()
+                            .getStorageChannel(IItemStorageChannel.class))
+                            .injectItems(leftover, Actionable.MODULATE, this.machineSrc);
+                } finally {
+                    if (job != null) {
+                        job.endRootDelivery();
+                    }
+                }
             }
         }
         return leftover == null ? BigInteger.ZERO
@@ -350,7 +369,7 @@ public abstract class MixinCraftingCPUClusterHuge implements HugeCpuHost {
     @Inject(method = "updateCraftingLogic", at = @At("HEAD"), order = 1100, cancellable = true)
     private void ae2e$tickHuge(IGrid grid, IEnergyGrid eg, CraftingGridCache cc, CallbackInfo ci) {
         if (this.ae2e$recovery != null) {
-            ae2e$flushRecovery();
+            ae2e$tickRecovery();
         }
         if (this.ae2e$pendingHugeResume != null) {
             ae2e$tryResume(grid);
@@ -373,15 +392,59 @@ public abstract class MixinCraftingCPUClusterHuge implements HugeCpuHost {
         HugeCpuExecutionService.tick(this, huge);
     }
 
+    /**
+     * Huge 作业不填充原生 {@code waitingFor}，介质产物回灌会先经过
+     * {@code CraftingGridCache.canAccept}；只对本作业已登记的待回收产物放行，
+     * 其余情况保持原生 waitingFor 语义。SIMULATE 与 MODULATE 共用本判定。
+     */
+    @Inject(method = "canAccept", at = @At("HEAD"), cancellable = true)
+    private void ae2e$canAcceptHuge(IAEItemStack input, CallbackInfoReturnable<Boolean> cir) {
+        HugeCpuJob job = ae2e$huge();
+        if (job != null && !job.deliveringRoot() && job.expectsOutput(input)) {
+            cir.setReturnValue(Boolean.TRUE);
+        }
+    }
+
+    /**
+     * 退款队列按 tick 退避重试：新队列立即尝试，失败后每 {@link #RECOVERY_RETRY_TICKS} tick
+     * 重试一次，避免每 tick 复制快照、逐条重建模板并重复刷日志。
+     */
     @Unique
-    private void ae2e$flushRecovery() {
+    private void ae2e$tickRecovery() {
+        HugeCpuInventory recovery = this.ae2e$recovery;
+        if (recovery == null) {
+            this.ae2e$recoveryBackoffFor = null;
+            this.ae2e$recoveryCooldown = 0;
+            this.ae2e$recoveryRefused = null;
+            return;
+        }
+        if (recovery != this.ae2e$recoveryBackoffFor) {
+            this.ae2e$recoveryBackoffFor = recovery;
+            this.ae2e$recoveryCooldown = 0;
+            this.ae2e$recoveryRefused = null;
+        }
+        if (this.ae2e$recoveryCooldown > 0) {
+            this.ae2e$recoveryCooldown--;
+            return;
+        }
+        this.ae2e$recoveryCooldown = RECOVERY_RETRY_TICKS - 1;
+        ae2e$flushRecovery(recovery);
+    }
+
+    @Unique
+    private void ae2e$flushRecovery(HugeCpuInventory recovery) {
         IGrid grid = getGrid();
         if (grid == null) {
             return;
         }
         HugeStockSource source = GridHugeStockFactory.fromGrid(grid);
-        HugeCpuInventory recovery = this.ae2e$recovery;
         Map<ResourceKey, HugeCount> rejected = new TreeMap<>();
+        boolean acceptedAny = false;
+        HugeCpuJob activeJob = ae2e$huge();
+        if (activeJob != null) {
+            activeJob.beginRootDelivery();
+        }
+        try {
         for (Map.Entry<ResourceKey, HugeCount> entry : recovery.snapshot().entrySet()) {
             IAEItemStack template = appeng.util.item.AEItemStack.fromItemStack(entry.getKey().toItemStack());
             if (template == null) {
@@ -392,17 +455,33 @@ public abstract class MixinCraftingCPUClusterHuge implements HugeCpuHost {
             HugeCount accepted = entry.getValue().subtract(left);
             if (!accepted.isZero()) {
                 recovery.extractStock(template, accepted, Actionable.MODULATE, this.machineSrc);
+                acceptedAny = true;
             }
             if (!left.isZero()) {
                 rejected.put(entry.getKey(), left);
             }
         }
+        } finally {
+            if (activeJob != null) {
+                activeJob.endRootDelivery();
+            }
+        }
         if (rejected.isEmpty()) {
             this.ae2e$recovery = null;
-        } else {
-            AE2Enhanced.LOGGER.error("[HugeCPU] 恢复退款仍被拒收: {}", rejected);
+            this.ae2e$recoveryRefused = null;
+            markDirty();
+            return;
         }
-        markDirty();
+        Map<ResourceKey, HugeCount> previous = this.ae2e$recoveryRefused;
+        boolean stateChanged = !rejected.equals(previous);
+        if (stateChanged) {
+            this.ae2e$recoveryRefused = new TreeMap<>(rejected);
+            AE2Enhanced.LOGGER.error("[HugeCPU] 恢复退款仍被拒收（每 {} tick 重试，拒绝状态变化时记录）: {}",
+                    RECOVERY_RETRY_TICKS, rejected);
+        }
+        if (acceptedAny || stateChanged) {
+            markDirty();
+        }
     }
 
     @Inject(method = "cancel", at = @At("HEAD"), order = 1050)

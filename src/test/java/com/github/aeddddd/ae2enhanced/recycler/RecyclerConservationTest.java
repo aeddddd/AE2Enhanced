@@ -98,11 +98,123 @@ class RecyclerConservationTest {
         flush.invoke(handler);
     }
 
+    private static void collect(Object handler) throws Exception {
+        Method collect = handler.getClass().getDeclaredMethod("collectFromTargets");
+        collect.setAccessible(true);
+        collect.invoke(handler);
+    }
+
     @SuppressWarnings("unchecked")
     private static <T> T get(Object target, String field) throws Exception {
         Field declared = target.getClass().getDeclaredField(field);
         declared.setAccessible(true);
         return (T) declared.get(target);
+    }
+
+    private static void set(Object target, String field, Object value) throws Exception {
+        Field declared = target.getClass().getDeclaredField(field);
+        declared.setAccessible(true);
+        declared.set(target, value);
+    }
+
+    /**
+     * 可计数扫描次数、限制单次提取量的物品目标。
+     */
+    private static final class ItemTarget {
+        final List<ItemStack> slots = new ArrayList<>();
+        int scanCalls;
+        final int extractLimit;
+
+        ItemTarget(int extractLimit) {
+            this.extractLimit = extractLimit;
+        }
+
+        TargetAdapter adapter() {
+            return new TargetAdapter() {
+                @Override
+                public List<ItemStack> scan(boolean simulate) {
+                    scanCalls++;
+                    List<ItemStack> result = new ArrayList<>();
+                    for (ItemStack slot : slots) {
+                        if (!slot.isEmpty()) result.add(slot.copy());
+                    }
+                    return result;
+                }
+
+                @Override
+                public ItemStack extract(IAEItemStack requested, boolean simulate) {
+                    ItemStack wanted = requested.createItemStack();
+                    int remaining = (int) Math.min(requested.getStackSize(), extractLimit);
+                    ItemStack collected = ItemStack.EMPTY;
+                    for (ItemStack slot : slots) {
+                        if (remaining <= 0) break;
+                        if (slot.isEmpty() || !ItemStack.areItemsEqual(slot, wanted)
+                                || !ItemStack.areItemStackTagsEqual(slot, wanted)) {
+                            continue;
+                        }
+                        int count = Math.min(remaining, slot.getCount());
+                        slot.shrink(count);
+                        remaining -= count;
+                        if (collected.isEmpty()) {
+                            collected = slot.copy();
+                            collected.setCount(count);
+                        } else {
+                            collected.grow(count);
+                        }
+                    }
+                    return collected.isEmpty() ? null : collected;
+                }
+            };
+        }
+    }
+
+    /**
+     * 可计数扫描次数、限制单次抽取量的流体目标。
+     */
+    private static final class FluidTarget {
+        final List<FluidStack> tanks = new ArrayList<>();
+        int scanCalls;
+        final int extractLimit;
+
+        FluidTarget(int extractLimit) {
+            this.extractLimit = extractLimit;
+        }
+
+        FluidTargetAdapter adapter() {
+            return new FluidTargetAdapter() {
+                @Override
+                public List<FluidStack> scan(boolean simulate) {
+                    scanCalls++;
+                    List<FluidStack> result = new ArrayList<>();
+                    for (FluidStack tank : tanks) {
+                        if (tank != null && tank.amount > 0) result.add(tank.copy());
+                    }
+                    return result;
+                }
+
+                @Override
+                public FluidStack extract(IAEFluidStack requested, boolean simulate) {
+                    FluidStack wanted = requested.getFluidStack();
+                    if (wanted == null) return null;
+                    int remaining = (int) Math.min(requested.getStackSize(), extractLimit);
+                    FluidStack collected = null;
+                    for (FluidStack tank : tanks) {
+                        if (remaining <= 0) break;
+                        if (tank == null || tank.amount <= 0 || !tank.isFluidEqual(wanted)) continue;
+                        int count = Math.min(remaining, tank.amount);
+                        tank.amount -= count;
+                        remaining -= count;
+                        if (collected == null) {
+                            collected = tank.copy();
+                            collected.amount = count;
+                        } else {
+                            collected.amount += count;
+                        }
+                    }
+                    return collected;
+                }
+            };
+        }
     }
 
     @Test
@@ -158,6 +270,131 @@ class RecyclerConservationTest {
 
         assertThat(extracted.getStackSize()).isEqualTo(10);
         assertThat(requests).containsExactly(10L, 4L);
+    }
+
+    @Test
+    void itemCollectScansOncePerTickAndMaintainsSnapshotIncrementally() throws Exception {
+        RecyclerNetworkHandler handler = new RecyclerNetworkHandler(mock(TileMENetworkRecycler.class));
+        Map<TargetManager.TargetRef, TargetAdapter> adapters = get(handler, "adapters");
+        Map<TargetManager.TargetRef, RecyclerIndex.TargetAdapterSnapshot> snapshots = get(handler, "snapshots");
+        BulkCollector collector = get(handler, "collector");
+        set(handler, "tickCounter", 1);
+
+        TargetManager.TargetRef ref = target(21);
+        ItemTarget target = new ItemTarget(Integer.MAX_VALUE);
+        target.slots.add(new ItemStack(Items.APPLE, 10));
+        adapters.put(ref, target.adapter());
+
+        collect(handler);
+
+        assertThat(target.scanCalls).isEqualTo(1);
+        assertThat(collector.drain()).extracting(IAEItemStack::getStackSize).containsExactly(10L);
+        assertThat(snapshots.get(ref).contents).isEmpty();
+
+        collect(handler);
+
+        assertThat(target.scanCalls).isEqualTo(2);
+        assertThat(collector.isEmpty()).isTrue();
+    }
+
+    @Test
+    void itemCollectSnapshotTracksPartialExtractionWithoutRescan() throws Exception {
+        RecyclerNetworkHandler handler = new RecyclerNetworkHandler(mock(TileMENetworkRecycler.class));
+        Map<TargetManager.TargetRef, TargetAdapter> adapters = get(handler, "adapters");
+        Map<TargetManager.TargetRef, RecyclerIndex.TargetAdapterSnapshot> snapshots = get(handler, "snapshots");
+        BulkCollector collector = get(handler, "collector");
+        set(handler, "tickCounter", 1);
+
+        TargetManager.TargetRef ref = target(22);
+        ItemTarget target = new ItemTarget(4);
+        target.slots.add(new ItemStack(Items.APPLE, 10));
+        adapters.put(ref, target.adapter());
+
+        collect(handler);
+
+        assertThat(target.scanCalls).isEqualTo(1);
+        assertThat(collector.drain()).extracting(IAEItemStack::getStackSize).containsExactly(4L);
+        assertThat(snapshots.get(ref).contents).extracting(ItemStack::getCount).containsExactly(6);
+
+        collect(handler);
+
+        assertThat(target.scanCalls).isEqualTo(2);
+        assertThat(collector.isEmpty()).isTrue();
+        assertThat(snapshots.get(ref).contents).extracting(ItemStack::getCount).containsExactly(6);
+    }
+
+    @Test
+    void itemCollectDetectsContentChangeWithUnchangedTotal() throws Exception {
+        RecyclerNetworkHandler handler = new RecyclerNetworkHandler(mock(TileMENetworkRecycler.class));
+        Map<TargetManager.TargetRef, TargetAdapter> adapters = get(handler, "adapters");
+        Map<TargetManager.TargetRef, RecyclerIndex.TargetAdapterSnapshot> snapshots = get(handler, "snapshots");
+        BulkCollector collector = get(handler, "collector");
+        set(handler, "tickCounter", 1);
+
+        TargetManager.TargetRef ref = target(23);
+        ItemTarget target = new ItemTarget(Integer.MAX_VALUE);
+        target.slots.add(new ItemStack(Items.APPLE, 1));
+        target.slots.add(new ItemStack(Items.BREAD, 4));
+        adapters.put(ref, target.adapter());
+        snapshots.put(ref, new RecyclerIndex.TargetAdapterSnapshot(Arrays.asList(
+                new ItemStack(Items.APPLE, 4), new ItemStack(Items.BREAD, 1))));
+
+        collect(handler);
+
+        assertThat(target.scanCalls).isEqualTo(1);
+        assertThat(collector.drain()).extracting(IAEItemStack::getStackSize)
+                .containsExactlyInAnyOrder(1L, 4L);
+        assertThat(snapshots.get(ref).contents).isEmpty();
+    }
+
+    @Test
+    void fluidCollectScansOncePerTickAndMaintainsSnapshotIncrementally() throws Exception {
+        RecyclerFluidNetworkHandler handler = new RecyclerFluidNetworkHandler(mock(TileMENetworkRecycler.class));
+        Map<TargetManager.TargetRef, FluidTargetAdapter> adapters = get(handler, "adapters");
+        Map<TargetManager.TargetRef, RecyclerFluidIndex.TargetAdapterSnapshot> snapshots = get(handler, "snapshots");
+        FluidBulkCollector collector = get(handler, "collector");
+        set(handler, "tickCounter", 1);
+
+        TargetManager.TargetRef ref = target(24);
+        FluidTarget target = new FluidTarget(300);
+        target.tanks.add(new FluidStack(FluidRegistry.WATER, 1000));
+        adapters.put(ref, target.adapter());
+
+        collect(handler);
+
+        assertThat(target.scanCalls).isEqualTo(1);
+        assertThat(collector.drain()).extracting(IAEFluidStack::getStackSize).containsExactly(300L);
+        assertThat(snapshots.get(ref).contents).extracting(stack -> stack.amount).containsExactly(700);
+
+        collect(handler);
+
+        assertThat(target.scanCalls).isEqualTo(2);
+        assertThat(collector.isEmpty()).isTrue();
+        assertThat(snapshots.get(ref).contents).extracting(stack -> stack.amount).containsExactly(700);
+    }
+
+    @Test
+    void fluidCollectDetectsContentChangeWithUnchangedTotal() throws Exception {
+        RecyclerFluidNetworkHandler handler = new RecyclerFluidNetworkHandler(mock(TileMENetworkRecycler.class));
+        Map<TargetManager.TargetRef, FluidTargetAdapter> adapters = get(handler, "adapters");
+        Map<TargetManager.TargetRef, RecyclerFluidIndex.TargetAdapterSnapshot> snapshots = get(handler, "snapshots");
+        FluidBulkCollector collector = get(handler, "collector");
+        set(handler, "tickCounter", 1);
+
+        TargetManager.TargetRef ref = target(25);
+        FluidTarget target = new FluidTarget(Integer.MAX_VALUE);
+        target.tanks.add(new FluidStack(FluidRegistry.WATER, 200));
+        target.tanks.add(new FluidStack(FluidRegistry.LAVA, 800));
+        adapters.put(ref, target.adapter());
+        snapshots.put(ref, new RecyclerFluidIndex.TargetAdapterSnapshot(Arrays.asList(
+                new FluidStack(FluidRegistry.WATER, 600), new FluidStack(FluidRegistry.LAVA, 400))));
+
+        collect(handler);
+
+        assertThat(target.scanCalls).isEqualTo(1);
+        assertThat(collector.drain()).extracting(IAEFluidStack::getStackSize)
+                .containsExactlyInAnyOrder(200L, 800L);
+        assertThat(snapshots.get(ref).contents).isEmpty();
     }
 
     private static final class Fixture {

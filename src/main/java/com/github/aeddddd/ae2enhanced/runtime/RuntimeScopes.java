@@ -57,6 +57,11 @@ public final class RuntimeScopes {
         return Optional.ofNullable(SERVER.get());
     }
 
+    /** 热路径用的无分配访问器；需要 Optional 语义时使用 {@link #currentServer()}。 */
+    public static ServerScope currentServerOrNull() {
+        return SERVER.get();
+    }
+
     public static void bindServerSaveRoot(Path root) {
         requireServer().bindSaveRoot(root);
     }

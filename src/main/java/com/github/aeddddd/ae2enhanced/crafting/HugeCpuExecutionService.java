@@ -113,16 +113,28 @@ public final class HugeCpuExecutionService {
         return job.finished() && finish(host, job);
     }
 
-    /** 介质输出回到整单库存；无法识别身份的物品原样退回，不吞掉。 */
+    /**
+     * 介质输出回到整单库存；无法识别身份、不是本作业产物或库存拒收的物品一律原样退回，
+     * 不吞掉。CraftingGridCache 会把库存注入轮询给所有 CPU，因此这里必须按产物身份收窄。
+     */
     public static IAEItemStack inject(IAEItemStack input, Actionable type, HugeCpuJob job, IActionSource source) {
-        if (input == null || !HugeCpuJob.identifiable(input)) {
+        if (input == null || !HugeCpuJob.identifiable(input) || job.deliveringRoot()
+                || !job.expectsOutput(input)) {
             return input;
         }
         if (type == Actionable.SIMULATE) {
-            return job.expectsOutput(input) ? null : input;
+            return null;
         }
-        job.recordInjected(input, source);
-        return null;
+        HugeCount rejected = job.recordInjected(input, source);
+        if (rejected.isZero()) {
+            return null;
+        }
+        IAEItemStack leftover = input.copy();
+        leftover.setStackSize(rejected.toLongSaturated());
+        if (leftover instanceof HugeStackView) {
+            ((HugeStackView) leftover).ae2e$setHugeCount(rejected);
+        }
+        return leftover;
     }
 
     /** 把 Huge 作业状态写入 CPU 列表视图；数量超出 long 时饱和显示，精确展示归 WP6。 */
@@ -242,8 +254,14 @@ public final class HugeCpuExecutionService {
             return false;
         }
         // 根产物已全部交付；副产物/剩余物料退回网络，拒收部分由宿主持久保留。
-        for (Map.Entry<ResourceKey, HugeCount> entry : job.inventory().snapshot().entrySet()) {
-            host.retainHuge(template(entry.getKey()), entry.getValue().toBigInteger());
+        // 出站注入期间不得再被本作业的 canAccept/inject 吞回（否则 completeHuge 会丢掉它们）。
+        job.beginRootDelivery();
+        try {
+            for (Map.Entry<ResourceKey, HugeCount> entry : job.inventory().snapshot().entrySet()) {
+                host.retainHuge(template(entry.getKey()), entry.getValue().toBigInteger());
+            }
+        } finally {
+            job.endRootDelivery();
         }
         host.completeHuge();
         return true;

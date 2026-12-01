@@ -179,12 +179,15 @@ public class VirtualBatchEngine {
             // 必须从该缓存核算/提取。可能为 null（非 CPU 直推场景），此时回退到网络核算。
             itemSource = owner.getVirtualItemSource();
 
-            long actualParallel = computeActualParallel(storage, energy, handler, world, target,
+            // 单份成本在此只算一次：并行数判定与净提取清单都基于同一份 perCopy，
+            // 不再为 count=1 向 handler 重复计价。
+            VirtualCostQuote quote = computeActualParallel(storage, energy, handler, world, target,
                     virtualTable, outputs, maxParallel, patternDetails, itemSource);
-            if (actualParallel <= 0) {
+            if (quote == null || quote.parallel <= 0) {
                 logFail(world, target, "computeActualParallel returned 0");
                 return 0;
             }
+            long actualParallel = quote.parallel;
 
             if (!IVirtualBatchCraftingHandler.isOutputScalingSafe(outputs, actualParallel)) {
                 logFail(world, target, "output scaling failed or overflowed for parallel=" + actualParallel);
@@ -193,7 +196,7 @@ public class VirtualBatchEngine {
 
             source = NetworkAccess.machineSource(owner.host);
             List<IAEStack> netCosts = getNetCosts(handler, world, target, virtualTable,
-                    outputs, actualParallel, patternDetails);
+                    outputs, actualParallel, patternDetails, quote.perCopy);
             if (netCosts == null) {
                 logFail(world, target, "getNetCosts returned null for parallel=" + actualParallel);
                 return 0;
@@ -296,7 +299,23 @@ public class VirtualBatchEngine {
     }
 
     /**
-     * 计算当前资源可支撑的最大虚拟并行数。
+     * 并行数判定的结果：实际可执行并行数，以及判定过程中已经算出的单份成本。
+     *
+     * <p>把 perCopy 带回调用方，是为了让随后的净成本推导复用同一次计价——
+     * {@link #execute} 不再以 count=1 重新向 handler 计价。</p>
+     */
+    static final class VirtualCostQuote {
+        final long parallel;
+        final List<IAEStack> perCopy;
+
+        VirtualCostQuote(long parallel, List<IAEStack> perCopy) {
+            this.parallel = parallel;
+            this.perCopy = perCopy;
+        }
+    }
+
+    /**
+     * 计算当前资源可支撑的最大虚拟并行数，并返回本次判定使用的单份成本。
      *
      * <p>直接按“单份成本 × 可用量”计算，因此对 Long.MAX_VALUE 级别的并行卡也没有性能问题。</p>
      *
@@ -305,8 +324,9 @@ public class VirtualBatchEngine {
      * 不加 1，因为 CPU 不会预提取流体/能量/气体等。</p>
      *
      * @param itemSource CPU 内部物品缓存；为 null 时物品回退到网络核算
+     * @return 并行数与单份成本；无法执行时返回 {@code null}（失败原因已写入诊断日志）
      */
-    long computeActualParallel(IStorageGrid storage,
+    VirtualCostQuote computeActualParallel(IStorageGrid storage,
                                        IEnergySource energy,
                                        IVirtualBatchCraftingHandler handler,
                                        World world,
@@ -321,7 +341,7 @@ public class VirtualBatchEngine {
         if (perCopy == null) {
             // 契约：null = 无法计价（例如目标 mod 的源质/魔力通道缺失），必须视为失败。
             logFail(world, target, "computeActualParallel returned 0: getVirtualCost returned null (cost unavailable)");
-            return 0;
+            return null;
         }
         if (perCopy.isEmpty()) {
             // 契约：空列表 = 该配方确实零消耗（仅限真正无投入的设备）。
@@ -335,11 +355,11 @@ public class VirtualBatchEngine {
                 if (energySupported <= 0) {
                     logFail(world, target, "computeActualParallel returned 0: no resource cost, energy insufficient availableEnergy="
                             + availableEnergy + " AE, perOp=" + perOp + " AE");
-                    return 0;
+                    return null;
                 }
                 actual = Math.min(actual, energySupported);
             }
-            return actual > 0 ? actual : 0;
+            return actual > 0 ? new VirtualCostQuote(actual, perCopy) : null;
         }
 
         List<IAEStack> mergedCosts = mergeItemCosts(perCopy);
@@ -364,14 +384,14 @@ public class VirtualBatchEngine {
                 logFail(world, target, "computeActualParallel returned 0: resource " + describeCost(cost)
                         + " perCopy=" + perCopySize + " available=" + available
                         + " | costs=" + describeCosts(mergedCosts));
-                return 0;
+                return null;
             }
             if (supported >= Long.MAX_VALUE) supported = Long.MAX_VALUE;
             actual = Math.min(actual, supported);
             if (actual <= 0) {
                 logFail(world, target, "computeActualParallel returned 0: clamped to 0 by " + describeCost(cost)
                         + " supported=" + supported);
-                return 0;
+                return null;
             }
         }
 
@@ -382,11 +402,11 @@ public class VirtualBatchEngine {
             if (energySupported <= 0) {
                 logFail(world, target, "computeActualParallel returned 0: energy insufficient availableEnergy="
                         + availableEnergy + " AE, perOp=" + perOp + " AE");
-                return 0;
+                return null;
             }
             actual = Math.min(actual, energySupported);
         }
-        return actual > 0 ? actual : 0;
+        return actual > 0 ? new VirtualCostQuote(actual, perCopy) : null;
     }
 
     /**
@@ -411,14 +431,10 @@ public class VirtualBatchEngine {
     }
 
     /**
-     * 获取需要额外提取的资源清单。
+     * 获取需要额外提取的资源清单（自行向 handler 取计价）。
      *
-     * <p>策略：以 handler 返回的 {@code parallel} 份总成本为权威值。
-     * 物品成本按物品身份对齐后减去 CPU 已预提取到 table 的第一份（其余份数由
-     * 调用方从 CPU 内部缓存提取）；非物品成本不减（CPU 不预提取，由网络全额提供）。</p>
-     *
-     * <p>物品对齐按 {@link ItemCostKey} 聚合而非 List 下标，避免依赖 handler
-     * 在 count=1 与 count=parallel 两次调用中返回相同的条目顺序。</p>
+     * <p>保留这个入口供直接调用方使用；它内部以 count=1 单独计价，只适合没有
+     * 已算好单份成本的场景。{@link #execute} 走带 {@code perCopy} 的重载，避免重复计价。</p>
      */
     List<IAEStack> getNetCosts(IVirtualBatchCraftingHandler handler,
                                        World world,
@@ -427,10 +443,40 @@ public class VirtualBatchEngine {
                                        IAEItemStack[] outputs,
                                        long parallel,
                                        ICraftingPatternDetails details) {
+        return getNetCosts(handler, world, target, virtualTable, outputs, parallel, details, null);
+    }
+
+    /**
+     * 获取需要额外提取的资源清单。
+     *
+     * <p>策略：物品成本减去 CPU 已预提取到 table 的第一份（其余份数由调用方从 CPU
+     * 内部缓存提取）；非物品成本不减（CPU 不预提取，由网络全额提供）。</p>
+     *
+     * <p>契约要求 {@code getVirtualCost(count)} 返回 {@code count} 份的总成本，且所有在库
+     * handler 的成本都按份线性，因此 {@code parallel} 份总成本可由单份成本直接乘出：
+     * 净物品成本 = {@code perCopy × (parallel - 1)}，净非物品成本 = {@code perCopy × parallel}。
+     * 这与“parallel 份总成本减去首份”逐值相同，但不再需要第二次调用 handler。</p>
+     *
+     * <p>{@code perCopy} 为空表示该配方零消耗（契约语义），净成本为空。只有在乘算溢出、
+     * 无法由单份成本推导 total 时才回退到 {@code getVirtualCost(parallel)} 补算——
+     * 该路径仍按物品身份对齐扣除首份，且复用传入的 {@code perCopy}，不再以 count=1 重新计价。</p>
+     *
+     * @param perCopy 调用方已经算好的单份成本；{@code null} 表示尚未计价，由本方法补取
+     */
+    List<IAEStack> getNetCosts(IVirtualBatchCraftingHandler handler,
+                                       World world,
+                                       TargetBinding target,
+                                       InventoryCrafting virtualTable,
+                                       IAEItemStack[] outputs,
+                                       long parallel,
+                                       ICraftingPatternDetails details,
+                                       List<IAEStack> perCopy) {
         if (parallel <= 0) {
             return Collections.emptyList();
         }
 
+        // handler 的 parallel 份总成本是权威值；perCopy 只用于扣除 CPU 已预提取的第一份。
+        // 不能假设所有 handler 都严格线性（按批取整/一次性催化剂会破坏 perCopy×parallel）。
         List<IAEStack> fullCosts = handler.getVirtualCost(world, target.pos, virtualTable, outputs, parallel, details);
         if (fullCosts == null) {
             return null;
@@ -438,7 +484,9 @@ public class VirtualBatchEngine {
         if (fullCosts.isEmpty()) {
             return Collections.emptyList();
         }
-        List<IAEStack> perCopy = handler.getVirtualCost(world, target.pos, virtualTable, outputs, 1, details);
+        if (perCopy == null) {
+            perCopy = handler.getVirtualCost(world, target.pos, virtualTable, outputs, 1, details);
+        }
 
         // 单份物品成本按物品类型聚合，用于扣除 CPU 已预提取的第一份
         Map<ItemCostKey, Long> perCopyByItem = new HashMap<>();

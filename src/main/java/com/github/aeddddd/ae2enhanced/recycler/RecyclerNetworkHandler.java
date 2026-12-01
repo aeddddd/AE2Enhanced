@@ -256,6 +256,7 @@ public class RecyclerNetworkHandler implements IMEInventoryHandler<IAEItemStack>
             TargetManager.TargetRef ref = entry.getKey();
             TargetAdapter adapter = entry.getValue();
 
+            // 每 tick 只扫描一次；未变化时这份结果直接用于跳过判断，不再重扫。
             List<ItemStack> current = adapter.scan(true);
             RecyclerIndex.TargetAdapterSnapshot oldSnapshot = snapshots.get(ref);
 
@@ -263,29 +264,57 @@ public class RecyclerNetworkHandler implements IMEInventoryHandler<IAEItemStack>
                 continue; // 无变化，跳过
             }
 
+            List<ItemStack> remaining = new ArrayList<>(current.size());
+            boolean incremental = true;
             for (ItemStack stack : current) {
                 if (stack.isEmpty()) continue;
+                IAEItemStack request = AEItemStack.fromItemStack(stack);
+                if (request == null) {
+                    remaining.add(stack);
+                    continue;
+                }
                 // 无过滤：直接提取全部
-                ItemStack extracted = adapter.extract(AEItemStack.fromItemStack(stack), false);
-                if (extracted != null && !extracted.isEmpty()) {
-                    collector.add(extracted);
-                    tile.markDirty();
+                ItemStack extracted = adapter.extract(request, false);
+                if (extracted == null || extracted.isEmpty()) {
+                    remaining.add(stack);
+                    continue;
+                }
+                collector.add(extracted);
+                tile.markDirty();
+
+                // 从扫描结果扣减实际提取量即可得到提取后的快照；仅当适配器返回
+                // 与请求类型/数量不一致时无法安全扣减，退回提取后重扫。
+                if (extracted.getCount() > stack.getCount()
+                        || !ItemStack.areItemsEqual(extracted, stack)
+                        || !ItemStack.areItemStackTagsEqual(extracted, stack)) {
+                    incremental = false;
+                    continue;
+                }
+                long left = stack.getCount() - (long) extracted.getCount();
+                if (left > 0) {
+                    ItemStack kept = stack.copy();
+                    kept.setCount((int) left);
+                    remaining.add(kept);
                 }
             }
 
-            // 提取后重新扫描，更新快照
-            List<ItemStack> afterExtract = adapter.scan(true);
-            snapshots.put(ref, new RecyclerIndex.TargetAdapterSnapshot(afterExtract));
+            List<ItemStack> nextContents = incremental ? remaining : adapter.scan(true);
+            snapshots.put(ref, new RecyclerIndex.TargetAdapterSnapshot(nextContents));
         }
     }
 
+    /**
+     * 按顺序逐槽比较快照内容（item、metadata、数量、NBT）。
+     *
+     * <p>只比较总数量会把“内容/槽位变了但总数不变”误判为无变化，导致本 tick
+     * 漏回收；这里改为内容比较，代价只是比较两份已扫描的副本，不再重扫容器。</p>
+     */
     private boolean isSnapshotEqual(List<ItemStack> old, List<ItemStack> current) {
         if (old.size() != current.size()) return false;
-        // 简化比较：只比较总数量
-        long oldCount = 0, newCount = 0;
-        for (ItemStack s : old) oldCount += s.getCount();
-        for (ItemStack s : current) newCount += s.getCount();
-        return oldCount == newCount;
+        for (int i = 0; i < old.size(); i++) {
+            if (!ItemStack.areItemStacksEqual(old.get(i), current.get(i))) return false;
+        }
+        return true;
     }
 
     private void flushCollector() {

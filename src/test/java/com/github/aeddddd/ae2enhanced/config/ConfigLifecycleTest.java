@@ -7,6 +7,9 @@ import com.github.aeddddd.ae2enhanced.specialcrafting.RequestConfigSnapshot;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 class ConfigLifecycleTest {
@@ -51,6 +54,78 @@ class ConfigLifecycleTest {
         scope.close();
         assertThat(ServerConfig.current(scope).version).isZero();
         assertThat(scope.serviceCount()).isZero();
+    }
+
+    @Test
+    void activeServerSnapshotIsServedWithoutCreatingNewState() {
+        RuntimeScopes.startServer();
+        ServerConfig first = ServerConfig.current();
+
+        assertThat(first.version).isEqualTo(1L);
+        assertThat(ServerConfig.current()).isSameAs(first);
+        assertThat(RuntimeScopes.requireServer().serviceCount()).isEqualTo(1);
+    }
+
+    @Test
+    void stoppedServerKeepsLastSnapshotUntilScopeCloses() {
+        RuntimeScopes.startServer();
+        ServerConfig published = ServerConfig.publish();
+
+        RuntimeScopes.stopServer();
+
+        assertThat(ServerConfig.current()).isSameAs(published);
+        assertThat(RuntimeScopes.requireServer().serviceCount()).isEqualTo(1);
+    }
+
+    @Test
+    void closingServerScopeDropsCachedSnapshot() {
+        ServerScope scope = RuntimeScopes.startServer();
+        ServerConfig published = ServerConfig.publish();
+        assertThat(ServerConfig.current()).isSameAs(published);
+
+        scope.close();
+
+        assertThat(ServerConfig.current().version).isZero();
+        RuntimeScopes.releaseServer();
+    }
+
+    @Test
+    void clientWithoutServerScopeReadsRawConfigEachCall() {
+        boolean original = AE2EnhancedConfig.server.crafting.specialCrafting;
+        try {
+            AE2EnhancedConfig.server.crafting.specialCrafting = !original;
+            assertThat(ServerConfig.current().crafting.specialCrafting).isEqualTo(!original);
+            AE2EnhancedConfig.server.crafting.specialCrafting = original;
+            assertThat(ServerConfig.current().crafting.specialCrafting).isEqualTo(original);
+        } finally {
+            AE2EnhancedConfig.server.crafting.specialCrafting = original;
+        }
+    }
+
+    @Test
+    void concurrentReaderObservesPublishedSnapshot() throws Exception {
+        RuntimeScopes.startServer();
+        ServerConfig first = ServerConfig.current();
+        AtomicLong maxVersion = new AtomicLong(first.version);
+        AtomicBoolean stop = new AtomicBoolean();
+        Thread reader = new Thread(() -> {
+            while (!stop.get()) {
+                maxVersion.accumulateAndGet(ServerConfig.current().version, Math::max);
+            }
+        }, "server-config-reader");
+        reader.start();
+        try {
+            ServerConfig published = ServerConfig.publish();
+            long deadline = System.nanoTime() + 5_000_000_000L;
+            while (maxVersion.get() < published.version && System.nanoTime() < deadline) {
+                Thread.yield();
+            }
+            assertThat(maxVersion.get()).isGreaterThanOrEqualTo(published.version);
+        } finally {
+            stop.set(true);
+            reader.join(5_000L);
+        }
+        assertThat(reader.isAlive()).isFalse();
     }
 
     @Test

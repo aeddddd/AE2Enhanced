@@ -241,6 +241,7 @@ public class RecyclerFluidNetworkHandler implements IMEInventoryHandler<IAEFluid
             TargetManager.TargetRef ref = entry.getKey();
             FluidTargetAdapter adapter = entry.getValue();
 
+            // 每 tick 只扫描一次；未变化时这份结果直接用于跳过判断，不再重扫。
             List<FluidStack> current = adapter.scan(true);
             RecyclerFluidIndex.TargetAdapterSnapshot oldSnapshot = snapshots.get(ref);
 
@@ -248,28 +249,62 @@ public class RecyclerFluidNetworkHandler implements IMEInventoryHandler<IAEFluid
                 continue;
             }
 
+            List<FluidStack> remaining = new ArrayList<>(current.size());
+            boolean incremental = true;
             for (FluidStack stack : current) {
                 if (stack == null || stack.amount <= 0) continue;
                 IAEFluidStack request = AEFluidStack.fromFluidStack(stack);
-                if (request == null) continue;
+                if (request == null) {
+                    remaining.add(stack);
+                    continue;
+                }
                 FluidStack extracted = adapter.extract(request, false);
-                if (extracted != null && extracted.amount > 0) {
-                    collector.add(extracted);
-                    tile.markDirty();
+                if (extracted == null || extracted.amount <= 0) {
+                    remaining.add(stack);
+                    continue;
+                }
+                collector.add(extracted);
+                tile.markDirty();
+
+                // 从扫描结果扣减实际提取量即可得到提取后的快照；仅当适配器返回
+                // 与请求流体/数量不一致时无法安全扣减，退回提取后重扫。
+                if ((long) extracted.amount > stack.amount || !extracted.isFluidEqual(stack)) {
+                    incremental = false;
+                    continue;
+                }
+                long left = stack.amount - (long) extracted.amount;
+                if (left > 0) {
+                    FluidStack kept = stack.copy();
+                    kept.amount = (int) left;
+                    remaining.add(kept);
                 }
             }
 
-            List<FluidStack> afterExtract = adapter.scan(true);
-            snapshots.put(ref, new RecyclerFluidIndex.TargetAdapterSnapshot(afterExtract));
+            List<FluidStack> nextContents = incremental ? remaining : adapter.scan(true);
+            snapshots.put(ref, new RecyclerFluidIndex.TargetAdapterSnapshot(nextContents));
         }
     }
 
+    /**
+     * 按顺序逐罐比较快照内容（流体、NBT、数量）。
+     *
+     * <p>只比较总数量会把“内容/罐位变了但总数不变”误判为无变化，导致本 tick
+     * 漏回收；这里改为内容比较，代价只是比较两份已扫描的副本，不再重扫容器。</p>
+     */
     private boolean isSnapshotEqual(List<FluidStack> old, List<FluidStack> current) {
         if (old.size() != current.size()) return false;
-        long oldCount = 0, newCount = 0;
-        for (FluidStack s : old) oldCount += s.amount;
-        for (FluidStack s : current) newCount += s.amount;
-        return oldCount == newCount;
+        for (int i = 0; i < old.size(); i++) {
+            FluidStack previous = old.get(i);
+            FluidStack latest = current.get(i);
+            boolean previousEmpty = previous == null || previous.amount <= 0;
+            boolean latestEmpty = latest == null || latest.amount <= 0;
+            if (previousEmpty || latestEmpty) {
+                if (previousEmpty != latestEmpty) return false;
+                continue;
+            }
+            if (previous.amount != latest.amount || !previous.isFluidEqual(latest)) return false;
+        }
+        return true;
     }
 
     private void flushCollector() {

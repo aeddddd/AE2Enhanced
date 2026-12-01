@@ -2,6 +2,7 @@ package com.github.aeddddd.ae2enhanced.integration.drawer;
 
 import appeng.api.config.AccessRestriction;
 import appeng.api.config.Actionable;
+import appeng.api.networking.IGridNode;
 import appeng.api.networking.security.IActionSource;
 import appeng.api.networking.ticking.TickRateModulation;
 import appeng.api.storage.IMEMonitor;
@@ -9,6 +10,9 @@ import appeng.api.storage.IMEMonitorHandlerReceiver;
 import appeng.api.storage.IStorageChannel;
 import appeng.api.storage.data.IAEItemStack;
 import appeng.api.storage.data.IItemList;
+import appeng.me.GridAccessException;
+import appeng.me.helpers.AENetworkProxy;
+import appeng.me.helpers.IGridProxyable;
 import appeng.me.storage.ITickingMonitor;
 
 import java.util.ArrayList;
@@ -21,18 +25,26 @@ import java.util.concurrent.ConcurrentHashMap;
  * 抽屉模组监视器包装器, 将 {@link IDrawerIndexAdapter} 包装为 AE2 的 {@link IMEMonitor} 与
  * {@link ITickingMonitor}, 统一处理 onTick() 差异检测, listener 通知和主动操作后的增量更新.
  * 本类无条件加载, 不引用任何第三方抽屉模组类, 常量池安全.
+ *
+ * <p>缓存语义对齐 AE2 原生 {@code ItemRepositoryAdapter.InventoryCache}: 只有 {@link #onTick()}
+ * 会全量扫描适配器, {@link #getAvailableItems(IItemList)} 与 {@link #getStorageList()} 只复制
+ * {@link #currentlyCached}; {@link #injectItems} / {@link #extractItems} 在 MODULATE 后增量修正缓存,
+ * 并 alert 网格 ticker 让下一次全量校准尽快发生.</p>
  */
 public class DrawerMonitorWrapper implements IMEMonitor<IAEItemStack>, ITickingMonitor {
 
     private final IDrawerIndexAdapter adapter;
     private final IStorageChannel<IAEItemStack> channel;
+    private final IGridProxyable proxyable;
     private final Map<IMEMonitorHandlerReceiver<IAEItemStack>, Object> listeners = new ConcurrentHashMap<>();
     private IActionSource mySource;
     private IItemList<IAEItemStack> currentlyCached;
 
-    public DrawerMonitorWrapper(IDrawerIndexAdapter adapter, IStorageChannel<IAEItemStack> channel) {
+    public DrawerMonitorWrapper(IDrawerIndexAdapter adapter, IStorageChannel<IAEItemStack> channel,
+                                IGridProxyable proxyable) {
         this.adapter = adapter;
         this.channel = channel;
+        this.proxyable = proxyable;
         this.currentlyCached = channel.createList();
         this.adapter.getAvailableItems(this.currentlyCached);
     }
@@ -55,6 +67,29 @@ public class DrawerMonitorWrapper implements IMEMonitor<IAEItemStack>, ITickingM
             if (receiver.isValid(entry.getValue())) {
                 receiver.postChange(this, changes, this.mySource);
             }
+        }
+    }
+
+    /**
+     * 让网格 ticker 尽快再次调用 {@link #onTick()}, 使全量校准不等到 SLOWER 后的最大间隔.
+     * 与原生 {@code ItemRepositoryAdapter} 的 alertDevice 行为一致, 网格不可用时静默跳过.
+     */
+    private void alertDevice() {
+        if (this.proxyable == null) {
+            return;
+        }
+        try {
+            AENetworkProxy proxy = this.proxyable.getProxy();
+            if (proxy == null) {
+                return;
+            }
+            IGridNode node = proxy.getNode();
+            if (node == null) {
+                return;
+            }
+            proxy.getTick().alertDevice(node);
+        } catch (GridAccessException ignored) {
+            // 网格不可用, 下次 tick 自然校准
         }
     }
 
@@ -103,10 +138,12 @@ public class DrawerMonitorWrapper implements IMEMonitor<IAEItemStack>, ITickingM
             diff.setStackSize(injected);
             this.currentlyCached.add(diff);
             this.postDifference(Collections.singletonList(diff));
+            this.alertDevice();
         } else if (type == Actionable.MODULATE && result == null) {
             IAEItemStack diff = input.copy();
             this.currentlyCached.add(diff);
             this.postDifference(Collections.singletonList(diff));
+            this.alertDevice();
         }
         return result;
     }
@@ -115,17 +152,29 @@ public class DrawerMonitorWrapper implements IMEMonitor<IAEItemStack>, ITickingM
     public IAEItemStack extractItems(IAEItemStack request, Actionable mode, IActionSource src) {
         IAEItemStack result = this.adapter.extractItems(request, mode, src);
         if (mode == Actionable.MODULATE && result != null) {
+            // 与原生一致: 已在缓存中的条目直接扣减, 不向 IItemList 追加负数量条目.
+            IAEItemStack cached = this.currentlyCached.findPrecise(request);
+            if (cached != null) {
+                cached.decStackSize(result.getStackSize());
+            }
             IAEItemStack diff = result.copy();
             diff.setStackSize(-result.getStackSize());
-            this.currentlyCached.add(diff);
             this.postDifference(Collections.singletonList(diff));
+            this.alertDevice();
         }
         return result;
     }
 
     @Override
     public IItemList<IAEItemStack> getAvailableItems(IItemList<IAEItemStack> out) {
-        return this.adapter.getAvailableItems(out);
+        IItemList<IAEItemStack> cached = this.currentlyCached;
+        for (IAEItemStack stack : cached) {
+            if (stack.getStackSize() <= 0) {
+                continue;
+            }
+            out.add(stack);
+        }
+        return out;
     }
 
     @Override
@@ -165,7 +214,6 @@ public class DrawerMonitorWrapper implements IMEMonitor<IAEItemStack>, ITickingM
 
     @Override
     public IItemList<IAEItemStack> getStorageList() {
-        IItemList<IAEItemStack> list = this.channel.createList();
-        return this.adapter.getAvailableItems(list);
+        return this.getAvailableItems(this.channel.createList());
     }
 }
