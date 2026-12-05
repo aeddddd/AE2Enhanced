@@ -36,7 +36,8 @@ import java.lang.reflect.Method;
 /**
  * 非物品资源终端交互的服务器端处理.
  * <p>
- * 与 {@link UnifiedResourceTerminalBridge} 分离，避免服务端加载客户端 GUI 类。
+ * 与客户端桥接分离；动作名与负载组装由 {@link ResourceTerminalActions} 提供，
+ * 避免服务端加载客户端 GUI 类。
  * </p>
  */
 public final class UnifiedResourceTerminalServer {
@@ -105,15 +106,15 @@ public final class UnifiedResourceTerminalServer {
         IMEMonitor monitor = grid.getInventory(channel);
         String nbtKey = ExternalStorageChannels.isAvailable(ExternalStorageChannels.Kind.ENERGY) ? "fe" : "Count";
 
-        if (UnifiedResourceTerminalBridge.ACTION_EXTRACT.equals(action)) {
+        if (ResourceTerminalActions.ACTION_EXTRACT.equals(action)) {
             long extracted = extractFromNetwork(monitor, channel, nbtKey, amount, source);
             if (extracted > 0) {
                 givePacketItem(player, ItemEnergyDrop.createStack(extracted), false);
             }
-        } else if (UnifiedResourceTerminalBridge.ACTION_DEPOSIT.equals(action)) {
+        } else if (ResourceTerminalActions.ACTION_DEPOSIT.equals(action)) {
             long notInjected = depositToNetwork(monitor, channel, nbtKey, amount, source);
             consumeHeldPacket(player, amount, notInjected);
-        } else if (UnifiedResourceTerminalBridge.ACTION_WORK.equals(action)) {
+        } else if (ResourceTerminalActions.ACTION_WORK.equals(action)) {
             ItemStack held = player.inventory.getItemStack();
             IEnergyStorage cap = held.getCapability(CapabilityEnergy.ENERGY, null);
             if (cap == null) return;
@@ -148,15 +149,15 @@ public final class UnifiedResourceTerminalServer {
         IMEMonitor monitor = grid.getInventory(channel);
         String nbtKey = ExternalStorageChannels.isAvailable(ExternalStorageChannels.Kind.MANA) ? "mana" : "Count";
 
-        if (UnifiedResourceTerminalBridge.ACTION_EXTRACT.equals(action)) {
+        if (ResourceTerminalActions.ACTION_EXTRACT.equals(action)) {
             long extracted = extractFromNetwork(monitor, channel, nbtKey, amount, source);
             if (extracted > 0) {
                 givePacketItem(player, ItemManaDrop.createStack(extracted), false);
             }
-        } else if (UnifiedResourceTerminalBridge.ACTION_DEPOSIT.equals(action)) {
+        } else if (ResourceTerminalActions.ACTION_DEPOSIT.equals(action)) {
             long notInjected = depositToNetwork(monitor, channel, nbtKey, amount, source);
             consumeHeldPacket(player, amount, notInjected);
-        } else if (UnifiedResourceTerminalBridge.ACTION_WORK.equals(action)) {
+        } else if (ResourceTerminalActions.ACTION_WORK.equals(action)) {
             ItemStack held = player.inventory.getItemStack();
             boolean targetMana = extra != null && extra.getBoolean("TargetMana");
             int stored = getMana(held);
@@ -215,12 +216,12 @@ public final class UnifiedResourceTerminalServer {
         if (channel == null) return;
         IMEMonitor monitor = grid.getInventory(channel);
 
-        if (UnifiedResourceTerminalBridge.ACTION_EXTRACT.equals(action)) {
+        if (ResourceTerminalActions.ACTION_EXTRACT.equals(action)) {
             long extracted = extractFromNetwork(monitor, channel, "Count", amount, source);
             if (extracted > 0) {
                 givePacketItem(player, ItemStarlightDrop.createStack(extracted), false);
             }
-        } else if (UnifiedResourceTerminalBridge.ACTION_DEPOSIT.equals(action)) {
+        } else if (ResourceTerminalActions.ACTION_DEPOSIT.equals(action)) {
             IAEStack input = AEStarlightStack.create(amount);
             IAEStack notInjected = monitor.injectItems(input, Actionable.MODULATE, source);
             long notInjectedSize = notInjected != null ? notInjected.getStackSize() : 0;

@@ -1,0 +1,78 @@
+{
+  "schema": 1,
+  "id": "integration-bewitchment-smoke",
+  "module": "integration.bewitchment",
+  "tier": "T2",
+  "description": "I17 Bewitchment load smoke only: verifies Bewitchment/Baubles/Patchouli classes, our Bewitchment handler, and one Bewitchment registration. It does not place a spinning wheel or run a ritual.",
+  "requires": {
+    "mods": [
+      "bewitchment",
+      "patchouli",
+      "baubles",
+      "appliedenergistics2",
+      "ae2enhanced"
+    ],
+    "optional": []
+  },
+  "world": {
+    "base": "void",
+    "seed": 505017
+  },
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "setup": [],
+      "actions": [],
+      "asserts": [
+        {
+          "op": "assert_class",
+          "class": "com.github.aeddddd.ae2enhanced.centralinterface.handler.bewitchment.BewitchmentHandler"
+        },
+        {
+          "op": "assert_resource",
+          "path": "com/bewitchment/common/block/BlockSpinningWheel.class"
+        },
+        {
+          "op": "assert_resource",
+          "path": "vazkii/patchouli/api/PatchouliAPI.class"
+        },
+        {
+          "op": "assert_registry",
+          "type": "block",
+          "id": "bewitchment:spinning_wheel"
+        }
+      ]
+    }
+  ],
+  "manual": [],
+  "perf": null,
+  "expect": [
+    {
+      "phase": "A1",
+      "op": "assert_class",
+      "actualContains": "handler.bewitchment.BewitchmentHandler"
+    },
+    {
+      "phase": "A1",
+      "op": "assert_resource",
+      "actualContains": "com/bewitchment/common/block/BlockSpinningWheel.class"
+    },
+    {
+      "phase": "A1",
+      "op": "assert_registry",
+      "actualContains": "bewitchment:spinning_wheel"
+    }
+  ],
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/integration.bewitchment/integration-bewitchment-smoke",
+    "failClosed": true
+  }
+}

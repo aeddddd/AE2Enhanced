@@ -86,6 +86,9 @@ class ServerScopeTest {
         assertThat(RuntimeScopes.currentClientForTest()).containsSame(client);
         assertThat(client.layoutPreferenceForTest("terminal.dock")).contains("left");
         RuntimeScopes.disconnectClient();
+        assertThat(client.transientValueForTest("page")).isEmpty();
+        assertThatThrownBy(() -> client.putLayoutPreferenceForTest("terminal.dock", "right"))
+                .isInstanceOf(IllegalStateException.class);
         ClientSessionScope reconnected = RuntimeScopes.connectClient();
         assertThat(reconnected.layoutPreferenceForTest("terminal.dock")).contains("left");
         assertThat(reconnected.transientValueForTest("page")).isEmpty();

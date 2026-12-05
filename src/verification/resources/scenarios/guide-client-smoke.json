@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "id": "guide-client-smoke",
+  "module": "core.dimension-guide",
+  "tier": "T3",
+  "description": "T3 client guide screen: open the real GuiGuide on the OpenGL client, assert screen/widgets/theme, read back the framebuffer and save a screenshot.",
+  "requires": {
+    "mods": [
+      "ae2-uel",
+      "ae2enhanced"
+    ],
+    "optional": []
+  },
+  "world": {
+    "base": "void",
+    "seed": 133710
+  },
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "setup": [],
+      "actions": [
+        {
+          "op": "run_verifier",
+          "id": "guide-client-smoke",
+          "mode": "client"
+        }
+      ],
+      "asserts": [],
+      "evidence": [
+        "log",
+        "screenshot"
+      ]
+    }
+  ],
+  "expect": [
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "client.guide.screen"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "client.guide.buttons"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "client.guide.size"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "client.guide.framebuffer"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "client.guide.screenshot"
+    }
+  ],
+  "manual": [],
+  "perf": null,
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/client/guide-client-smoke",
+    "failClosed": true
+  }
+}

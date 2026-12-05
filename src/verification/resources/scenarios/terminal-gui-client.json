@@ -1,0 +1,72 @@
+{
+  "schema": 1,
+  "id": "terminal-gui-client",
+  "module": "core.terminal-gui",
+  "tier": "T3",
+  "description": "T3 client terminal GUI: construct and display the real GuiSplicedTerm on the OpenGL client, assert screen/slots/size, read back the framebuffer and save a screenshot.",
+  "requires": {
+    "mods": [
+      "ae2-uel",
+      "ae2enhanced"
+    ],
+    "optional": []
+  },
+  "world": {
+    "base": "void",
+    "seed": 133710
+  },
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "setup": [],
+      "actions": [
+        {
+          "op": "run_verifier",
+          "id": "terminal-gui-client",
+          "mode": "client"
+        }
+      ],
+      "asserts": [],
+      "evidence": [
+        "log",
+        "screenshot"
+      ]
+    }
+  ],
+  "expect": [
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "client.terminal.screen"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "client.terminal.size"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "client.terminal.framebuffer"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "client.terminal.screenshot"
+    }
+  ],
+  "manual": [],
+  "perf": null,
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/client/terminal-gui-client",
+    "failClosed": true
+  }
+}

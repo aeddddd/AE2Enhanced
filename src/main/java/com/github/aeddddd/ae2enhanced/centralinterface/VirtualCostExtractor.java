@@ -14,6 +14,7 @@ import appeng.api.storage.data.IAEFluidStack;
 import appeng.api.storage.data.IAEItemStack;
 import appeng.api.storage.data.IAEStack;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
+import com.github.aeddddd.ae2enhanced.centralinterface.reflection.ReflectionCache;
 import com.github.aeddddd.ae2enhanced.storage.energy.EnergyChannelResolver;
 import net.minecraftforge.fml.common.Loader;
 
@@ -21,6 +22,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 虚拟合成资源提取器：统一从 AE2 网络提取各类资源，并支持原子回滚。
@@ -28,11 +31,23 @@ import java.util.List;
  * <p>当前支持：物品、流体、RF、Mana、Starlight、气体、源质。
  * 物品/流体通道通过 instanceof 直接路由；其余通道在 {@link #CHANNEL_ROUTES}
  * 路由表中显式声明（栈类名 token + 通道类名 + mod 门控），
- * 通道类经 {@code Class.forName} 懒加载，避免硬引用可选 mod 类。</p>
+ * 通道类经反射懒加载，避免硬引用可选 mod 类：提取路径用 {@link ReflectionCache} 缓存查找结果
+ * （含失败结果），回滚路径仍用 {@code Class.forName} 并把异常交给调用方。</p>
  */
 public class VirtualCostExtractor {
 
     private static final double ENERGY_EPSILON = 0.0001;
+
+    /** 回滚通道类缓存；查找失败仍抛 ClassNotFoundException，保持调用方原有异常语义。 */
+    private static final Map<String, Class<?>> ROLLBACK_CHANNEL_CLASSES = new ConcurrentHashMap<>();
+
+    private static Class<?> resolveRollbackChannelClass(String name) throws ClassNotFoundException {
+        Class<?> cached = ROLLBACK_CHANNEL_CLASSES.get(name);
+        if (cached != null) return cached;
+        Class<?> loaded = Class.forName(name);
+        ROLLBACK_CHANNEL_CLASSES.put(name, loaded);
+        return loaded;
+    }
 
     /** 能量路由的栈类名 token,用于 Flux_Applied 外部通道生效时的特判 */
     private static final String ENERGY_ROUTE_TOKEN = "AEEnergyStack";
@@ -258,7 +273,11 @@ public class VirtualCostExtractor {
                 request = EnergyChannelResolver.createStack(cost.getStackSize());
                 if (request == null) return null;
             } else {
-                Class<?> channelClass = Class.forName(route.channelClassName);
+                Class<?> channelClass = ReflectionCache.clazz(route.channelClassName);
+                if (channelClass == null) {
+                    AE2Enhanced.LOGGER.warn("[AE2E-CostExtract] channel class {} not found", route.channelClassName);
+                    return null;
+                }
                 channel = AEApi.instance().storage().getStorageChannel((Class) channelClass);
             }
             if (channel == null) {
@@ -312,7 +331,7 @@ public class VirtualCostExtractor {
             input = EnergyChannelResolver.createStack(stack.getStackSize());
             if (input == null) return stack;
         } else {
-            Class<?> channelClass = Class.forName(route.channelClassName);
+            Class<?> channelClass = resolveRollbackChannelClass(route.channelClassName);
             channel = AEApi.instance().storage().getStorageChannel((Class) channelClass);
         }
         if (channel == null) return stack;

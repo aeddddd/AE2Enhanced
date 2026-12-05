@@ -32,13 +32,13 @@ class DefinitionStackCacheTest {
         DefinitionStackCache.put(a, "representative-a");
         DefinitionStackCache.put(b, "representative-b");
 
-        assertThat(DefinitionStackCache.size()).isEqualTo(1);
+        assertThat(DefinitionStackCache.sizeForTest()).isEqualTo(1);
         assertThat(DefinitionStackCache.<String>get(new String("ae2e:test.definition"))).isNotNull();
     }
 
     @Test
     void repeatedCallsDoNotGrowTheCache() {
-        int before = DefinitionStackCache.size(); // clearCache() 之后为 0
+        int before = DefinitionStackCache.sizeForTest(); // clearForTest() 之后为 0
         for (int i = 0; i < 5000; i++) {
             String cached = DefinitionStackCache.<String>get("ae2e:test.repeat");
             if (cached == null) {
@@ -46,14 +46,14 @@ class DefinitionStackCacheTest {
             }
         }
         // 5000 次"取不到才填"之后，条目数只增加 1（而不是 5000）
-        assertThat(DefinitionStackCache.size()).isEqualTo(before + 1);
+        assertThat(DefinitionStackCache.sizeForTest()).isEqualTo(before + 1);
     }
 
     @Test
     void nullIdentifierIsNotCached() {
-        int before = DefinitionStackCache.size();
+        int before = DefinitionStackCache.sizeForTest();
         DefinitionStackCache.put(null, "value");
         assertThat(DefinitionStackCache.<String>get(null)).isNull();
-        assertThat(DefinitionStackCache.size()).isEqualTo(before);
+        assertThat(DefinitionStackCache.sizeForTest()).isEqualTo(before);
     }
 }

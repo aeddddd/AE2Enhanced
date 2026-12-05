@@ -1,0 +1,72 @@
+{
+  "schema": 1,
+  "id": "integration-actuallyadditions-smoke",
+  "module": "integration.actuallyadditions",
+  "tier": "T2",
+  "description": "I16 Actually Additions load smoke only: verifies Actually Additions classes, our Empowerer handler, and one Actually Additions registration. It does not place an Empowerer or run a recipe.",
+  "requires": {
+    "mods": [
+      "actuallyadditions",
+      "appliedenergistics2",
+      "ae2enhanced"
+    ],
+    "optional": []
+  },
+  "world": {
+    "base": "void",
+    "seed": 505016
+  },
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "setup": [],
+      "actions": [],
+      "asserts": [
+        {
+          "op": "assert_class",
+          "class": "com.github.aeddddd.ae2enhanced.centralinterface.handler.actuallyadditions.ActuallyAdditionsHandler"
+        },
+        {
+          "op": "assert_resource",
+          "path": "de/ellpeck/actuallyadditions/mod/blocks/BlockEmpowerer.class"
+        },
+        {
+          "op": "assert_registry",
+          "type": "block",
+          "id": "actuallyadditions:block_empowerer"
+        }
+      ]
+    }
+  ],
+  "manual": [],
+  "perf": null,
+  "expect": [
+    {
+      "phase": "A1",
+      "op": "assert_class",
+      "actualContains": "handler.actuallyadditions.ActuallyAdditionsHandler"
+    },
+    {
+      "phase": "A1",
+      "op": "assert_resource",
+      "actualContains": "de/ellpeck/actuallyadditions/mod/blocks/BlockEmpowerer.class"
+    },
+    {
+      "phase": "A1",
+      "op": "assert_registry",
+      "actualContains": "actuallyadditions:block_empowerer"
+    }
+  ],
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/integration.actuallyadditions/integration-actuallyadditions-smoke",
+    "failClosed": true
+  }
+}

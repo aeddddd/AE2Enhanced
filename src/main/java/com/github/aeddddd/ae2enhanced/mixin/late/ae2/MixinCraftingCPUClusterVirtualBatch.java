@@ -13,7 +13,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
 /** Central 虚拟批量注入壳；四段协议与 CPU 记账见 {@link VirtualBatchCraftingService}。 */
-@Mixin(value = CraftingCPUCluster.class, remap = false, priority = 1000)
+@Mixin(value = CraftingCPUCluster.class, remap = false, priority = 1001)
 public abstract class MixinCraftingCPUClusterVirtualBatch {
 
     @WrapOperation(method = "executeCrafting", at = @At(value = "INVOKE",

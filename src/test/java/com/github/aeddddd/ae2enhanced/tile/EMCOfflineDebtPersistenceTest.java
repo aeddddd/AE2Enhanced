@@ -11,6 +11,7 @@ import com.github.aeddddd.ae2enhanced.test.util.AE2TestBootstrap;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.world.World;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -26,6 +27,11 @@ class EMCOfflineDebtPersistenceTest {
     @BeforeAll
     static void boot() {
         AE2TestBootstrap.boot();
+    }
+
+    @AfterEach
+    void resetEmcPort() {
+        EmcStoragePort.shutdown();
     }
 
     private static EMCInventoryHandler handler(TileEMCInterface tile) throws Exception {
@@ -147,7 +153,7 @@ class EMCOfflineDebtPersistenceTest {
     }
 
     @Test
-    void registrationCloseRestoresPreviousAdapterAndDoesNotLeakAcrossScopes() {
+    void closingCurrentRegistrationDoesNotReviveSupersededAdapter() {
         EmcStorage first = mock(EmcStorage.class);
         EmcStorage second = mock(EmcStorage.class);
         when(first.isAvailable()).thenReturn(true);
@@ -156,8 +162,9 @@ class EMCOfflineDebtPersistenceTest {
         EmcStoragePort.Registration firstRegistration = EmcStoragePort.register(first);
         assertThat(EmcStoragePort.isAvailable()).isTrue();
         EmcStoragePort.Registration secondRegistration = EmcStoragePort.register(second);
+        assertThat(firstRegistration.isCurrentForTest()).isFalse();
         secondRegistration.close();
-        assertThat(EmcStoragePort.isAvailable()).isTrue();
+        assertThat(EmcStoragePort.isAvailable()).isFalse();
         firstRegistration.close();
         assertThat(EmcStoragePort.isAvailable()).isFalse();
     }

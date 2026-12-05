@@ -1,0 +1,94 @@
+{
+  "schema": 1,
+  "id": "integration-ae2fc-smoke",
+  "module": "integration.ae2fc",
+  "tier": "T2",
+  "description": "I05 AE2FC load smoke only: verifies ae2fc bootstrap resources, our ae2fc adapter classes and one ae2fc registration. It does not exercise fluid terminal or crafting behavior.",
+  "requires": {
+    "mods": [
+      "ae2fc",
+      "appliedenergistics2",
+      "ae2enhanced"
+    ],
+    "optional": []
+  },
+  "world": {
+    "base": "void",
+    "seed": 505001
+  },
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "setup": [],
+      "actions": [],
+      "asserts": [
+        {
+          "op": "assert_resource",
+          "path": "com/glodblock/github/FluidCraft.class"
+        },
+        {
+          "op": "assert_resource",
+          "path": "com/glodblock/github/interfaces/FCDualityInterface.class"
+        },
+        {
+          "op": "assert_resource",
+          "path": "com/glodblock/github/common/tile/TileDualInterface.class"
+        },
+        {
+          "op": "assert_class",
+          "class": "com.github.aeddddd.ae2enhanced.integration.ae2fc.FluidAdaptorCache"
+        },
+        {
+          "op": "assert_class",
+          "class": "com.github.aeddddd.ae2enhanced.integration.ae2fc.Ae2fcTerminalClickBridge"
+        },
+        {
+          "op": "assert_registry",
+          "type": "block",
+          "id": "ae2fc:dual_interface"
+        },
+        {
+          "op": "assert_registry",
+          "type": "item",
+          "id": "ae2fc:fluid_packet"
+        },
+        {
+          "op": "assert_registry",
+          "type": "fluid",
+          "id": "water"
+        }
+      ]
+    }
+  ],
+  "manual": [],
+  "perf": null,
+  "expect": [
+    {
+      "phase": "A1",
+      "op": "assert_resource",
+      "actualContains": "com/glodblock/github/FluidCraft.class"
+    },
+    {
+      "phase": "A1",
+      "op": "assert_class",
+      "actualContains": "integration.ae2fc.FluidAdaptorCache"
+    },
+    {
+      "phase": "A1",
+      "op": "assert_registry",
+      "actualContains": "ae2fc:dual_interface"
+    }
+  ],
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/integration.ae2fc/integration-ae2fc-smoke",
+    "failClosed": true
+  }
+}

@@ -3,7 +3,6 @@ package com.github.aeddddd.ae2enhanced.client.gui.panel;
 import appeng.client.me.ClientDCInternalInv;
 import appeng.client.me.SlotDisconnected;
 import appeng.helpers.ItemStackHelper;
-import appeng.helpers.PatternHelper;
 import appeng.util.Platform;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import com.github.aeddddd.ae2enhanced.client.gui.dock.Ae2ModernArt;
@@ -16,16 +15,25 @@ import com.github.aeddddd.ae2enhanced.container.SplicedTermModules;
 import com.github.aeddddd.ae2enhanced.network.packet.PacketOmniTermAction;
 import com.github.aeddddd.ae2enhanced.storage.ItemDescriptor;
 import com.github.aeddddd.ae2enhanced.util.PinyinSearch;
+import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.gui.Gui;
+import net.minecraft.client.gui.GuiScreen;
+import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.resources.I18n;
+import net.minecraft.inventory.IInventory;
 import net.minecraft.inventory.Slot;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 import net.minecraft.nbt.NBTUtil;
+import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.World;
+import net.minecraftforge.items.IItemHandler;
 
 import java.util.*;
 
@@ -424,18 +432,18 @@ public final class InterfaceTerminalPanel extends ModulePanel {
         search.setBounds(this.x + 104, this.y + 4, 65);
     }
 
-    /** 搜索范围切换按钮：标题栏最左侧 16×16（图片反馈：范围按钮应在左侧）。 */
-    private int[] scopeRect() {
-        return new int[] {this.x + 8, this.y + 4, 16, 16};
-    }
-
-    private void cycleSearchScope() {
+    /** 左栏 scope 按钮调用：轮转搜索范围。 */
+    public void cycleSearchScope() {
         this.searchScope = this.searchScope.next();
         this.scrollOffset = 0;
         rebuildSlots();
     }
 
-    private Ae2ModernArt.Icon scopeIcon() {
+    public String searchScopeLangKey() {
+        return searchScope.langKey();
+    }
+
+    public Ae2ModernArt.Icon scopeIcon() {
         if (searchScope == SearchScope.INPUT) {
             return Ae2ModernArt.Icon.WHITE_ARROW_DOWN;
         }
@@ -446,7 +454,9 @@ public final class InterfaceTerminalPanel extends ModulePanel {
     }
 
     private int scrollBarLeft() {
-        return contentLeft() + HIGHLIGHT_RAIL + 9 * SLOT_SIZE + 6;
+        // 面板可能被拉宽（列表占满主面）：滑块必须贴住窗口右缘的 19.x 原生滑槽，
+        // 不能停在 9 列之后悬浮在面板中间。
+        return ExtraPanelMetrics.scrollbarLeftAtRightEdge(contentLeft(), x + width);
     }
 
     private int scrollBarTop() {
@@ -514,12 +524,6 @@ public final class InterfaceTerminalPanel extends ModulePanel {
     public boolean mouseClickedHeader(double mx, double my, int button) {
         if (!visible || my < y || my >= y + 17) {
             return false;
-        }
-        int[] scope = scopeRect();
-        if (button == 0 && mx >= scope[0] && my >= scope[1]
-                && mx < scope[0] + scope[2] && my < scope[1] + scope[3]) {
-            cycleSearchScope();
-            return true;
         }
         search.mouseClicked((int) mx, (int) my, button);
         return search.isMouseIn((int) mx, (int) my);
@@ -613,7 +617,6 @@ public final class InterfaceTerminalPanel extends ModulePanel {
                 // 全空/全部折叠：只画明确空状态，不能继续铺空槽井（会留下残破槽格）。
                 font.drawString(I18n.format("gui.ae2enhanced.spliced_term.interface_terminal.empty"),
                         slotLeft() + 4, contentTop() + FILTER_HEIGHT + 4, Ae2ModernArt.MUTED, false);
-                renderScopeButton(mouseX, mouseY);
                 renderSearchField(search, "names", mouseX, mouseY);
                 NinePatch.drawScrollbar(scrollBarLeft(), scrollBarTop(), 12, scrollBarHeight(),
                         scrollOffset, 0, true, zLevel);
@@ -645,22 +648,17 @@ public final class InterfaceTerminalPanel extends ModulePanel {
                 drawHeaderButton(teleportButtonRect(top), mouseX, mouseY, true);
                 top += PROVIDER_HEADER;
                 for (int row = 0; row < rows; row++) {
+                    PlayerInvPanel.drawSlotBand(slotLeft(), top, 9, 1, zLevel);
                     for (int column = 0; column < 9; column++) {
                         if (provider.matchedSlots.contains(row * 9 + column)) {
-                            Gui.drawRect(slotLeft() + column * SLOT_SIZE, top,
-                                    slotLeft() + column * SLOT_SIZE + 16, top + 16, 0x2a66ff66);
+                            // 槽带后绘制，避免被槽底盖住；内缩 1px 只覆盖物品面。
+                            Gui.drawRect(slotLeft() + column * SLOT_SIZE + 1, top + 1,
+                                    slotLeft() + column * SLOT_SIZE + 17, top + 17, 0xAA2FA84F);
                         }
                     }
-                    PlayerInvPanel.drawSlotBand(slotLeft(), top, 9, 1, zLevel);
                     top += SLOT_SIZE;
                 }
             }
-            int viewBottom = contentTop() + contentHeight();
-            while (top + SLOT_SIZE <= viewBottom) {
-                PlayerInvPanel.drawSlotBand(slotLeft(), top, 9, 1, zLevel);
-                top += SLOT_SIZE;
-            }
-            renderScopeButton(mouseX, mouseY);
             renderSearchField(search, "names", mouseX, mouseY);
             NinePatch.drawScrollbar(scrollBarLeft(), scrollBarTop(), 12, scrollBarHeight(),
                     scrollOffset, Math.max(0, visible.size() - 1), true, zLevel);
@@ -671,15 +669,7 @@ public final class InterfaceTerminalPanel extends ModulePanel {
 
     private void renderSearchField(Ae2TextField field, String key, int mouseX, int mouseY) {
         field.drawTextBox();
-        net.minecraft.client.renderer.GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
-    }
-
-    private void renderScopeButton(int mouseX, int mouseY) {
-        int[] rect = scopeRect();
-        boolean hovered = mouseX >= rect[0] && mouseY >= rect[1]
-                && mouseX < rect[0] + rect[2] && mouseY < rect[1] + rect[3];
-        Ae2ModernArt.drawToolbarButton(rect[0] - 1, rect[1], hovered, true);
-        Ae2ModernArt.drawIcon(scopeIcon(), rect[0], rect[1] + 1, 0.0F);
+        GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
     }
 
     @Override
@@ -687,15 +677,8 @@ public final class InterfaceTerminalPanel extends ModulePanel {
         if (!visible) {
             return;
         }
-        int[] rect = scopeRect();
-        net.minecraft.client.gui.GuiScreen screen = Minecraft.getMinecraft().currentScreen;
+        GuiScreen screen = Minecraft.getMinecraft().currentScreen;
         if (screen == null) {
-            return;
-        }
-        if (mouseX >= rect[0] && mouseY >= rect[1]
-                && mouseX < rect[0] + rect[2] && mouseY < rect[1] + rect[3]) {
-            screen.drawHoveringText(Collections.singletonList(
-                    I18n.format(searchScope.langKey())), mouseX, mouseY);
             return;
         }
         List<Provider> visible = this.visibleCache;
@@ -724,24 +707,68 @@ public final class InterfaceTerminalPanel extends ModulePanel {
     }
 
     private void drawProviderIcon(Provider provider, int x, int y) {
-        ItemStack stack = provider.inventory.getInventory().getStackInSlot(0);
+        ItemStack stack = providerIconStack(provider);
         if (stack.isEmpty()) return;
-        net.minecraft.client.renderer.GlStateManager.pushMatrix();
+        GlStateManager.pushMatrix();
         try {
-            net.minecraft.client.renderer.GlStateManager.translate(x, y, 0.0F);
-            net.minecraft.client.renderer.GlStateManager.scale(0.5F, 0.5F, 1.0F);
+            GlStateManager.translate(x, y, 0.0F);
+            GlStateManager.scale(0.5F, 0.5F, 1.0F);
             Ae2ModernArt.prepareItemLighting();
             Minecraft.getMinecraft().getRenderItem().renderItemAndEffectIntoGUI(stack, 0, 0);
             Ae2ModernArt.finishItemLighting();
         } finally {
-            net.minecraft.client.renderer.GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
-            net.minecraft.client.renderer.GlStateManager.popMatrix();
+            GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
+            GlStateManager.popMatrix();
         }
     }
 
-    /** 动作按钮右缘对齐到槽格列末尾（滚动条之前），不再压住滚动条。 */
+
+    /**
+     * 名字旁的图标应是接口指向的目标方块（如箱子），不是第一张样板。
+     * 客户端只在区块已加载时读取世界：优先相邻容器方块，其次接口/控制器自身方块，
+     * 都取不到时才退回第一张样板。
+     */
+    private ItemStack providerIconStack(Provider provider) {
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getMinecraft();
+        World world = mc.world;
+        if (world != null && provider.pos != null
+                && world.provider.getDimension() == provider.dimension) {
+            for (EnumFacing facing : EnumFacing.values()) {
+                net.minecraft.util.math.BlockPos target = provider.pos.offset(facing);
+                if (!world.isBlockLoaded(target)) {
+                    continue;
+                }
+                TileEntity te = world.getTileEntity(target);
+                if (te instanceof IInventory
+                        || te instanceof IItemHandler) {
+                    ItemStack icon = blockIcon(world, target);
+                    if (!icon.isEmpty()) {
+                        return icon;
+                    }
+                }
+            }
+            if (world.isBlockLoaded(provider.pos)) {
+                ItemStack icon = blockIcon(world, provider.pos);
+                if (!icon.isEmpty()) {
+                    return icon;
+                }
+            }
+        }
+        return provider.inventory.getInventory().getStackInSlot(0);
+    }
+
+    private static ItemStack blockIcon(World world,
+            net.minecraft.util.math.BlockPos pos) {
+        IBlockState state = world.getBlockState(pos);
+        net.minecraft.item.Item item = Item.getItemFromBlock(state.getBlock());
+        return item == null ? ItemStack.EMPTY : new ItemStack(item);
+    }
+
+    /** 动作按钮贴住面板右缘的滚动条左侧；窗口被拉宽时不能停在 9 列之后。 */
     private int headerButtonRight() {
-        return contentLeft() + HIGHLIGHT_RAIL + 9 * SLOT_SIZE + 4;
+        // 右缘对齐 9 列槽格末尾，而不是面板右缘（面板拉宽时不能飘到滚动条旁）。
+        int minimum = contentLeft() + HIGHLIGHT_RAIL + HEADER_BUTTON * 2 + 2;
+        return Math.max(minimum, contentLeft() + HIGHLIGHT_RAIL + 9 * SLOT_SIZE + 2);
     }
 
     private int[] locateButtonRect(int headerTop) {
@@ -762,16 +789,16 @@ public final class InterfaceTerminalPanel extends ModulePanel {
         int cy = rect[1] + 4;
         if (teleport) {
             // 上箭头 = 传送
-            net.minecraft.client.gui.Gui.drawRect(cx - 1, cy - 3, cx + 1, cy, color);
-            net.minecraft.client.gui.Gui.drawRect(cx - 2, cy - 2, cx + 2, cy - 1, color);
-            net.minecraft.client.gui.Gui.drawRect(cx - 3, cy - 1, cx + 3, cy, color);
+            Gui.drawRect(cx - 1, cy - 3, cx + 1, cy, color);
+            Gui.drawRect(cx - 2, cy - 2, cx + 2, cy - 1, color);
+            Gui.drawRect(cx - 3, cy - 1, cx + 3, cy, color);
         } else {
             // 准星 = 显示位置
-            net.minecraft.client.gui.Gui.drawRect(cx - 3, cy - 3, cx - 1, cy - 2, color);
-            net.minecraft.client.gui.Gui.drawRect(cx + 1, cy - 3, cx + 3, cy - 2, color);
-            net.minecraft.client.gui.Gui.drawRect(cx - 3, cy + 1, cx - 1, cy + 2, color);
-            net.minecraft.client.gui.Gui.drawRect(cx + 1, cy + 1, cx + 3, cy + 2, color);
-            net.minecraft.client.gui.Gui.drawRect(cx - 1, cy - 1, cx + 1, cy + 1, color);
+            Gui.drawRect(cx - 3, cy - 3, cx - 1, cy - 2, color);
+            Gui.drawRect(cx + 1, cy - 3, cx + 3, cy - 2, color);
+            Gui.drawRect(cx - 3, cy + 1, cx - 1, cy + 2, color);
+            Gui.drawRect(cx + 1, cy + 1, cx + 3, cy + 2, color);
+            Gui.drawRect(cx - 1, cy - 1, cx + 1, cy + 1, color);
         }
     }
     /** 返回 {0, 标题行 top}；provider 不在可见范围时返回 null。 */

@@ -13,11 +13,11 @@ navigation:
 Main command `/ae2enhanced`, alias `/ae2e`, permission level 2:
 
 - `/ae2e channels <enable|disable|status>`: toggle AE2 channel checks.
-- `/ae2e fastpathing <enable|disable|status>`: experimental O(N) channel pathing, applies on next repath.
+- Channel pathing has no command; configure `ChannelPathing.skipRecalcWhenChannelsDisabled` in the mod config.
 - `/ae2e specialcrafting <enable|disable|status>`: special crafting plans (self-referencing / cyclic recipes), executed on the Computation Core.
 - `/ae2e recoverhd list` / `/ae2e recoverhd <uuid>`: list hyperdimensional storage UUIDs / receive a controller bound to one.
 - `/ae2e migratefluids`: migrate AE2E fluid drops to ae2fc format (requires ae2fc).
-- `/ae2e pd <list|info|delete|tp|invite|kick|setperm>`: [Personal Dimension](systems/personal-dimension.md) management.
+- `/ae2e pd <list|info|delete|tp|enter|mode|floor>`: [Personal Dimension](systems/personal-dimension.md) management.
 - `/ae2e help`: show help.
 
 ## Keybindings

@@ -1,0 +1,115 @@
+{
+  "schema": 1,
+  "id": "dimension-guide-smoke",
+  "module": "core.dimension-guide",
+  "tier": "T2",
+  "description": "C07 dimension and guide semantics on a real dedicated server: personal dimension type/command registration, deterministic first-id allocation with idempotence, owner versus non-owner access, deletion unregistration, and guide pages.txt/_zh_cn/index structure packaged in the mod. FTB team rules stay in ftb-team-dimension.",
+  "requires": {
+    "mods": [
+      "ae2-uel",
+      "ae2enhanced"
+    ],
+    "optional": []
+  },
+  "world": {
+    "base": "void",
+    "seed": 133710,
+    "gamerules": {
+      "doDaylightCycle": false,
+      "doWeatherCycle": false,
+      "doMobSpawning": false,
+      "keepInventory": true
+    },
+    "time": 6000,
+    "weather": "clear"
+  },
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "setup": [],
+      "actions": [
+        {
+          "op": "run_verifier",
+          "id": "dimension-guide"
+        }
+      ],
+      "asserts": [
+        {
+          "op": "await_condition",
+          "verifier": "dimension-guide",
+          "condition": "complete",
+          "timeoutTicks": 200
+        }
+      ],
+      "evidence": [
+        "log"
+      ]
+    }
+  ],
+  "expect": [
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "dimension.type"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "dimension.commands"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "dimension.absent"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "dimension.allocation"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "dimension.permissions"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "dimension.deletion"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "guide.manifest"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "guide.translation"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "guide.index"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "dimension.complete"
+    }
+  ],
+  "manual": [],
+  "perf": null,
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/core.dimension-guide/dimension-guide-smoke",
+    "failClosed": true
+  }
+}

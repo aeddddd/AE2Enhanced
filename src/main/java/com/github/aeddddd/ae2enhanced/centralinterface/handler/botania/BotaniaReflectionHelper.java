@@ -88,8 +88,6 @@ public class BotaniaReflectionHelper {
             (Item) readStaticField("vazkii.botania.common.item.ModItems", "manaResource");
     public static final Item ITEM_RUNE =
             (Item) readStaticField("vazkii.botania.common.item.ModItems", "rune");
-    public static final Item ITEM_LEXICON =
-            (Item) readStaticField("vazkii.botania.common.item.ModItems", "lexicon");
 
     // ---- BotaniaAPI 配方列表(static final List,引用稳定,直接缓存) ----
     public static final List<?> PETAL_RECIPES =

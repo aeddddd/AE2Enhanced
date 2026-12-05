@@ -24,7 +24,10 @@ public class WrittenBookReproTest {
 
     @BeforeAll
     public static void loadSnapshot() throws Exception {
-        Assumptions.assumeTrue(ModpackFixture.available(), "无快照,跳过");
+        org.junit.jupiter.api.Assertions.assertTrue(ModpackFixture.available(),
+                "缺少整合包快照: research/harvest/ 下无 harvest-*.json；"
+                        + "请把开发实例采集的 harvest-*.json 放入 research/harvest/，再运行 "
+                        + "./gradlew test --tests '*WrittenBookReproTest*' -PtestIncludeTags=replay");
         loaded = ModpackFixture.loadLatest();
     }
 

@@ -48,16 +48,16 @@ public class ItemUpgradeCard extends Item implements IUpgradeModule {
     }
 
     /**
-     * 获取指定类型升级卡在装配枢纽升级槽中的最大堆叠数量�?
-     * 槽位索引�?metadata 一一对应�?=并行, 1=速度, 2=效率, 3=扩容, 4=预留1, 5=预留2
+     * 获取指定类型升级卡在装配枢纽升级槽中的最大堆叠数量.
+     * 槽位索引与 metadata 一一对应：0=并行, 1=速度, 2=效率, 3=扩容, 4=预留1, 5=预留2
      */
     public static int getMaxStackForMeta(int meta) {
         switch (meta) {
             case META_PARALLEL:
             case META_SPEED:
             case META_EFFICIENCY:
-            case META_RESERVED2:  return 5;   // 5�?�?Long.MAX_VALUE / 1 tick
-            case META_RESERVED1:  return 1;   // 自动上传模块：每个控制器只需1�?
+            case META_RESERVED2:  return 5;   // 上限 5 张
+            case META_RESERVED1:  return 1;   // 自动上传模块：每个控制器只需1张
             default:              return 10;  // 预留
         }
     }

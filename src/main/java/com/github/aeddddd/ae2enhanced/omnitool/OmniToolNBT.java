@@ -35,5 +35,4 @@ public final class OmniToolNBT {
     public static final String ENCHANTMENTS = "AE2E_Enchantments";
 
     public static final String CONFORMAL_INIT = "AE2E_ConformalInit";
-    public static final String CONFORMAL_PRESERVED = "AE2E_ConformalPreserved";
 }

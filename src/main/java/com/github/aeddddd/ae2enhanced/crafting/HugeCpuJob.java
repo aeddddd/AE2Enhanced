@@ -5,10 +5,12 @@ import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.networking.security.IActionSource;
 import appeng.api.storage.data.IAEItemStack;
 import appeng.util.item.AEItemStack;
+import net.minecraft.nbt.NBTTagCompound;
 import com.github.aeddddd.ae2enhanced.craftingapi.HugeCpuPlan;
 import com.github.aeddddd.ae2enhanced.storage.HugeCount;
 import com.github.aeddddd.ae2enhanced.storage.HugeStackView;
 import com.github.aeddddd.ae2enhanced.storage.HugeStockSource;
+import com.github.aeddddd.ae2enhanced.storage.PreservedNbt;
 import com.github.aeddddd.ae2enhanced.storage.ResourceKey;
 
 import java.util.*;
@@ -35,16 +37,21 @@ public final class HugeCpuJob {
     private final Map<ResourceKey, HugeCount> expectedOutputs = new TreeMap<>();
     private final Map<ResourceKey, HugeCount> receivedOutputs = new TreeMap<>();
     private final Map<ResourceKey, IAEItemStack> templates = new TreeMap<>();
+    private final Map<ResourceKey, HugeCount> initialExtractions;
+    private final Map<ResourceKey, HugeCount> emissionObligations;
     private HugeCount deliveredRoot = HugeCount.ZERO;
     private boolean rootDeliveryInProgress;
     private int cursor;
+    private NBTTagCompound preservedRoot;
 
-    private HugeCpuJob(IAEItemStack rootOutput, HugeCpuInventory inventory, List<HugeCpuPlan.Step> steps,
-            HugeCount deliveredRoot) {
-        this.rootOutput = rootOutput.copy();
+    private HugeCpuJob(HugeCpuPlan plan, HugeCpuInventory inventory, HugeCount deliveredRoot) {
+        this.rootOutput = plan.rootOutput().copy();
         this.rootAmount = exactAmount(this.rootOutput);
         this.deliveredRoot = deliveredRoot == null ? HugeCount.ZERO : deliveredRoot;
         this.inventory = inventory;
+        this.initialExtractions = convertHugeAmounts(plan.initialExtractions());
+        this.emissionObligations = convertHugeAmounts(plan.emissionObligations());
+        List<HugeCpuPlan.Step> steps = plan.steps();
         this.steps = Collections.unmodifiableList(new ArrayList<>(steps));
         this.remaining = new HugeCount[steps.size()];
         this.perCraftInputs = new ArrayList<>(steps.size());
@@ -78,7 +85,38 @@ public final class HugeCpuJob {
                 throw new IllegalArgumentException("调度步缺少槽位计划: " + step.pattern());
             }
         }
-        return new HugeCpuJob(plan.rootOutput(), prefetched, steps, deliveredRoot);
+        return new HugeCpuJob(plan, prefetched, deliveredRoot);
+    }
+
+    public static HugeCpuJob resume(HugeCpuPlan plan, HugeCpuInventory inventory, HugeCount deliveredRoot) {
+        return resume(plan, inventory, deliveredRoot, Collections.emptyMap(), Collections.emptyMap());
+    }
+
+    public static HugeCpuJob resume(HugeCpuPlan plan, HugeCpuInventory inventory, HugeCount deliveredRoot,
+            Map<ResourceKey, HugeCount> expected, Map<ResourceKey, HugeCount> received) {
+        if (plan == null || inventory == null || plan.steps() == null || expected == null || received == null) {
+            throw new IllegalArgumentException("Huge 恢复数据不完整");
+        }
+        for (HugeCpuPlan.Step step : plan.steps()) {
+            if (step.inputSlots() == null) {
+                throw new IllegalArgumentException("恢复步缺少槽位计划: " + step.pattern());
+            }
+        }
+        HugeCpuJob job = new HugeCpuJob(plan, inventory, deliveredRoot);
+        for (Map.Entry<ResourceKey, HugeCount> entry : expected.entrySet()) {
+            if (entry.getValue().isZero() || received.getOrDefault(entry.getKey(), HugeCount.ZERO)
+                    .compareTo(entry.getValue()) > 0) {
+                throw new IllegalArgumentException("Huge 输出义务恢复不一致: " + entry.getKey());
+            }
+        }
+        for (Map.Entry<ResourceKey, HugeCount> entry : received.entrySet()) {
+            if (entry.getValue().isZero() || !expected.containsKey(entry.getKey())) {
+                throw new IllegalArgumentException("Huge 已回收输出没有对应义务: " + entry.getKey());
+            }
+        }
+        job.expectedOutputs.putAll(expected);
+        job.receivedOutputs.putAll(received);
+        return job;
     }
 
     private static HugeCount exactAmount(IAEItemStack stack) {
@@ -100,6 +138,20 @@ public final class HugeCpuJob {
             result.merge(key, HugeCount.of(entry.getValue()), HugeCount::add);
         }
         return Collections.unmodifiableMap(result);
+    }
+
+    private static Map<ResourceKey, HugeCount> convertHugeAmounts(Map<IAEItemStack, java.math.BigInteger> source) {
+        Map<ResourceKey, HugeCount> result = new TreeMap<>();
+        for (Map.Entry<IAEItemStack, java.math.BigInteger> entry : source.entrySet()) {
+            ResourceKey key = resourceKey(entry.getKey(), "数量");
+            if (entry.getValue() == null || entry.getValue().signum() < 0) {
+                throw new IllegalArgumentException("Huge 数量不能为负: " + key);
+            }
+            if (entry.getValue().signum() > 0) {
+                result.merge(key, HugeCount.of(entry.getValue()), HugeCount::add);
+            }
+        }
+        return result;
     }
 
     private static Map<ResourceKey, HugeCount> perCraftOutputs(ICraftingPatternDetails pattern) {
@@ -178,6 +230,14 @@ public final class HugeCpuJob {
         return this.inventory;
     }
 
+    public Map<ResourceKey, HugeCount> initialExtractions() {
+        return Collections.unmodifiableMap(new TreeMap<>(this.initialExtractions));
+    }
+
+    public Map<ResourceKey, HugeCount> emissionObligations() {
+        return Collections.unmodifiableMap(new TreeMap<>(this.emissionObligations));
+    }
+
     public int stepCount() {
         return this.steps.size();
     }
@@ -211,6 +271,24 @@ public final class HugeCpuJob {
         return Collections.unmodifiableMap(result);
     }
 
+    Map<ResourceKey, HugeCount> expectedOutputs() {
+        return Collections.unmodifiableMap(this.expectedOutputs);
+    }
+
+    Map<ResourceKey, HugeCount> receivedOutputs() {
+        return Collections.unmodifiableMap(this.receivedOutputs);
+    }
+
+    public void preserveUnknownRoot(NBTTagCompound root) {
+        this.preservedRoot = root == null ? null : root.copy();
+    }
+
+    NBTTagCompound mergePreservedRoot(NBTTagCompound written) {
+        return PreservedNbt.mergeRoot(written, this.preservedRoot, new java.util.HashSet<>(java.util.Arrays.asList(
+                "V", "Root", "DeliveredRoot", "Inventory", "Initial", "Emissions", "Steps",
+                "ExpectedOutputs", "ReceivedOutputs")));
+    }
+
     /** 待回收的合成输出；未回收前不得视为完成。 */
     public Map<ResourceKey, HugeCount> pendingOutputs() {
         Map<ResourceKey, HugeCount> pending = new TreeMap<>();
@@ -229,26 +307,44 @@ public final class HugeCpuJob {
      */
     public PushAttempt preparePush(IActionSource source) {
         int step = nextStep();
-        if (step < 0) {
+        if (step < 0 || !pendingOutputs().isEmpty()) {
             return null;
         }
         Map<ResourceKey, HugeCount> required = this.perCraftInputs.get(step);
         for (Map.Entry<ResourceKey, HugeCount> entry : required.entrySet()) {
-            if (this.inventory.stock(template(entry.getKey())).compareTo(entry.getValue()) < 0) {
+            HugeCount emitted = this.emissionObligations.getOrDefault(entry.getKey(), HugeCount.ZERO);
+            HugeCount available = this.inventory.stock(template(entry.getKey())).add(emitted);
+            if (available.compareTo(entry.getValue()) < 0) {
                 return null;
             }
         }
         Map<ResourceKey, HugeCount> extracted = new TreeMap<>();
-        for (Map.Entry<ResourceKey, HugeCount> entry : required.entrySet()) {
-            HugeCount actual = this.inventory.extractStock(template(entry.getKey()), entry.getValue(),
-                    Actionable.MODULATE, source);
-            if (!actual.equals(entry.getValue())) {
-                throw new IllegalStateException("Huge CPU 库存取料不一致: " + entry.getKey()
-                        + " 需要 " + entry.getValue() + ", 实取 " + actual);
+        Map<ResourceKey, HugeCount> emitted = new TreeMap<>();
+        try {
+            for (Map.Entry<ResourceKey, HugeCount> entry : required.entrySet()) {
+                HugeCount stock = this.inventory.stock(template(entry.getKey()));
+                HugeCount fromStock = stock.min(entry.getValue());
+                HugeCount actual = this.inventory.extractStock(template(entry.getKey()), fromStock,
+                        Actionable.MODULATE, source);
+                if (!actual.equals(fromStock)) {
+                    this.inventory.injectStock(template(entry.getKey()), actual, source);
+                    throw new IllegalStateException("Huge CPU 库存取料不一致: " + entry.getKey());
+                }
+                if (!actual.isZero()) {
+                    extracted.put(entry.getKey(), actual);
+                }
+                HugeCount fromEmission = entry.getValue().subtract(actual);
+                if (!fromEmission.isZero()) {
+                    emitted.put(entry.getKey(), fromEmission);
+                }
             }
-            extracted.put(entry.getKey(), actual);
+        } catch (RuntimeException failure) {
+            for (Map.Entry<ResourceKey, HugeCount> entry : extracted.entrySet()) {
+                this.inventory.injectStock(template(entry.getKey()), entry.getValue(), source);
+            }
+            throw failure;
         }
-        return new PushAttempt(step, extracted);
+        return new PushAttempt(step, extracted, emitted);
     }
 
     /** 介质已接受样板：记入推进与输出义务。 */
@@ -257,6 +353,12 @@ public final class HugeCpuJob {
             throw new IllegalStateException("Huge CPU 推进顺序错位: 期望 " + nextStep() + ", 实际 " + attempt.step);
         }
         this.remaining[attempt.step] = this.remaining[attempt.step].subtract(1);
+        for (Map.Entry<ResourceKey, HugeCount> entry : attempt.emittedInputs.entrySet()) {
+            HugeCount remaining = this.emissionObligations.getOrDefault(entry.getKey(), HugeCount.ZERO)
+                    .subtract(entry.getValue());
+            if (remaining.isZero()) this.emissionObligations.remove(entry.getKey());
+            else this.emissionObligations.put(entry.getKey(), remaining);
+        }
         for (Map.Entry<ResourceKey, HugeCount> entry : this.perCraftOutputs.get(attempt.step).entrySet()) {
             this.expectedOutputs.merge(entry.getKey(), entry.getValue(), HugeCount::add);
         }
@@ -267,7 +369,7 @@ public final class HugeCpuJob {
 
     /** 介质拒绝样板：把已扣输入原样放回整单库存。 */
     public void rejectPush(PushAttempt attempt) {
-        for (Map.Entry<ResourceKey, HugeCount> entry : attempt.inputs.entrySet()) {
+        for (Map.Entry<ResourceKey, HugeCount> entry : attempt.extractedInputs.entrySet()) {
             HugeCount rejected = this.inventory.injectStock(template(entry.getKey()), entry.getValue(), null);
             if (!rejected.isZero()) {
                 throw new IllegalStateException("Huge CPU 库存无法放回被拒样板输入: " + entry.getKey());
@@ -277,8 +379,17 @@ public final class HugeCpuJob {
 
     /** 该物品是否是当前作业已经推送、尚未回收的产物。 */
     public boolean expectsOutput(IAEItemStack stack) {
+        return pendingOutputAmount(stack).signum() > 0;
+    }
+
+    public HugeCount pendingOutputAmount(IAEItemStack stack) {
         ResourceKey key = stack == null ? null : ResourceKey.from(stack);
-        return key != null && this.expectedOutputs.containsKey(key);
+        if (key == null) {
+            return HugeCount.ZERO;
+        }
+        HugeCount expected = this.expectedOutputs.getOrDefault(key, HugeCount.ZERO);
+        HugeCount received = this.receivedOutputs.getOrDefault(key, HugeCount.ZERO);
+        return expected.compareTo(received) > 0 ? expected.subtract(received) : HugeCount.ZERO;
     }
 
     /**
@@ -294,16 +405,20 @@ public final class HugeCpuJob {
             return HugeCount.ZERO;
         }
         ResourceKey key = resourceKey(stack, "回收");
-        HugeCount amount = HugeCount.of(stack.getStackSize());
-        if (!this.expectedOutputs.containsKey(key)) {
+        HugeCount amount = exactAmount(stack);
+        HugeCount expected = this.expectedOutputs.getOrDefault(key, HugeCount.ZERO);
+        HugeCount received = this.receivedOutputs.getOrDefault(key, HugeCount.ZERO);
+        HugeCount pending = expected.subtract(received);
+        if (pending.isZero()) {
             return amount;
         }
-        HugeCount rejected = this.inventory.injectStock(stack, amount, source);
-        HugeCount accepted = amount.subtract(rejected);
+        HugeCount acceptedWanted = amount.min(pending);
+        HugeCount rejected = this.inventory.injectStock(stack, acceptedWanted, source);
+        HugeCount accepted = acceptedWanted.subtract(rejected);
         if (!accepted.isZero()) {
             this.receivedOutputs.merge(key, accepted, HugeCount::add);
         }
-        return rejected;
+        return amount.subtract(accepted);
     }
 
     /** 所有见证步已推进且输出全部回收。 */
@@ -327,10 +442,19 @@ public final class HugeCpuJob {
     public static final class PushAttempt {
         private final int step;
         private final Map<ResourceKey, HugeCount> inputs;
+        private final Map<ResourceKey, HugeCount> extractedInputs;
+        private final Map<ResourceKey, HugeCount> emittedInputs;
 
-        private PushAttempt(int step, Map<ResourceKey, HugeCount> inputs) {
+        private PushAttempt(int step, Map<ResourceKey, HugeCount> extractedInputs,
+                Map<ResourceKey, HugeCount> emittedInputs) {
             this.step = step;
-            this.inputs = Collections.unmodifiableMap(new TreeMap<>(inputs));
+            this.extractedInputs = Collections.unmodifiableMap(new TreeMap<>(extractedInputs));
+            this.emittedInputs = Collections.unmodifiableMap(new TreeMap<>(emittedInputs));
+            Map<ResourceKey, HugeCount> combined = new TreeMap<>(extractedInputs);
+            for (Map.Entry<ResourceKey, HugeCount> entry : emittedInputs.entrySet()) {
+                combined.merge(entry.getKey(), entry.getValue(), HugeCount::add);
+            }
+            this.inputs = Collections.unmodifiableMap(combined);
         }
 
         public int step() {

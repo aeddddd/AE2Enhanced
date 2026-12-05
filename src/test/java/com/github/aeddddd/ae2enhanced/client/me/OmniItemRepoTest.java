@@ -226,4 +226,79 @@ class OmniItemRepoTest {
         protected void setChanged(boolean value) {
         }
     }
+
+    /** 固定下发非空 clientFilter 的 repo：复现“文本未变但过滤器仍非空”的搜索框回调。 */
+    private static final class FilteredRepo extends OmniItemRepo {
+        final List<PacketOmniPageRequest> requests = new ArrayList<PacketOmniPageRequest>();
+        private final List<com.github.aeddddd.ae2enhanced.storage.ItemDescriptor> filter;
+
+        FilteredRepo(List<com.github.aeddddd.ae2enhanced.storage.ItemDescriptor> filter) {
+            super(new GuiScrollbar(), NO_SORT);
+            this.filter = filter;
+        }
+
+        @Override
+        protected List<com.github.aeddddd.ae2enhanced.storage.ItemDescriptor> computeClientFilter(
+                String search, byte mode) {
+            return mode == 0 && search != null && !search.isEmpty() ? this.filter : null;
+        }
+
+        @Override
+        protected void sendToServer(PacketOmniPageRequest request) {
+            this.requests.add(request);
+        }
+    }
+
+    private static FilteredRepo filteredRepo() {
+        com.github.aeddddd.ae2enhanced.test.util.AE2TestBootstrap.boot();
+        List<com.github.aeddddd.ae2enhanced.storage.ItemDescriptor> filter =
+                new ArrayList<com.github.aeddddd.ae2enhanced.storage.ItemDescriptor>();
+        filter.add(new com.github.aeddddd.ae2enhanced.storage.ItemDescriptor(
+                new net.minecraft.item.ItemStack(net.minecraft.init.Items.DIAMOND)));
+        return new FilteredRepo(filter);
+    }
+
+    @Test
+    void unchangedSearchTextWithClientFilterDoesNotRequeryOrScrollToTop() {
+        FilteredRepo repo = filteredRepo();
+        repo.setSearchString("diamond");
+        assertEquals(1, repo.requests.size());
+        assertEquals(1, repo.requests.get(0).getClientFilter().size());
+
+        repo.onScrollChanged(90);
+        repo.requests.clear();
+
+        // 搜索框里的方向键/Home 会以同一文本再次回调 setSearchString。
+        repo.setSearchString("diamond");
+
+        assertTrue(repo.requests.isEmpty(), "文本未变时不得重查");
+        assertEquals(90, repo.getScrollOffsetForTest());
+    }
+
+    @Test
+    void changedSearchTextStillRefreshesAndResetsScroll() {
+        FilteredRepo repo = filteredRepo();
+        repo.setSearchString("diamond");
+        repo.onScrollChanged(90);
+        repo.requests.clear();
+
+        repo.setSearchString("diamond ore");
+
+        assertEquals(1, repo.requests.size());
+        assertEquals("diamond ore", repo.requests.get(0).getSearchString());
+        assertEquals(0, repo.getScrollOffsetForTest());
+    }
+
+    @Test
+    void switchingSearchModeStillRefreshes() {
+        FilteredRepo repo = filteredRepo();
+        repo.setSearchString("diamond");
+        repo.requests.clear();
+
+        repo.setSearchString("@diamond");
+
+        assertEquals(1, repo.requests.size());
+        assertEquals("diamond", repo.requests.get(0).getSearchString());
+        assertEquals(1, repo.requests.get(0).getSearchMode());
+    }
 }

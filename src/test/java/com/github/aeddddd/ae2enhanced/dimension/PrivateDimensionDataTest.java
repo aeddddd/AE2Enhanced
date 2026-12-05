@@ -101,29 +101,39 @@ class PrivateDimensionDataTest {
 
     @Test
     void repaintTaskAdvancesPastTheFinalRegionBeforeCompleting() {
-        FloorRepaintTask task = FloorRepaintTask.create(3, 0, 0, 0);
+        FloorRepaintTask task = FloorRepaintTask.create(3, 64, 1, 12, true, 5);
+        task.setRegions(java.util.Collections.singletonList(FloorRepaintTask.regionKey(0, 0)));
         task.advanceRegion();
+        task.updateWaitingStatus();
 
-        assertThat(task.getNextRegionZ()).isGreaterThan(0);
+        assertThat(task.hasMoreRegions()).isFalse();
         assertThat(task.getStatus()).isEqualTo(FloorRepaintTask.Status.COMPLETE);
-        assertThat(task.getPendingChunks()).isEmpty();
+        assertThat(task.outstandingChunkCount()).isZero();
     }
 
     @Test
     void repaintTaskPersistsCursorAndRejectsStaleCancellation() {
-        FloorRepaintTask task = FloorRepaintTask.create(7, 40, -40, 2);
+        FloorRepaintTask task = FloorRepaintTask.create(7, 64, 2, 12, false, 3);
+        task.setRegions(java.util.Collections.singletonList(FloorRepaintTask.regionKey(1, -2)));
         long token = task.nextScanToken();
-        task.addScannedChunks(java.util.Collections.singletonList(FloorRepaintTask.chunkKey(40, -40)));
+        task.addScannedChunk(FloorRepaintTask.chunkKey(40, -40), true);
+        task.addScannedChunk(FloorRepaintTask.chunkKey(41, -40), false);
         task.advanceRegion();
+        task.updateWaitingStatus();
         FloorRepaintTask loaded = FloorRepaintTask.read(task.writeToNBT());
         assertThat(loaded.getTaskId()).isEqualTo(task.getTaskId());
         assertThat(loaded.getRevision()).isEqualTo(7);
         assertThat(loaded.getScanToken()).isEqualTo(token);
         assertThat(loaded.containsChunk(40, -40)).isTrue();
-        assertThat(loaded.removeChunk(40, -40)).isTrue();
+        assertThat(loaded.containsChunk(41, -40)).isTrue();
+        assertThat(loaded.outstandingChunkCount()).isEqualTo(2);
+        assertThat(loaded.hasLayoutSnapshot()).isTrue();
+        assertThat(loaded.getFloorCount()).isEqualTo(2);
+        assertThat(loaded.isRoadEnabled()).isFalse();
+        assertThat(loaded.pollPendingChunk()).isEqualTo(FloorRepaintTask.chunkKey(40, -40));
         loaded.cancel();
         assertThat(loaded.getStatus()).isEqualTo(FloorRepaintTask.Status.CANCELLED);
-        assertThat(loaded.getPendingChunks()).isEmpty();
+        assertThat(loaded.outstandingChunkCount()).isZero();
         assertThat(loaded.getScanToken()).isGreaterThan(token);
     }
 }

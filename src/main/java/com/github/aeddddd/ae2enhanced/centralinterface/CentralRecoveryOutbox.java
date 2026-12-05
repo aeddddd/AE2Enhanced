@@ -28,6 +28,16 @@ public final class CentralRecoveryOutbox {
         changeListener.run();
     }
 
+    public void append(UUID id, List<ItemStack> items, List<FluidStack> fluids) {
+        Entry entry = entries.get(id);
+        if (entry == null) {
+            entry = new Entry(id);
+            entries.put(id, entry);
+        }
+        entry.items.addAll(items);
+        entry.fluids.addAll(fluids);
+    }
+
     public Entry get(UUID id) {
         return entries.get(id);
     }

@@ -95,24 +95,39 @@ public final class FixedTerminalOptions {
                 upgrades, viewCells, status, storage, toolbox, attachmentOffsets, mergeSameOutputs);
     }
 
-    public FixedTerminalOptions withModule(String id, boolean visible) {
-        boolean nextUpgrades = "upgrade".equals(id) ? visible : upgrades;
-        boolean nextViewCells = "viewcell".equals(id) ? visible : viewCells;
-        boolean nextStatus = "crafting_management".equals(id) ? visible : status;
-        boolean nextStorage = "storage".equals(id) ? visible : storage;
-        boolean nextToolbox = "network_toolkit".equals(id) ? visible : toolbox;
+    private static final String[] MODULE_IDS = {
+            "upgrade", "viewcell", "crafting_management", "storage", "network_toolkit"};
+
+    private static int moduleIndex(String id) {
+        for (int i = 0; i < MODULE_IDS.length; i++) {
+            if (MODULE_IDS[i].equals(id)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private boolean[] moduleFlags() {
+        return new boolean[] {upgrades, viewCells, status, storage, toolbox};
+    }
+
+    private FixedTerminalOptions withModuleFlags(boolean[] flags) {
         return new FixedTerminalOptions(listMode, workspace, repoRows, interfaceRows, extraColumns,
-                nextUpgrades, nextViewCells, nextStatus, nextStorage, nextToolbox, attachmentOffsets,
-                mergeSameOutputs);
+                flags[0], flags[1], flags[2], flags[3], flags[4], attachmentOffsets, mergeSameOutputs);
+    }
+
+    public FixedTerminalOptions withModule(String id, boolean visible) {
+        boolean[] flags = moduleFlags();
+        int index = moduleIndex(id);
+        if (index >= 0) {
+            flags[index] = visible;
+        }
+        return withModuleFlags(flags);
     }
 
     public boolean moduleVisible(String id) {
-        if ("upgrade".equals(id)) return upgrades;
-        if ("viewcell".equals(id)) return viewCells;
-        if ("crafting_management".equals(id)) return status;
-        if ("storage".equals(id)) return storage;
-        if ("network_toolkit".equals(id)) return toolbox;
-        return true;
+        int index = moduleIndex(id);
+        return index < 0 || moduleFlags()[index];
     }
 
     public ListMode listMode() { return listMode; }

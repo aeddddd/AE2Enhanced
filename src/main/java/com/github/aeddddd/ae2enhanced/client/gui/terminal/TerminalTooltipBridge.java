@@ -5,8 +5,9 @@ import appeng.client.me.SlotME;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import com.github.aeddddd.ae2enhanced.item.ItemRegistry;
 import com.github.aeddddd.ae2enhanced.item.fakeitem.EssentiaFakeItemChecks;
-import com.github.aeddddd.ae2enhanced.terminal.UnifiedResourceTerminalBridge;
+import com.github.aeddddd.ae2enhanced.terminal.client.UnifiedResourceTerminalBridge;
 import com.github.aeddddd.ae2enhanced.util.compat.Ae2fcCompat;
+import com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper;
 import net.minecraft.client.gui.inventory.GuiContainer;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.inventory.Slot;
@@ -79,11 +80,86 @@ public final class TerminalTooltipBridge {
             return renderEssentiaToolTip(gui, aeStack, mouseX, mouseY);
         }
 
+        if (Ae2fcFluidHelper.isFluidDrop(aeStack.createItemStack())) {
+            if (renderAe2fcFluidToolTip(gui, aeStack, mouseX, mouseY)) {
+                return true;
+            }
+        }
+
         if (UnifiedResourceTerminalBridge.onRenderHoveredToolTip(gui, slot, mouseX, mouseY)) {
             return true;
         }
 
-        return false;
+        // 普通物品：在原生 tooltip 上补“已存储”与“可合成”，避免终端里只有条目名/EMC。
+        return renderStoredItemToolTip(gui, slot, aeStack, mouseX, mouseY);
+    }
+
+    private static boolean renderStoredItemToolTip(GuiContainer gui, Slot slot, IAEItemStack aeStack,
+                                                   int mouseX, int mouseY) {
+        try {
+            ItemStack stack = aeStack.createItemStack();
+            if (stack.isEmpty()) {
+                return false;
+            }
+            List<String> tooltip = new ArrayList<>(gui.getItemToolTip(stack));
+            long stored = aeStack.getStackSize();
+            if (stored > 0) {
+                tooltip.add(TextFormatting.DARK_GRAY + I18n.format("tooltip.ae2enhanced.stored")
+                        + " : " + NumberFormat.getNumberInstance(Locale.US).format(stored));
+            }
+            if (aeStack.isCraftable()) {
+                String craftable = I18n.format("gui.tooltips.appliedenergistics2.ItemsCraftable");
+                boolean present = false;
+                for (String line : tooltip) {
+                    if (line != null && line.contains(craftable)) {
+                        present = true;
+                        break;
+                    }
+                }
+                if (!present) {
+                    tooltip.add(TextFormatting.GRAY + craftable);
+                }
+            }
+            gui.drawHoveringText(tooltip, mouseX, mouseY);
+            return true;
+        } catch (Throwable throwable) {
+            return false;
+        }
+    }
+
+    /* ========================= ae2fc fluid drop ========================= */
+
+    private static boolean renderAe2fcFluidToolTip(GuiContainer gui, IAEItemStack aeStack, int mouseX, int mouseY) {
+        try {
+            FluidStack fluid = Ae2fcFluidHelper.unpackFluid(aeStack.createItemStack());
+            if (fluid == null || fluid.getFluid() == null) {
+                return false;
+            }
+            List<String> tooltip = new ArrayList<>();
+            tooltip.add(fluid.getLocalizedName());
+            String fluidName = net.minecraftforge.fluids.FluidRegistry.getFluidName(fluid);
+            String modId = fluidName != null && fluidName.indexOf(':') > 0
+                    ? fluidName.substring(0, fluidName.indexOf(':')) : "ae2fc";
+            String modName = modId;
+            try {
+                net.minecraftforge.fml.common.ModContainer container =
+                        net.minecraftforge.fml.common.Loader.instance().getIndexedModList().get(modId);
+                if (container != null && container.getName() != null && !container.getName().isEmpty()) {
+                    modName = container.getName();
+                }
+            } catch (Throwable ignored) {
+            }
+            tooltip.add(TextFormatting.BLUE.toString() + TextFormatting.ITALIC + modName);
+            tooltip.add(TextFormatting.DARK_GRAY + I18n.format("tooltip.ae2enhanced.stored_fluid")
+                    + " : " + NumberFormat.getNumberInstance(Locale.US).format(aeStack.getStackSize()) + " B");
+            if (aeStack.isCraftable()) {
+                tooltip.add(TextFormatting.GRAY + I18n.format("gui.tooltips.appliedenergistics2.ItemsCraftable"));
+            }
+            gui.drawHoveringText(tooltip, mouseX, mouseY);
+            return true;
+        } catch (Throwable throwable) {
+            return false;
+        }
     }
 
     /* ========================= Essentia ========================= */
@@ -122,13 +198,22 @@ public final class TerminalTooltipBridge {
         ItemStack mouseItem = gui.mc.player.inventory.getItemStack();
         if (mouseItem.isEmpty()) return false;
 
-        if (!Ae2fcCompat.AE2FC_LOADED) {
+        // ae2fc 只给自己的 GuiMEMonitorable 画容器气泡；可拼接终端走 GuiNull，
+        // 拿不到 ae2fc 的 tooltip，因此这里必须补上（标准 AE2 终端仍交给 ae2fc）。
+        boolean renderFluidHint = !Ae2fcCompat.AE2FC_LOADED || gui instanceof IOmniTerminalGui;
+        if (renderFluidHint
+                && mouseItem.hasCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null)) {
             FluidStack fluidInContainer = getFluidFromItem(mouseItem);
             if (fluidInContainer != null) {
                 renderInjectTooltip(gui, mouseX, mouseY, fluidInContainer.getLocalizedName(), mouseItem.getDisplayName());
                 return true;
             }
+            if (renderEmptyContainerFillHint(gui, slot, mouseX, mouseY)) {
+                return true;
+            }
+        }
 
+        if (!Ae2fcCompat.AE2FC_LOADED) {
             try {
                 Class<?> iGasItemClass = com.github.aeddddd.ae2enhanced.integration.RuntimeIntegrationRegistry
                         .classForName("mekanism.api.gas.IGasItem");
@@ -178,6 +263,37 @@ public final class TerminalTooltipBridge {
         }
 
         return false;
+    }
+
+    /**
+     * 手持空流体容器悬停 ae2fc 流体条目：提示左键可装填。
+     * 只在可拼接终端生效，避免与 ae2fc 在标准终端里的原生 tooltip 重复。
+     */
+    private static boolean renderEmptyContainerFillHint(GuiContainer gui, Slot slot, int mouseX, int mouseY) {
+        if (!(gui instanceof IOmniTerminalGui) || !(slot instanceof SlotME)) {
+            return false;
+        }
+        IAEItemStack aeStack = ((SlotME) slot).getAEStack();
+        if (aeStack == null) {
+            return false;
+        }
+        // 用 definition（count=1）而不是 createItemStack()：可合成但库存为 0 的条目
+        // createItemStack() 的 count 是 0，ae2fc 的 FakeItemRegister 会把它当成空栈。
+        ItemStack definition = aeStack.getDefinition();
+        if (!Ae2fcFluidHelper.isFluidDrop(definition)) {
+            return false;
+        }
+        FluidStack fluid = Ae2fcFluidHelper.unpackFluid(definition);
+        if (fluid == null) {
+            return false;
+        }
+        String s = " : " + I18n.format("tooltip.ae2enhanced.fluid.fill", fluid.getLocalizedName())
+                + TextFormatting.RESET;
+        List<String> tooltip = new ArrayList<>();
+        tooltip.add(TextFormatting.DARK_GRAY
+                + net.minecraft.client.settings.GameSettings.getKeyDisplayString(-100) + s);
+        gui.drawHoveringText(tooltip, mouseX, mouseY);
+        return true;
     }
 
     private static void renderInjectTooltip(GuiContainer gui, int mouseX, int mouseY,

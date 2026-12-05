@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "scenario": "crafting-perf",
+  "module": "core.crafting",
+  "machineClass": "linux-28c-10g",
+  "samples": 7,
+  "build": "1.7.9.0",
+  "metrics": {
+    "p50Ms": 0.42444400000000004,
+    "p95Ms": 0.7454299999999999,
+    "p99Ms": 1.0592570000000001,
+    "allocBytes": 74225248.0
+  },
+  "generatedAt": "2026-12-02T02:40:19.024149+00:00"
+}

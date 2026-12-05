@@ -1,0 +1,142 @@
+{
+  "schema": 1,
+  "id": "storage-channel-a1b-a2",
+  "module": "core.storage",
+  "tier": "T2",
+  "description": "Energy channel persistence across three dedicated-server JVMs: write in A1, disabled read in B, recover in A2.",
+  "requires": {
+    "mods": [
+      "ae2-uel",
+      "ae2enhanced"
+    ],
+    "optional": [],
+    "config": {
+      "bootconfig.channel.energy": true
+    }
+  },
+  "world": {
+    "base": "void",
+    "seed": 133710,
+    "fixture": "storage-nexus",
+    "gamerules": {
+      "doDaylightCycle": false,
+      "doWeatherCycle": false,
+      "doMobSpawning": false,
+      "keepInventory": true
+    },
+    "time": 6000,
+    "weather": "clear"
+  },
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "config": {
+        "bootconfig.channel.energy": true
+      },
+      "setup": [
+        {
+          "op": "place_fixture",
+          "fixture": "storage-nexus"
+        }
+      ],
+      "actions": [
+        {
+          "op": "storage_inject",
+          "channel": "energy",
+          "amount": 123456
+        },
+        {
+          "op": "storage_flush",
+          "channel": "energy"
+        }
+      ],
+      "asserts": [
+        {
+          "op": "assert_storage",
+          "channel": "energy",
+          "amount": 123456
+        }
+      ],
+      "evidence": [
+        "log",
+        "storage-files"
+      ]
+    },
+    {
+      "id": "B",
+      "jvm": "fresh",
+      "world": {
+        "mode": "copy",
+        "from": "A1"
+      },
+      "config": {
+        "bootconfig.channel.energy": false
+      },
+      "setup": [],
+      "actions": [],
+      "asserts": [
+        {
+          "op": "assert_config",
+          "key": "bootconfig.channel.energy",
+          "value": false
+        },
+        {
+          "op": "assert_storage_absent",
+          "channel": "energy"
+        },
+        {
+          "op": "assert_file",
+          "path": "storage/energy.bin",
+          "exists": true
+        },
+        {
+          "op": "assert_file",
+          "path": "storage/energy.wal",
+          "exists": true
+        }
+      ],
+      "evidence": [
+        "log",
+        "storage-files"
+      ]
+    },
+    {
+      "id": "A2",
+      "jvm": "fresh",
+      "world": {
+        "mode": "reuse",
+        "from": "A1"
+      },
+      "config": {
+        "bootconfig.channel.energy": true
+      },
+      "setup": [],
+      "actions": [],
+      "asserts": [
+        {
+          "op": "assert_storage",
+          "channel": "energy",
+          "amount": 123456
+        }
+      ],
+      "evidence": [
+        "log",
+        "storage-files"
+      ]
+    }
+  ],
+  "manual": [],
+  "perf": null,
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/core.storage/storage-channel-a1b-a2",
+    "failClosed": true
+  }
+}

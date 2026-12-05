@@ -1,0 +1,166 @@
+{
+  "schema": 1,
+  "id": "crafting-persist-write-verify",
+  "module": "core.crafting",
+  "tier": "T2",
+  "description": "Real AE2 grid/CPU across two dedicated-server JVMs: write builds the grid, runs delivery/cancel/variant, captures an in-flight job; verify reuses the same world directory and resumes the persisted job.",
+  "worldIdPolicy": "same",
+  "requires": {
+    "mods": [
+      "appliedenergistics2",
+      "ae2enhanced"
+    ],
+    "optional": []
+  },
+  "world": {
+    "base": "void",
+    "seed": 133710,
+    "gamerules": {
+      "doDaylightCycle": false,
+      "doWeatherCycle": false,
+      "doMobSpawning": false,
+      "keepInventory": true
+    },
+    "time": 6000,
+    "weather": "clear"
+  },
+  "phases": [
+    {
+      "id": "Write",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "actions": [
+        {
+          "op": "run_verifier",
+          "id": "crafting-persist",
+          "mode": "write"
+        }
+      ],
+      "asserts": [
+        {
+          "op": "await_ticks",
+          "ticks": 5
+        },
+        {
+          "op": "await_condition",
+          "verifier": "crafting-persist",
+          "condition": "write-complete",
+          "timeoutTicks": 6000
+        }
+      ],
+      "evidence": [
+        "log"
+      ]
+    },
+    {
+      "id": "Verify",
+      "jvm": "fresh",
+      "world": {
+        "mode": "reuse",
+        "from": "Write"
+      },
+      "actions": [
+        {
+          "op": "run_verifier",
+          "id": "crafting-persist",
+          "mode": "verify"
+        }
+      ],
+      "asserts": [
+        {
+          "op": "await_ticks",
+          "ticks": 5
+        },
+        {
+          "op": "await_condition",
+          "verifier": "crafting-persist",
+          "condition": "verify-complete",
+          "timeoutTicks": 6000
+        }
+      ],
+      "evidence": [
+        "log"
+      ]
+    }
+  ],
+  "expect": [
+    {
+      "phase": "Write",
+      "op": "run_verifier",
+      "messageContains": "crafting.in-flight: planId=4",
+      "actualContains": "tasks="
+    },
+    {
+      "phase": "Write",
+      "op": "run_verifier",
+      "messageContains": "crafting.in-flight",
+      "actualContains": "waitingFor=1"
+    },
+    {
+      "phase": "Write",
+      "op": "run_verifier",
+      "messageContains": "crafting.link-in-flight",
+      "actualContains": "cpu=canceled=false"
+    },
+    {
+      "phase": "Write",
+      "op": "run_verifier",
+      "messageContains": "crafting.known-defect",
+      "actualContains": "knownDefect=none"
+    },
+    {
+      "phase": "Verify",
+      "op": "run_verifier",
+      "messageContains": "crafting.recovery-read",
+      "actualContains": "planId=4"
+    },
+    {
+      "phase": "Verify",
+      "op": "run_verifier",
+      "messageContains": "crafting.cpu-restored",
+      "actualContains": "restored="
+    },
+    {
+      "phase": "Verify",
+      "op": "run_verifier",
+      "messageContains": "crafting.stone-before-resume",
+      "actualContains": "stone=191"
+    },
+    {
+      "phase": "Verify",
+      "op": "run_verifier",
+      "messageContains": "crafting.link-restored",
+      "actualContains": "requesterCanceled=false"
+    },
+    {
+      "phase": "Verify",
+      "op": "run_verifier",
+      "messageContains": "crafting.resume",
+      "actualContains": "cpu idle"
+    },
+    {
+      "phase": "Verify",
+      "op": "run_verifier",
+      "messageContains": "crafting.delivered",
+      "actualContains": "button=65"
+    },
+    {
+      "phase": "Verify",
+      "op": "run_verifier",
+      "messageContains": "crafting.known-defect",
+      "actualContains": "knownDefect=none"
+    }
+  ],
+  "manual": [],
+  "perf": null,
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/core.crafting/crafting-persist-write-verify",
+    "failClosed": true
+  }
+}

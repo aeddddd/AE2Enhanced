@@ -1,9 +1,11 @@
 package com.github.aeddddd.ae2enhanced.specialcrafting;
 
+import appeng.api.AEApi;
 import appeng.api.networking.IGrid;
 import appeng.api.networking.crafting.ICraftingCallback;
 import appeng.api.networking.crafting.ICraftingGrid;
 import appeng.api.networking.security.IActionSource;
+import appeng.api.storage.channels.IItemStorageChannel;
 import appeng.api.storage.data.IAEItemStack;
 import appeng.api.storage.data.IItemList;
 import appeng.crafting.CraftingJob;
@@ -12,10 +14,14 @@ import appeng.crafting.CraftingTreeProcess;
 import appeng.crafting.MECraftingInventory;
 import appeng.hooks.TickHandler;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
+import com.github.aeddddd.ae2enhanced.craftingapi.CraftingJobBudgetAccess;
+import com.github.aeddddd.ae2enhanced.craftingapi.HugeCraftingJob;
 import com.github.aeddddd.ae2enhanced.observation.Observations;
 import com.github.aeddddd.ae2enhanced.specialcrafting.im.IntegerCraftingPlanner;
-import com.github.aeddddd.ae2enhanced.storage.HugeCount;
-import com.github.aeddddd.ae2enhanced.storage.HugeStackView;
+import com.github.aeddddd.ae2enhanced.storage.HugeProjection;
+import com.github.aeddddd.ae2enhanced.storage.HugeStack;
+import com.github.aeddddd.ae2enhanced.storage.HugeStock;
+import com.github.aeddddd.ae2enhanced.storage.HugeStockViews;
 import com.github.aeddddd.ae2enhanced.specialcrafting.im.IntegerPlan;
 import com.github.aeddddd.ae2enhanced.specialcrafting.im.SearchBudget;
 import net.minecraft.world.World;
@@ -29,8 +35,9 @@ import java.util.Map;
 
 /** IM 计划 Job；原生树只承载已验证结果，不是备用求解器。 */
 public class ImCraftingJob extends CraftingJob
-        implements com.github.aeddddd.ae2enhanced.craftingapi.CraftingJobBudgetAccess {
+        implements CraftingJobBudgetAccess, HugeCraftingJob {
     protected final World world;
+    private final IGrid grid;
     protected boolean hasCycleBoundary;
     @Nullable
     private RequestConfigSnapshot requestConfig;
@@ -50,24 +57,31 @@ public class ImCraftingJob extends CraftingJob
             ICraftingCallback callback) {
         super(world, grid, source, what, callback);
         this.world = world;
+        this.grid = grid;
     }
 
     private static BigInteger exactAmount(IAEItemStack stack) {
-        HugeCount huge = stack instanceof HugeStackView
-                ? ((HugeStackView) stack).ae2e$hugeCount() : null;
-        if (huge != null && (!huge.isZero() || stack.getStackSize() == 0L)) {
-            return huge.toBigInteger();
-        }
-        return BigInteger.valueOf(stack.getStackSize());
+        return HugeProjection.fromStack(stack).toBigInteger();
     }
 
-    private static Map<IAEItemStack, BigInteger> fullStock(MECraftingInventory original) {
+    private Map<IAEItemStack, BigInteger> fullStock(MECraftingInventory original) {
         MECraftingInventory copy = new MECraftingInventory(original, true, false, true);
         Map<IAEItemStack, BigInteger> stock = new HashMap<>();
         for (IAEItemStack stack : copy.getItemList()) {
             BigInteger amount = exactAmount(stack);
             if (amount.signum() > 0) {
                 stock.merge(RecursiveCraftingHelper.canon(stack), amount, BigInteger::add);
+            }
+        }
+        HugeStock exact = HugeStockViews.snapshot(this.grid);
+        if (!exact.isEmpty()) {
+            IItemStorageChannel channel = AEApi.instance().storage()
+                    .getStorageChannel(IItemStorageChannel.class);
+            for (HugeStack stack : exact.stacks()) {
+                IAEItemStack template = channel.createStack(stack.key().toItemStack());
+                if (template != null) {
+                    stock.put(RecursiveCraftingHelper.canon(template), stack.count().toBigInteger());
+                }
             }
         }
         return stock;
@@ -94,6 +108,11 @@ public class ImCraftingJob extends CraftingJob
     @Nullable
     public ResolvedPlan resolvedPlan() {
         return this.resolvedPlan;
+    }
+
+    public boolean isHugeSubmission() {
+        return this.resolvedPlan != null && !this.resolvedPlan.longProjectionAvailable()
+                && this.resolvedPlan.materializable() && this.resolvedPlan.missingHuge().isEmpty();
     }
 
     @Nullable
@@ -135,6 +154,9 @@ public class ImCraftingJob extends CraftingJob
     public void run() {
         long planStart = System.nanoTime();
         RequestConfigSnapshot config = requestConfig();
+        if (config.imFuseMs > 0) {
+            NativeCalcBudget.arm(this, config.imFuseMs);
+        }
         try {
             TickHandler.INSTANCE.registerCraftingSimulation(this.world, this);
             Ae2CraftingReflect.handlePausing(this);
@@ -152,6 +174,7 @@ public class ImCraftingJob extends CraftingJob
             SpecialPlanDisplayHook.sendPlanInfo(this);
             Ae2CraftingReflect.finish(this);
         } catch (InterruptedException e) {
+            NativeCalcBudget.warnIfAborted(this, config.imFuseMs);
             SpecialLog.info("[IM计划] 计算被取消");
             Ae2CraftingReflect.finish(this);
         } catch (Throwable t) {

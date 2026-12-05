@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "id": "integration-drawer-smoke",
+  "module": "integration.drawer",
+  "tier": "T2",
+  "description": "I07 Storage Drawers load smoke only: verifies Storage Drawers classes, our drawer adapter classes and one drawer registration. It does not place a drawer or exercise the monitor.",
+  "requires": {
+    "mods": [
+      "storagedrawers",
+      "chameleon",
+      "appliedenergistics2",
+      "ae2enhanced"
+    ],
+    "optional": []
+  },
+  "world": {
+    "base": "void",
+    "seed": 505007
+  },
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "setup": [],
+      "actions": [],
+      "asserts": [
+        {
+          "op": "assert_class",
+          "class": "com.github.aeddddd.ae2enhanced.integration.drawer.DrawerMonitorWrapper"
+        },
+        {
+          "op": "assert_class",
+          "class": "com.github.aeddddd.ae2enhanced.integration.drawer.IDrawerIndexAdapter"
+        },
+        {
+          "op": "assert_resource",
+          "path": "com/jaquadro/minecraft/storagedrawers/api/capabilities/IItemRepository.class"
+        },
+        {
+          "op": "assert_registry",
+          "type": "block",
+          "id": "storagedrawers:basicdrawers"
+        }
+      ]
+    }
+  ],
+  "manual": [],
+  "perf": null,
+  "expect": [
+    {
+      "phase": "A1",
+      "op": "assert_class",
+      "actualContains": "integration.drawer.DrawerMonitorWrapper"
+    },
+    {
+      "phase": "A1",
+      "op": "assert_resource",
+      "actualContains": "com/jaquadro/minecraft/storagedrawers"
+    },
+    {
+      "phase": "A1",
+      "op": "assert_registry",
+      "actualContains": "storagedrawers:basicdrawers"
+    }
+  ],
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/integration.drawer/integration-drawer-smoke",
+    "failClosed": true
+  }
+}

@@ -3,6 +3,7 @@ package com.github.aeddddd.ae2enhanced.network;
 import com.github.aeddddd.ae2enhanced.collector.TileAdvancedMECollector;
 import com.github.aeddddd.ae2enhanced.container.ContainerDisplayWall;
 import com.github.aeddddd.ae2enhanced.container.ContainerSmartPatternInterface;
+import com.github.aeddddd.ae2enhanced.test.util.AE2TestBootstrap;
 import com.github.aeddddd.ae2enhanced.tile.TileDisplayPanel;
 import com.github.aeddddd.ae2enhanced.tile.TileSmartPatternInterface;
 import net.minecraft.entity.player.EntityPlayer;
@@ -10,6 +11,7 @@ import net.minecraft.inventory.Container;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -19,6 +21,11 @@ import static org.mockito.Mockito.when;
 
 class RequestContextAuthorizationTest {
     private static final BlockPos POS = new BlockPos(4, 64, -3);
+
+    @BeforeAll
+    static void boot() {
+        AE2TestBootstrap.boot();
+    }
 
     private EntityPlayer player;
     private World world;
@@ -136,6 +143,34 @@ class RequestContextAuthorizationTest {
         assertThat(RequestContext.displayTile(player, POS)).isSameAs(display);
 
         when(container.getTile()).thenReturn(mock(TileDisplayPanel.class));
+        assertThat(RequestContext.displayTile(player, POS)).isNull();
+    }
+
+    @Test
+    void displayRequiresAeBuildPermissionLikeOtherTiles() {
+        TileDisplayPanel display = mock(TileDisplayPanel.class);
+        ContainerDisplayWall container = mock(ContainerDisplayWall.class);
+        appeng.me.helpers.AENetworkProxy proxy = mock(appeng.me.helpers.AENetworkProxy.class);
+        appeng.api.networking.IGridNode node = mock(appeng.api.networking.IGridNode.class);
+        appeng.api.networking.IGrid grid = mock(appeng.api.networking.IGrid.class);
+        appeng.api.networking.security.ISecurityGrid security =
+                mock(appeng.api.networking.security.ISecurityGrid.class);
+        when(world.getTileEntity(POS)).thenReturn(display);
+        when(container.getTile()).thenReturn(display);
+        when(container.canInteractWith(player)).thenReturn(true);
+        when(display.getProxy()).thenReturn(proxy);
+        when(proxy.getNode()).thenReturn(node);
+        when(node.getGrid()).thenReturn(grid);
+        when(grid.getCache(appeng.api.networking.security.ISecurityGrid.class)).thenReturn(security);
+        player.openContainer = container;
+
+        when(security.hasPermission(player, appeng.api.config.SecurityPermissions.BUILD)).thenReturn(false);
+        assertThat(RequestContext.displayTile(player, POS)).isNull();
+
+        when(security.hasPermission(player, appeng.api.config.SecurityPermissions.BUILD)).thenReturn(true);
+        assertThat(RequestContext.displayTile(player, POS)).isSameAs(display);
+
+        when(world.canMineBlockBody(player, POS)).thenReturn(false);
         assertThat(RequestContext.displayTile(player, POS)).isNull();
     }
 }

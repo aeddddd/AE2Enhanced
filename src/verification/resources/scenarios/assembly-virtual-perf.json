@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "id": "assembly-virtual-perf",
+  "module": "core.central",
+  "tier": "T5",
+  "description": "Serial 600s Assembly virtual-batch window with waitingFor-before-CPU-return accounting.",
+  "requires": {"mods": ["ae2-uel", "ae2enhanced"], "optional": []},
+  "world": {"base": "void", "seed": 133710, "gamerules": {"doDaylightCycle": false, "doWeatherCycle": false, "doMobSpawning": false, "keepInventory": true}, "time": 6000, "weather": "clear"},
+  "phases": [{
+    "id": "A1", "jvm": "fresh", "world": {"mode": "new"},
+    "systemProperties": {"ae2e.perf.warmup": "50", "ae2e.perf.samples": "7", "ae2e.perf.iterations": "16", "ae2e.perf.windowSeconds": "600", "ae2e.perf.timeoutSeconds": "900", "ae2e.scenario.watchdogSeconds": "900", "ae2e.perf.machineClass": "auto", "ae2e.perf.profilingMode": "none"},
+    "setup": [], "actions": [{"op": "run_verifier", "id": "assembly-virtual-perf", "mode": "measure"}],
+    "asserts": [{"op": "await_condition", "verifier": "assembly-virtual-perf", "condition": "perf-complete", "timeoutTicks": 20000}], "evidence": ["log"]
+  }],
+  "expect": [{"phase": "A1", "op": "run_verifier", "messageContains": "perf.assembly-virtual-perf.batch.p95Us"}, {"phase": "A1", "op": "run_verifier", "messageContains": "perf.assembly-virtual-perf.integrity"}],
+  "manual": [],
+  "perf": {"enabled": true, "warmup": 50, "samples": 7, "iterations": 16, "metrics": ["p50Us", "p95Us", "p99Us", "maxUs", "allocBytes"], "budget": {}, "baseline": "src/verification/resources/perf-baselines/core.central/assembly-virtual-perf-<machineClass>.json"},
+  "result": {"formats": ["json", "junit-xml"], "directory": "build/reports/scenarios/core.central/assembly-virtual-perf", "failClosed": true}
+}

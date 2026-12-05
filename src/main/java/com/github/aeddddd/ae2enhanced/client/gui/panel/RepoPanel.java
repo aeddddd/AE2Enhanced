@@ -210,16 +210,27 @@ public final class RepoPanel extends ModulePanel {
     private int laidOutHeight = -1;
 
     public int scrollBarLeft() {
-        return contentLeft() + columns * SLOT_SIZE + SCROLLBAR_GAP;
+        // 固定终端的滑槽在窗口右缘（19.x 195px 窗口即 175）；主面扩列后仍贴右缘，
+        // 不能停在最后一列之后悬浮在面板中间。
+        return ExtraPanelMetrics.scrollbarLeftAtRightEdge(contentLeft(), x + width);
     }
 
     public int scrollBarTop() {
         return gridTop();
     }
 
-    /** 19.2.17 header 搜索：left 80 / top 4 / 89×12。 */
+    /** 标题栏右侧搜索框：随面板宽度增长，保持右对齐，避免大面板里搜索框挤在左边。 */
+    public int searchFieldWidth() {
+        return Math.max(60, Math.min(140, this.width / 2));
+    }
+
     public int[] searchFieldBounds() {
-        return new int[] { this.x + 80, this.y + 4, 89, 12 };
+        int fieldWidth = searchFieldWidth();
+        int left = this.x + this.width - fieldWidth - 8;
+        if (left < this.x + 40) {
+            left = this.x + 40;
+        }
+        return new int[] { left, this.y + 2, fieldWidth, 12 };
     }
 
     public int columns() {
@@ -373,7 +384,7 @@ public final class RepoPanel extends ModulePanel {
 
     @Override
     protected int titleRightInset() {
-        return super.titleRightInset() + titleControlsWidth();
+        return super.titleRightInset() + titleControlsWidth() + searchFieldWidth() + 8;
     }
 
     /** 标题栏右侧控件条的总宽：合成状态 tab + 4 个设置按钮。 */
@@ -450,6 +461,11 @@ public final class RepoPanel extends ModulePanel {
                 || internalSlots.size() != nextCount) {
             this.columns = nextColumns;
             this.rows = nextRows;
+            // 行列变化后旧 SlotME 的坐标属于上一套网格；在宿主 applySlots 重建前先隐藏，
+            // 否则它们会和新网格重叠出现“两组物品/两个数量”的残影。
+            for (SlotME stale : slotObjects) {
+                hideSlot(stale);
+            }
             rebuildInternalSlots();
             // 列数决定每屏物品数，直接决定缓存容量与分页请求 limit
             repo.setRowSize(this.columns);

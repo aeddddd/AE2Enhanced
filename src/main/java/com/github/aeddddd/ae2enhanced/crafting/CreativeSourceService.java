@@ -9,6 +9,7 @@ import java.util.*;
 
 /** 只在一次真实网络库存遍历内收集创造来源，发布到当前服务器作用域。 */
 public final class CreativeSourceService {
+    private static final Set<ResourceKey> EMPTY_CAPTURE = Collections.emptySet();
     private static final ThreadLocal<ArrayDeque<Set<ResourceKey>>> CAPTURES =
             ThreadLocal.withInitial(ArrayDeque::new);
 
@@ -16,13 +17,20 @@ public final class CreativeSourceService {
     }
 
     public static void begin() {
-        CAPTURES.get().push(new HashSet<>());
+        CAPTURES.get().push(EMPTY_CAPTURE);
     }
 
     public static void record(IAEItemStack stack) {
-        Set<ResourceKey> current = CAPTURES.get().peek();
+        ArrayDeque<Set<ResourceKey>> captures = CAPTURES.get();
+        Set<ResourceKey> current = captures.peek();
         ResourceKey key = ResourceKey.from(stack);
-        if (current != null && key != null) current.add(key);
+        if (current == null || key == null) return;
+        if (current == EMPTY_CAPTURE) {
+            current = new HashSet<>();
+            captures.pop();
+            captures.push(current);
+        }
+        current.add(key);
     }
 
     public static void finish(IGrid grid) {
@@ -46,7 +54,9 @@ public final class CreativeSourceService {
         private final Map<IGrid, Set<ResourceKey>> sources = new WeakHashMap<>();
 
         private void replace(IGrid grid, Set<ResourceKey> keys) {
-            sources.put(grid, Collections.unmodifiableSet(new HashSet<>(keys)));
+            sources.put(grid, keys.isEmpty()
+                    ? Collections.emptySet()
+                    : Collections.unmodifiableSet(new HashSet<>(keys)));
         }
 
         private Set<ResourceKey> sources(IGrid grid) {

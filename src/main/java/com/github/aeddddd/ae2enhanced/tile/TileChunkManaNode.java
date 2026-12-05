@@ -57,11 +57,6 @@ public class TileChunkManaNode extends TileAENetworkBase implements ITickable, I
      *  避免 Torcherino 等加速手段放大刷新频率. */
     private long nextCacheRefreshTime = 0;
 
-    // 客户端同步
-    private int clientFlags = 0;
-    private boolean lastPowered = false;
-    private boolean lastActive = false;
-
     public TileChunkManaNode() {
     }
 
@@ -138,10 +133,11 @@ public class TileChunkManaNode extends TileAENetworkBase implements ITickable, I
             getProxy().onReady();
         }
 
-        if (!isActive()) return;
+        boolean active = isActive();
+        syncClientState(isPowered(), active);
+        if (!active) return;
 
         doManaTick();
-        syncClientState();
     }
 
     private void doManaTick() {
@@ -214,21 +210,6 @@ public class TileChunkManaNode extends TileAENetworkBase implements ITickable, I
     }
 
     // ---------- 状态同步 ----------
-
-    private void syncClientState() {
-        boolean powered = isPowered();
-        boolean active = isActive();
-        if (powered != lastPowered || active != lastActive) {
-            lastPowered = powered;
-            lastActive = active;
-            int flags = 0;
-            if (powered) flags |= 1;
-            if (active) flags |= 2;
-            this.clientFlags = flags;
-            IBlockState state = world.getBlockState(pos);
-            world.notifyBlockUpdate(pos, state, state, 2);
-        }
-    }
 
     @MENetworkEventSubscribe
     public void chanRender(MENetworkChannelsChanged c) {

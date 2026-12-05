@@ -14,14 +14,9 @@ public final class CanCraftCacheService {
 
     public static boolean canCraft(CraftingCpuAdapter cpu, ICraftingPatternDetails details,
             BooleanSupplier original) {
-        return canCraft(cpu, details, original, original);
-    }
-
-    public static boolean canCraft(CraftingCpuAdapter cpu, ICraftingPatternDetails details,
-            BooleanSupplier withoutVersion, BooleanSupplier original) {
         IMEInventory<IAEItemStack> inventory = cpu.inventory();
         if (!(inventory instanceof IMeInventoryVersionAccess)) {
-            boolean result = withoutVersion.getAsBoolean();
+            boolean result = original.getAsBoolean();
             if (result) {
                 cpu.context().resources().clear(details, BlockReason.Code.WAITING_STOCK,
                         BlockReason.Code.WAITING_RETURN, BlockReason.Code.QUOTA_WAIT);

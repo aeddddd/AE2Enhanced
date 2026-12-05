@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "id": "gui-class-client",
+  "module": "core.terminal-gui",
+  "tier": "T3",
+  "description": "T3 client class-load smoke: load the amount, pattern and crafting GUIs so their mixins apply and any injection failure is visible in the log.",
+  "requires": {"mods": ["ae2-uel", "ae2enhanced"], "optional": []},
+  "world": {"base": "void", "seed": 133710},
+  "phases": [{
+    "id": "A1", "jvm": "fresh", "world": {"mode": "new"},
+    "setup": [],
+    "actions": [{"op": "run_verifier", "id": "gui-class-client", "mode": "client"}],
+    "asserts": [],
+    "evidence": ["log"]
+  }],
+  "expect": [
+    {"phase": "A1", "op": "run_verifier", "messageContains": "GuiCraftAmount"},
+    {"phase": "A1", "op": "run_verifier", "messageContains": "GuiOmniAmount"},
+    {"phase": "A1", "op": "run_verifier", "messageContains": "PatternEncodingPanel"}
+  ],
+  "manual": [], "perf": null,
+  "result": {"formats": ["json", "junit-xml"], "directory": "build/reports/scenarios/client/gui-class-client", "failClosed": true}
+}

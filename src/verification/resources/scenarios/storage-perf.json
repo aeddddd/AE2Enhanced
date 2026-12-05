@@ -1,0 +1,136 @@
+{
+  "schema": 1,
+  "id": "storage-perf",
+  "module": "core.storage",
+  "tier": "T5",
+  "description": "T5 storage hot path on a real dedicated server: energy channel inject (small writes), total query and checkpoint flush. Measures per-op microseconds and writes evidence/perf.json; budget is fail-closed, relative regression is handled by gradle/perf_compare.py.",
+  "requires": {
+    "mods": [
+      "ae2-uel",
+      "ae2enhanced"
+    ],
+    "optional": [],
+    "config": {
+      "bootconfig.channel.energy": true
+    }
+  },
+  "world": {
+    "base": "void",
+    "seed": 133710,
+    "fixture": "storage-nexus",
+    "gamerules": {
+      "doDaylightCycle": false,
+      "doWeatherCycle": false,
+      "doMobSpawning": false,
+      "keepInventory": true
+    },
+    "time": 6000,
+    "weather": "clear"
+  },
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "config": {
+        "bootconfig.channel.energy": true
+      },
+      "systemProperties": {
+        "ae2e.perf.warmup": "50",
+        "ae2e.perf.samples": "7",
+        "ae2e.perf.iterations": "50",
+        "ae2e.perf.budgetP95Us": "50000",
+        "ae2e.perf.machineClass": "auto",
+        "ae2e.perf.profilingMode": "none",
+        "ae2e.perf.windowSeconds": "600",
+        "ae2e.scenario.watchdogSeconds": "900",
+        "ae2e.perf.timeoutSeconds": "900"
+      },
+      "setup": [
+        {
+          "op": "place_fixture",
+          "fixture": "storage-nexus"
+        }
+      ],
+      "actions": [
+        {
+          "op": "run_verifier",
+          "id": "storage-perf",
+          "mode": "measure"
+        }
+      ],
+      "asserts": [
+        {
+          "op": "await_condition",
+          "verifier": "storage-perf",
+          "condition": "perf-complete",
+          "timeoutTicks": 20000
+        }
+      ],
+      "evidence": [
+        "log",
+        "storage-files"
+      ]
+    }
+  ],
+  "expect": [
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "perf.storage.inject.p95Us"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "perf.storage.extract.p95Us"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "perf.storage.query.p95Us"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "perf.storage.flush.p95Us"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "perf.storage.allocBytes"
+    }
+  ],
+  "manual": [],
+  "perf": {
+    "enabled": true,
+    "warmup": 50,
+    "samples": 7,
+    "iterations": 50,
+    "metrics": [
+      "p50Us",
+      "p95Us",
+      "p99Us",
+      "maxUs",
+      "allocBytes",
+      "flushWaitP95Us",
+      "walP95Us",
+      "walForceP95Us",
+      "checkpointP95Us",
+      "truncationP95Us"
+    ],
+    "budget": {
+      "p95Us": 50000
+    },
+    "baseline": "src/verification/resources/perf-baselines/core.storage/storage-perf-<machineClass>.json"
+  },
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/core.storage/storage-perf",
+    "failClosed": true
+  }
+}

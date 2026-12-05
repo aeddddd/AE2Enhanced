@@ -102,7 +102,8 @@ public class ExternalStorageAdapter<D extends Descriptor> implements IMEMonitor,
         if (descriptor instanceof ManaDescriptor) {
             return StorageSection.MANA;
         }
-        return StorageSection.ENERGY;
+        throw new IllegalStateException("Unsupported external storage descriptor: " + descriptor
+            + "; add an explicit StorageSection mapping");
     }
 
     protected D createDescriptor(IAEStack input) {

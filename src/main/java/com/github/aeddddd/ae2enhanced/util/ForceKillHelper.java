@@ -5,17 +5,10 @@ import com.github.aeddddd.ae2enhanced.util.termination.TerminationRegistry;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.MultiPartEntityPart;
-import net.minecraft.util.math.MathHelper;
 
 import java.lang.reflect.Field;
-import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
-import java.lang.reflect.ParameterizedType;
-import java.lang.reflect.Type;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
 
 /**
  * 通用强制击杀/强制移除辅助类。
@@ -29,125 +22,13 @@ public final class ForceKillHelper {
 
     private ForceKillHelper() {}
 
-    // ---- Reflection caches for direct data manager manipulation ----
-
-    private static final Field ENTITY_DATA_MANAGER;
-    private static final Field ELB_HEALTH_PARAM;
-    private static final List<Method> DATA_MANAGER_CANDIDATES = new ArrayList<>();
     private static final Field ENTITY_IS_DEAD;
-    private static final Field EDM_ENTRIES;
-    private static final Field EDM_DIRTY;
-    private static final Method DATA_PARAM_GET_ID;
-    private static final Method DATA_ENTRY_SET_VALUE;
-    private static final Method DATA_ENTRY_SET_DIRTY;
 
     static {
-        Field dm = null;
-        Field hp = null;
         Field isDead = null;
-        Field edmEntries = null;
-        Field edmDirty = null;
-        Method dataParamGetId = null;
-        Method dataEntrySetValue = null;
-        Method dataEntrySetDirty = null;
 
         try {
-            // 1. Entity.dataManager
-            for (Field f : Entity.class.getDeclaredFields()) {
-                if (f.getType().getSimpleName().equals("EntityDataManager")) {
-                    dm = f;
-                    dm.setAccessible(true);
-                    break;
-                }
-            }
-
-            // 2. EntityLivingBase.HEALTH (DataParameter<Float>)
-            for (Field f : EntityLivingBase.class.getDeclaredFields()) {
-                if (Modifier.isStatic(f.getModifiers()) &&
-                    f.getType().getSimpleName().equals("DataParameter")) {
-                    Type genericType = f.getGenericType();
-                    if (genericType instanceof ParameterizedType) {
-                        Type[] args = ((ParameterizedType) genericType).getActualTypeArguments();
-                        if (args.length > 0 && "java.lang.Float".equals(args[0].getTypeName())) {
-                            hp = f;
-                            hp.setAccessible(true);
-                            break;
-                        }
-                    }
-                }
-            }
-
-            // 3. EntityDataManager methods and fields
-            if (dm != null) {
-                Class<?> dataManagerClass = dm.getType();
-
-                // 3a. set / setEntry candidates
-                for (Method m : dataManagerClass.getDeclaredMethods()) {
-                    if (m.getParameterCount() == 2 &&
-                        m.getParameterTypes()[0].getSimpleName().equals("DataParameter") &&
-                        m.getParameterTypes()[1] == Object.class) {
-                        String name = m.getName();
-                        boolean isSet = name.equals("set") || name.equals("func_187227_b");
-                        boolean isSetEntry = name.equals("setEntry") || name.equals("func_187226_a");
-                        if (isSet || isSetEntry) {
-                            m.setAccessible(true);
-                            if (isSet) {
-                                DATA_MANAGER_CANDIDATES.add(0, m);
-                            } else {
-                                DATA_MANAGER_CANDIDATES.add(m);
-                            }
-                        }
-                    }
-                }
-
-                // 3b. entries map (the only Map field)
-                List<Field> boolFields = new ArrayList<>();
-                for (Field f : dataManagerClass.getDeclaredFields()) {
-                    if (Map.class.isAssignableFrom(f.getType())) {
-                        edmEntries = f;
-                        edmEntries.setAccessible(true);
-                    } else if (f.getType() == boolean.class) {
-                        boolFields.add(f);
-                    }
-                }
-                // dirty field: try name match first, otherwise take the last boolean field
-                for (Field f : boolFields) {
-                    String name = f.getName();
-                    if (name.equals("dirty") || name.contains("187232")) {
-                        edmDirty = f;
-                        edmDirty.setAccessible(true);
-                        break;
-                    }
-                }
-                if (edmDirty == null && !boolFields.isEmpty()) {
-                    edmDirty = boolFields.get(boolFields.size() - 1);
-                    edmDirty.setAccessible(true);
-                }
-            }
-
-            // 4. DataParameter.getId()
-            Class<?> paramClass = Class.forName("net.minecraft.network.datasync.DataParameter");
-            for (Method m : paramClass.getDeclaredMethods()) {
-                if (m.getReturnType() == int.class && m.getParameterCount() == 0) {
-                    dataParamGetId = m;
-                    dataParamGetId.setAccessible(true);
-                    break;
-                }
-            }
-
-            // 5. DataEntry.setValue() / setDirty()
-            Class<?> entryClass = Class.forName("net.minecraft.network.datasync.EntityDataManager$DataEntry");
-            for (Method m : entryClass.getDeclaredMethods()) {
-                if (m.getParameterCount() == 1 && m.getParameterTypes()[0] == Object.class && m.getReturnType() == void.class) {
-                    dataEntrySetValue = m;
-                    dataEntrySetValue.setAccessible(true);
-                } else if (m.getParameterCount() == 1 && m.getParameterTypes()[0] == boolean.class && m.getReturnType() == void.class) {
-                    dataEntrySetDirty = m;
-                    dataEntrySetDirty.setAccessible(true);
-                }
-            }
-
-            // 6. Entity.isDead (multiple name strategies)
+            // Entity.isDead (multiple name strategies)
             try {
                 isDead = Entity.class.getDeclaredField("field_70128_L");
             } catch (NoSuchFieldException e1) {
@@ -168,25 +49,11 @@ public final class ForceKillHelper {
         } catch (Exception e) {
             AE2Enhanced.LOGGER.error("[AE2E] ForceKillHelper reflection init failed", e);
         }
-        ENTITY_DATA_MANAGER = dm;
-        ELB_HEALTH_PARAM = hp;
         ENTITY_IS_DEAD = isDead;
-        EDM_ENTRIES = edmEntries;
-        EDM_DIRTY = edmDirty;
-        DATA_PARAM_GET_ID = dataParamGetId;
-        DATA_ENTRY_SET_VALUE = dataEntrySetValue;
-        DATA_ENTRY_SET_DIRTY = dataEntrySetDirty;
     }
 
     // ==================== Public API ====================
 
-    /**
-     * 读取实体的真实血量。
-     * <p>
-     * 终止窗口内的 {@code getHealth()} 会被 {@code MixinEntityLivingBase} 伪装为 0，
-     * 因此窗口内的存活判断必须通过 DataManager 读取底层真实值。L4 击杀路径本身不再依赖
-     * 该值，此方法保留给诊断与非击杀调用方。读取失败时回退到 {@code getHealth()}。
-     */
     /**
      * 综合强制击杀流程（L4）。
      * <p>
@@ -195,10 +62,9 @@ public final class ForceKillHelper {
      *
      * @param target     目标实体
      * @param attacker   攻击者（用于设置复仇目标等；可为 null）
-     * @param damage     历史参数，L4 路径不再使用（保留签名以兼容现有调用）
      * @param deathSource 死亡事件使用的 DamageSource
      */
-    public static void applyForceKill(EntityLivingBase target, Entity attacker, float damage, net.minecraft.util.DamageSource deathSource) {
+    public static void applyForceKill(EntityLivingBase target, Entity attacker, net.minecraft.util.DamageSource deathSource) {
         if (target == null || target.world == null || target.world.isRemote) return;
         // 飞升网络链接指环的绝对防护：拦截成功则整个强杀流程中止
         if (com.github.aeddddd.ae2enhanced.ring.RingProtection.tryBlockForceKill(target)) return;
@@ -293,17 +159,6 @@ public final class ForceKillHelper {
     }
 
     /**
-     * 直接通过底层数据管理器修改实体的血量参数（兼容/诊断用）。
-     * <p>
-     * L4 击杀主路径不再调用本方法：它只对"重写 setHealth 但仍用 DataManager 存血"的实体有效，
-     * 且对虚拟血量、事件层免伤与 isDead 守卫都没有帮助。保留它是为了让旧的兼容代码与诊断
-     * 工具仍能按需使用。实现会先扫描实体类及其父类中所有 {@code DataParameter<Float>} 静态字段，
-     * 然后直接修改对应的 DataEntry.value 并标记 dirty，最后反射调用 {@code set}/{@code setEntry}。
-     *
-     * @param entity 目标实体
-     * @param health 欲设置的血量值（会被钳制在 [0, maxHealth] 区间）
-     */
-    /**
      * 强制设置实体的 {@code isDead} 标志，绕过任何对 {@code setDead()} 的覆盖。
      * <p>
      * 优先使用已缓存的反射字段；若缓存未命中，则在运行时动态查找
@@ -356,7 +211,6 @@ public final class ForceKillHelper {
     public static void tryNotifyBossManager(EntityLivingBase boss) {
         try {
             Object manager = null;
-            Method managerGetter = null;
             for (Method m : boss.getClass().getDeclaredMethods()) {
                 if (m.getParameterCount() != 0) continue;
                 String retName = m.getReturnType().getSimpleName().toLowerCase();
@@ -365,7 +219,6 @@ public final class ForceKillHelper {
                     Object candidate = m.invoke(boss);
                     if (candidate != null) {
                         manager = candidate;
-                        managerGetter = m;
                         break;
                     }
                 }

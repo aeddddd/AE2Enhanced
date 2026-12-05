@@ -79,6 +79,8 @@ public class TileDisplayPanel extends TileEntity implements ITickable, IGridProx
     private final int[] slotColors = new int[MAX_TRACKED];
     private final boolean[] slotVisible = new boolean[MAX_TRACKED];
     private final TrendBuffer[] buffers = new TrendBuffer[MAX_TRACKED];
+    /** 下一次 block update 是否省略历史曲线；配置变更只同步配置。 */
+    private boolean omitBuffersForNextUpdate = false;
     private int tickCounter = 0;
 
     /** 客户端渲染用:AUTO 量程平滑过渡的当前上限(不持久化). */
@@ -432,6 +434,17 @@ public class TileDisplayPanel extends TileEntity implements ITickable, IGridProx
     }
 
     public void syncToClient() {
+        omitBuffersForNextUpdate = true;
+        notifyBlockUpdateNow();
+    }
+
+    /** 全量同步（含历史曲线）；仅用于客户端请求重同步。 */
+    public void syncHistoryToClient() {
+        omitBuffersForNextUpdate = false;
+        notifyBlockUpdateNow();
+    }
+
+    private void notifyBlockUpdateNow() {
         markDirty();
         if (world != null && !world.isRemote) {
             world.notifyBlockUpdate(pos, world.getBlockState(pos), world.getBlockState(pos), 2);
@@ -596,6 +609,10 @@ public class TileDisplayPanel extends TileEntity implements ITickable, IGridProx
 
     @Override
     public NBTTagCompound writeToNBT(NBTTagCompound compound) {
+        return writeToNBT(compound, true);
+    }
+
+    private NBTTagCompound writeToNBT(NBTTagCompound compound, boolean includeBuffers) {
         super.writeToNBT(compound);
         compound.setBoolean("formed", formed);
         compound.setBoolean("isMaster", isMaster);
@@ -615,13 +632,15 @@ public class TileDisplayPanel extends TileEntity implements ITickable, IGridProx
             for (int i = 0; i < MAX_TRACKED; i++) vis[i] = (byte) (slotVisible[i] ? 1 : 0);
             compound.setByteArray("slotVisible", vis);
             compound.setTag("config", configInv.serializeNBT());
-            NBTTagCompound bufTag = new NBTTagCompound();
-            for (int i = 0; i < MAX_TRACKED; i++) {
-                if (!configInv.getStackInSlot(i).isEmpty()) {
-                    bufTag.setTag("b" + i, buffers[i].writeToNBT());
+            if (includeBuffers) {
+                NBTTagCompound bufTag = new NBTTagCompound();
+                for (int i = 0; i < MAX_TRACKED; i++) {
+                    if (!configInv.getStackInSlot(i).isEmpty()) {
+                        bufTag.setTag("b" + i, buffers[i].writeToNBT());
+                    }
                 }
+                compound.setTag("buffers", bufTag);
             }
-            compound.setTag("buffers", bufTag);
             if (proxy != null) {
                 NBTTagCompound proxyTag = new NBTTagCompound();
                 proxy.writeToNBT(proxyTag);
@@ -652,11 +671,13 @@ public class TileDisplayPanel extends TileEntity implements ITickable, IGridProx
             byte[] vis = compound.getByteArray("slotVisible");
             for (int i = 0; i < MAX_TRACKED && i < vis.length; i++) slotVisible[i] = vis[i] != 0;
             configInv.deserializeNBT(compound.getCompoundTag("config"));
-            NBTTagCompound bufTag = compound.getCompoundTag("buffers");
-            for (int i = 0; i < MAX_TRACKED; i++) {
-                buffers[i].clear();
-                if (bufTag.hasKey("b" + i)) {
-                    buffers[i].readFromNBT(bufTag.getCompoundTag("b" + i));
+            if (compound.hasKey("buffers")) {
+                NBTTagCompound bufTag = compound.getCompoundTag("buffers");
+                for (int i = 0; i < MAX_TRACKED; i++) {
+                    buffers[i].clear();
+                    if (bufTag.hasKey("b" + i)) {
+                        buffers[i].readFromNBT(bufTag.getCompoundTag("b" + i));
+                    }
                 }
             }
             if (compound.hasKey("proxy")) {
@@ -675,8 +696,10 @@ public class TileDisplayPanel extends TileEntity implements ITickable, IGridProx
 
     @Override
     public NBTTagCompound getUpdateTag() {
-        // proxy NBT 不发送给客户端
-        NBTTagCompound tag = writeToNBT(new NBTTagCompound());
+        // proxy NBT 不发送给客户端；配置同步不带历史曲线，客户端保留现有曲线
+        boolean includeBuffers = !omitBuffersForNextUpdate;
+        omitBuffersForNextUpdate = false;
+        NBTTagCompound tag = writeToNBT(new NBTTagCompound(), includeBuffers);
         tag.removeTag("proxy");
         return tag;
     }

@@ -143,6 +143,10 @@ public class OmniItemRepo extends ItemRepo {
         return this.slotsPerPage;
     }
 
+    public int getScrollOffsetForTest() {
+        return this.scrollOffset;
+    }
+
     /**
      * 设置每页可见槽位数（由 repo 面板在列/行变化时调用）。
      *
@@ -355,7 +359,7 @@ public class OmniItemRepo extends ItemRepo {
         requestPage(0, cacheCapacity());
     }
 
-    private List<ItemDescriptor> computeClientFilter(String search, byte mode) {
+    protected List<ItemDescriptor> computeClientFilter(String search, byte mode) {
         if (mode != 0 || search == null || search.isEmpty()) {
             return null;
         }
@@ -367,6 +371,14 @@ public class OmniItemRepo extends ItemRepo {
                 AE2Enhanced.LOGGER.info("[AE2E] HEI/PinIn filter returned {} for '{}', "
                                 + "falling back to server name/tooltip search",
                         descriptors == null ? "null" : "empty", search);
+                return null;
+            }
+            // 超过协议上限的过滤器会被服务端整包判为非法（isValid=false），表现为整页空白。
+            // 与其静默丢请求，不如退回服务端搜索。
+            if (descriptors.size() > PacketOmniPageRequest.MAX_FILTER_COUNT) {
+                AE2Enhanced.LOGGER.info("[AE2E] HEI/PinIn filter returned {} descriptors for '{}', "
+                                + "exceeding packet cap {}, falling back to server search",
+                        descriptors.size(), search, PacketOmniPageRequest.MAX_FILTER_COUNT);
                 return null;
             }
             return descriptors;
@@ -434,8 +446,9 @@ public class OmniItemRepo extends ItemRepo {
         } else if (rawSearch.startsWith("#")) {
             rawSearch = rawSearch.substring(1).trim();
         }
-        if (!rawSearch.equals(this.currentSearch) || newMode != this.searchMode
-                || this.currentClientFilter != null) {
+        // 只有文本或模式真正变化才重查：搜索框里按方向键/Home 会以同一文本回调
+        // setSearchString，若因 currentClientFilter 非空而重查，会把已滚动的列表拉回顶部。
+        if (!rawSearch.equals(this.currentSearch) || newMode != this.searchMode) {
             this.currentSearch = rawSearch;
             this.searchMode = newMode;
             this.currentClientFilter = computeClientFilter(this.currentSearch, this.searchMode);

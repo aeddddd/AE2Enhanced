@@ -72,7 +72,6 @@ original filenames.
   .mcmeta; the same numbers are hard-coded in ChromeLayout/Ae2ModernArt):
 
     button*.png       -> { "type": "nine_slice", "width": 200, "height": 20, "border": 3 }
-    (vertical_buttons_bg.png is NOT copied)
 
 Derivative works
 ----------------

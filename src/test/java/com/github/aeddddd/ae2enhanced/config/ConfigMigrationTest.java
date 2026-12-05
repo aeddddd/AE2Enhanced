@@ -80,7 +80,7 @@ class ConfigMigrationTest {
         assertThat(before.getCategory("general.crafting").get("dagPlannerMode").getString()).isEqualTo("OFF");
 
         int migrated = ConfigMigration.rewrite(file);
-        assertThat(migrated).isEqualTo(91);
+        assertThat(migrated).isEqualTo(95);
 
         Configuration config = new Configuration(file);
         config.load();

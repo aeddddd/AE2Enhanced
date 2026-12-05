@@ -234,6 +234,73 @@ public final class PlanViewHelper {
         return fr.trimStringToWidth(title, maxWidth - fr.getStringWidth("...")) + "...";
     }
 
+    /** 计划统计面板：字节数缩写（1000 进制，K/M/G/T/P/E）。 */
+    public static String formatBytes(long bytes) {
+        if (bytes <= 0L) {
+            return "0";
+        }
+        String[] units = {"", "K", "M", "G", "T", "P", "E"};
+        double value = bytes;
+        int unit = 0;
+        while (value >= 1000.0D && unit < units.length - 1) {
+            value /= 1000.0D;
+            unit++;
+        }
+        if (unit == 0) {
+            return Long.toString(bytes);
+        }
+        return String.format(java.util.Locale.ROOT,
+                value >= 100.0D ? "%.0f%s" : "%.1f%s", value, units[unit]);
+    }
+
+    /** 数量缩写（库存/请求/缺料），与字节数同一套 K/M/G/T/P/E。 */
+    public static String formatCount(long value) {
+        return formatBytes(value);
+    }
+
+    /** 三张计划表的数量总和（忽略 <=0 的条目）。 */
+    public static long totalCount(IItemList<IAEItemStack> list) {
+        if (list == null) {
+            return 0L;
+        }
+        long total = 0L;
+        for (IAEItemStack stack : list) {
+            if (stack != null && stack.getStackSize() > 0L) {
+                total += stack.getStackSize();
+            }
+        }
+        return total;
+    }
+
+    /** 计划列表里数量 >0 的物品种类数。 */
+    public static long countTypes(IItemList<IAEItemStack> list) {
+        if (list == null) {
+            return 0L;
+        }
+        long types = 0L;
+        for (IAEItemStack stack : list) {
+            if (stack != null && stack.getStackSize() > 0L) {
+                types++;
+            }
+        }
+        return types;
+    }
+
+    /** 计划列表里第一条待合成物品的显示名（用于统计面板的“合成目标”）。 */
+    public static String firstPendingName(IItemList<IAEItemStack> list) {
+        if (list != null) {
+            for (IAEItemStack stack : list) {
+                if (stack != null && stack.getStackSize() > 0L) {
+                    ItemStack display = stack.asItemStackRepresentation();
+                    if (display != null && !display.isEmpty()) {
+                        return display.getDisplayName();
+                    }
+                }
+            }
+        }
+        return "-";
+    }
+
     /** 物品身份键(注册名 + meta + NBT), 用于跨列表去重与计时跟踪. */
     public static String keyOf(IAEItemStack s) {
         ItemStack is = s.asItemStackRepresentation();

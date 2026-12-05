@@ -23,4 +23,4 @@ The <ItemLink id="wireless_channel_transmitter" /> **Wireless Channel Transmitte
 - Cross-dimension links are enabled by default (`wirelessChannel.crossDimension`); range is unlimited by default (`wirelessChannel.maxRange` = 0).
 - Connections re-establish on a timer (`wirelessChannel.reconnectIntervalTicks`, default 100 ticks).
 - Bus upgrade slot count: 5 + `wirelessChannel.extraUpgradeSlots` (default 2).
-- Fast pathing: `/ae2e fastpathing` switches an experimental O(N) channel pathing algorithm (see [Commands and Config](systems/commands-config.md)).
+- Channel pathing: when channel checks are disabled, `ChannelPathing.skipRecalcWhenChannelsDisabled` skips path recalculation (see [Commands and Config](systems/commands-config.md)).

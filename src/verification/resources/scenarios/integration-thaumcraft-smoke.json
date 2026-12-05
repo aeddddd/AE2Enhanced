@@ -1,0 +1,81 @@
+{
+  "schema": 1,
+  "id": "integration-thaumcraft-smoke",
+  "module": "integration.thaumcraft",
+  "tier": "T2",
+  "description": "I18 Thaumcraft load smoke only: verifies Thaumcraft/Baubles classes, our infusion and crucible handlers, and one Thaumcraft registration. It does not place an infusion matrix or run a ritual.",
+  "requires": {
+    "mods": [
+      "thaumcraft",
+      "baubles",
+      "appliedenergistics2",
+      "ae2enhanced"
+    ],
+    "optional": []
+  },
+  "world": {
+    "base": "void",
+    "seed": 505018
+  },
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "setup": [],
+      "actions": [],
+      "asserts": [
+        {
+          "op": "assert_class",
+          "class": "com.github.aeddddd.ae2enhanced.centralinterface.handler.thaumcraft.ThaumcraftHandler"
+        },
+        {
+          "op": "assert_class",
+          "class": "com.github.aeddddd.ae2enhanced.centralinterface.handler.thaumcraft.ThaumcraftCrucibleHandler"
+        },
+        {
+          "op": "assert_resource",
+          "path": "thaumcraft/common/blocks/crafting/BlockInfusionMatrix.class"
+        },
+        {
+          "op": "assert_resource",
+          "path": "baubles/api/BaublesApi.class"
+        },
+        {
+          "op": "assert_registry",
+          "type": "block",
+          "id": "thaumcraft:infusion_matrix"
+        }
+      ]
+    }
+  ],
+  "manual": [],
+  "perf": null,
+  "expect": [
+    {
+      "phase": "A1",
+      "op": "assert_class",
+      "actualContains": "handler.thaumcraft.ThaumcraftHandler"
+    },
+    {
+      "phase": "A1",
+      "op": "assert_resource",
+      "actualContains": "thaumcraft/common/blocks/crafting/BlockInfusionMatrix.class"
+    },
+    {
+      "phase": "A1",
+      "op": "assert_registry",
+      "actualContains": "thaumcraft:infusion_matrix"
+    }
+  ],
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/integration.thaumcraft/integration-thaumcraft-smoke",
+    "failClosed": true
+  }
+}

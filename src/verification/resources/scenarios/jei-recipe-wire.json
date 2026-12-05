@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "id": "jei-recipe-wire",
+  "module": "integration.jei-hei",
+  "tier": "T2",
+  "description": "T2 server-visible JEI/HEI contract: AE2 PacketJEIRecipe NBT wire structure used by HEI/NAE2 recipe transfer. Client runtime/drag stay T3/T4.",
+  "requires": {
+    "mods": [
+      "ae2-uel",
+      "ae2enhanced"
+    ],
+    "optional": []
+  },
+  "world": {
+    "base": "void",
+    "seed": 133710
+  },
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "setup": [],
+      "actions": [
+        {
+          "op": "run_verifier",
+          "id": "jei-recipe-contract",
+          "mode": "server"
+        }
+      ],
+      "asserts": [
+        {
+          "op": "await_condition",
+          "verifier": "jei-recipe-contract",
+          "condition": "complete",
+          "timeoutTicks": 200
+        }
+      ],
+      "evidence": [
+        "log"
+      ]
+    }
+  ],
+  "expect": [
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "jei.wire"
+    }
+  ],
+  "manual": [],
+  "perf": null,
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/integration.jei-hei/jei-recipe-wire",
+    "failClosed": true
+  }
+}

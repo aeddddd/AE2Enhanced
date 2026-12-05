@@ -56,17 +56,6 @@ public final class StableOrder {
     public static final Comparator<IAEItemStack> KEY_COMPARATOR =
             Comparator.comparing(StableOrder::keyOf);
 
-    /** 样板排序:优先级降序 → 内容签名升序(同样内容/优先级的并列由门控断言检出). */
-    public static final Comparator<ICraftingPatternDetails> PATTERN_COMPARATOR =
-            (a, b) -> {
-                int pa = a.getPriority();
-                int pb = b.getPriority();
-                if (pa != pb) {
-                    return Integer.compare(pb, pa); // 优先级降序
-                }
-                return signatureOf(a).compareTo(signatureOf(b));
-            };
-
     /** 键 → 规范键串(热路径 memo;键为 AE 去重口径,同物共享). */
     private static final Map<IAEItemStack, String> KEY_MEMO = new ConcurrentHashMap<>();
     /** 样板 → 内容签名(memo;弱键,样板随索引失效回收后不滞留). */
@@ -213,7 +202,7 @@ public final class StableOrder {
         sb.append(']');
     }
 
-    /** 样板集合 → 按 {@link #PATTERN_COMPARATOR} 升序的列表(签名逐元素只算一次). */
+    /** 样板集合 → 按优先级降序、内容签名升序的列表(签名逐元素只算一次). */
     public static <P extends ICraftingPatternDetails> List<P> sortedPatterns(Collection<P> patterns) {
         List<P> out = new ArrayList<>(patterns);
         if (out.size() > 1) {

@@ -2,6 +2,8 @@ package com.github.aeddddd.ae2enhanced.integration.jei;
 
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import com.github.aeddddd.ae2enhanced.container.ContainerOmniTerm;
+import com.github.aeddddd.ae2enhanced.container.ContainerSplicedTerm;
+import com.github.aeddddd.ae2enhanced.container.SplicedTermModules;
 import com.github.aeddddd.ae2enhanced.integration.nae2.Nae2CraftIntegration;
 import com.github.aeddddd.ae2enhanced.network.packet.PacketLoadOmniRecipe;
 import com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper;
@@ -9,6 +11,7 @@ import mezz.jei.api.gui.IGuiIngredient;
 import mezz.jei.api.gui.IRecipeLayout;
 import mezz.jei.api.recipe.transfer.IRecipeTransferError;
 import mezz.jei.api.recipe.transfer.IRecipeTransferHandler;
+import mezz.jei.api.recipe.transfer.IRecipeTransferHandlerHelper;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.fluids.FluidStack;
@@ -24,9 +27,31 @@ import java.util.*;
  */
 public class OmniTermRecipeTransferHandler implements IRecipeTransferHandler<ContainerOmniTerm> {
 
+    /** 配方本身没有可转移物品时仍返回 null 会让 JEI 直接关界面，却什么都没做。 */
+    private static String noTransferableIngredients() {
+        return net.minecraft.client.resources.I18n.format("gui.ae2enhanced.jei.no_ingredients");
+    }
+
+    /** 服务端会静默丢弃 mode 与可见工作区不匹配的包，因此在客户端提前给出可读错误。 */
+    private static String noVisibleTarget() {
+        return net.minecraft.client.resources.I18n.format("gui.ae2enhanced.jei.no_visible_target");
+    }
+
+    private final IRecipeTransferHandlerHelper helper;
+
+    public OmniTermRecipeTransferHandler(IRecipeTransferHandlerHelper helper) {
+        this.helper = helper;
+    }
+
     @Override
     public Class<ContainerOmniTerm> getContainerClass() {
         return ContainerOmniTerm.class;
+    }
+
+    @Override
+    public IRecipeTransferError transferRecipe(ContainerOmniTerm container, IRecipeLayout recipeLayout,
+            EntityPlayer player, boolean maxTransfer, boolean doTransfer) {
+        return transfer(container, recipeLayout, maxTransfer, doTransfer, helper);
     }
 
     /**
@@ -38,9 +63,13 @@ public class OmniTermRecipeTransferHandler implements IRecipeTransferHandler<Con
      * 处理器——见 {@code SplicedTermRecipeTransferHandler}。两边共用这里同一段逻辑，避免分叉。</p>
      */
     public static IRecipeTransferError transfer(ContainerOmniTerm container, IRecipeLayout recipeLayout,
-            boolean maxTransfer, boolean doTransfer) {
+            boolean maxTransfer, boolean doTransfer, IRecipeTransferHandlerHelper helper) {
         String recipeUid = recipeLayout.getRecipeCategory().getUid();
-        boolean isCrafting = recipeUid.equals("minecraft.crafting");
+        // 信息/燃料页没有可转移的配方，和 AE2 原生处理器一样直接隐藏 [+]，而不是假装成功。
+        if ("jei.information".equals(recipeUid) || "minecraft.fuel".equals(recipeUid)) {
+            return helper != null ? helper.createInternalError() : null;
+        }
+        boolean isCrafting = "minecraft.crafting".equals(recipeUid);
         int gridSize = 3; // default 3x3
 
         // 识别 Extended Crafting 工作台配方
@@ -65,11 +94,7 @@ public class OmniTermRecipeTransferHandler implements IRecipeTransferHandler<Con
         }
 
         if (inputs.isEmpty()) {
-            return null;
-        }
-
-        if (!doTransfer) {
-            return null;
+            return helper != null ? helper.createUserErrorWithTooltip(noTransferableIngredients()) : null;
         }
 
         // Crafting 配方: 检测并修正 key 偏移, 某些 recipe category 的 output 占用了 key 0, inputs 从 1 开始.
@@ -88,15 +113,37 @@ public class OmniTermRecipeTransferHandler implements IRecipeTransferHandler<Con
         // 否则服务端 adjustRecipeTransferMode 会整包拒绝，用户看到的就是“+ 完全没反应”。
         boolean patternVisible = true;
         boolean craftingVisible = true;
-        if (container instanceof com.github.aeddddd.ae2enhanced.container.ContainerSplicedTerm) {
-            int mask = ((com.github.aeddddd.ae2enhanced.container.ContainerSplicedTerm) container)
-                    .getPanelMask();
-            patternVisible = com.github.aeddddd.ae2enhanced.container.SplicedTermModules
-                    .isVisible(mask, com.github.aeddddd.ae2enhanced.container.SplicedTermModules.PATTERN);
-            craftingVisible = com.github.aeddddd.ae2enhanced.container.SplicedTermModules
-                    .isVisible(mask, com.github.aeddddd.ae2enhanced.container.SplicedTermModules.CRAFTING);
+        int panelMask = container instanceof ContainerSplicedTerm
+                ? ((ContainerSplicedTerm) container).getPanelMask() : -1;
+        if (panelMask >= 0) {
+            patternVisible = SplicedTermModules.isVisible(panelMask, SplicedTermModules.PATTERN);
+            craftingVisible = SplicedTermModules.isVisible(panelMask, SplicedTermModules.CRAFTING);
         }
         byte mode = resolveMode(isCtrl, isAlt, isCrafting, patternVisible, craftingVisible);
+
+        if (panelMask >= 0) {
+            // 服务端 loadPattern 只接受与可见工作区匹配的 mode，否则静默丢弃。
+            // 这里复用容器公开的同一套收敛规则，先挑一个服务端一定接受的 mode。
+            byte preferred = mode;
+            mode = acceptedMode(panelMask, isCrafting, mode);
+            if (mode < 0) {
+                if (doTransfer) {
+                    // 现场诊断：服务端会静默丢弃不合法的 mode，这里至少留下一条可追溯的日志。
+                    AE2Enhanced.LOGGER.warn("[AE2E] JEI recipe transfer rejected: no visible workspace (mask=0x{})",
+                            Integer.toHexString(panelMask));
+                }
+                return helper != null ? helper.createUserErrorWithTooltip(noVisibleTarget()) : null;
+            }
+            if (doTransfer && mode != preferred) {
+                AE2Enhanced.LOGGER.info("[AE2E] JEI recipe transfer mode {} -> {} for workspace mask=0x{}",
+                        preferred, mode, Integer.toHexString(panelMask));
+            }
+        }
+
+        // 预览阶段只做可用性判断，真正的转移在 doTransfer=true 时才发。
+        if (!doTransfer) {
+            return null;
+        }
 
         // Ctrl + 工作台配方优先走 NAE2；缺席或发送失败都回退到本终端的 mode 2。
         if (isCtrl && isCrafting && Nae2CraftIntegration.sendCraftRequest(inputs, outputs, maxTransfer)) {
@@ -105,6 +152,24 @@ public class OmniTermRecipeTransferHandler implements IRecipeTransferHandler<Con
 
         AE2Enhanced.network.sendToServer(new PacketLoadOmniRecipe(mode, isCrafting, gridSize, inputs, outputs));
         return null;
+    }
+
+    /**
+     * 在 {@code preferred} 不可被服务端接受时换到另一个工作区。
+     *
+     * <p>规则来源是 {@link ContainerSplicedTerm} 的 {@code adjustRecipeTransferMode}
+     * （通过 {@link ContainerSplicedTerm#allowsRecipeTransferForTest} 公开），不在这里重写一份，
+     * 避免客户端预检与服务端收敛漂移。</p>
+     *
+     * @return 服务端会接受的 mode；{@code -1} 表示当前没有工作区能接收该配方
+     */
+    public static byte acceptedMode(int mask, boolean isCrafting, byte preferred) {
+        if (ContainerSplicedTerm.allowsRecipeTransferForTest(mask, preferred, isCrafting)) {
+            return preferred;
+        }
+        byte alternative = (byte) (preferred == 2 ? 1 : 2);
+        return ContainerSplicedTerm.allowsRecipeTransferForTest(mask, alternative, isCrafting)
+                ? alternative : (byte) -1;
     }
 
     /** Ctrl/Alt 使用直接合成或侧边存储；目标不可见时收敛到可见工作区。 */
@@ -125,11 +190,6 @@ public class OmniTermRecipeTransferHandler implements IRecipeTransferHandler<Con
             return 1;
         }
         return (byte) (craftingVisible ? 2 : 1);
-    }
-
-    @Override
-    public IRecipeTransferError transferRecipe(ContainerOmniTerm container, IRecipeLayout recipeLayout, EntityPlayer player, boolean maxTransfer, boolean doTransfer) {
-        return transfer(container, recipeLayout, maxTransfer, doTransfer);
     }
 
     private static void collectItemIngredients(IRecipeLayout recipeLayout, Map<Integer, ItemStack> inputs, Map<Integer, ItemStack> outputs) {

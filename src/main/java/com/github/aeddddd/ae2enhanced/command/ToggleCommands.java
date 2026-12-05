@@ -3,14 +3,11 @@ package com.github.aeddddd.ae2enhanced.command;
 import appeng.core.AEConfig;
 import appeng.core.features.AEFeature;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
-import com.github.aeddddd.ae2enhanced.config.AE2EnhancedConfig;
 import com.github.aeddddd.ae2enhanced.config.ServerConfig;
 import com.github.aeddddd.ae2enhanced.mixin.late.accessor.IAEConfigAccessor;
 import net.minecraft.command.ICommandSender;
 import net.minecraft.util.text.TextComponentString;
 import net.minecraft.util.text.TextFormatting;
-import net.minecraftforge.common.config.Config;
-import net.minecraftforge.common.config.ConfigManager;
 
 import java.util.EnumSet;
 
@@ -59,9 +56,7 @@ final class ChannelsCommand implements CommandAdapter {
 
 final class SpecialCraftingCommand implements CommandAdapter {
     private static void setEnabled(boolean enabled) {
-        AE2EnhancedConfig.server.crafting.specialCrafting = enabled;
-        ConfigManager.sync(AE2Enhanced.MOD_ID, Config.Type.INSTANCE);
-        ServerConfig.publish();
+        ServerConfig.setSpecialCraftingEnabled(enabled);
     }
 
     public String name() { return "specialcrafting"; }

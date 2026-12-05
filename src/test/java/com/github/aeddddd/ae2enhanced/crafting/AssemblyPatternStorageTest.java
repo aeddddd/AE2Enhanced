@@ -96,6 +96,70 @@ class AssemblyPatternStorageTest {
     }
 
     @Test
+    void crcDamageMakesStoreReadOnlyAndPreservesWal() throws Exception {
+        File directory = Files.createTempDirectory("assembly-pattern-crc-test").toFile();
+        World world = world(directory);
+        UUID id = UUID.randomUUID();
+        AssemblyPatternStorageFile.appendAdd(world, id, 0, record(1));
+        File wal = AssemblyPatternStorageFile.walFor(world, id);
+        try (java.io.RandomAccessFile file = new java.io.RandomAccessFile(wal, "rw")) {
+            file.seek(file.length() - 1L);
+            int last = file.readByte();
+            file.seek(file.length() - 1L);
+            file.writeByte(last ^ 0x5A);
+        }
+
+        assertThat(AssemblyPatternStorageFile.load(world, id)).isNotNull();
+        assertThat(AssemblyPatternStorageFile.isReadOnly(id)).isTrue();
+        assertThat(wal).isFile();
+        assertThat(AssemblyPatternStorageFile.save(world, id, new AssemblyPatternIndex(1))).isFalse();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                        AssemblyPatternStorageFile.appendAdd(world, id, 1, record(2)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("read-only");
+    }
+
+    @Test
+    void incompleteWalTailIsTruncatedWithoutEnteringReadOnly() throws Exception {
+        File directory = Files.createTempDirectory("assembly-pattern-tail-test").toFile();
+        World world = world(directory);
+        UUID id = UUID.randomUUID();
+        AssemblyPatternStorageFile.appendAdd(world, id, 0, record(1));
+        File wal = AssemblyPatternStorageFile.walFor(world, id);
+        long firstFrame = wal.length();
+        AssemblyPatternStorageFile.appendAdd(world, id, 1, record(2));
+        try (java.io.RandomAccessFile file = new java.io.RandomAccessFile(wal, "rw")) {
+            file.setLength(file.length() - 2L);
+        }
+
+        AssemblyPatternIndex loaded = AssemblyPatternStorageFile.load(world, id);
+        assertThat(loaded.recordAt(0)).isNotNull();
+        assertThat(loaded.recordAt(1)).isNull();
+        assertThat(wal.length()).isEqualTo(firstFrame);
+        assertThat(AssemblyPatternStorageFile.isReadOnly(id)).isFalse();
+    }
+
+    @Test
+    void thresholdCheckpointWritesBaseAndTruncatesWal() throws Exception {
+        File directory = Files.createTempDirectory("assembly-pattern-checkpoint-test").toFile();
+        World world = world(directory);
+        UUID id = UUID.randomUUID();
+        int old = com.github.aeddddd.ae2enhanced.config.AE2EnhancedConfig.server.storage.walCheckpointThresholdBytes;
+        com.github.aeddddd.ae2enhanced.config.AE2EnhancedConfig.server.storage.walCheckpointThresholdBytes = 1;
+        try {
+            AssemblyPatternIndex index = new AssemblyPatternIndex(2);
+            index.add(0, record(1));
+            AssemblyPatternStorageFile.appendAdd(world, id, 0, index.recordAt(0), index);
+
+            assertThat(AssemblyPatternStorageFile.fileFor(world, id)).isFile();
+            assertThat(AssemblyPatternStorageFile.walFor(world, id)).doesNotExist();
+            assertThat(AssemblyPatternStorageFile.load(world, id).recordAt(0)).isNotNull();
+        } finally {
+            com.github.aeddddd.ae2enhanced.config.AE2EnhancedConfig.server.storage.walCheckpointThresholdBytes = old;
+        }
+    }
+
+    @Test
     void snapshotRoundTripKeepsSlotsAndLazyRecords() throws Exception {
         File directory = Files.createTempDirectory("assembly-pattern-test").toFile();
         World world = world(directory);

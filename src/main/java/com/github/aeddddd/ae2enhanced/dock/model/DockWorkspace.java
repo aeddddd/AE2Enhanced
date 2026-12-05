@@ -50,10 +50,10 @@ public final class DockWorkspace {
         if (roots == null || policies == null || restoreSizes == null || contentOffsets == null) {
             throw new NullPointerException("roots, policies, restoreSizes and contentOffsets");
         }
-        this.roots = copyOfList(roots);
-        this.policies = copyOfMap(policies);
-        this.restoreSizes = copyOfMap(restoreSizes);
-        this.contentOffsets = copyOfMap(contentOffsets);
+        this.roots = NodeIds.copyOfList(roots);
+        this.policies = NodeIds.copyOfMap(policies);
+        this.restoreSizes = NodeIds.copyOfMap(restoreSizes);
+        this.contentOffsets = NodeIds.copyOfMap(contentOffsets);
         this.fixedOptions = fixedOptions;
     }
 
@@ -78,28 +78,6 @@ public final class DockWorkspace {
             collectPolicies(split.first(), policies);
             collectPolicies(split.second(), policies);
         }
-    }
-
-    /** Java 8 等价实现：{@code List.copyOf}，返回拒绝 null 元素的不可变副本。 */
-    private static <T> List<T> copyOfList(List<T> source) {
-        List<T> copy = new ArrayList<T>(source.size());
-        for (T element : source) {
-            // JDK 的 List.copyOf 对 null 元素抛出无消息的 NullPointerException
-            copy.add(Objects.requireNonNull(element));
-        }
-        return Collections.unmodifiableList(copy);
-    }
-
-    /** Java 8 等价实现：{@code Map.copyOf}，保持插入顺序并拒绝 null 键与 null 值。 */
-    private static <K, V> Map<K, V> copyOfMap(Map<K, V> source) {
-        Map<K, V> copy = new LinkedHashMap<K, V>(Math.max(1, source.size()));
-        for (Map.Entry<K, V> entry : source.entrySet()) {
-            // JDK 的 Map.copyOf 对 null 键/值抛出无消息的 NullPointerException
-            K key = Objects.requireNonNull(entry.getKey());
-            V value = Objects.requireNonNull(entry.getValue());
-            copy.put(key, value);
-        }
-        return Collections.unmodifiableMap(copy);
     }
 
     public static Map<String, DockSize> retainRestoreSizes(

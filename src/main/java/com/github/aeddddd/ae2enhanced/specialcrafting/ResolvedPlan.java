@@ -5,6 +5,8 @@ import appeng.api.storage.data.IAEItemStack;
 import com.github.aeddddd.ae2enhanced.specialcrafting.im.IntegerPlan;
 import com.github.aeddddd.ae2enhanced.specialcrafting.im.ScheduleWitness;
 import com.github.aeddddd.ae2enhanced.storage.HugeCount;
+import com.github.aeddddd.ae2enhanced.storage.ResourceKey;
+import com.github.aeddddd.ae2enhanced.storage.HugeProjection;
 
 import java.math.BigInteger;
 import java.util.*;
@@ -27,19 +29,22 @@ public final class ResolvedPlan {
     private final int unresolvedUnits;
     private final boolean cycleBoundary;
     private final boolean longProjectionAvailable;
+    private final IntegerPlan.Status status;
+    private final boolean materializable;
 
     private ResolvedPlan(IAEItemStack rootDemand, List<ExecutionRecord> executions,
             Map<IAEItemStack, HugeCount> initialExtractions, HugeCount initialExtractedBytes,
             Map<IAEItemStack, HugeCount> emissionObligations, Map<IAEItemStack, HugeCount> missing,
             int unresolvedUnits, boolean cycleBoundary) {
         this(rootDemand, executions, initialExtractions, initialExtractedBytes, emissionObligations, missing,
-                Collections.emptyList(), unresolvedUnits, cycleBoundary);
+                Collections.emptyList(), unresolvedUnits, cycleBoundary, IntegerPlan.Status.FEASIBLE, true);
     }
 
     private ResolvedPlan(IAEItemStack rootDemand, List<ExecutionRecord> executions,
             Map<IAEItemStack, HugeCount> initialExtractions, HugeCount initialExtractedBytes,
             Map<IAEItemStack, HugeCount> emissionObligations, Map<IAEItemStack, HugeCount> missing,
-            List<ScheduleStep> schedule, int unresolvedUnits, boolean cycleBoundary) {
+            List<ScheduleStep> schedule, int unresolvedUnits, boolean cycleBoundary,
+            IntegerPlan.Status status, boolean materializable) {
         this.rootDemand = rootDemand.copy();
         this.executions = Collections.unmodifiableList(new ArrayList<>(executions));
         this.initialExtractions = immutableHugeAmounts(initialExtractions);
@@ -49,9 +54,12 @@ public final class ResolvedPlan {
         this.schedule = Collections.unmodifiableList(new ArrayList<>(schedule));
         this.unresolvedUnits = unresolvedUnits;
         this.cycleBoundary = cycleBoundary;
+        this.status = status;
+        this.materializable = materializable;
         this.longProjectionAvailable = !initialExtractedBytes.exceedsLong()
                 && fitsLong(this.initialExtractions) && fitsLong(this.emissionObligations)
-                && fitsLong(this.missing) && executionsFitLong(this.executions);
+                && fitsLong(this.missing) && executionsFitLong(this.executions)
+                && !HugeProjection.fromStack(this.rootDemand).exceedsLong();
     }
 
     static ResolvedPlan of(IAEItemStack rootDemand, IntegerPlan plan, NetworkPatternIndex index) {
@@ -80,7 +88,8 @@ public final class ResolvedPlan {
             bytes = bytes.add(amount);
         }
         return new ResolvedPlan(rootDemand, executions, extracted, bytes, hugeAmounts(emissionSource),
-                hugeAmounts(plan.missing), scheduleOf(plan, executions), 0, cycleBoundary);
+                hugeAmounts(plan.missing), scheduleOf(plan, executions), 0, cycleBoundary,
+                plan.status, plan.materializable());
     }
 
     /**
@@ -100,6 +109,18 @@ public final class ResolvedPlan {
         for (ScheduleWitness.Step step : plan.witness.steps) {
             ExecutionRecord record = byExecution.get(step.execution);
             if (record == null) {
+                for (int i = 0; i < plan.executions.size(); i++) {
+                    IntegerPlan.Execution candidate = plan.executions.get(i);
+                    if (!sameExecution(candidate, step.execution)) {
+                        continue;
+                    }
+                    if (record != null) {
+                        throw new IllegalArgumentException("调度见证的执行匹配不唯一");
+                    }
+                    record = executions.get(i);
+                }
+            }
+            if (record == null) {
                 throw new IllegalArgumentException("调度见证引用了计划外执行");
             }
             HugeCount count = HugeCount.of(step.count);
@@ -117,6 +138,11 @@ public final class ResolvedPlan {
             }
         }
         return steps;
+    }
+
+    private static boolean sameExecution(IntegerPlan.Execution left, IntegerPlan.Execution right) {
+        return left != null && right != null && left.pattern == right.pattern
+                && left.count.equals(right.count) && left.variantInputs.equals(right.variantInputs);
     }
 
     private static Map<IAEItemStack, HugeCount> hugeAmounts(Map<IAEItemStack, BigInteger> source) {
@@ -162,11 +188,57 @@ public final class ResolvedPlan {
     }
 
     private static boolean executionsFitLong(List<ExecutionRecord> executions) {
+        Map<ResourceKey, BigInteger> totals = new HashMap<>();
         for (ExecutionRecord execution : executions) {
             if (execution.count().exceedsLong()) {
                 return false;
             }
+            long count = execution.count().toLongSaturated();
+            for (IAEItemStack output : execution.pattern.getCondensedOutputs()) {
+                if (output != null && !addProduct(totals, output, count)) {
+                    return false;
+                }
+            }
+            Map<IAEItemStack, Long> inputs;
+            try {
+                inputs = RecipeMathematics.condensedInputs(execution.pattern, execution.variantInputs);
+            } catch (ArithmeticException exception) {
+                return false;
+            }
+            for (Map.Entry<IAEItemStack, Long> input : inputs.entrySet()) {
+                if (!addProduct(totals, input.getKey(), count, input.getValue())) {
+                    return false;
+                }
+            }
         }
+        return true;
+    }
+
+    static ExecutionRecord executionRecordForTest(ICraftingPatternDetails pattern,
+            Map<IAEItemStack, Long> variantInputs, HugeCount count) {
+        return new ExecutionRecord(pattern, variantInputs, count);
+    }
+
+    static boolean executionsFitLongForTest(List<ExecutionRecord> executions) {
+        return executionsFitLong(executions);
+    }
+
+    private static boolean addProduct(Map<ResourceKey, BigInteger> totals, IAEItemStack stack, long count) {
+        return addProduct(totals, stack, count, stack.getStackSize());
+    }
+
+    private static boolean addProduct(Map<ResourceKey, BigInteger> totals, IAEItemStack stack,
+            long count, long perCraft) {
+        ResourceKey key = ResourceKey.from(stack);
+        if (key == null || perCraft < 0L) {
+            return false;
+        }
+        BigInteger product = BigInteger.valueOf(count).multiply(BigInteger.valueOf(perCraft));
+        BigInteger total = totals.computeIfAbsent(key, ignored -> BigInteger.ZERO).add(product);
+        if (total.compareTo(BigInteger.valueOf(Long.MAX_VALUE)) > 0) {
+            return false;
+        }
+        totals.put(key, total);
         return true;
     }
 
@@ -199,8 +271,18 @@ public final class ResolvedPlan {
     }
 
     /** long 有界投影；权威数量见 {@link #emissionObligationsHuge()}。 */
-    public Map<IAEItemStack, Long> emissionObligationsForTest() {
+    public Map<IAEItemStack, Long> emissionObligations() {
         return Collections.unmodifiableMap(project(this.emissionObligations));
+    }
+
+    /** 发射义务的 Huge 权威视图。 */
+    public Map<IAEItemStack, HugeCount> emissionObligationsHuge() {
+        return Collections.unmodifiableMap(copyHugeAmounts(this.emissionObligations));
+    }
+
+    /** 初始提取字节数的 Huge 权威值。 */
+    public HugeCount initialExtractedBytesHuge() {
+        return this.initialExtractedBytes;
     }
 
     /** long 有界投影；权威数量见 {@link #missingHuge()}。 */
@@ -219,6 +301,19 @@ public final class ResolvedPlan {
 
     public boolean hasCycleBoundary() {
         return this.cycleBoundary;
+    }
+
+    public IntegerPlan.Status status() {
+        return this.status;
+    }
+
+    public boolean materializable() {
+        return this.materializable;
+    }
+
+    /** 缺料的 Huge 权威视图；可提交计划为空。 */
+    public Map<IAEItemStack, HugeCount> missingHuge() {
+        return this.missing;
     }
 
     Map<IAEItemStack, Long> initialExtractionsView() {
@@ -276,6 +371,10 @@ public final class ResolvedPlan {
 
         public ICraftingPatternDetails pattern() {
             return this.pattern;
+        }
+
+        public Map<IAEItemStack, Long> variantInputs() {
+            return this.variantInputs;
         }
 
         public Map<IAEItemStack, Long> variantInputsForTest() {

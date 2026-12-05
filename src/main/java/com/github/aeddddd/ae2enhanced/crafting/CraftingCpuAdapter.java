@@ -1,6 +1,5 @@
 package com.github.aeddddd.ae2enhanced.crafting;
 
-import appeng.api.networking.crafting.ICraftingLink;
 import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.networking.security.IActionSource;
 import appeng.api.storage.IMEInventory;

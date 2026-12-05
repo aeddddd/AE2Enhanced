@@ -217,8 +217,9 @@ class RepoPanelSlotTest {
         List<Slot> slots = new ArrayList<Slot>();
         layoutAndApply(withBar, slots);
 
-        assertEquals(withBar.gridLeft() + RepoPanel.DEFAULT_COLUMNS * RepoPanel.SLOT_SIZE
-                + RepoPanel.SCROLLBAR_GAP, bar.getLeft());
+        // 固定终端的滑槽贴窗口右缘；宽面板不再停在最后一列之后。
+        assertEquals(ExtraPanelMetrics.scrollbarLeftAtRightEdge(withBar.gridLeft(),
+                withBar.x + withBar.width), bar.getLeft());
         assertEquals(withBar.gridTop(), bar.getTop());
         assertEquals(RepoPanel.DEFAULT_ROWS * RepoPanel.SLOT_SIZE - 2, bar.getHeight());
         assertEquals(RepoPanel.SCROLLBAR_WIDTH, bar.getWidth());
@@ -285,9 +286,9 @@ class RepoPanelSlotTest {
     void fixedHeaderUsesThe121SearchFieldWithoutAnEditorEntry() {
         RepoPanel panel = panel();
         int[] bounds = panel.searchFieldBounds();
-        assertEquals(panel.x + 80, bounds[0]);
-        assertEquals(panel.y + 4, bounds[1]);
-        assertEquals(89, bounds[2]);
+        assertEquals(panel.x + panel.width - bounds[2] - 8, bounds[0]);
+        assertEquals(panel.y + 2, bounds[1]);
+        assertTrue(bounds[2] >= 60 && bounds[2] <= 140);
         assertEquals(12, bounds[3]);
     }
 

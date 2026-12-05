@@ -42,9 +42,7 @@ public class FluidDescriptorCodec implements DescriptorCodec<FluidDescriptor> {
 
     @Override
     public FluidDescriptor read(DataInput in) throws IOException {
-        int idLen = in.readInt();
-        byte[] idBytes = new byte[idLen];
-        in.readFully(idBytes);
+        byte[] idBytes = DescriptorBytes.readIdentifier(in);
         String id = new String(idBytes, "UTF-8");
 
         boolean hasNbt = in.readByte() != 0;

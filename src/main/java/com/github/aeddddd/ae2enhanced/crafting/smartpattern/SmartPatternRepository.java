@@ -11,8 +11,17 @@ import java.util.function.UnaryOperator;
 
 /** 每个服务器作用域一份的智能样板配方权威；disabledMask 不参与共享 revision。 */
 public final class SmartPatternRepository implements AutoCloseable {
+    /** 内存缓存上限；淘汰后按需回读存储，不改变持久化语义。 */
+    static final int CACHE_LIMIT = 1024;
+
     private final SmartPatternStorageFile.Adapter storage;
-    private final Map<UUID, SmartPatternStorageFile.Stored> cache = new HashMap<>();
+    private final Map<UUID, SmartPatternStorageFile.Stored> cache =
+            new LinkedHashMap<UUID, SmartPatternStorageFile.Stored>(64, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<UUID, SmartPatternStorageFile.Stored> eldest) {
+                    return size() > CACHE_LIMIT;
+                }
+            };
     private final Map<UUID, List<ListenerEntry>> listeners = new HashMap<>();
     private boolean closed;
 
@@ -147,6 +156,12 @@ public final class SmartPatternRepository implements AutoCloseable {
         }
         if (entries.isEmpty()) listeners.remove(id);
         return result;
+    }
+
+    int cacheSizeForTest() {
+        synchronized (this) {
+            return cache.size();
+        }
     }
 
     @Override

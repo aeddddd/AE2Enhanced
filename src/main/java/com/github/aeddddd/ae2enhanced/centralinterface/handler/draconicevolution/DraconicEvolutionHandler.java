@@ -61,7 +61,6 @@ public class DraconicEvolutionHandler extends AbstractMachineHandler {
 
     // 反射缓存
     private static Class<?> CLASS_CORE;
-    private static Class<?> CLASS_INJECTOR;
     private static Class<?> CLASS_ICRAFTING_INJECTOR;
     private static Class<?> CLASS_MANAGED_BOOL;
     private static Class<?> CLASS_MANAGED_SHORT;
@@ -80,7 +79,6 @@ public class DraconicEvolutionHandler extends AbstractMachineHandler {
         if (reflectionReady) return;
         try {
             CLASS_CORE = Class.forName("com.brandon3055.draconicevolution.blocks.tileentity.TileFusionCraftingCore");
-            CLASS_INJECTOR = Class.forName("com.brandon3055.draconicevolution.blocks.tileentity.TileCraftingInjector");
             CLASS_ICRAFTING_INJECTOR = Class.forName("com.brandon3055.draconicevolution.api.fusioncrafting.ICraftingInjector");
             CLASS_MANAGED_BOOL = Class.forName("com.brandon3055.brandonscore.lib.datamanager.ManagedBool");
             CLASS_MANAGED_SHORT = Class.forName("com.brandon3055.brandonscore.lib.datamanager.ManagedShort");

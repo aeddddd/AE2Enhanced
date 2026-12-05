@@ -121,10 +121,7 @@ public abstract class GuiUniversalBus extends GuiUpgradeable {
         boolean isFluid = ingredient instanceof FluidStack;
         boolean isGas = false;
         if (!isItem && !isFluid) {
-            try {
-                isGas = ingredient.getClass().getName().equals("mekanism.api.gas.GasStack");
-            } catch (Exception ignored) {
-            }
+            isGas = ingredient != null && "mekanism.api.gas.GasStack".equals(ingredient.getClass().getName());
         }
 
         if (!isItem && !isFluid && !isGas) {

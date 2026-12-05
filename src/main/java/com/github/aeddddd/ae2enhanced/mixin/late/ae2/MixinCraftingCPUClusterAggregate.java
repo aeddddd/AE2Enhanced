@@ -9,7 +9,6 @@ import com.github.aeddddd.ae2enhanced.crafting.AggregateCraftingService;
 import com.github.aeddddd.ae2enhanced.crafting.CraftingCpuAdapter;
 import com.github.aeddddd.ae2enhanced.crafting.access.IComputationCoreAccess;
 import com.github.aeddddd.ae2enhanced.mixin.bridge.ICreativeEnergyAccess;
-import com.github.aeddddd.ae2enhanced.mixin.bridge.ISpecialCpuAccess;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
@@ -20,7 +19,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /** 聚合发配注入壳；执行逻辑见 AggregateCraftingService。 */
-@Mixin(value = CraftingCPUCluster.class, remap = false)
+@Mixin(value = CraftingCPUCluster.class, remap = false, priority = 1000)
 public abstract class MixinCraftingCPUClusterAggregate {
 
     private CraftingCpuAdapter ae2enhanced$aggregateCpu() {

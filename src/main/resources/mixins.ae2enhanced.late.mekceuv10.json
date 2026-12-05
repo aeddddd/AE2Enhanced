@@ -1,6 +1,5 @@
 {
   "package": "com.github.aeddddd.ae2enhanced.mixin.late.mekceuv10",
-  "plugin": "com.github.aeddddd.ae2enhanced.mixin.MekanismV10MixinPlugin",
   "refmap": "mixin.refmap.json",
   "target": "@env(DEFAULT)",
   "minVersion": "0.8",

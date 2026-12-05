@@ -35,7 +35,7 @@ public final class GuideRules {
         @Override
         public Result run(Context context) {
             List<Issue> issues = new ArrayList<>();
-            File guide = new File(context.projectRoot(), GUIDE_DIR);
+            File guide = context.dataFile(GUIDE_DIR);
             Set<String> listed = new TreeSet<>();
             for (String line : Util.readLines(new File(guide, "pages.txt"))) {
                 String text = line.trim();
@@ -91,7 +91,7 @@ public final class GuideRules {
         @Override
         public Result run(Context context) {
             List<Issue> issues = new ArrayList<>();
-            File guide = new File(context.projectRoot(), GUIDE_DIR);
+            File guide = context.dataFile(GUIDE_DIR);
             int links = 0;
             for (File page : Util.files(guide, ".md")) {
                 for (String line : Util.readLines(page)) {

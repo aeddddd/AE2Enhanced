@@ -22,6 +22,11 @@ final class SplicedActionRouter {
         if ("ClearCrafting".equals(action)) {
             return SplicedTermModules.isVisible(panelMask, SplicedTermModules.CRAFTING);
         }
+        if ("CraftToNetwork".equals(action)) {
+            // 按钮只随直接合成面板显示；面板可见性掩码可能在上报途中不同步，
+            // 这里不再因掩码短暂缺 CRAFTING 位而丢弃开关。
+            return true;
+        }
         switch (action) {
             case "CraftMode":
             case "Encode":
@@ -35,6 +40,7 @@ final class SplicedActionRouter {
             case "Substitute":
             case "FluidSubstitute":
             case "CycleOutput":
+            case "AutoRefillBlank":
             case "Scroll":
                 return SplicedTermModules.isVisible(panelMask, SplicedTermModules.PATTERN);
             case "InterfaceLocate":

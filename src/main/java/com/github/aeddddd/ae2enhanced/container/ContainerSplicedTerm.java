@@ -1,16 +1,41 @@
 package com.github.aeddddd.ae2enhanced.container;
 
+import appeng.api.AEApi;
+import appeng.api.networking.IGrid;
+import appeng.api.networking.IGridHost;
+import appeng.api.networking.IGridNode;
+import appeng.api.networking.storage.IStorageGrid;
+import appeng.api.storage.IMEInventoryHandler;
 import appeng.api.storage.ITerminalHost;
+import appeng.api.storage.channels.IItemStorageChannel;
+import appeng.api.storage.data.IAEItemStack;
+import appeng.client.me.SlotDisconnected;
+import appeng.client.me.SlotME;
 import appeng.container.guisync.GuiSync;
+import appeng.container.implementations.ContainerInterfaceTerminal;
+import appeng.container.slot.SlotRestrictedInput;
+import appeng.helpers.InventoryAction;
+import appeng.helpers.WirelessTerminalGuiObject;
+import appeng.items.contents.NetworkToolViewer;
+import appeng.items.tools.ToolNetworkTool;
+import appeng.util.Platform;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
+import com.github.aeddddd.ae2enhanced.container.slot.RCSlotFakeCraftingMatrix;
+import com.github.aeddddd.ae2enhanced.container.slot.RCSlotPatternOutputs;
+import com.github.aeddddd.ae2enhanced.container.slot.SlotHighCapacity;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.entity.player.InventoryPlayer;
+import net.minecraft.inventory.ClickType;
 import net.minecraft.inventory.Slot;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.util.math.BlockPos;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 可拼接终端的容器：原样继承 {@link ContainerOmniTerm}，增加槽位归属、可见性掩码与全交互白名单。
@@ -34,11 +59,24 @@ import java.util.List;
  * <p>本类在服务端与客户端都会实例化：服务端的掩码由动作包驱动，客户端的掩码由本地布局驱动
  * （两边最终一致）。客户端面板会在自己的 {@code layoutSlots} 里按实际可见性覆盖自己的模块组，
  * 二者不冲突——面板看到的就是玩家看到的那份真相。</p>
+ *
+ * <h3>编码辅助开关（auto_refill_blank）</h3>
+ * <p>开关以服务端字段为准（{@link #autoRefillBlank}），客户端只发
+ * {@code PacketOmniTermAction} 请求，服务端写字段并回同步。编码动作完成后（以及输入槽从
+ * 非空变空时），按“玩家背包优先、ME 网络其次”的顺序补一张空白样板；只在服务端、且样板
+ * 面板可见时执行。无线终端把开关写入终端物品 NBT（{@code omni_auto_refill_blank}）。</p>
  */
 public class ContainerSplicedTerm extends ContainerOmniTerm {
 
     /** 可见性位掩码的同步通道（S→C 回放；C→S 由 PanelVisibility 动作写）。 */
     public static final int GUI_SYNC_PANEL_MASK = 90;
+    /** 编码后自动补空白样板的开关同步通道。 */
+    public static final int GUI_SYNC_AUTO_REFILL_BLANK = 91;
+    /** 直接合成产物优先送入 ME 网络的开关同步通道。 */
+    public static final int GUI_SYNC_CRAFT_TO_NETWORK = 92;
+
+    private static final String NBT_AUTO_REFILL_BLANK = "omni_auto_refill_blank";
+    private static final String NBT_CRAFT_TO_NETWORK = "omni_craft_to_network";
 
     private final SplicedTermSlotPolicy slotPolicy = new SplicedTermSlotPolicy();
 
@@ -46,25 +84,38 @@ public class ContainerSplicedTerm extends ContainerOmniTerm {
     @GuiSync(GUI_SYNC_PANEL_MASK)
     public int panelMask = SplicedTermModules.ALL;
 
+    /** 编码后从玩家背包/ME 网络补一张空白样板到输入槽（服务端权威）。 */
+    @GuiSync(GUI_SYNC_AUTO_REFILL_BLANK)
+    public boolean autoRefillBlank = false;
+
+    /** 直接合成产物优先送入 ME 网络的开关（服务端权威）。 */
+    @GuiSync(GUI_SYNC_CRAFT_TO_NETWORK)
+    public boolean craftToNetwork = false;
+
+    /** 上一帧空白样板输入槽是否为空，用于捕捉“槽位变空”事件（仅服务端维护）。 */
+    private boolean blankSlotWasEmpty = true;
+
     private final OmniSlotGroups slotGroups;
     private final SplicedShiftClickService shiftClickService;
-    private final appeng.container.implementations.ContainerInterfaceTerminal interfaceTerminal;
-    private final appeng.items.contents.NetworkToolViewer networkTool;
-    private final List<Slot> networkToolSlots = new java.util.ArrayList<Slot>();
+    private final SplicedPatternRouting patternRouting;
+    private final InterfaceLocateService interfaceLocate;
+    private final ContainerInterfaceTerminal interfaceTerminal;
+    private final NetworkToolViewer networkTool;
+    private final List<Slot> networkToolSlots = new ArrayList<Slot>();
 
     public ContainerSplicedTerm(InventoryPlayer ip, ITerminalHost host) {
         super(ip, host);
-        this.interfaceTerminal = host instanceof appeng.helpers.WirelessTerminalGuiObject
-                ? new appeng.container.implementations.ContainerInterfaceTerminal(ip,
-                        (appeng.helpers.WirelessTerminalGuiObject) host, true)
+        this.interfaceTerminal = host instanceof WirelessTerminalGuiObject
+                ? new ContainerInterfaceTerminal(ip,
+                        (WirelessTerminalGuiObject) host, true)
                 : null;
         ItemStack toolStack = findNetworkTool(ip);
-        this.networkTool = toolStack.isEmpty() ? null : new appeng.items.contents.NetworkToolViewer(toolStack,
-                host instanceof appeng.api.networking.IGridHost ? (appeng.api.networking.IGridHost) host : null);
+        this.networkTool = toolStack.isEmpty() ? null : new NetworkToolViewer(toolStack,
+                host instanceof IGridHost ? (IGridHost) host : null);
         if (this.networkTool != null) {
             for (int index = 0; index < 9; index++) {
-                Slot slot = new appeng.container.slot.SlotRestrictedInput(
-                        appeng.container.slot.SlotRestrictedInput.PlacableItemType.UPGRADES,
+                Slot slot = new SlotRestrictedInput(
+                        SlotRestrictedInput.PlacableItemType.UPGRADES,
                         this.networkTool.getInventory(), index, 0, 0, ip);
                 this.func_75146_a(slot);
                 this.networkToolSlots.add(slot);
@@ -74,13 +125,18 @@ public class ContainerSplicedTerm extends ContainerOmniTerm {
                 this.outputSlotGroup, this.getPatternCraftSlot(), this.getPatternSlotIn(), this.getPatternSlotOut(),
                 this.cellView);
         this.shiftClickService = new SplicedShiftClickService(this);
+        this.patternRouting = new SplicedPatternRouting(this);
+        this.interfaceLocate = new InterfaceLocateService(this);
         applyPanelMaskToPolicy();
+        loadPatternRoutingFromItemNbt();
+        Slot initialInput = getPatternSlotIn();
+        this.blankSlotWasEmpty = initialInput == null || initialInput.getStack().isEmpty();
     }
 
     private static ItemStack findNetworkTool(InventoryPlayer inventory) {
         for (int index = 0; index < inventory.getSizeInventory(); index++) {
             ItemStack stack = inventory.getStackInSlot(index);
-            if (!stack.isEmpty() && stack.getItem() instanceof appeng.items.tools.ToolNetworkTool) {
+            if (!stack.isEmpty() && stack.getItem() instanceof ToolNetworkTool) {
                 return stack;
             }
         }
@@ -98,41 +154,7 @@ public class ContainerSplicedTerm extends ContainerOmniTerm {
      * @return 实际交给 {@link ContainerOmniTerm#loadPattern} 的 mode；-1 表示拒绝
      */
     static int adjustRecipeTransferMode(int mask, int mode, boolean isCrafting) {
-        if (mode < 0 || mode > 2) {
-            return -1;
-        }
-        boolean crafting = SplicedTermModules.isVisible(mask, SplicedTermModules.CRAFTING);
-        boolean pattern = SplicedTermModules.isVisible(mask, SplicedTermModules.PATTERN);
-        boolean storage = SplicedTermModules.isVisible(mask, SplicedTermModules.STORAGE);
-        if (isCrafting) {
-            if (mode == 0) {
-                if (crafting && pattern) return 0;
-                if (crafting) return 2;
-                if (pattern) return 1;
-                return -1;
-            }
-            if (mode == 1) {
-                return pattern ? 1 : -1;
-            }
-            return crafting ? 2 : -1;
-        }
-        if (mode == 2) {
-            return storage ? 2 : -1;
-        }
-        return pattern ? 1 : -1;
-    }
-
-    private static boolean isEmptyPatternHost(appeng.helpers.IInterfaceHost host) {
-        appeng.helpers.DualityInterface dual = host.getInterfaceDuality();
-        net.minecraftforge.items.IItemHandler patterns = dual.getPatterns();
-        int activeSlots = Math.min(patterns.getSlots(),
-                9 * (1 + dual.getInstalledUpgrades(appeng.api.config.Upgrades.PATTERN_EXPANSION)));
-        for (int slot = 0; slot < activeSlots; slot++) {
-            if (!patterns.getStackInSlot(slot).isEmpty()) {
-                return false;
-            }
-        }
-        return true;
+        return SplicedPatternRouting.adjustTransferMode(mask, mode, isCrafting);
     }
 
     /** 面板/宿主用来查询槽位归属（哪个槽位由哪个模块承接）。 */
@@ -147,7 +169,7 @@ public class ContainerSplicedTerm extends ContainerOmniTerm {
      * 对象：{@code WirelessTerminalGuiObject.getItemStack()}。非无线宿主返回空栈。</p>
      */
     public ItemStack getTerminalItemStack() {
-        appeng.helpers.WirelessTerminalGuiObject wireless = this.getWirelessTerminalObject();
+        WirelessTerminalGuiObject wireless = this.getWirelessTerminalObject();
         if (wireless == null) {
             return ItemStack.EMPTY;
         }
@@ -156,42 +178,6 @@ public class ContainerSplicedTerm extends ContainerOmniTerm {
     }
 
     // ==================== 可见性掩码 ====================
-
-    private static ItemStack insertPattern(appeng.helpers.IInterfaceHost host, ItemStack stack) {
-        appeng.helpers.DualityInterface dual = host.getInterfaceDuality();
-        net.minecraftforge.items.IItemHandler patterns = dual.getPatterns();
-        int activeSlots = Math.min(patterns.getSlots(),
-                9 * (1 + dual.getInstalledUpgrades(appeng.api.config.Upgrades.PATTERN_EXPANSION)));
-        for (int slot = 0; slot < activeSlots; slot++) {
-            if (!patterns.getStackInSlot(slot).isEmpty() || !patterns.isItemValid(slot, stack)) {
-                continue;
-            }
-            ItemStack remaining = patterns.insertItem(slot, stack, false);
-            if (remaining.getCount() != stack.getCount()) {
-                dual.saveChanges();
-                return remaining;
-            }
-        }
-        return stack;
-    }
-
-    private static appeng.helpers.IInterfaceHost findInterfaceHost(net.minecraft.world.World world,
-            net.minecraft.util.math.BlockPos pos) {
-        net.minecraft.tileentity.TileEntity tile = world.getTileEntity(pos);
-        if (tile instanceof appeng.helpers.IInterfaceHost) {
-            return (appeng.helpers.IInterfaceHost) tile;
-        }
-        if (tile instanceof appeng.api.parts.IPartHost) {
-            appeng.api.parts.IPartHost partHost = (appeng.api.parts.IPartHost) tile;
-            for (appeng.api.util.AEPartLocation location : appeng.api.util.AEPartLocation.values()) {
-                appeng.api.parts.IPart part = partHost.getPart(location);
-                if (part instanceof appeng.helpers.IInterfaceHost) {
-                    return (appeng.helpers.IInterfaceHost) part;
-                }
-            }
-        }
-        return null;
-    }
 
     public int getPanelMask() {
         return this.panelMask;
@@ -215,10 +201,6 @@ public class ContainerSplicedTerm extends ContainerOmniTerm {
     }
 
     // ==================== 稳定槽位列表（面板的槽位来源） ====================
-
-    private static void failLocate(EntityPlayerMP player, String key) {
-        player.sendMessage(new net.minecraft.util.text.TextComponentTranslation(key));
-    }
 
     public List<Slot> playerInventorySlots() {
         return slotGroups.player;
@@ -271,21 +253,195 @@ public class ContainerSplicedTerm extends ContainerOmniTerm {
 
     /** 终端升级栏里是否真的装了接口传送卡（服务端权威，不看客户端自报）。 */
     public boolean hasInterfaceTeleportCard() {
-        net.minecraftforge.items.IItemHandler upgrades = upgradeStorage();
-        if (upgrades == null) {
-            return false;
-        }
-        for (int index = 0; index < upgrades.getSlots(); index++) {
-            if (com.github.aeddddd.ae2enhanced.item.ItemOmniUpgradeCard
-                    .isTeleportCard(upgrades.getStackInSlot(index))) {
-                return true;
-            }
-        }
-        return false;
+        return this.interfaceLocate.hasTeleportCard();
     }
 
     public boolean isActionAllowed(String action) {
         return SplicedActionRouter.isActionAllowed(panelMask, action);
+    }
+
+    // ==================== 编码辅助开关（服务端权威） ====================
+
+    public boolean isAutoRefillBlank() {
+        return this.autoRefillBlank;
+    }
+
+    public void setAutoRefillBlank(boolean enabled) {
+        if (this.autoRefillBlank == enabled) {
+            return;
+        }
+        this.autoRefillBlank = enabled;
+        savePatternRoutingToItemNbt();
+        if (enabled) {
+            refillBlankPatternIfNeeded();
+        }
+        this.detectAndSendChanges();
+    }
+
+    public boolean isCraftToNetwork() {
+        return this.craftToNetwork;
+    }
+
+    public void setCraftToNetwork(boolean enabled) {
+        if (this.craftToNetwork == enabled) {
+            return;
+        }
+        this.craftToNetwork = enabled;
+        AE2Enhanced.LOGGER.info("[AE2E] craftToNetwork={}", enabled);
+        CraftOutputRouter.status(this.getPlayerInv().player, enabled
+                ? "message.ae2enhanced.craft_to_network.on"
+                : "message.ae2enhanced.craft_to_network.off");
+        savePatternRoutingToItemNbt();
+        this.detectAndSendChanges();
+    }
+
+    /** 只在服务端、且编码面板可见、输入槽为空时补样板。 */
+    static boolean shouldRefillBlank(boolean enabled, boolean patternPanelVisible, boolean inputSlotEmpty) {
+        return enabled && patternPanelVisible && inputSlotEmpty;
+    }
+
+    private void loadPatternRoutingFromItemNbt() {
+        ItemStack stack = getTerminalItemStack();
+        if (stack.isEmpty()) {
+            return;
+        }
+        NBTTagCompound tag = Platform.openNbtData(stack);
+        this.autoRefillBlank = tag.getBoolean(NBT_AUTO_REFILL_BLANK);
+        this.craftToNetwork = tag.getBoolean(NBT_CRAFT_TO_NETWORK);
+    }
+
+    private void savePatternRoutingToItemNbt() {
+        if (!Platform.isServer()) {
+            return;
+        }
+        ItemStack stack = getTerminalItemStack();
+        if (stack.isEmpty()) {
+            return;
+        }
+        NBTTagCompound tag = Platform.openNbtData(stack);
+        tag.setBoolean(NBT_AUTO_REFILL_BLANK, this.autoRefillBlank);
+        tag.setBoolean(NBT_CRAFT_TO_NETWORK, this.craftToNetwork);
+    }
+
+    // ==================== 编码后自动补样板 / 产物送网络 ====================
+
+    @Override
+    public void encode() {
+        super.encode();
+        afterPatternEncoded();
+    }
+
+    @Override
+    public void encodeMerged() {
+        super.encodeMerged();
+        afterPatternEncoded();
+    }
+
+    private void afterPatternEncoded() {
+        if (!Platform.isServer()) {
+            return;
+        }
+        refillBlankPatternIfNeeded();
+        this.detectAndSendChanges();
+    }
+
+    private void refillBlankPatternIfNeeded() {
+        if (!Platform.isServer()) {
+            return;
+        }
+        Slot input = getPatternSlotIn();
+        if (input == null) {
+            return;
+        }
+        if (!shouldRefillBlank(this.autoRefillBlank,
+                SplicedTermModules.isVisible(panelMask, SplicedTermModules.PATTERN),
+                input.getStack().isEmpty())) {
+            return;
+        }
+        ItemStack blank = takeBlankPatternFromPlayer();
+        if (blank.isEmpty()) {
+            blank = extractBlankPatternFromNetwork();
+        }
+        if (!blank.isEmpty()) {
+            input.putStack(blank);
+        }
+    }
+
+    private ItemStack takeBlankPatternFromPlayer() {
+        InventoryPlayer inventory = this.getPlayerInv();
+        for (int slot = 0; slot < inventory.getSizeInventory(); slot++) {
+            ItemStack stack = inventory.getStackInSlot(slot);
+            if (!isBlankPattern(stack)) {
+                continue;
+            }
+            ItemStack one = stack.copy();
+            one.setCount(1);
+            stack.shrink(1);
+            if (stack.isEmpty()) {
+                inventory.setInventorySlotContents(slot, ItemStack.EMPTY);
+            }
+            return one;
+        }
+        return ItemStack.EMPTY;
+    }
+
+    private ItemStack extractBlankPatternFromNetwork() {
+        IMEInventoryHandler<IAEItemStack> storage = networkStorage();
+        if (storage == null || this.getPowerSource() == null) {
+            return ItemStack.EMPTY;
+        }
+        ItemStack blank = blankPatternStack();
+        if (blank.isEmpty()) {
+            return ItemStack.EMPTY;
+        }
+        IItemStorageChannel channel = AEApi.instance().storage().getStorageChannel(IItemStorageChannel.class);
+        IAEItemStack request = channel.createStack(blank);
+        if (request == null) {
+            return ItemStack.EMPTY;
+        }
+        request.setStackSize(1);
+        IAEItemStack extracted = Platform.poweredExtraction(
+                this.getPowerSource(), storage, request, this.getActionSource());
+        return extracted == null ? ItemStack.EMPTY : extracted.createItemStack();
+    }
+
+    private static boolean isBlankPattern(ItemStack stack) {
+        return !stack.isEmpty()
+                && isSameAsCached(AEApi.instance().definitions().materials().blankPattern(), stack);
+    }
+
+    private static ItemStack blankPatternStack() {
+        return AEApi.instance().definitions().materials().blankPattern()
+                .maybeStack(1).orElse(ItemStack.EMPTY);
+    }
+
+    /** 与父类同义的 ME 存储解析：优先宿主 cell，其次终端所在网格。 */
+    IMEInventoryHandler<IAEItemStack> networkStorage() {
+        if (this.getCellInventory() != null) {
+            return this.getCellInventory();
+        }
+        IGridNode node = this.getNetworkNode();
+        IGrid grid = node == null ? null : node.getGrid();
+        IStorageGrid storage = grid == null ? null : grid.getCache(IStorageGrid.class);
+        if (storage == null) {
+            return null;
+        }
+        return storage.getInventory(AEApi.instance().storage().getStorageChannel(IItemStorageChannel.class));
+    }
+
+    boolean insertCraftedToNetwork(ItemStack crafted) {
+        IMEInventoryHandler<IAEItemStack> storage = networkStorage();
+        if (storage == null || this.getPowerSource() == null || crafted.isEmpty()) {
+            return false;
+        }
+        IItemStorageChannel channel = AEApi.instance().storage().getStorageChannel(IItemStorageChannel.class);
+        IAEItemStack request = channel.createStack(crafted);
+        if (request == null) {
+            return false;
+        }
+        IAEItemStack remainder = Platform.poweredInsert(
+                this.getPowerSource(), storage, request, this.getActionSource());
+        return remainder == null || remainder.getStackSize() <= 0;
     }
 
     @Override
@@ -294,6 +450,14 @@ public class ContainerSplicedTerm extends ContainerOmniTerm {
         if (interfaceTerminal != null
                 && SplicedTermModules.isVisible(panelMask, SplicedTermModules.INTERFACE_TERMINAL)) {
             interfaceTerminal.detectAndSendChanges();
+        }
+        if (Platform.isServer()) {
+            Slot input = getPatternSlotIn();
+            boolean empty = input == null || input.getStack().isEmpty();
+            if (empty && !this.blankSlotWasEmpty && this.autoRefillBlank) {
+                refillBlankPatternIfNeeded();
+            }
+            this.blankSlotWasEmpty = empty;
         }
     }
 
@@ -305,6 +469,7 @@ public class ContainerSplicedTerm extends ContainerOmniTerm {
             this.networkTool.saveChanges();
         }
         super.onContainerClosed(player);
+        savePatternRoutingToItemNbt();
     }
 
     /**
@@ -332,25 +497,91 @@ public class ContainerSplicedTerm extends ContainerOmniTerm {
 
     @Override
     public void loadPattern(byte mode, boolean isCrafting, int gridSize,
-            java.util.Map<Integer, ItemStack> inputs, java.util.Map<Integer, ItemStack> outputs) {
+            Map<Integer, ItemStack> inputs, Map<Integer, ItemStack> outputs) {
         int adjusted = adjustRecipeTransferMode(panelMask, mode, isCrafting);
         if (adjusted < 0) return;
         super.loadPattern((byte) adjusted, isCrafting, gridSize, inputs, outputs);
     }
 
+    /** 回归/验证用：槽位在容器表中的索引（避免验证代码直接反射 MC 字段）。 */
+    public int slotIndexOfForTest(Slot slot) {
+        return inventorySlots.indexOf(slot);
+    }
+
     // ==================== 接口定位 / 传送 ====================
 
     @Override
-    public ItemStack slotClick(int slotId, int dragType, net.minecraft.inventory.ClickType clickType,
+    public ItemStack slotClick(int slotId, int dragType, ClickType clickType,
             EntityPlayer player) {
+        // -999 是“GUI 外/拖拽开始结束”的哨兵槽位；QUICK_CRAFT 的起止包必须交给 vanilla
+        // 维护 dragEvent/dragMode，否则左键拖拽分配永远拿不到起止状态。
+        if (slotId == -999) {
+            return super.slotClick(slotId, dragType, clickType, player);
+        }
         if (slotId < 0 || slotId >= inventorySlots.size()) {
             return player.inventory.getItemStack();
         }
         Slot clicked = inventorySlots.get(slotId);
-        // 只拦截“客户端追加、服务端不存在”的托管槽；玩家背包槽必须继续走 vanilla 点击，
-        // 否则 cursor 永远不会在服务端更新，接口 PacketInventoryAction 看到的仍是空手。
-        if (clicked == null || (!slotPolicy.isHosted(clicked)
-                && !(clicked.inventory instanceof net.minecraft.entity.player.InventoryPlayer))) {
+        // 样板编码区：手持物品右键 = 在该槽位 +1（而不是无操作）。
+        if (clickType == ClickType.PICKUP && dragType == 1
+                && !player.inventory.getItemStack().isEmpty()
+                && (clicked instanceof RCSlotFakeCraftingMatrix
+                || clicked instanceof RCSlotPatternOutputs)) {
+            ItemStack cursorStack = player.inventory.getItemStack();
+            ItemStack inSlot = clicked.getStack();
+            if (inSlot.isEmpty()) {
+                ItemStack one = cursorStack.copy();
+                one.setCount(1);
+                clicked.putStack(one);
+            } else if (inSlot.getItem() == cursorStack.getItem()
+                    && inSlot.getMetadata() == cursorStack.getMetadata()
+                    && ItemStack.areItemStackTagsEqual(inSlot, cursorStack)) {
+                inSlot.grow(1);
+                clicked.onSlotChanged();
+            } else {
+                ItemStack one = cursorStack.copy();
+                one.setCount(1);
+                clicked.putStack(one);
+            }
+            cursorStack.shrink(1);
+            this.detectAndSendChanges();
+            return cursorStack;
+        }
+
+        // 额外存储槽允许单槽 >64：vanilla PICKUP 合并会在 slotLimit 之外再用
+        // ItemStack.getMaxStackSize() 截断一次，这里按槽上限直接合并。
+        if (clickType == ClickType.PICKUP
+                && (dragType == 0 || dragType == 1)
+                && clicked instanceof SlotHighCapacity
+                && !player.inventory.getItemStack().isEmpty()
+                && clicked.getHasStack()
+                && clicked.isItemValid(player.inventory.getItemStack())) {
+            ItemStack cursorStack = player.inventory.getItemStack();
+            ItemStack inSlot = clicked.getStack();
+            if (inSlot.getItem() == cursorStack.getItem()
+                    && inSlot.getMetadata() == cursorStack.getMetadata()
+                    && ItemStack.areItemStackTagsEqual(inSlot, cursorStack)) {
+                int space = clicked.getItemStackLimit(cursorStack) - inSlot.getCount();
+                int move = dragType == 0
+                        ? Math.min(space, cursorStack.getCount()) : Math.min(space, 1);
+                if (move > 0) {
+                    inSlot.grow(move);
+                    cursorStack.shrink(move);
+                    clicked.onSlotChanged();
+                    this.detectAndSendChanges();
+                    return cursorStack;
+                }
+            }
+        }
+
+        // 只拦截“客户端追加、服务端不存在”的槽（repo 的 SlotME / 接口的 SlotDisconnected）；
+        // 其余真实槽位必须继续走 vanilla 点击，否则面板可见性同步前第一下会被吞掉，
+        // 表现就是“要点击两次才能放入”。
+        if (clicked == null) {
+            return player.inventory.getItemStack();
+        }
+        if (clicked instanceof SlotME
+                || clicked instanceof SlotDisconnected) {
             return player.inventory.getItemStack();
         }
         return super.slotClick(slotId, dragType, clickType, player);
@@ -362,132 +593,46 @@ public class ContainerSplicedTerm extends ContainerOmniTerm {
      * <p>返回未插入的剩余栈；没有可见接口/没有空槽时原样返回，交给调用方继续走原有网络/模块路径。</p>
      */
     public ItemStack transferPatternToInterface(EntityPlayer player, ItemStack stack) {
-        if (stack.isEmpty() || !(stack.getItem() instanceof appeng.items.misc.ItemEncodedPattern)) {
-            return stack;
-        }
-        if (!SplicedTermModules.isVisible(panelMask, SplicedTermModules.INTERFACE_TERMINAL)) {
-            return stack;
-        }
-        appeng.api.networking.IGridNode node = getNetworkNode();
-        if (node == null || node.getGrid() == null) {
-            return stack;
-        }
-        List<appeng.helpers.IInterfaceHost> hosts = new java.util.ArrayList<appeng.helpers.IInterfaceHost>();
-        for (appeng.api.networking.IGridNode machineNode
-                : node.getGrid().getMachines(appeng.tile.misc.TileInterface.class)) {
-            if (machineNode.isActive() && machineNode.getMachine() instanceof appeng.helpers.IInterfaceHost) {
-                hosts.add((appeng.helpers.IInterfaceHost) machineNode.getMachine());
-            }
-        }
-        for (appeng.api.networking.IGridNode machineNode
-                : node.getGrid().getMachines(appeng.parts.misc.PartInterface.class)) {
-            if (machineNode.isActive() && machineNode.getMachine() instanceof appeng.helpers.IInterfaceHost) {
-                hosts.add((appeng.helpers.IInterfaceHost) machineNode.getMachine());
-            }
-        }
-        // 先填完全空的接口（用户直觉），再退回任意有空槽的接口。
-        for (int pass = 0; pass < 2; pass++) {
-            for (appeng.helpers.IInterfaceHost host : hosts) {
-                if (pass == 0 && !isEmptyPatternHost(host)) {
-                    continue;
-                }
-                ItemStack remaining = insertPattern(host, stack);
-                if (remaining.getCount() < stack.getCount()) {
-                    return remaining;
-                }
-            }
-        }
-        return stack;
+        return this.patternRouting.transferToInterface(player, stack);
     }
 
     /**
-     * 服务端接口定位/传送。客户端只发 dim/x/y/z/teleport 请求，这里重新验证
-     * 目标方块确为接口、属于同一 ME 网络、玩家有方块权限，再决定高亮或传送。
+     * 服务端接口定位/传送。客户端只发 dim/x/y/z/teleport 请求，校验与执行见
+     * {@link InterfaceLocateService}.
      */
     public void locateInterface(EntityPlayerMP player, String value) {
-        if (player == null || value == null) {
-            return;
+        this.interfaceLocate.locate(player, value);
+    }
+
+    void teleportPlayerTo(EntityPlayerMP player, BlockPos pos) {
+        try (com.github.aeddddd.ae2enhanced.util.TeleportWhitelist.Scope ignored =
+                     com.github.aeddddd.ae2enhanced.util.TeleportWhitelist.open(player.getUniqueID())) {
+            player.setPositionAndUpdate(pos.getX() + 0.5D, pos.getY() + 1.0D, pos.getZ() + 0.5D);
         }
-        String[] parts = value.split(":");
-        if (parts.length != 5) {
-            return;
-        }
-        int dim;
-        int x;
-        int y;
-        int z;
-        boolean teleport;
-        try {
-            dim = Integer.parseInt(parts[0]);
-            x = Integer.parseInt(parts[1]);
-            y = Integer.parseInt(parts[2]);
-            z = Integer.parseInt(parts[3]);
-            teleport = "1".equals(parts[4]);
-        } catch (NumberFormatException exception) {
-            return;
-        }
-        net.minecraft.world.World world = net.minecraftforge.common.DimensionManager.getWorld(dim);
-        if (world == null) {
-            failLocate(player, "chat.ae2enhanced.interface_locate.dimension_missing");
-            return;
-        }
-        net.minecraft.util.math.BlockPos pos = new net.minecraft.util.math.BlockPos(x, y, z);
-        if (!world.isBlockLoaded(pos)) {
-            failLocate(player, "chat.ae2enhanced.interface_locate.unloaded");
-            return;
-        }
-        appeng.helpers.IInterfaceHost host = findInterfaceHost(world, pos);
-        appeng.api.networking.IGridNode terminalNode = this.getNetworkNode();
-        appeng.api.networking.IGridNode targetNode = host instanceof appeng.api.networking.IGridHost
-                ? ((appeng.api.networking.IGridHost) host).getGridNode(appeng.api.util.AEPartLocation.INTERNAL)
-                : null;
-        if (host == null || terminalNode == null || targetNode == null
-                || terminalNode.getGrid() == null || terminalNode.getGrid() != targetNode.getGrid()) {
-            failLocate(player, "chat.ae2enhanced.interface_locate.not_in_network");
-            return;
-        }
-        // 传送的授权来自终端升级卡（真实装在升级栏里），不再是服务器权限位；
-        // 高亮仍沿用方块权限，因为它不移动玩家。
-        if (teleport && !hasInterfaceTeleportCard()) {
-            failLocate(player, "chat.ae2enhanced.interface_locate.card_missing");
-            return;
-        }
-        if (!teleport && !appeng.util.Platform.hasPermissions(world, pos, player)) {
-            failLocate(player, "chat.ae2enhanced.interface_locate.denied");
-            return;
-        }
-        if (player.dimension != dim) {
-            failLocate(player, "chat.ae2enhanced.interface_locate.other_dimension");
-            return;
-        }
-        if (teleport) {
-            if (!world.isAirBlock(pos.up()) || !world.isAirBlock(pos.up(2))) {
-                failLocate(player, "chat.ae2enhanced.interface_locate.teleport_blocked");
-                return;
-            }
-            try (com.github.aeddddd.ae2enhanced.util.TeleportWhitelist.Scope ignored =
-                         com.github.aeddddd.ae2enhanced.util.TeleportWhitelist.open(player.getUniqueID())) {
-                player.setPositionAndUpdate(pos.getX() + 0.5D, pos.getY() + 1.0D, pos.getZ() + 0.5D);
-            }
-            player.sendMessage(new net.minecraft.util.text.TextComponentTranslation(
-                    "chat.ae2enhanced.interface_locate.teleported", x, y, z));
-            player.closeScreen();
-            return;
-        }
+    }
+
+    void highlightInterfaceAt(EntityPlayerMP player, BlockPos pos) {
         AE2Enhanced.network.sendTo(new com.github.aeddddd.ae2enhanced.network.packet.PacketChunkPowerHighlight(
-                java.util.Collections.singletonList(pos), 100), player);
-        player.sendMessage(new net.minecraft.util.text.TextComponentTranslation(
-                "chat.ae2enhanced.interface_locate.highlighted", x, y, z));
+                Collections.singletonList(pos), 100), player);
     }
 
     // ==================== shift-click ====================
 
     @Override
-    public void doAction(net.minecraft.entity.player.EntityPlayerMP player,
-            appeng.helpers.InventoryAction action, int slot, long id) {
+    public void doAction(EntityPlayerMP player,
+            InventoryAction action, int slot, long id) {
         if (com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidPatternHelper.isAe2fcFluidDrop(getTargetStack())
-                && action != appeng.helpers.InventoryAction.AUTO_CRAFT
-                && action != appeng.helpers.InventoryAction.ROLL_DOWN) {
+                && action != InventoryAction.AUTO_CRAFT
+                && action != InventoryAction.ROLL_DOWN) {
+            return;
+        }
+        if (this.craftToNetwork && slot >= 0 && slot < inventorySlots.size()
+                && inventorySlots.get(slot) == craftingOutputSlot()
+                && (action == InventoryAction.CRAFT_SHIFT
+                || action == InventoryAction.CRAFT_ITEM
+                || action == InventoryAction.CRAFT_STACK)) {
+            CraftOutputRouter.route(this, player, action, slot,
+                    () -> super.doAction(player, action, slot, 0L));
             return;
         }
         boolean hosted = slot < 0 || slot >= inventorySlots.size()

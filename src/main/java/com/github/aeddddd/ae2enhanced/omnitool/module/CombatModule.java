@@ -30,7 +30,6 @@ import java.util.List;
 public class CombatModule implements IOmniToolModule {
 
     private static final double AOE_RADIUS = 4.0;
-    private static final float CHAOS_DAMAGE_VALUE = 1000.0f;
 
     @Override
     public int getMode() {
@@ -145,7 +144,7 @@ public class CombatModule implements IOmniToolModule {
             // 设置玩家击杀标记，帮助自定义 Boss 掉落逻辑识别击杀来源
             markAsPlayerKill(target, player);
             // 核心强制击杀逻辑
-            ForceKillHelper.applyForceKill(target, player, CHAOS_DAMAGE_VALUE, source);
+            ForceKillHelper.applyForceKill(target, player, source);
             // 尝试生成特殊 Boss 掉落物（如额外植物学盖亚 III 等自定义掉落实体）
             if (!target.world.isRemote && !target.isEntityAlive()) {
                 BossDropHelper.trySpawnBossDrops(target, player, source, fortune);

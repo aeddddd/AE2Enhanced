@@ -22,6 +22,29 @@ class ExtraPanelMetricsTest {
     }
 
     @Test
+    void scrollbarGutterSitsInsideTheRightChrome() {
+        // 滑槽 7px + 右侧 2px 白高光/深描边必须完全落在附件根宽内。
+        assertEquals(10 + ExtraPanelMetrics.COLUMN_BODY_WIDTH,
+                ExtraPanelMetrics.columnScrollbarX(10));
+        assertEquals(10 + ExtraPanelMetrics.COLUMN_TOTAL_WIDTH,
+                ExtraPanelMetrics.columnScrollbarX(10) + ExtraPanelMetrics.SCROLLBAR_WIDTH + 2);
+        assertEquals(10 + ExtraPanelMetrics.GRID_BODY_WIDTH,
+                ExtraPanelMetrics.gridScrollbarX(10));
+        assertEquals(10 + ExtraPanelMetrics.GRID_TOTAL_WIDTH,
+                ExtraPanelMetrics.gridScrollbarX(10) + ExtraPanelMetrics.SCROLLBAR_WIDTH + 2);
+    }
+
+    @Test
+    void listScrollbarIsClampedToTheWindowRightEdge() {
+        // 195px 原生窗口：滑槽在右缘 175。
+        assertEquals(175, ExtraPanelMetrics.scrollbarLeftAtRightEdge(108, 195));
+        // 面板被拉宽：手柄仍在窗口右缘，而不是停在 9 列之后。
+        assertEquals(370, ExtraPanelMetrics.scrollbarLeftAtRightEdge(108, 390));
+        // 面板窄于手柄：收回到内容左缘。
+        assertEquals(108, ExtraPanelMetrics.scrollbarLeftAtRightEdge(108, 120));
+    }
+
+    @Test
     void threeByThreePanelKeepsTheOfficialFootprintPlusActionColumn() {
         assertEquals(59, ExtraPanelMetrics.GRID_WIDTH);
         assertEquals(59 + 7, ExtraPanelMetrics.GRID_TOTAL_WIDTH);

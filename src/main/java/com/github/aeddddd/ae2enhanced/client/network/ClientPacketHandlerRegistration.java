@@ -2,15 +2,18 @@ package com.github.aeddddd.ae2enhanced.client.network;
 
 import com.github.aeddddd.ae2enhanced.chamber.packet.PacketChamberSync;
 import com.github.aeddddd.ae2enhanced.client.ClientPersonalDimensionRules;
+import com.github.aeddddd.ae2enhanced.dimension.PrivateDimensionTeamInfo;
 import com.github.aeddddd.ae2enhanced.client.gui.GuiSingularityChamber;
-import com.github.aeddddd.ae2enhanced.client.gui.HugeStackLabels;
 import com.github.aeddddd.ae2enhanced.client.render.ChunkPowerHighlightRenderer;
 import com.github.aeddddd.ae2enhanced.client.specialcrafting.SpecialPlanClientCache;
 import com.github.aeddddd.ae2enhanced.clientapi.ClientPacketHandlers;
 import com.github.aeddddd.ae2enhanced.dimension.PersonalDimensionRules;
 import com.github.aeddddd.ae2enhanced.display.packet.PacketDisplayTick;
 import com.github.aeddddd.ae2enhanced.network.packet.PacketChunkPowerHighlight;
-import com.github.aeddddd.ae2enhanced.network.packet.PacketTerminalHugeResult;
+import com.github.aeddddd.ae2enhanced.client.gui.HugeStockClientCache;
+import com.github.aeddddd.ae2enhanced.network.packet.PacketHugeStockSnapshot;
+import com.github.aeddddd.ae2enhanced.storage.HugeCount;
+import com.github.aeddddd.ae2enhanced.storage.ResourceKey;
 import com.github.aeddddd.ae2enhanced.specialcrafting.packet.PacketSpecialPlanInfo;
 import com.github.aeddddd.ae2enhanced.tile.TileDisplayPanel;
 import com.github.aeddddd.ae2enhanced.tile.TileSingularityChamber;
@@ -51,6 +54,9 @@ public final class ClientPacketHandlerRegistration {
         ClientPacketHandlers.register(ClientPacketHandlers.DIMENSION_INFO, value ->
                 Minecraft.getMinecraft().addScheduledTask(() -> ClientPersonalDimensionRules.updateInfo(
                         (com.github.aeddddd.ae2enhanced.dimension.PrivateDimensionInfo) value)));
+        ClientPacketHandlers.register(ClientPacketHandlers.DIMENSION_TEAM_INFO, value ->
+                Minecraft.getMinecraft().addScheduledTask(() -> ClientPersonalDimensionRules.updateTeamInfo(
+                        (PrivateDimensionTeamInfo) value)));
         ClientPacketHandlers.register(ClientPacketHandlers.DIMENSION_FLOOR, value -> {
             com.github.aeddddd.ae2enhanced.network.packet.PacketPersonalDimensionFloorSync message =
                     (com.github.aeddddd.ae2enhanced.network.packet.PacketPersonalDimensionFloorSync) value;
@@ -75,18 +81,20 @@ public final class ClientPacketHandlerRegistration {
                                 (com.github.aeddddd.ae2enhanced.network.packet.PacketCraftingResourceSync) value);
                     }
                 }));
-        ClientPacketHandlers.register(ClientPacketHandlers.TERMINAL_HUGE, value ->
+        ClientPacketHandlers.register(ClientPacketHandlers.HUGE_STOCK_SNAPSHOT, value ->
                 Minecraft.getMinecraft().addScheduledTask(() -> {
-                    PacketTerminalHugeResult message = (PacketTerminalHugeResult) value;
+                    PacketHugeStockSnapshot message = (PacketHugeStockSnapshot) value;
                     if (Minecraft.getMinecraft().player == null
-                            || Minecraft.getMinecraft().player.openContainer == null) {
+                            || Minecraft.getMinecraft().player.openContainer == null
+                            || Minecraft.getMinecraft().player.openContainer.windowId != message.getWindowId()) {
                         return;
                     }
-                    if (Minecraft.getMinecraft().player.openContainer.windowId != message.getWindowId()) {
-                        return;
+                    java.util.Map<ResourceKey, HugeCount> entries = new java.util.LinkedHashMap<>();
+                    for (PacketHugeStockSnapshot.Entry entry : message.getEntries()) {
+                        entries.put(ResourceKey.of(entry.definition()), entry.count());
                     }
-                    HugeStackLabels.acceptSession(
-                            message.getWindowId(), message.getEntries());
+                    HugeStockClientCache.accept(message.getWindowId(), message.getSnapshotId(),
+                            message.isTruncated(), entries);
                 }));
         ClientPacketHandlers.register(ClientPacketHandlers.GUIDE_SYNC, value -> {
             com.github.aeddddd.ae2enhanced.network.packet.PacketGuideSync message =

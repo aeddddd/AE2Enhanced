@@ -14,7 +14,19 @@ public final class HugeCpuPlanBuilder {
 
     public static HugeCpuPlan of(IAEItemStack rootOutput, Map<IAEItemStack, BigInteger> initialExtractions,
             List<HugeCpuPlan.Step> steps) {
-        return new Plan(rootOutput, initialExtractions, steps);
+        return of(rootOutput, initialExtractions, steps, true, Collections.emptyMap(), Collections.emptyMap());
+    }
+
+    public static HugeCpuPlan of(IAEItemStack rootOutput, Map<IAEItemStack, BigInteger> initialExtractions,
+            List<HugeCpuPlan.Step> steps, boolean materializable,
+            Map<IAEItemStack, BigInteger> missing) {
+        return of(rootOutput, initialExtractions, steps, materializable, missing, Collections.emptyMap());
+    }
+
+    public static HugeCpuPlan of(IAEItemStack rootOutput, Map<IAEItemStack, BigInteger> initialExtractions,
+            List<HugeCpuPlan.Step> steps, boolean materializable,
+            Map<IAEItemStack, BigInteger> missing, Map<IAEItemStack, BigInteger> emissionObligations) {
+        return new Plan(rootOutput, initialExtractions, steps, materializable, missing, emissionObligations);
     }
 
     public static HugeCpuPlan.Step step(ICraftingPatternDetails pattern, BigInteger count,
@@ -26,9 +38,13 @@ public final class HugeCpuPlanBuilder {
         private final IAEItemStack rootOutput;
         private final Map<IAEItemStack, BigInteger> initialExtractions;
         private final List<Step> steps;
+        private final boolean materializable;
+        private final Map<IAEItemStack, BigInteger> missing;
+        private final Map<IAEItemStack, BigInteger> emissionObligations;
 
         private Plan(IAEItemStack rootOutput, Map<IAEItemStack, BigInteger> initialExtractions,
-                List<HugeCpuPlan.Step> steps) {
+                List<HugeCpuPlan.Step> steps, boolean materializable,
+                Map<IAEItemStack, BigInteger> missing, Map<IAEItemStack, BigInteger> emissionObligations) {
             this.rootOutput = rootOutput.copy();
             Map<IAEItemStack, BigInteger> initial = new LinkedHashMap<>();
             for (Map.Entry<IAEItemStack, BigInteger> entry : initialExtractions.entrySet()) {
@@ -42,6 +58,23 @@ public final class HugeCpuPlanBuilder {
                 copy.add((Step) step);
             }
             this.steps = Collections.unmodifiableList(copy);
+            this.materializable = materializable;
+            Map<IAEItemStack, BigInteger> missingCopy = new LinkedHashMap<>();
+            if (missing != null) {
+                for (Map.Entry<IAEItemStack, BigInteger> entry : missing.entrySet()) {
+                    IAEItemStack key = entry.getKey().copy();
+                    key.setStackSize(1L);
+                    missingCopy.put(key, entry.getValue());
+                }
+            }
+            this.missing = Collections.unmodifiableMap(missingCopy);
+            Map<IAEItemStack, BigInteger> emissionCopy = new LinkedHashMap<>();
+            for (Map.Entry<IAEItemStack, BigInteger> entry : emissionObligations.entrySet()) {
+                IAEItemStack key = entry.getKey().copy();
+                key.setStackSize(1L);
+                emissionCopy.put(key, entry.getValue());
+            }
+            this.emissionObligations = Collections.unmodifiableMap(emissionCopy);
         }
 
         @Override
@@ -61,8 +94,35 @@ public final class HugeCpuPlanBuilder {
         }
 
         @Override
+        public Map<IAEItemStack, BigInteger> emissionObligations() {
+            Map<IAEItemStack, BigInteger> copy = new LinkedHashMap<>();
+            for (Map.Entry<IAEItemStack, BigInteger> entry : this.emissionObligations.entrySet()) {
+                IAEItemStack key = entry.getKey().copy();
+                key.setStackSize(1L);
+                copy.put(key, entry.getValue());
+            }
+            return Collections.unmodifiableMap(copy);
+        }
+
+        @Override
         public List<Step> steps() {
             return this.steps;
+        }
+
+        @Override
+        public boolean materializable() {
+            return this.materializable;
+        }
+
+        @Override
+        public Map<IAEItemStack, BigInteger> missing() {
+            Map<IAEItemStack, BigInteger> copy = new LinkedHashMap<>();
+            for (Map.Entry<IAEItemStack, BigInteger> entry : this.missing.entrySet()) {
+                IAEItemStack key = entry.getKey().copy();
+                key.setStackSize(1L);
+                copy.put(key, entry.getValue());
+            }
+            return Collections.unmodifiableMap(copy);
         }
     }
 

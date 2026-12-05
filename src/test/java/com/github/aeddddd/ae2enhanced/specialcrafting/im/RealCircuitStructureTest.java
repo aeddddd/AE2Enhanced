@@ -22,7 +22,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -64,7 +63,9 @@ public class RealCircuitStructureTest {
     @Test
     public void evaluatesRealTrinityCircuit() throws Exception {
         File file = new File(SNAPSHOT_PATH);
-        Assumptions.assumeTrue(file.isFile(), "缺少真实计划快照: " + SNAPSHOT_PATH);
+        assertTrue(file.isFile(), "缺少真实计划快照: " + SNAPSHOT_PATH
+                + "；请把开发实例 logs/ae2enhanced/ 下的 plansnapshot-*.json 复制到 research/plansnapshot/，"
+                + "再运行 ./gradlew test --tests '*RealCircuitStructureTest*' -PtestIncludeTags=benchmark");
         PlanSnapshot snapshot = PlanSnapshot.load(file);
         Map<String, Item> items = new HashMap<>();
         SimulationEnv env = SnapshotPlanSupport.envOf(snapshot, items);

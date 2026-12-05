@@ -39,7 +39,7 @@ final class SplicedShiftClickService {
                     || !ItemStack.areItemStackTagsEqual(existing, stack)) {
                 continue;
             }
-            int limit = Math.min(target.getSlotStackLimit(), stack.getMaxStackSize());
+            int limit = target.getSlotStackLimit();
             int space = limit - existing.getCount();
             if (space <= 0) {
                 continue;
@@ -60,7 +60,7 @@ final class SplicedShiftClickService {
             if (!existing.isEmpty() || !target.isItemValid(stack)) {
                 continue;
             }
-            int move = Math.min(Math.min(target.getSlotStackLimit(), stack.getMaxStackSize()), stack.getCount());
+            int move = Math.min(target.getSlotStackLimit(), stack.getCount());
             if (move <= 0) {
                 continue;
             }

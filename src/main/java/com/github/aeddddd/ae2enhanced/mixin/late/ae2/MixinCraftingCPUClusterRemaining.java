@@ -3,7 +3,6 @@ package com.github.aeddddd.ae2enhanced.mixin.late.ae2;
 import appeng.api.networking.crafting.ICraftingMedium;
 import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.me.cluster.implementations.CraftingCPUCluster;
-import appeng.util.Platform;
 import com.github.aeddddd.ae2enhanced.crafting.CraftingCpuAdapter;
 import com.github.aeddddd.ae2enhanced.crafting.RemainingItemsService;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
@@ -15,7 +14,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
 /** 容器返还预期注入壳。 */
-@Mixin(value = CraftingCPUCluster.class, remap = false)
+@Mixin(value = CraftingCPUCluster.class, remap = false, priority = 1002)
 public abstract class MixinCraftingCPUClusterRemaining {
 
     @WrapOperation(method = "executeCrafting", at = @At(value = "INVOKE",

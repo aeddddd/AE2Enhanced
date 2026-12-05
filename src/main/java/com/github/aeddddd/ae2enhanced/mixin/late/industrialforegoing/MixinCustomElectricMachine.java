@@ -1,5 +1,6 @@
 package com.github.aeddddd.ae2enhanced.mixin.late.industrialforegoing;
 
+import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import com.github.aeddddd.ae2enhanced.recycler.MachineOutputRedirector;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
@@ -12,11 +13,15 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.lang.reflect.Field;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Industrial Foregoing 机器产物直注 Mixin（Tier 1 + Tier 2）。
@@ -34,6 +39,31 @@ import java.util.Set;
  */
 @Mixin(targets = "com.buuz135.industrial.tile.CustomElectricMachine", remap = false)
 public class MixinCustomElectricMachine {
+
+    private static final Map<Class<?>, List<Field>> OUTPUT_FIELDS = new ConcurrentHashMap<>();
+
+    private static List<Field> outputFields(Class<?> type) {
+        return OUTPUT_FIELDS.computeIfAbsent(type, MixinCustomElectricMachine::scanOutputFields);
+    }
+
+    private static List<Field> scanOutputFields(Class<?> type) {
+        List<Field> result = new ArrayList<>();
+        Class<?> clazz = type;
+        while (clazz != null && !Object.class.getName().equals(clazz.getName())) {
+            for (Field field : clazz.getDeclaredFields()) {
+                if (!isOutputFieldName(field.getName()) && !Map.class.isAssignableFrom(field.getType())) {
+                    continue;
+                }
+                try {
+                    field.setAccessible(true);
+                    result.add(field);
+                } catch (RuntimeException ignored) {
+                }
+            }
+            clazz = clazz.getSuperclass();
+        }
+        return Collections.unmodifiableList(result);
+    }
 
     private static boolean isOutputFieldName(String name) {
         String lower = name.toLowerCase(Locale.ROOT);
@@ -57,42 +87,38 @@ public class MixinCustomElectricMachine {
             BlockPos pos = tile.getPos();
 
             Set<IItemHandler> visited = new HashSet<>();
-            Class<?> clazz = this.getClass();
-            while (clazz != null && !Object.class.getName().equals(clazz.getName())) {
-                for (Field field : clazz.getDeclaredFields()) {
-                    field.setAccessible(true);
-                    Object value;
-                    try {
-                        value = field.get(this);
-                    } catch (IllegalAccessException e) {
-                        continue;
-                    }
-                    if (value == null) {
-                        continue;
-                    }
+            for (Field field : outputFields(this.getClass())) {
+                Object value;
+                try {
+                    value = field.get(this);
+                } catch (IllegalAccessException e) {
+                    continue;
+                }
+                if (value == null) {
+                    continue;
+                }
 
-                    String fieldName = field.getName();
-                    if (value instanceof IItemHandler) {
-                        if (isOutputFieldName(fieldName) && visited.add((IItemHandler) value)) {
-                            redirectHandler((IItemHandler) value, world, pos);
+                String fieldName = field.getName();
+                if (value instanceof IItemHandler) {
+                    if (isOutputFieldName(fieldName) && visited.add((IItemHandler) value)) {
+                        redirectHandler((IItemHandler) value, world, pos);
+                    }
+                } else if (isOutputFieldName(fieldName)) {
+                    collectAndRedirect(value, world, pos, visited);
+                } else if (value instanceof Map) {
+                    // 保留 Tier 1 对 Map 类型字段的处理逻辑
+                    for (Map.Entry<?, ?> entry : ((Map<?, ?>) value).entrySet()) {
+                        if (entry.getKey() instanceof IItemHandler && visited.add((IItemHandler) entry.getKey())) {
+                            redirectHandler((IItemHandler) entry.getKey(), world, pos);
                         }
-                    } else if (isOutputFieldName(fieldName)) {
-                        collectAndRedirect(value, world, pos, visited);
-                    } else if (value instanceof Map) {
-                        // 保留 Tier 1 对 Map 类型字段的处理逻辑
-                        for (Map.Entry<?, ?> entry : ((Map<?, ?>) value).entrySet()) {
-                            if (entry.getKey() instanceof IItemHandler && visited.add((IItemHandler) entry.getKey())) {
-                                redirectHandler((IItemHandler) entry.getKey(), world, pos);
-                            }
-                            if (entry.getValue() instanceof IItemHandler && visited.add((IItemHandler) entry.getValue())) {
-                                redirectHandler((IItemHandler) entry.getValue(), world, pos);
-                            }
+                        if (entry.getValue() instanceof IItemHandler && visited.add((IItemHandler) entry.getValue())) {
+                            redirectHandler((IItemHandler) entry.getValue(), world, pos);
                         }
                     }
                 }
-                clazz = clazz.getSuperclass();
             }
-        } catch (RuntimeException ignored) {
+        } catch (RuntimeException e) {
+            AE2Enhanced.LOGGER.debug("[AE2E] Industrial Foregoing output redirect scan failed", e);
         }
     }
 

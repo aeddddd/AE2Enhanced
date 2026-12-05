@@ -26,10 +26,10 @@ import net.minecraftforge.fml.common.event.FMLServerStartedEvent;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.common.gameevent.PlayerEvent;
 import net.minecraftforge.fml.common.gameevent.TickEvent;
-import net.minecraftforge.fml.common.network.FMLNetworkEvent;
 
 import javax.annotation.Nullable;
 import java.io.File;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.*;
 
 /**
@@ -45,6 +45,8 @@ public final class PersonalDimensionManager {
 
     private static DimensionType PERSONAL_DIM_TYPE;
     private static boolean typeRegistered = false;
+    private static final Map<UUID, Long> TEAM_ACCESS_RECHECK = new ConcurrentHashMap<>();
+    private static final Map<UUID, AccessDecision> TEAM_ACCESS_DECISIONS = new ConcurrentHashMap<>();
 
     /**
      * 在 preInit 阶段注册维度类型。
@@ -53,7 +55,7 @@ public final class PersonalDimensionManager {
         if (typeRegistered) return;
         // 从 5290 开始找一个未使用的 DimensionType id，避免与常见模组冲突
         int typeId = 5290;
-        java.util.Set<Integer> used = new java.util.HashSet<>();
+        Set<Integer> used = new HashSet<>();
         for (DimensionType dt : DimensionType.values()) {
             used.add(dt.getId());
         }
@@ -201,23 +203,74 @@ public final class PersonalDimensionManager {
     }
 
     public static PersonalDimFloorLayout getFloorLayout(EntityPlayerMP player) {
-        DimensionOwner owner = getOwnerByDimension(player.dimension);
-        if (owner != null) return owner.floorLayout.copy();
-        PlayerDimEntry entry = getEntry(player.getUniqueID());
-        return entry != null ? entry.floorLayout.copy() : new PersonalDimFloorLayout();
+        WorldServer overworld = getOverworld();
+        DimensionOwner owner = overworld == null ? null : resolveManagerOwner(player,
+                PersonalDimensionData.get(overworld));
+        return owner != null ? owner.floorLayout.copy() : new PersonalDimFloorLayout();
+    }
+
+    @Nullable
+    public static DimensionOwner resolveManagerOwner(EntityPlayerMP player, PersonalDimensionData data) {
+        DimensionOwner current = data.getOwnerByDimensionId(player.dimension);
+        if (current != null) {
+            return current;
+        }
+        DimensionPreference preference = data.getPreference(player.getUniqueID());
+        Optional<TeamInfo> team = TeamDimensionAccess.currentTeam(player.getUniqueID());
+        if (team.isPresent() && preference != DimensionPreference.PERSONAL) {
+            String teamId = team.get().getTeamId();
+            TeamDimEntry entry = data.peekTeamEntry(teamId);
+            if (entry == null) {
+                String bindingId = UUID.randomUUID().toString();
+                try {
+                    TeamDimensionAccess.bind(teamId, bindingId);
+                    entry = data.getTeamEntry(teamId, bindingId);
+                } catch (RuntimeException failure) {
+                    return null;
+                }
+            } else if (!TeamDimensionAccess.isBindingReady(teamId)
+                    || !TeamDimensionAccess.hasValidBinding(teamId, entry.bindingId)) {
+                return null;
+            }
+            return DimensionOwner.team(entry);
+        }
+        if (preference == DimensionPreference.TEAM) {
+            return null;
+        }
+        return DimensionOwner.personal(data.getEntry(player.getUniqueID()));
+    }
+
+    public static int ensureManagerDimension(EntityPlayerMP player, PersonalDimensionData data,
+            DimensionOwner owner) {
+        if (owner == null) {
+            return Integer.MIN_VALUE;
+        }
+        if (owner.dimensionId != Integer.MIN_VALUE) {
+            return ensureDimensionRegistered(owner.dimensionId) ? owner.dimensionId : Integer.MIN_VALUE;
+        }
+        int dimId = createPersonalDimension(player);
+        if (dimId == Integer.MIN_VALUE) {
+            return Integer.MIN_VALUE;
+        }
+        if (owner.isTeam()) {
+            data.updateTeamDimensionMapping(owner.ownerId, dimId);
+        } else {
+            data.updateDimensionMapping(player.getUniqueID(), dimId);
+        }
+        broadcastDimensionRegistrySync();
+        return dimId;
     }
 
     public static boolean setFloorLayout(EntityPlayerMP player, PersonalDimFloorLayout layout) {
         WorldServer overworld = getOverworld();
         if (overworld == null) return false;
         PersonalDimensionData data = PersonalDimensionData.get(overworld);
-        DimensionOwner owner = data.getOwnerByDimensionId(player.dimension);
-        if (owner == null) {
-            if (player.dimension != 0) return false;
-            PlayerDimEntry entry = data.getEntry(player.getUniqueID());
-            owner = DimensionOwner.personal(entry);
-        }
-        if (!PrivateDimensionPermissions.canModifyRules(player, data, owner)) return false;
+        DimensionOwner owner = resolveManagerOwner(player, data);
+        if (owner == null || !PrivateDimensionPermissions.canModifyRules(player, data, owner)) return false;
+        int dimensionId = ensureManagerDimension(player, data, owner);
+        if (dimensionId == Integer.MIN_VALUE) return false;
+        owner = data.getOwnerByDimensionId(dimensionId);
+        if (!FloorStyleRegistry.isLayoutApplicable(owner.floor)) return false;
         PersonalDimFloorLayout actual = layout.copy();
         actual.clamp(ServerConfig.current().personalDimension.floorY);
         if (owner.isTeam()) {
@@ -260,14 +313,30 @@ public final class PersonalDimensionManager {
         }
         PersonalDimensionData data = PersonalDimensionData.get(overworld);
         TeamDimEntry entry = data.peekTeamEntry(teamId);
+        if (entry != null && !TeamDimensionAccess.isBindingReady(teamId)) {
+            return false;
+        }
         if (entry != null && !TeamDimensionAccess.hasValidBinding(teamId, entry.bindingId)) {
             quarantineTeamWorld(data, teamId);
             entry = null;
+            String bindingId = UUID.randomUUID().toString();
+            try {
+                TeamDimensionAccess.rebind(teamId, bindingId);
+                entry = data.getTeamEntry(teamId, bindingId);
+            } catch (RuntimeException failure) {
+                AE2Enhanced.LOGGER.warn("[AE2E] 团队维度重新绑定失败: {}", teamId, failure);
+                return false;
+            }
         }
         if (entry == null) {
             String bindingId = UUID.randomUUID().toString();
-            TeamDimensionAccess.bind(teamId, bindingId);
-            entry = data.getTeamEntry(teamId, bindingId);
+            try {
+                TeamDimensionAccess.bind(teamId, bindingId);
+                entry = data.getTeamEntry(teamId, bindingId);
+            } catch (RuntimeException failure) {
+                AE2Enhanced.LOGGER.warn("[AE2E] 团队维度绑定失败: {}", teamId, failure);
+                return false;
+            }
         }
         DimensionOwner owner = DimensionOwner.team(entry);
         if (!PrivateDimensionPermissions.canEnter(player, data, owner)) {
@@ -434,17 +503,10 @@ public final class PersonalDimensionManager {
     }
 
     /**
-     * 邀请玩家加入指定所有者个人维度的组队白名单。
-     * 受邀玩家在该维度内拥有完整的进入/建造/交互能力，不再细分权限。
-     */
-    /**
-     * 将玩家从指定所有者个人维度的组队白名单移除。
-     */
-    /**
      * 若指定玩家的返回点位于指定维度，则清除该返回点。
      *
-     * <p>供 pd kick/remove 命令调用：被移出白名单的玩家不应再通过
-     * 返回点重新进入其已无权限的个人维度。</p>
+     * <p>玩家失去进入权限（离队、队伍删除或权限校验失败）时调用，
+     * 避免其之后通过残留返回点重新进入已无权限的个人维度。</p>
      */
     public static void clearReturnPointIfInDimension(UUID playerId, int dimId) {
         WorldServer overworld = getOverworld();
@@ -526,10 +588,19 @@ public final class PersonalDimensionManager {
         }
         EntityPlayerMP player = overworld.getMinecraftServer().getPlayerList().getPlayerByUUID(playerId);
         if (player != null && player.dimension == entry.dimensionId) {
-            clearReturnPointIfInDimension(playerId, entry.dimensionId);
-            teleportToOverworldSpawn(player);
-            refreshPlayerAbilities(player);
+            evacuateRevokedPlayer(player, entry.dimensionId);
         }
+    }
+
+    private static void evacuateRevokedPlayer(EntityPlayerMP player, int revokedDimension) {
+        PlayerDimEntry entry = getEntry(player.getUniqueID());
+        if (entry != null && entry.hasReturnPoint && entry.returnDim != revokedDimension) {
+            teleportToReturnPoint(player);
+            return;
+        }
+        clearReturnPointIfInDimension(player.getUniqueID(), revokedDimension);
+        teleportToOverworldSpawn(player);
+        refreshPlayerAbilities(player);
     }
 
     public static void onTeamDeleted(String teamId) {
@@ -546,9 +617,7 @@ public final class PersonalDimensionManager {
             WorldServer world = DimensionManager.getWorld(entry.dimensionId);
             if (world != null) {
                 for (EntityPlayerMP player : new ArrayList<>(world.getPlayers(EntityPlayerMP.class, p -> true))) {
-                    clearReturnPointIfInDimension(player.getUniqueID(), entry.dimensionId);
-                    teleportToOverworldSpawn(player);
-                    refreshPlayerAbilities(player);
+                    evacuateRevokedPlayer(player, entry.dimensionId);
                 }
             }
         }
@@ -660,12 +729,12 @@ public final class PersonalDimensionManager {
 
     public static void submitRules(EntityPlayerMP player, PersonalDimensionRules rules) {
         WorldServer overworld = getOverworld();
-        if (overworld == null || !isPersonalDimension(player.dimension)) {
+        if (overworld == null) {
             return;
         }
         PersonalDimensionData data = PersonalDimensionData.get(overworld);
-        DimensionOwner owner = data.getOwnerByDimensionId(player.dimension);
-        if (!PrivateDimensionPermissions.canModifyRules(player, data, owner)) {
+        DimensionOwner owner = resolveManagerOwner(player, data);
+        if (owner == null || !PrivateDimensionPermissions.canModifyRules(player, data, owner)) {
             player.sendMessage(new TextComponentTranslation("chat.ae2enhanced.personal_dimension.no_permission_enter"));
             return;
         }
@@ -715,7 +784,7 @@ public final class PersonalDimensionManager {
             return;
         }
         PersonalDimensionData data = PersonalDimensionData.get(overworld);
-        DimensionOwner owner = data.getOwnerByDimensionId(player.dimension);
+        DimensionOwner owner = resolveManagerOwner(player, data);
         DimensionPreference preference = data.getPreference(player.getUniqueID());
         PrivateDimensionInfo info;
         FloorDefinition floor;
@@ -738,6 +807,11 @@ public final class PersonalDimensionManager {
                     PrivateDimensionPermissions.canModifyRules(player, data, owner));
         }
         AE2Enhanced.network.sendTo(new com.github.aeddddd.ae2enhanced.network.packet.PacketPrivateDimensionInfo(info), player);
+        String teamDisplay = owner != null && owner.isTeam() ? info.displayName : "";
+        int memberCount = owner != null && owner.isTeam() ? TeamDimensionAccess.memberCount(owner.ownerId) : 1;
+        PrivateDimensionTeamInfoSender.sendTo(new PrivateDimensionTeamInfo(teamDisplay, memberCount,
+                TeamDimensionAccess.currentTeam(player.getUniqueID()).isPresent(),
+                FloorStyleRegistry.isLayoutApplicable(floor)), player);
         AE2Enhanced.network.sendTo(new com.github.aeddddd.ae2enhanced.network.packet.PacketPersonalDimensionFloorSync(
                 floor, FloorRepaintManager.getRepaintPending(owner)), player);
         AE2Enhanced.network.sendTo(new com.github.aeddddd.ae2enhanced.network.packet.PacketPersonalDimensionLayoutSync(
@@ -766,7 +840,7 @@ public final class PersonalDimensionManager {
         }
     }
 
-    private static void sendRulesToPlayer(PersonalDimensionRules rules, EntityPlayerMP target) {
+    public static void sendRulesToPlayer(PersonalDimensionRules rules, EntityPlayerMP target) {
         if (AE2Enhanced.network != null && rules != null) {
             AE2Enhanced.network.sendTo(new com.github.aeddddd.ae2enhanced.network.packet.PacketPersonalDimensionRulesSync(rules), target);
         }
@@ -821,7 +895,7 @@ public final class PersonalDimensionManager {
 
     @Nullable
     private static WorldServer getOverworld() {
-        return net.minecraftforge.common.DimensionManager.getWorld(0);
+        return DimensionManager.getWorld(0);
     }
 
     /**
@@ -963,6 +1037,8 @@ public final class PersonalDimensionManager {
     public static void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
         // 清理运行时状态，防止离线玩家 UUID 在 map 中累积泄漏
         DEATH_DIMENSIONS.remove(event.player.getUniqueID());
+        TEAM_ACCESS_RECHECK.remove(event.player.getUniqueID());
+        TEAM_ACCESS_DECISIONS.remove(event.player.getUniqueID());
         PlayerAbilityApplier.discardSnapshot(event.player.getUniqueID());
     }
 
@@ -987,20 +1063,6 @@ public final class PersonalDimensionManager {
     }
 
     /**
-     * 客户端断开连接后清理客户端缓存。
-     *
-     * <p>注意：不能在此处调用 {@link DimensionManager#unregisterDimension(int)}。
-     * 在单人游戏中客户端与服务端共享 JVM 和 DimensionManager 注册表，
-     * 退出游戏时服务端可能仍在 tick；若此时注销个人维度 ID，
-     * {@link #onWorldTick} 中调用 {@link #isPersonalDimension(int)} 会读到未注册的 ID
-     * 并触发 {@code Could not get provider type for dimension X, does not exist} 崩溃。</p>
-     */
-    @SubscribeEvent
-    public static void onClientDisconnect(FMLNetworkEvent.ClientDisconnectionFromServerEvent event) {
-        com.github.aeddddd.ae2enhanced.client.ClientPersonalDimensionRules.update(null);
-    }
-
-    /**
      * 玩家切换维度时应用/重置个人维度能力，并同步规则。
      */
     @SubscribeEvent
@@ -1018,6 +1080,38 @@ public final class PersonalDimensionManager {
         }
     }
 
+    static boolean shouldEvacuateRevokedPlayer(UUID playerId, long now, boolean canEnter) {
+        if (canEnter) {
+            return false;
+        }
+        Long last = TEAM_ACCESS_RECHECK.get(playerId);
+        if (last != null && now - last < 20L) {
+            return false;
+        }
+        TEAM_ACCESS_RECHECK.put(playerId, now);
+        return true;
+    }
+
+    static boolean canEnterWithRecheck(EntityPlayerMP player, PersonalDimensionData data,
+            DimensionOwner owner, long now) {
+        AccessDecision previous = TEAM_ACCESS_DECISIONS.get(player.getUniqueID());
+        if (previous == null || now - previous.tick >= 20L) {
+            previous = new AccessDecision(now, PrivateDimensionPermissions.canEnter(player, data, owner));
+            TEAM_ACCESS_DECISIONS.put(player.getUniqueID(), previous);
+        }
+        return previous.allowed;
+    }
+
+    private static final class AccessDecision {
+        private final long tick;
+        private final boolean allowed;
+
+        private AccessDecision(long tick, boolean allowed) {
+            this.tick = tick;
+            this.allowed = allowed;
+        }
+    }
+
     @SubscribeEvent
     public static void onPlayerTick(TickEvent.PlayerTickEvent event) {
         if (event.phase != TickEvent.Phase.END || event.player.world.isRemote) return;
@@ -1027,10 +1121,13 @@ public final class PersonalDimensionManager {
         if (isPersonalDimension(player.dimension)) {
             PersonalDimensionData data = PersonalDimensionData.get(player.world);
             DimensionOwner owner = data.getOwnerByDimensionId(player.dimension);
-            if (!PrivateDimensionPermissions.canEnter(player, data, owner)) {
-                clearReturnPointIfInDimension(player.getUniqueID(), player.dimension);
-                teleportToOverworldSpawn(player);
-                refreshPlayerAbilities(player);
+            if (owner != null && owner.isTeam() && !TeamDimensionAccess.isBindingReady(owner.ownerId)) {
+                return;
+            }
+            if (owner != null && shouldEvacuateRevokedPlayer(player.getUniqueID(),
+                    player.world.getTotalWorldTime(), canEnterWithRecheck(player, data, owner,
+                            player.world.getTotalWorldTime()))) {
+                evacuateRevokedPlayer(player, player.dimension);
                 return;
             }
             if (owner != null) PlayerAbilityApplier.tickNoFlightInertia(player, owner.rules);

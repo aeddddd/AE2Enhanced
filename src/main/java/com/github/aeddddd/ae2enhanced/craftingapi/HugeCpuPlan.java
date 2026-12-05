@@ -21,8 +21,20 @@ public interface HugeCpuPlan {
     /** 整单预提需求；必须与计划初始提取一致。 */
     Map<IAEItemStack, BigInteger> initialExtractions();
 
+    /** 发射义务；这些输入不由有限库存预提，执行时按实际推送逐次核销。 */
+    Map<IAEItemStack, BigInteger> emissionObligations();
+
     /** 调度见证顺序的执行批次；空列表表示不可执行。 */
     List<Step> steps();
+
+    /**
+     * 计划是否可提交：状态为 OPTIMAL/FEASIBLE、有完整见证且缺料为空。
+     * 恢复视图或近似缺料计划必须返回 false。
+     */
+    boolean materializable();
+
+    /** 计划缺料；可提交计划必须为空。 */
+    Map<IAEItemStack, BigInteger> missing();
 
     interface Step {
 

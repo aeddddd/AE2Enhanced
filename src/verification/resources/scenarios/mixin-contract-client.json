@@ -1,0 +1,68 @@
+{
+  "schema": 1,
+  "id": "mixin-contract-client",
+  "module": "core.mixin",
+  "tier": "T3",
+  "description": "T3 client Mixin contracts on the real obfuscated OpenGL client: transformed class export, injection shape and client-side contract results, written as the standard scenario JSON.",
+  "requires": {
+    "mods": [
+      "mixinbooter",
+      "appliedenergistics2",
+      "ae2enhanced"
+    ],
+    "optional": []
+  },
+  "world": {
+    "base": "void",
+    "seed": 133710
+  },
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "systemProperties": {
+        "mixin.audit": "true",
+        "mixin.debug.countInjections": "true",
+        "mixin.debug.export": "true"
+      },
+      "setup": [],
+      "actions": [
+        {
+          "op": "run_verifier",
+          "id": "mixin-contract-client",
+          "mode": "client"
+        }
+      ],
+      "asserts": [],
+      "evidence": [
+        "log",
+        "mixin-contract-results"
+      ]
+    }
+  ],
+  "expect": [
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "mixin.client.contracts"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "mixin.client.profile"
+    }
+  ],
+  "manual": [],
+  "perf": null,
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/core.mixin/mixin-contract-client",
+    "failClosed": true
+  }
+}

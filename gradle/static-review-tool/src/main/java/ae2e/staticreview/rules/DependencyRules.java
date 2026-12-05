@@ -72,7 +72,7 @@ public final class DependencyRules {
 
         @Override
         public Result run(Context context) {
-            File baselineFile = new File(context.projectRoot(), "src/test/resources/architecture/package-dependencies.tsv");
+            File baselineFile = context.dataFile("src/test/resources/architecture/package-dependencies.tsv");
             Set<String> baseline = loadBaseline(baselineFile);
             SortedSet<String> actual = scanImports(context, context.srcRoot());
             List<Issue> issues = new ArrayList<>();

@@ -1,6 +1,9 @@
 package com.github.aeddddd.ae2enhanced.config;
 
+import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import com.github.aeddddd.ae2enhanced.runtime.RuntimeScopes;
+import net.minecraftforge.common.config.Config;
+import net.minecraftforge.common.config.ConfigManager;
 import com.github.aeddddd.ae2enhanced.runtime.ServerScope;
 
 /** 单个服务器配置版本的不可变深快照。 */
@@ -86,6 +89,12 @@ public final class ServerConfig {
         }
         return scope.existingService(Store.class).map(store -> store.current)
                 .orElseGet(() -> new ServerConfig(0L));
+    }
+
+    public static void setSpecialCraftingEnabled(boolean enabled) {
+        AE2EnhancedConfig.server.crafting.specialCrafting = enabled;
+        ConfigManager.sync(AE2Enhanced.MOD_ID, Config.Type.INSTANCE);
+        publish();
     }
 
     /** Forge reload 和运行期命令在同步原始字段后调用，发布一个全新版本。 */
@@ -398,14 +407,22 @@ public final class ServerConfig {
         public final String presetPath;
         public final int floorY;
         public final int entryY;
-        public final int repaintRadiusChunks;
         public final int repaintChunksPerTick;
+        public final boolean allowAllyEnter;
+        public final boolean allyCanBuild;
+        public final boolean officerCanManage;
+        public final boolean useFtbRanks;
+        public final int opOverrideLevel;
         private PersonalDimension(AE2EnhancedConfig.PersonalDimension source) {
             presetPath = source.presetPath;
             floorY = source.floorY;
             entryY = source.entryY;
-            repaintRadiusChunks = source.repaintRadiusChunks;
             repaintChunksPerTick = source.repaintChunksPerTick;
+            allowAllyEnter = source.allowAllyEnter;
+            allyCanBuild = source.allyCanBuild;
+            officerCanManage = source.officerCanManage;
+            useFtbRanks = source.useFtbRanks;
+            opOverrideLevel = source.opOverrideLevel;
         }
     }
 }

@@ -50,6 +50,7 @@ public class TileChunkPowerNode extends TileAENetworkBase implements ITickable, 
 
     /** 需求退避 tick 数: 目标无能量需求时跳过探测的时长 */
     private static final int DEMAND_BACKOFF_TICKS = 10;
+    private static final EnumFacing[] FACINGS = EnumFacing.values();
 
     /** 区块供电黑名单：这些方块不会被供能（避免自我循环或兼容问题） */
     protected static final Set<String> BLACKLIST = new HashSet<>();
@@ -60,22 +61,28 @@ public class TileChunkPowerNode extends TileAENetworkBase implements ITickable, 
     private EnumFacing forward = EnumFacing.NORTH;
     private MachineSource machineSource;
 
-    // 目标设备缓存(只存 BlockPos,每 tick 重新获取 TE 和 cap)
-    protected final List<BlockPos> cachedTargets = new ArrayList<>();
+    // 目标设备缓存(只存 BlockPos,每 tick 重新获取 TE 和 cap)；新增只能经 registerTargetIfReceivable
+    private final List<BlockPos> cachedTargets = new ArrayList<>();
     /** 下次刷新目标缓存的世界时间(getTotalWorldTime).按真实时间而非 tile 被 tick 次数计,
      *  避免 Torcherino 等加速手段放大刷新频率(每次刷新需遍历全 chunk TE 做 6 面 capability 探测). */
     private long nextCacheRefreshTime = 0;
 
-    // 目标附加缓存: 可用输入面 / 能量适配器 / 需求退避,随 refreshTargetCache 重建
-    private final Map<BlockPos, EnumFacing> targetFaceCache = new HashMap<>();
-    private final Map<BlockPos, IEnergyAdapter> targetAdapterCache = new HashMap<>();
-    private final Map<BlockPos, Integer> demandBackoff = new HashMap<>();
+    // 与 cachedTargets 同索引的附加缓存，避免高密度 BlockPos HashMap 树化与装箱
+    private final List<EnumFacing> targetFaces = new ArrayList<>();
+    private final List<IEnergyAdapter> targetAdapters = new ArrayList<>();
+    private int[] demandBackoff = new int[0];
+    private long[] lastTickDelivered = new long[0];
+    private TileEntity[] demandTiles = new TileEntity[0];
+    private IEnergyStorage[] demandCaps = new IEnergyStorage[0];
+    private IEnergyAdapter[] demandAdapters = new IEnergyAdapter[0];
+    private long[] demandAmounts = new long[0];
+    private int[] demandTargetIndices = new int[0];
+    private int retainedDemandCount;
 
     /** 排除名单：已解除绑定的设备位置，节点不再为其供电。持久化到 NBT */
     protected final Set<BlockPos> excludedTargets = new HashSet<>();
 
     // 每 tick 供电统计(瞬态,仅服务端有意义)
-    private final Map<BlockPos, Long> lastTickDelivered = new HashMap<>();
     private long lastTickOutput = 0;
 
     // 客户端 GUI 同步缓存
@@ -88,11 +95,6 @@ public class TileChunkPowerNode extends TileAENetworkBase implements ITickable, 
     public List<BlockPos> getCachedTargets() {
         return new ArrayList<>(cachedTargets);
     }
-
-    // 客户端同步
-    private int clientFlags = 0;
-    private boolean lastPowered = false;
-    private boolean lastActive = false;
 
     public TileChunkPowerNode() {
     }
@@ -163,15 +165,23 @@ public class TileChunkPowerNode extends TileAENetworkBase implements ITickable, 
             getProxy().onReady();
         }
 
-        if (!isActive()) return;
+        boolean active = isActive();
+        syncClientState(isPowered(), active);
+        if (!active) return;
 
         doPowerTick();
-        syncClientState();
+    }
+
+    private void doPowerTick() {
+        try {
+            doPowerTickInner();
+        } finally {
+            clearDemandReferences();
+        }
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})
-    private void doPowerTick() {
-        lastTickDelivered.clear();
+    private void doPowerTickInner() {
         lastTickOutput = 0;
 
         long now = world.getTotalWorldTime();
@@ -180,7 +190,11 @@ public class TileChunkPowerNode extends TileAENetworkBase implements ITickable, 
             nextCacheRefreshTime = now + CACHE_REFRESH_INTERVAL;
         }
 
-        if (cachedTargets.isEmpty()) return;
+        int targetCount = cachedTargets.size();
+        if (targetCount == 0) return;
+        ensurePerTargetCapacity(targetCount);
+        ensureDemandCapacity(targetCount);
+        Arrays.fill(lastTickDelivered, 0, targetCount, 0L);
 
         appeng.api.networking.storage.IStorageGrid storageGrid;
         try {
@@ -202,24 +216,17 @@ public class TileChunkPowerNode extends TileAENetworkBase implements ITickable, 
         MachineSource source = getMachineSource();
 
         // 第一轮: 汇总各目标需求(退避中的目标跳过),不为每个目标单独走网络提取
-        List<TileEntity> demandTiles = new ArrayList<>();
-        List<IEnergyStorage> demandCaps = new ArrayList<>();
-        List<IEnergyAdapter> demandAdapters = new ArrayList<>();
-        List<Long> demandAmounts = new ArrayList<>();
-        List<BlockPos> demandPositions = new ArrayList<>();
+        int demandCount = 0;
         long totalDemand = 0;
 
-        for (BlockPos targetPos : cachedTargets) {
+        for (int targetIndex = 0; targetIndex < targetCount; targetIndex++) {
+            BlockPos targetPos = cachedTargets.get(targetIndex);
             if (excludedTargets.contains(targetPos)) continue;
 
             // 需求退避: 上轮探测无需求的目标跳过,降低 capability 模拟调用频率
-            Integer backoff = demandBackoff.get(targetPos);
-            if (backoff != null) {
-                if (backoff > 1) {
-                    demandBackoff.put(targetPos, backoff - 1);
-                } else {
-                    demandBackoff.remove(targetPos);
-                }
+            int backoff = demandBackoff[targetIndex];
+            if (backoff > 0) {
+                demandBackoff[targetIndex] = backoff - 1;
                 continue;
             }
 
@@ -228,7 +235,7 @@ public class TileChunkPowerNode extends TileAENetworkBase implements ITickable, 
 
             // 优先使用缓存的输入面,失效时兜底重扫 6 个面
             IEnergyStorage cap = null;
-            EnumFacing cachedFace = targetFaceCache.get(targetPos);
+            EnumFacing cachedFace = targetFaces.get(targetIndex);
             if (cachedFace != null && te.hasCapability(CapabilityEnergy.ENERGY, cachedFace)) {
                 IEnergyStorage c = te.getCapability(CapabilityEnergy.ENERGY, cachedFace);
                 if (c != null && c.canReceive()) {
@@ -236,12 +243,12 @@ public class TileChunkPowerNode extends TileAENetworkBase implements ITickable, 
                 }
             }
             if (cap == null) {
-                for (EnumFacing facing : EnumFacing.values()) {
+                for (EnumFacing facing : FACINGS) {
                     if (te.hasCapability(CapabilityEnergy.ENERGY, facing)) {
                         IEnergyStorage c = te.getCapability(CapabilityEnergy.ENERGY, facing);
                         if (c != null && c.canReceive()) {
                             cap = c;
-                            targetFaceCache.put(targetPos, facing);
+                            targetFaces.set(targetIndex, facing);
                             break;
                         }
                     }
@@ -249,28 +256,30 @@ public class TileChunkPowerNode extends TileAENetworkBase implements ITickable, 
             }
             if (cap == null) continue;
 
-            IEnergyAdapter adapter = targetAdapterCache.get(targetPos);
+            IEnergyAdapter adapter = targetAdapters.get(targetIndex);
             if (adapter == null) {
                 String blockId = world.getBlockState(targetPos).getBlock().getRegistryName().toString();
                 adapter = EnergyAdapterRegistry.findAdapter(blockId);
-                targetAdapterCache.put(targetPos, adapter);
+                targetAdapters.set(targetIndex, adapter);
             }
 
             long demand = adapter.getReceiveableEnergy(te, cap);
             if (demand <= 0) {
-                demandBackoff.put(targetPos, DEMAND_BACKOFF_TICKS);
+                demandBackoff[targetIndex] = DEMAND_BACKOFF_TICKS;
                 continue;
             }
 
-            demandTiles.add(te);
-            demandCaps.add(cap);
-            demandAdapters.add(adapter);
-            demandAmounts.add(demand);
-            demandPositions.add(targetPos);
+            demandTiles[demandCount] = te;
+            demandCaps[demandCount] = cap;
+            demandAdapters[demandCount] = adapter;
+            demandAmounts[demandCount] = demand;
+            demandTargetIndices[demandCount] = targetIndex;
+            demandCount++;
+            retainedDemandCount = demandCount;
             totalDemand += demand;
         }
 
-        if (demandPositions.isEmpty()) return;
+        if (demandCount == 0) return;
 
         // 单次网络提取总需求,按目标顺序分发,剩余量一次返还网络.
         // 网络操作从 2×目标数 降为至多 2 次(extractItems/injectItems 均为全网络遍历,
@@ -281,12 +290,12 @@ public class TileChunkPowerNode extends TileAENetworkBase implements ITickable, 
         if (extracted == null || extracted.getStackSize() <= 0) return;
 
         long remaining = extracted.getStackSize();
-        for (int i = 0; i < demandPositions.size() && remaining > 0; i++) {
-            long give = Math.min(demandAmounts.get(i), remaining);
+        for (int i = 0; i < demandCount && remaining > 0; i++) {
+            long give = Math.min(demandAmounts[i], remaining);
             if (give <= 0) continue;
-            long actual = demandAdapters.get(i).injectEnergy(demandTiles.get(i), demandCaps.get(i), give, false);
+            long actual = demandAdapters[i].injectEnergy(demandTiles[i], demandCaps[i], give, false);
             if (actual > 0) {
-                lastTickDelivered.merge(demandPositions.get(i), actual, Long::sum);
+                lastTickDelivered[demandTargetIndices[i]] += actual;
                 lastTickOutput += actual;
                 remaining -= actual;
             }
@@ -298,6 +307,30 @@ public class TileChunkPowerNode extends TileAENetworkBase implements ITickable, 
                 energyMonitor.injectItems(rest, Actionable.MODULATE, source);
             }
         }
+    }
+
+    private void ensurePerTargetCapacity(int required) {
+        if (demandBackoff.length >= required) return;
+        int capacity = Math.max(required, demandBackoff.length + (demandBackoff.length >> 1) + 1);
+        demandBackoff = Arrays.copyOf(demandBackoff, capacity);
+        lastTickDelivered = Arrays.copyOf(lastTickDelivered, capacity);
+    }
+
+    private void ensureDemandCapacity(int required) {
+        if (demandTargetIndices.length >= required) return;
+        int capacity = Math.max(required, demandTargetIndices.length + (demandTargetIndices.length >> 1) + 1);
+        demandTiles = Arrays.copyOf(demandTiles, capacity);
+        demandCaps = Arrays.copyOf(demandCaps, capacity);
+        demandAdapters = Arrays.copyOf(demandAdapters, capacity);
+        demandAmounts = Arrays.copyOf(demandAmounts, capacity);
+        demandTargetIndices = Arrays.copyOf(demandTargetIndices, capacity);
+    }
+
+    private void clearDemandReferences() {
+        Arrays.fill(demandTiles, 0, retainedDemandCount, null);
+        Arrays.fill(demandCaps, 0, retainedDemandCount, null);
+        Arrays.fill(demandAdapters, 0, retainedDemandCount, null);
+        retainedDemandCount = 0;
     }
 
     /**
@@ -325,9 +358,9 @@ public class TileChunkPowerNode extends TileAENetworkBase implements ITickable, 
      */
     protected final void clearTargetCaches() {
         cachedTargets.clear();
-        targetFaceCache.clear();
-        targetAdapterCache.clear();
-        demandBackoff.clear();
+        targetFaces.clear();
+        targetAdapters.clear();
+        Arrays.fill(demandBackoff, 0);
     }
 
     /**
@@ -340,7 +373,7 @@ public class TileChunkPowerNode extends TileAENetworkBase implements ITickable, 
 
         BlockPos tp = te.getPos();
         EnumFacing receiveFace = null;
-        for (EnumFacing facing : EnumFacing.values()) {
+        for (EnumFacing facing : FACINGS) {
             if (te.hasCapability(CapabilityEnergy.ENERGY, facing)) {
                 IEnergyStorage cap = te.getCapability(CapabilityEnergy.ENERGY, facing);
                 if (cap != null && cap.canReceive()) {
@@ -356,27 +389,17 @@ public class TileChunkPowerNode extends TileAENetworkBase implements ITickable, 
         if (BLACKLIST.contains(blockId)) return;
 
         BlockPos immutable = tp.toImmutable();
+        IEnergyAdapter adapter = EnergyAdapterRegistry.findAdapter(blockId);
+        int targetIndex = cachedTargets.size();
+        ensurePerTargetCapacity(targetIndex + 1);
         cachedTargets.add(immutable);
-        targetFaceCache.put(immutable, receiveFace);
-        targetAdapterCache.put(immutable, EnergyAdapterRegistry.findAdapter(blockId));
+        targetFaces.add(receiveFace);
+        targetAdapters.add(adapter);
+        demandBackoff[targetIndex] = 0;
+        lastTickDelivered[targetIndex] = 0L;
     }
 
     // ---------- 状态同步 ----------
-
-    private void syncClientState() {
-        boolean powered = isPowered();
-        boolean active = isActive();
-        if (powered != lastPowered || active != lastActive) {
-            lastPowered = powered;
-            lastActive = active;
-            int flags = 0;
-            if (powered) flags |= 1;
-            if (active) flags |= 2;
-            this.clientFlags = flags;
-            IBlockState state = world.getBlockState(pos);
-            world.notifyBlockUpdate(pos, state, state, 2);
-        }
-    }
 
     @MENetworkEventSubscribe
     public void chanRender(MENetworkChannelsChanged c) {
@@ -443,13 +466,6 @@ public class TileChunkPowerNode extends TileAENetworkBase implements ITickable, 
         return lastTickOutput;
     }
 
-    /**
-     * 上一 tick 向指定目标实际交付的能量（FE，仅服务端有效）.
-     */
-    public long getLastTickDelivered(BlockPos targetPos) {
-        return lastTickDelivered.getOrDefault(targetPos, 0L);
-    }
-
     // ---------- GUI 同步 ----------
 
     /**
@@ -457,11 +473,12 @@ public class TileChunkPowerNode extends TileAENetworkBase implements ITickable, 
      */
     public PacketChunkPowerNodeSync buildSyncPacket() {
         List<PacketChunkPowerNodeSync.TargetInfo> targets = new ArrayList<>(cachedTargets.size());
-        for (BlockPos targetPos : cachedTargets) {
+        for (int targetIndex = 0; targetIndex < cachedTargets.size(); targetIndex++) {
+            BlockPos targetPos = cachedTargets.get(targetIndex);
             net.minecraft.block.Block block = world.getBlockState(targetPos).getBlock();
             targets.add(new PacketChunkPowerNodeSync.TargetInfo(
                     targetPos, new ItemStack(block), block.getTranslationKey(),
-                    excludedTargets.contains(targetPos), getLastTickDelivered(targetPos)));
+                    excludedTargets.contains(targetPos), lastTickDelivered[targetIndex]));
         }
         // 排序：已排除的排最前，其余按当前消耗 FE 从大到小
         targets.sort((a, b) -> {

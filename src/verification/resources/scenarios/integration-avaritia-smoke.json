@@ -1,0 +1,73 @@
+{
+  "schema": 1,
+  "id": "integration-avaritia-smoke",
+  "module": "integration.avaritia",
+  "tier": "T2",
+  "description": "I20 Avaritia load smoke only: verifies Avaritia/CodeChickenLib classes, our extreme crafting table handler, and one Avaritia registration. It does not run an extreme recipe.",
+  "requires": {
+    "mods": [
+      "avaritia",
+      "codechickenlib",
+      "appliedenergistics2",
+      "ae2enhanced"
+    ],
+    "optional": []
+  },
+  "world": {
+    "base": "void",
+    "seed": 505020
+  },
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "setup": [],
+      "actions": [],
+      "asserts": [
+        {
+          "op": "assert_class",
+          "class": "com.github.aeddddd.ae2enhanced.centralinterface.handler.avaritia.ExtremeCraftingTableHandler"
+        },
+        {
+          "op": "assert_resource",
+          "path": "morph/avaritia/tile/TileDireCraftingTable.class"
+        },
+        {
+          "op": "assert_registry",
+          "type": "block",
+          "id": "avaritia:extreme_crafting_table"
+        }
+      ]
+    }
+  ],
+  "manual": [],
+  "perf": null,
+  "expect": [
+    {
+      "phase": "A1",
+      "op": "assert_class",
+      "actualContains": "handler.avaritia.ExtremeCraftingTableHandler"
+    },
+    {
+      "phase": "A1",
+      "op": "assert_resource",
+      "actualContains": "morph/avaritia/tile/TileDireCraftingTable.class"
+    },
+    {
+      "phase": "A1",
+      "op": "assert_registry",
+      "actualContains": "avaritia:extreme_crafting_table"
+    }
+  ],
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/integration.avaritia/integration-avaritia-smoke",
+    "failClosed": true
+  }
+}

@@ -1,0 +1,173 @@
+{
+  "schema": 1,
+  "id": "mmce-expand-dispatch",
+  "module": "integration.mmce",
+  "tier": "T2",
+  "description": "Real MMCE smart pattern expansion and dispatch: A1 builds an AE2 grid with a creative energy cell, drive + 1k cell, 1k crafting storage, crafting monitor and an MMCE ME pattern provider, verifies provider details grow 2->3 with blocking slot 0, then submits a real crafting job and waits for the CPU to dispatch the expanded diamond pattern; A2 reuses the same world and verifies the provider tile, smart pattern, expanded details, blocking slot and input buffer survived restart.",
+  "worldIdPolicy": "same",
+  "requires": {
+    "mods": [
+      "modularmachinery",
+      "appliedenergistics2",
+      "ae2enhanced"
+    ],
+    "optional": [
+      "crafttweaker"
+    ]
+  },
+  "world": {
+    "base": "void",
+    "seed": 133710,
+    "gamerules": {
+      "doDaylightCycle": false,
+      "doWeatherCycle": false,
+      "doMobSpawning": false,
+      "keepInventory": true
+    },
+    "time": 6000,
+    "weather": "clear"
+  },
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "actions": [
+        {
+          "op": "run_verifier",
+          "id": "mmce-expand-dispatch",
+          "mode": "new"
+        }
+      ],
+      "asserts": [
+        {
+          "op": "await_condition",
+          "verifier": "mmce-expand-dispatch",
+          "condition": "provider-expanded",
+          "timeoutTicks": 6000
+        },
+        {
+          "op": "await_condition",
+          "verifier": "mmce-expand-dispatch",
+          "condition": "dispatched",
+          "timeoutTicks": 6000
+        }
+      ],
+      "evidence": [
+        "log"
+      ]
+    },
+    {
+      "id": "A2",
+      "jvm": "fresh",
+      "world": {
+        "mode": "reuse",
+        "from": "A1"
+      },
+      "actions": [
+        {
+          "op": "run_verifier",
+          "id": "mmce-expand-dispatch",
+          "mode": "reuse"
+        }
+      ],
+      "asserts": [
+        {
+          "op": "await_condition",
+          "verifier": "mmce-expand-dispatch",
+          "condition": "reuse-complete",
+          "timeoutTicks": 6000
+        }
+      ],
+      "evidence": [
+        "log"
+      ]
+    }
+  ],
+  "expect": [
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "mmce.expand.initial",
+      "actualContains": "details=2"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "mmce.expand",
+      "actualContains": "details=3"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "mmce.blocking-slot",
+      "actualContains": "slot=0"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "mmce.current-pattern",
+      "actualContains": "currentPattern=diamond"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "mmce.bone",
+      "actualContains": "boneAccepted=true"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "mmce.link",
+      "actualContains": "linkCanceled=false"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "mmce.stock",
+      "actualContains": "total=8"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "mmce.output",
+      "actualContains": "diamond=1"
+    },
+    {
+      "phase": "A2",
+      "op": "run_verifier",
+      "messageContains": "mmce.restart-provider",
+      "actualContains": "restored=true"
+    },
+    {
+      "phase": "A2",
+      "op": "run_verifier",
+      "messageContains": "mmce.restart-details",
+      "actualContains": "details=3"
+    },
+    {
+      "phase": "A2",
+      "op": "run_verifier",
+      "messageContains": "mmce.restart-blocking",
+      "actualContains": "slot=0"
+    },
+    {
+      "phase": "A2",
+      "op": "run_verifier",
+      "messageContains": "mmce.restart-buffer",
+      "actualContains": "bone=1"
+    }
+  ],
+  "manual": [],
+  "perf": null,
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/integration.mmce/mmce-expand-dispatch",
+    "failClosed": true
+  }
+}

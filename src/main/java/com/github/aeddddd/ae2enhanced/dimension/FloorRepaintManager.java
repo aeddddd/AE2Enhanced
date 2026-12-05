@@ -3,6 +3,7 @@ package com.github.aeddddd.ae2enhanced.dimension;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import com.github.aeddddd.ae2enhanced.config.ServerConfig;
 import com.github.aeddddd.ae2enhanced.runtime.RuntimeScopes;
+import com.github.aeddddd.ae2enhanced.util.ServerTickCounter;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
@@ -17,8 +18,16 @@ import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.common.gameevent.TickEvent;
 
+import java.io.IOException;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -26,62 +35,93 @@ import java.util.concurrent.Executors;
 /** 每服务器生命周期的异步扫描与主线程分批重铺编排。 */
 @Mod.EventBusSubscriber(modid = AE2Enhanced.MOD_ID)
 public final class FloorRepaintManager implements AutoCloseable {
+    private static final long REPAINT_COOLDOWN_TICKS = 20L * 20L;
+
     private final ExecutorService scanner = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "AE2E-Floor-Region-Scanner");
         thread.setDaemon(true);
         return thread;
     });
     private final Map<String, ScanRequest> scans = new HashMap<>();
+    private final Map<Integer, PresetCache> presetCache = new HashMap<>();
+    private final Map<String, Long> repaintCooldown = new HashMap<>();
 
     public static boolean updateFloor(EntityPlayerMP player, String styleId, int[] colors) {
         WorldServer overworld = DimensionManager.getWorld(0);
-        if (overworld == null || !PersonalDimensionManager.isPersonalDimension(player.dimension)) {
+        if (overworld == null) {
             return false;
         }
         PersonalDimensionData data = PersonalDimensionData.get(overworld);
-        DimensionOwner owner = data.getOwnerByDimensionId(player.dimension);
+        DimensionOwner owner = PersonalDimensionManager.resolveManagerOwner(player, data);
         if (!PrivateDimensionPermissions.canModifyRules(player, data, owner)) {
             return false;
         }
         owner.floor.setStyle(styleId, colors);
-        FloorRepaintTask previous = readTask(owner);
-        if (previous != null) {
-            previous.cancel();
-        }
-        writeTask(data, owner, previous);
+        data.markDirty();
         PersonalDimensionManager.sendInfoToPlayersInDimension(owner.dimensionId);
         return true;
     }
 
     public static boolean startRepaint(EntityPlayerMP player) {
         WorldServer overworld = DimensionManager.getWorld(0);
-        if (overworld == null || !PersonalDimensionManager.isPersonalDimension(player.dimension)) {
+        if (overworld == null) {
             return false;
         }
         PersonalDimensionData data = PersonalDimensionData.get(overworld);
-        DimensionOwner owner = data.getOwnerByDimensionId(player.dimension);
+        DimensionOwner owner = PersonalDimensionManager.resolveManagerOwner(player, data);
         if (!PrivateDimensionPermissions.canModifyRules(player, data, owner)) {
             return false;
         }
-        FloorRepaintTask previous = readTask(owner);
-        if (previous != null) {
-            previous.cancel();
+        int dimensionId = PersonalDimensionManager.ensureManagerDimension(player, data, owner);
+        if (dimensionId == Integer.MIN_VALUE) {
+            return false;
         }
-        FloorRepaintTask task = FloorRepaintTask.create(owner.floor.getRevision(),
-                owner.entryPoint.getX() >> 4, owner.entryPoint.getZ() >> 4,
-                ServerConfig.current().personalDimension.repaintRadiusChunks);
+        owner = data.getOwnerByDimensionId(dimensionId);
+        FloorRepaintTask previous = readTask(owner);
+        int floorY = ServerConfig.current().personalDimension.floorY;
+        int floorCount = owner.floorLayout.clampedFloorCount(floorY);
+        int clearFloors = PersonalDimFloorLayout.maxFloorCount(floorY);
+        if (previous != null && previous.getRevision() == owner.floor.getRevision()
+                && previous.getStatus() != FloorRepaintTask.Status.COMPLETE
+                && previous.getStatus() != FloorRepaintTask.Status.CANCELLED
+                && previous.matchesLayout(floorY, floorCount, clearFloors,
+                        owner.floorLayout.roadEnabled, owner.floorLayout.roadChunks)) {
+            return false;
+        }
+        FloorRepaintManager manager = instance();
+        long now = ServerTickCounter.now(overworld.getMinecraftServer());
+        if (manager.isCoolingDown(owner, now)) {
+            return false;
+        }
+        FloorRepaintTask task = FloorRepaintTask.create(owner.floor.getRevision(), floorY,
+                floorCount, clearFloors, owner.floorLayout.roadEnabled, owner.floorLayout.roadChunks);
         writeTask(data, owner, task);
+        manager.repaintCooldown.put(cooldownKey(owner), now);
         PersonalDimensionManager.sendInfoToPlayersInDimension(owner.dimensionId);
         return true;
     }
 
+    static boolean isRepaintCoolingDown(long lastStart, long now) {
+        return ServerTickCounter.isCoolingDown(lastStart, now, (int) REPAINT_COOLDOWN_TICKS);
+    }
+
+    private static String cooldownKey(DimensionOwner owner) {
+        return owner.scope.name() + ':' + owner.ownerId;
+    }
+
+    private boolean isCoolingDown(DimensionOwner owner, long now) {
+        Long lastStart = repaintCooldown.get(cooldownKey(owner));
+        return lastStart != null && isRepaintCoolingDown(lastStart, now);
+    }
+
     public static int getRepaintPending(DimensionOwner owner) {
         FloorRepaintTask task = readTask(owner);
-        if (task == null || task.getStatus() == FloorRepaintTask.Status.COMPLETE
+        if (task == null || task.getRevision() != owner.floor.getRevision()
+                || task.getStatus() == FloorRepaintTask.Status.COMPLETE
                 || task.getStatus() == FloorRepaintTask.Status.CANCELLED) {
             return -1;
         }
-        return task.getPendingChunks().size();
+        return task.outstandingChunkCount();
     }
 
     public static void cancel(int dimensionId) {
@@ -91,6 +131,12 @@ public final class FloorRepaintManager implements AutoCloseable {
         }
         PersonalDimensionData data = PersonalDimensionData.get(overworld);
         DimensionOwner owner = data.getOwnerByDimensionId(dimensionId);
+        if (owner == null) {
+            return;
+        }
+        if (RuntimeScopes.currentServerOrNull() != null) {
+            instance().repaintCooldown.remove(cooldownKey(owner));
+        }
         FloorRepaintTask task = readTask(owner);
         if (task != null) {
             task.cancel();
@@ -122,11 +168,12 @@ public final class FloorRepaintManager implements AutoCloseable {
         DimensionOwner owner = data.getOwnerByDimensionId(event.getWorld().provider.getDimension());
         FloorRepaintTask task = readTask(owner);
         if (task == null || task.getRevision() != owner.floor.getRevision()
+                || task.getStatus() == FloorRepaintTask.Status.CANCELLED
+                || task.getStatus() == FloorRepaintTask.Status.COMPLETE
                 || !task.containsChunk(event.getChunk().x, event.getChunk().z)) {
             return;
         }
-        repaintChunk((WorldServer) event.getWorld(), owner, event.getChunk().x, event.getChunk().z);
-        task.removeChunk(event.getChunk().x, event.getChunk().z);
+        task.addLoadedChunk(FloorRepaintTask.chunkKey(event.getChunk().x, event.getChunk().z));
         task.updateWaitingStatus();
         writeTask(data, owner, task);
     }
@@ -207,28 +254,75 @@ public final class FloorRepaintManager implements AutoCloseable {
         data.markDirty();
     }
 
-    private static void repaintChunk(WorldServer world, DimensionOwner owner, int chunkX, int chunkZ) {
-        FloorPreset preset = FloorStyleRegistry.resolve(owner.floor, owner.floorLayout);
-        int floorY = ServerConfig.current().personalDimension.floorY;
-        int floors = owner.floorLayout.clampedFloorCount(floorY);
-        int repaintFloors = PersonalDimFloorLayout.maxFloorCount(floorY);
+    /** 按任务快照解析预设；运行中的配置或布局变化不会进入已排队 revision。 */
+    private static FloorPreset presetFor(DimensionOwner owner, FloorRepaintTask task) {
+        FloorRepaintManager manager = instance();
+        long revision = owner.floor.getRevision();
+        int floorCount = task.hasLayoutSnapshot() ? task.getFloorCount() : owner.floorLayout.floorCount;
+        boolean roadEnabled = task.hasLayoutSnapshot() ? task.isRoadEnabled() : owner.floorLayout.roadEnabled;
+        int roadChunks = task.hasLayoutSnapshot() ? task.getRoadChunks() : owner.floorLayout.roadChunks;
+        PresetCache cached = manager.presetCache.get(owner.dimensionId);
+        if (cached != null && cached.taskId.equals(task.getTaskId()) && cached.revision == revision
+                && cached.floorCount == floorCount && cached.roadEnabled == roadEnabled
+                && cached.roadChunks == roadChunks) {
+            return cached.preset;
+        }
+        PersonalDimFloorLayout layout = new PersonalDimFloorLayout();
+        layout.floorCount = floorCount;
+        layout.roadEnabled = roadEnabled;
+        layout.roadChunks = roadChunks;
+        FloorPreset preset = FloorStyleRegistry.resolve(owner.floor, layout);
+        manager.presetCache.put(owner.dimensionId, new PresetCache(task.getTaskId(), revision,
+                floorCount, roadEnabled, roadChunks, preset));
+        return preset;
+    }
+
+    private static int floorYFor(FloorRepaintTask task) {
+        return task.hasLayoutSnapshot() ? task.getFloorY()
+                : ServerConfig.current().personalDimension.floorY;
+    }
+
+    private static int floorCountFor(DimensionOwner owner, FloorRepaintTask task) {
+        int floorY = floorYFor(task);
+        return task.hasLayoutSnapshot() ? task.getFloorCount()
+                : owner.floorLayout.clampedFloorCount(floorY);
+    }
+
+    private static int clearFloorsFor(FloorRepaintTask task) {
+        return task.hasLayoutSnapshot() ? task.getClearFloors()
+                : PersonalDimFloorLayout.maxFloorCount(floorYFor(task));
+    }
+
+    /** 未定义的活跃地板格子按空气处理；非活跃层不参与目标替换。 */
+    static IBlockState activeFloorState(IBlockState target) {
+        return target == null ? Blocks.AIR.getDefaultState() : target;
+    }
+
+    private static boolean repaintChunk(WorldServer world, FloorPreset preset, int floorY,
+            int floors, int clearFloors, int chunkX, int chunkZ) {
         int baseX = chunkX << 4;
         int baseZ = chunkZ << 4;
         Chunk chunk = world.getChunk(chunkX, chunkZ);
+        boolean changed = false;
         for (int lx = 0; lx < 16; lx++) {
             for (int lz = 0; lz < 16; lz++) {
                 int x = baseX + lx;
                 int z = baseZ + lz;
-                IBlockState target = preset.getState(x, z);
-                for (int layer = 0; layer < repaintFloors; layer++) {
+                IBlockState rawTarget = preset.getState(x, z);
+                IBlockState activeTarget = activeFloorState(rawTarget);
+                for (int layer = 0; layer < clearFloors; layer++) {
                     BlockPos floorPos = new BlockPos(x, PersonalDimFloorLayout.layerY(floorY, layer), z);
                     IBlockState previous = world.getBlockState(floorPos);
-                    if (layer < floors && target != null && previous != target) {
-                        world.setBlockState(floorPos, target, 1);
-                        world.checkLight(floorPos);
-                    } else if (layer >= floors && previous == target) {
+                    if (layer < floors) {
+                        if (previous != activeTarget) {
+                            world.setBlockState(floorPos, activeTarget, 1);
+                            world.checkLight(floorPos);
+                            changed = true;
+                        }
+                    } else if (rawTarget != null && previous == rawTarget) {
                         world.setBlockState(floorPos, Blocks.AIR.getDefaultState(), 1);
                         world.checkLight(floorPos);
+                        changed = true;
                     }
                 }
                 for (int depth = 1; depth <= 2 && floorY - depth >= 0; depth++) {
@@ -236,11 +330,22 @@ public final class FloorRepaintManager implements AutoCloseable {
                     if (world.getBlockState(below).getBlock() == Blocks.BEDROCK) {
                         world.setBlockState(below, Blocks.AIR.getDefaultState(), 1);
                         world.checkLight(below);
+                        changed = true;
                     }
                 }
             }
         }
-        chunk.markDirty();
+        if (changed) {
+            chunk.markDirty();
+            sendChunkData(world, chunk, chunkX, chunkZ);
+        }
+        return changed;
+    }
+
+    private static void sendChunkData(WorldServer world, Chunk chunk, int chunkX, int chunkZ) {
+        if (world.playerEntities.isEmpty()) {
+            return;
+        }
         PlayerChunkMapEntry entry = world.getPlayerChunkMap().getEntry(chunkX, chunkZ);
         if (entry != null) {
             entry.sendPacket(new SPacketChunkData(chunk, 65535));
@@ -252,34 +357,41 @@ public final class FloorRepaintManager implements AutoCloseable {
         for (TaskState state : allTasks(data)) {
             FloorRepaintTask task = state.task;
             if (task.getRevision() != state.owner.floor.getRevision()
-                    || task.getStatus() == FloorRepaintTask.Status.CANCELLED
-                    || task.getStatus() == FloorRepaintTask.Status.COMPLETE) {
-                continue;
-            }
-            if (task.getStatus() == FloorRepaintTask.Status.SCANNING) {
-                scheduleScan(state);
+                    || task.getStatus() == FloorRepaintTask.Status.CANCELLED) {
                 continue;
             }
             WorldServer world = DimensionManager.getWorld(state.owner.dimensionId);
-            if (world == null) {
+            if (world != null && task.needsScan()) {
+                scheduleScan(state, world);
+            }
+            if (world == null || task.getStatus() == FloorRepaintTask.Status.COMPLETE) {
                 continue;
             }
             int budget = ServerConfig.current().personalDimension.repaintChunksPerTick;
-            for (long key : task.getPendingChunks()) {
-                if (budget <= 0) {
-                    break;
-                }
+            FloorPreset preset = presetFor(state.owner, task);
+            int floorY = floorYFor(task);
+            int floors = floorCountFor(state.owner, task);
+            int clearFloors = clearFloorsFor(task);
+            boolean changed = false;
+            Long pending;
+            while (budget > 0 && (pending = task.pollPendingChunk()) != null) {
+                long key = pending;
                 int x = FloorRepaintTask.chunkX(key);
                 int z = FloorRepaintTask.chunkZ(key);
                 if (!world.getChunkProvider().chunkExists(x, z)) {
+                    task.addWaitingChunk(key);
+                    changed = true;
                     continue;
                 }
-                repaintChunk(world, state.owner, x, z);
-                task.removeChunk(x, z);
+                repaintChunk(world, preset, floorY, floors, clearFloors, x, z);
                 budget--;
+                changed = true;
             }
+            FloorRepaintTask.Status before = task.getStatus();
             task.updateWaitingStatus();
-            state.save.run();
+            if (changed || task.getStatus() != before) {
+                state.save.run();
+            }
         }
         if (worldTime % 20L == 0L) {
             for (TaskState state : allTasks(data)) {
@@ -291,42 +403,71 @@ public final class FloorRepaintManager implements AutoCloseable {
         }
     }
 
-    private void scheduleScan(TaskState state) {
+    private void scheduleScan(TaskState state, WorldServer world) {
         FloorRepaintTask task = state.task;
         String key = task.getTaskId();
         if (scans.containsKey(key)) {
             return;
         }
-        WorldServer world = DimensionManager.getWorld(state.owner.dimensionId);
-        if (world == null) {
-            return;
-        }
         long token = task.nextScanToken();
-        int regionX = task.getNextRegionX();
-        int regionZ = task.getNextRegionZ();
-        int radius = task.getRadiusChunks();
-        for (int chunkX = task.getCenterChunkX() - radius; chunkX <= task.getCenterChunkX() + radius; chunkX++) {
-            for (int chunkZ = task.getCenterChunkZ() - radius; chunkZ <= task.getCenterChunkZ() + radius; chunkZ++) {
-                if (world.getChunkProvider().chunkExists(chunkX, chunkZ)) {
-                    task.addScannedChunks(java.util.Collections.singletonList(
-                            FloorRepaintTask.chunkKey(chunkX, chunkZ)));
-                }
-            }
-        }
         state.save.run();
         Path regionDirectory = world.getChunkSaveLocation().toPath().resolve("region");
+        if (!task.regionsReady()) {
+            CompletableFuture<List<Long>> future = CompletableFuture.supplyAsync(() -> {
+                try {
+                    return listRegions(regionDirectory);
+                } catch (IOException exception) {
+                    throw new RuntimeException(exception);
+                }
+            }, scanner);
+            scans.put(key, new ScanRequest(state.owner.dimensionId, task.getTaskId(), token,
+                    task.getRevision(), future, true));
+            return;
+        }
+        if (!task.hasMoreRegions()) {
+            task.updateWaitingStatus();
+            return;
+        }
+        long region = task.currentRegionKey();
+        int regionX = FloorRepaintTask.regionX(region);
+        int regionZ = FloorRepaintTask.regionZ(region);
+        int minX = task.scanMinChunkX();
+        int maxX = task.scanMaxChunkX();
+        int minZ = task.scanMinChunkZ();
+        int maxZ = task.scanMaxChunkZ();
         CompletableFuture<List<Long>> future = CompletableFuture.supplyAsync(() -> {
             try {
-                return FloorRegionScanner.scan(regionDirectory, regionX, regionZ,
-                        task.getCenterChunkX() - radius, task.getCenterChunkX() + radius,
-                        task.getCenterChunkZ() - radius, task.getCenterChunkZ() + radius);
+                return FloorRegionScanner.scan(regionDirectory, regionX, regionZ, minX, maxX, minZ, maxZ);
             } catch (Exception exception) {
                 throw new RuntimeException(exception);
             }
         }, scanner);
         scans.put(key, new ScanRequest(state.owner.dimensionId, task.getTaskId(), token,
-                task.getRevision(), future));
-        state.save.run();
+                task.getRevision(), future, false));
+    }
+
+    /** 后台只读 region 目录；结果按 region 坐标排序，保证重启后续作顺序确定。 */
+    static List<Long> listRegions(Path regionDirectory) throws IOException {
+        List<Long> regions = new ArrayList<>();
+        if (!Files.isDirectory(regionDirectory)) {
+            return regions;
+        }
+        try (DirectoryStream<Path> stream = Files.newDirectoryStream(regionDirectory, "r.*.mca")) {
+            for (Path file : stream) {
+                String[] parts = file.getFileName().toString().split("\\.");
+                if (parts.length != 4 || !"r".equals(parts[0]) || !"mca".equals(parts[3])) {
+                    continue;
+                }
+                try {
+                    regions.add(FloorRepaintTask.regionKey(Integer.parseInt(parts[1]),
+                            Integer.parseInt(parts[2])));
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+        regions.sort(Comparator.comparingInt(FloorRepaintTask::regionX)
+                .thenComparingInt(FloorRepaintTask::regionZ));
+        return regions;
     }
 
     private void collectFinishedScans(PersonalDimensionData data) {
@@ -339,17 +480,36 @@ public final class FloorRepaintManager implements AutoCloseable {
             iterator.remove();
             TaskState state = findTask(data, request.dimensionId, request.taskId);
             if (state == null || state.task.getScanToken() != request.token
-                    || state.task.getRevision() != request.revision) {
+                    || state.task.getRevision() != request.revision
+                    || state.task.getStatus() == FloorRepaintTask.Status.CANCELLED
+                    || state.task.getStatus() == FloorRepaintTask.Status.COMPLETE) {
                 continue;
             }
+            List<Long> scanned;
             try {
-                state.task.addScannedChunks(request.future.join());
+                scanned = request.future.join();
             } catch (Exception exception) {
                 AE2Enhanced.LOGGER.warn("[AE2E] Floor region scan failed for dimension {} revision {}; region will be retried",
                         request.dimensionId, request.revision, exception);
                 continue;
             }
-            state.task.advanceRegion();
+            WorldServer world = DimensionManager.getWorld(request.dimensionId);
+            if (request.discovery) {
+                state.task.setRegions(scanned);
+                if (world != null) {
+                    for (Chunk chunk : world.getChunkProvider().getLoadedChunks()) {
+                        state.task.addLoadedChunk(FloorRepaintTask.chunkKey(chunk.x, chunk.z));
+                    }
+                }
+            } else {
+                for (long chunkKey : scanned) {
+                    int x = FloorRepaintTask.chunkX(chunkKey);
+                    int z = FloorRepaintTask.chunkZ(chunkKey);
+                    state.task.addScannedChunk(chunkKey,
+                            world != null && world.getChunkProvider().chunkExists(x, z));
+                }
+                state.task.advanceRegion();
+            }
             state.task.updateWaitingStatus();
             state.save.run();
         }
@@ -361,6 +521,8 @@ public final class FloorRepaintManager implements AutoCloseable {
             request.future.cancel(true);
         }
         scans.clear();
+        repaintCooldown.clear();
+        presetCache.clear();
         scanner.shutdownNow();
     }
 
@@ -376,20 +538,41 @@ public final class FloorRepaintManager implements AutoCloseable {
         }
     }
 
+    private static final class PresetCache {
+        private final String taskId;
+        private final long revision;
+        private final int floorCount;
+        private final boolean roadEnabled;
+        private final int roadChunks;
+        private final FloorPreset preset;
+
+        private PresetCache(String taskId, long revision, int floorCount, boolean roadEnabled,
+                int roadChunks, FloorPreset preset) {
+            this.taskId = taskId;
+            this.revision = revision;
+            this.floorCount = floorCount;
+            this.roadEnabled = roadEnabled;
+            this.roadChunks = roadChunks;
+            this.preset = preset;
+        }
+    }
+
     private static final class ScanRequest {
         private final int dimensionId;
         private final String taskId;
         private final long token;
         private final long revision;
         private final CompletableFuture<List<Long>> future;
+        private final boolean discovery;
 
         private ScanRequest(int dimensionId, String taskId, long token, long revision,
-                CompletableFuture<List<Long>> future) {
+                CompletableFuture<List<Long>> future, boolean discovery) {
             this.dimensionId = dimensionId;
             this.taskId = taskId;
             this.token = token;
             this.revision = revision;
             this.future = future;
+            this.discovery = discovery;
         }
     }
 }

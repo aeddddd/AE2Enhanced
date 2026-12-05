@@ -1,0 +1,38 @@
+module_id	group	name	paths	main_files	test_files	current_tiers	target_tiers	manual	perf	priority	notes
+C01	core	storage	storage/（不含 starlight） collector/ integration/storage/	87	26	T0,T1,T2	T0,T1,T2,T5	-	required	P0	base+WAL、Huge、外部通道；storage/starlight 归 I23；试点 storage-channel-a1b-a2
+C02	core	crafting	crafting/ craftingapi/ specialcrafting/ gridcrafting/	147	65	T0,T1,T2,T5(partial)	T0,T1,T2,T5	-	partial	P0	IM/规划器/CPU；已有 PlannerBenchmark、SnapshotComplexity、ExtremeDemand；integrationTest 为双 JVM；WP5B 入口阻断
+C03	core	central	centralinterface/（不含 handler/） pathing/ structure/ structureapi/	63	41	T0,T1,T2	T0,T1,T2,T5	-	required	P0	scope chain A1/B/A2；centralinterface/handler/* 逐个归集成模块；机器视图与寻路需要性能场景
+C04	core	terminal-gui	terminal/ gui/ container/ client/ dock/ display/	231	57	T0,T1,T2,T3(partial)	T0,T1,T2,T3,T4,T5	visual,input,client	required	P0	widget 树/坐标/tooltip/framebuffer 可进 T3；真实 IME 与拖拽保留 T4；display/terminal 目前零测试
+C05	core	network	network/	79	13	T0,T1,T2	T0,T1,T2,T5	-	required	P1	PacketCatalog 与 wire golden；需要编解码与批量包性能场景
+C06	core	content	block/ item/ part/ tile/ registry/ chamber/ recycler/ drop/ observation/ diag/ ring/ omnitool/	246	28	T0,T1,T2	T0,T1,T2,T3,T4,T5	visual	required	P1	item/memorycard/handler 下第三方 handler 归对应集成模块；ring/omnitool GUI 为人工视觉
+C07	core	dimension-guide	dimension/ guide/ command/ event/	70	10	T1,T2	T1,T2,T3,T4	content,multi	-	P1	团队/个人维度、指南；FTB 专属逻辑归 I04，CT 指南脚本归 I02；指南文案为人工内容判断
+C08	core	runtime-config	runtime/ config/ platform/ proxy/ util/ AE2Enhanced.java	49	9	T0,T1,T2	T0,T1,T2,T5	-	partial	P1	BootConfig/ServerConfig、反射隔离；根目录 AE2Enhanced.java 归本模块；已有 ServerThreadScaleDiagnostic
+C09	core	mixin	mixin/	164	4	T0,T2,T3	T0,T2,T3,T4	client	required	P0	mixin-contracts.tsv 143 行；SR-04 记录 109 个零契约类；客户端视觉保留 T4；注入开销需要性能场景
+C10	core	api	api/ structureapi/ clientapi/ guiapi/ omni/	20	0	T0	T0,T1	-	-	P2	公共 API 只做源码契约；craftingapi 计入 C02，避免重复计数
+I01	integration	jei-hei	integration/jei/ client/gui/jei/	16	1	T1,T3(manual)	T1,T2,T3,T4	visual,input	-	P1	配方转移/ghost/搜索；假输入可进 T3，真实 HEI 拖拽保留 T4
+I02	integration	crafttweaker-guide	integration/crafttweaker/ integration/guide/ guide/script/	13	1	T1,T2	T1,T2,T4	content	-	P1	CT 脚本与外部 Markdown；已有 guideVerification；指南文案人工
+I03	integration	projecte	integration/projecte/	3	0	T2	T1,T2	-	-	P1	离线 EMC、知识/白名单/扣款守恒；已有 projecteVerification
+I04	integration	ftb	integration/ftb/ dimension/team/	3	2	T2	T1,T2,T4	multi	-	P2	团队维度与权限；已有 ftbVerification；真实多人协作体感保留 T4
+I05	integration	ae2fc	integration/ae2fc/ mixin/late/ae2fc/	3	0	-	T1,T2,T4	visual	-	P2	流体终端显示与 >long；客户端显示保留 T4
+I06	integration	nae2	integration/nae2/	1	1	T1	T1,T2	-	-	P2	合成对接；已有单个 JVM 测试
+I07	integration	drawer	integration/drawer/	3	0	-	T2	-	-	P3	Storage Drawers 监视器适配
+I08	integration	fluxapplied	integration/fluxapplied/	1	0	-	T2	-	-	P3	Flux Networks 适配
+I09	integration	botania	integration/botania/ integration/botaniaapplie/ centralinterface/handler/botania/ util/compat/botania/	4	1	T1	T1,T2	-	-	P3	魔力资源与机器 handler
+I10	integration	mmce	crafting/compat/MMCE* mixin/late/mmce/ platform/energy/adapter/MMCEEnergyAdapter.java	7	0	T2	T1,T2,T4	visual	-	P1	展开与真实派发；已有 mmceVerification；真实机器视觉可选保留 T4
+I11	integration	thermal	centralinterface/handler/thermalexpansion/ mixin/late/thermal/ item/memorycard/handler/thermalexpansion/	6	1	T1	T1,T2	-	-	P3	机器 handler、记忆卡与 Mixin
+I12	integration	techreborn	centralinterface/handler/techreborn/ mixin/late/techreborn/ item/memorycard/handler/techreborn/	3	1	T1	T1,T2	-	-	P3	同上
+I13	integration	enderio	centralinterface/handler/enderio/ item/memorycard/handler/enderio/	3	1	T1	T1,T2	-	-	P3	同上
+I14	integration	draconicevolution	centralinterface/handler/draconicevolution/	1	1	T1	T1,T2	-	-	P3	机器 handler
+I15	integration	nuclearcraft	centralinterface/handler/nuclearcraft/ mixin/late/nuclearcraft/ item/memorycard/handler/nuclearcraft/	8	1	T1	T1,T2	-	-	P3	多版本 shape 差异需要环境矩阵
+I16	integration	actuallyadditions	centralinterface/handler/actuallyadditions/	1	1	T1	T1,T2	-	-	P3	机器 handler
+I17	integration	bewitchment	centralinterface/handler/bewitchment/	1	1	T1	T1,T2	-	-	P3	祭坛/配方 handler
+I18	integration	thaumcraft	centralinterface/handler/thaumcraft/ mixin/late/thaumcraft/ mixin/late/thaumic/	6	0	-	T1,T2	-	-	P3	源质与反射隔离
+I19	integration	astralsorcery	centralinterface/handler/astralsorcery/	1	0	-	T1,T2	-	-	P3	机器 handler
+I20	integration	avaritia	centralinterface/handler/avaritia/	1	0	-	T1,T2	-	-	P3	机器 handler
+I21	integration	bloodmagic	centralinterface/handler/bloodmagic/	1	0	-	T1,T2	-	-	P3	机器 handler
+I22	integration	extendedcrafting	centralinterface/handler/extendedcrafting/	1	0	-	T1,T2	-	-	P3	机器 handler
+I23	integration	starlight	storage/starlight/ mixin/late/starlight/ integration/terminal/tii/starlight/	7	0	-	T1,T2	-	-	P2	能量/光通道与终端资源；与 TII 共用场景
+I24	integration	industrialforegoing	mixin/late/industrialforegoing/ item/memorycard/handler/industrialforegoing/	2	0	-	T1,T2	-	-	P3	Mixin 与记忆卡
+I25	integration	mekanism	mixin/late/mekanism/ item/memorycard/handler/mekanism/	2	0	-	T1,T2	-	-	P3	气体通道与反射隔离
+I26	integration	tii-resources	integration/terminal/	14	0	-	T1,T2,T3	visual	-	P2	Mana/Starlight/Energy 资源 provider 与终端显示
+I27	integration	memorycard-others	item/memorycard/handler/ae2/ item/memorycard/handler/ae2stuff/ item/memorycard/handler/extrautils2/ item/memorycard/handler/lazyae2/ item/memorycard/handler/quantumthings/ item/memorycard/handler/rftools/ item/memorycard/handler/vanilla/	8	0	-	T1	-	-	P3	其余记忆卡适配器；可并为一个 T1 套件

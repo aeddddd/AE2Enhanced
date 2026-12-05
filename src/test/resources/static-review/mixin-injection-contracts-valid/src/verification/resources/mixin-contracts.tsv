@@ -1,0 +1,3 @@
+profile	config	mixin	targetClass	targetMethod+desc	injectionType	at	handler	required	order
+server	mixins.ae2enhanced.test.json	demo.mixin.MixinGood	demo/Target	run()V	INJECT	HEAD	goodInject	required	1
+server	mixins.ae2enhanced.test.json	demo.mixin.MixinGood	demo/Target	run()V	REDIRECT	INVOKE:Ldemo/Call;x()V	goodRedirect	required	1

@@ -38,6 +38,8 @@ import com.github.aeddddd.ae2enhanced.client.gui.terminal.access.IGuiMEMonitorab
 import com.github.aeddddd.ae2enhanced.client.gui.widget.Ae2TextField;
 import com.github.aeddddd.ae2enhanced.client.gui.widget.ModernImgButton;
 import com.github.aeddddd.ae2enhanced.client.gui.widget.ModernTabButton;
+import com.github.aeddddd.ae2enhanced.client.gui.widget.ModernGuiButton;
+import com.github.aeddddd.ae2enhanced.item.ItemRegistry;
 import com.github.aeddddd.ae2enhanced.client.gui.widget.TerminalSearchKeys;
 import com.github.aeddddd.ae2enhanced.client.me.OmniItemRepo;
 import com.github.aeddddd.ae2enhanced.container.ContainerSplicedTerm;
@@ -52,13 +54,16 @@ import com.github.aeddddd.ae2enhanced.network.packet.PacketOmniPageResult;
 import com.github.aeddddd.ae2enhanced.network.packet.PacketOmniTermAction;
 import mezz.jei.api.gui.IGhostIngredientHandler;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.entity.player.InventoryPlayer;
+import net.minecraft.init.Blocks;
 import net.minecraft.inventory.ClickType;
 import net.minecraft.inventory.Slot;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraftforge.fml.common.Loader;
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
@@ -164,6 +169,7 @@ public class GuiSplicedTerm extends GuiNull
     private ModernImgButton sortDirBtn;
     private ModernImgButton searchModeBtn;
     private SplicedTermWidgetLayer.PatternWidgets patternWidgets;
+    private SplicedTermPatternActions patternActions;
     private ModernTabButton workspaceCraftTabBtn;
     private ModernTabButton workspaceReturnCraftBtn;
     private com.github.aeddddd.ae2enhanced.client.gui.widget.ModernGuiButton listSwitchBtn;
@@ -172,6 +178,9 @@ public class GuiSplicedTerm extends GuiNull
     private com.github.aeddddd.ae2enhanced.client.gui.widget.ModernGuiButton fluidSubstituteBtn;
     private ModernImgButton mergeOutputsEnabledBtn;
     private ModernImgButton mergeOutputsDisabledBtn;
+    private ModernGuiButton autoRefillBtn;
+    private ModernGuiButton craftToNetworkBtn;
+    private ModernGuiButton scopeBtn;
     private boolean settingsOpen;
     private int settingsOffsetX;
     private int settingsOffsetY;
@@ -357,9 +366,8 @@ public class GuiSplicedTerm extends GuiNull
 
     /** 工作区模式是容器状态的一部分；任何切换都必须同步，不能只同步 pattern 两种模式。 */
     private void sendCraftModeForWorkspace() {
-        boolean processing = this.fixedOptions.workspace()
-                == FixedTerminalOptions.WorkspaceMode.PATTERN_PROCESSING;
-        AE2Enhanced.network.sendToServer(new PacketOmniTermAction("CraftMode", processing ? "1" : "0"));
+        AE2Enhanced.network.sendToServer(new PacketOmniTermAction("CraftMode",
+                SplicedTermPatternActions.craftModeValueForWorkspace(this.fixedOptions.workspace())));
     }
     private DockRect settingsRect() {
         int x = 8;
@@ -414,7 +422,7 @@ public class GuiSplicedTerm extends GuiNull
                 boolean hovered = available && mouseX >= mx && mouseY >= my && mouseX < mx + 72 && mouseY < my + 12;
                 com.github.aeddddd.ae2enhanced.client.gui.dock.Ae2ModernArt.drawButton(
                         mx, my, 10, 10, hovered, available, 0.0F);
-                net.minecraft.client.gui.Gui.drawRect(mx + 1, my + 1,
+                Gui.drawRect(mx + 1, my + 1,
                         mx + (on ? 9 : 1), my + 9, on ? Ae2ModernArt.OUTLINE : Ae2ModernArt.LINE);
                 String text = I18n.format("gui.ae2enhanced.spliced_term.settings.module."
                         + moduleIds[index]) + ": "
@@ -518,47 +526,61 @@ public class GuiSplicedTerm extends GuiNull
         this.sortDirBtn = new ModernImgButton(0, 0, Settings.SORT_DIRECTION,
                 this.configSrc.getSetting(Settings.SORT_DIRECTION));
         this.searchModeBtn = new ModernImgButton(0, 0, Settings.SEARCH_MODE, searchBoxMode());
+        this.scopeBtn = new ModernGuiButton(17, 0, 0, 16, 16, "")
+                .setToolbarStyle(true)
+                .setIcon(Ae2ModernArt.Icon.ENTER);
         this.buttonList.add(this.sortByBtn);
         this.buttonList.add(this.viewModeBtn);
         this.buttonList.add(this.sortDirBtn);
         this.buttonList.add(this.searchModeBtn);
-        this.settingsBtn = new com.github.aeddddd.ae2enhanced.client.gui.widget.ModernGuiButton(
+        this.buttonList.add(this.scopeBtn);
+        this.settingsBtn = new ModernGuiButton(
                 10, 0, 0, 16, 16, "");
         this.settingsBtn.setToolbarStyle(true).setIcon(Ae2ModernArt.Icon.COG)
                 .setTooltip(I18n.format("gui.ae2enhanced.spliced_term.settings"));
         this.buttonList.add(this.settingsBtn);
-        this.listSwitchBtn = new com.github.aeddddd.ae2enhanced.client.gui.widget.ModernGuiButton(
+        this.listSwitchBtn = new ModernGuiButton(
                 13, 0, 0, 16, 16, "P").setToolbarStyle(true)
                 .setTooltip(I18n.format("gui.ae2enhanced.spliced_term.list.switch_to_interface"));
         this.buttonList.add(this.listSwitchBtn);
-        this.autoCollapseBtn = new com.github.aeddddd.ae2enhanced.client.gui.widget.ModernGuiButton(
+        this.autoCollapseBtn = new ModernGuiButton(
                 14, 0, 0, 16, 16, "").setToolbarStyle(true)
                 .setIcon(Ae2ModernArt.Icon.INVALID)
                 .setTooltip(I18n.format("gui.ae2enhanced.spliced_term.interface_terminal.auto_collapse"));
         this.buttonList.add(this.autoCollapseBtn);
+        this.autoRefillBtn = new ModernGuiButton(
+                15, 0, 0, 16, 16, "").setToolbarStyle(true)
+                .setIcon(Ae2ModernArt.Icon.BACKGROUND_BLANK_PATTERN)
+                .setTooltip(I18n.format("gui.ae2enhanced.spliced_term.pattern.auto_refill_blank"));
+        this.buttonList.add(this.autoRefillBtn);
+        this.craftToNetworkBtn = new ModernGuiButton(16, 0, 0, 8, 8, "")
+                .setIconOnly(true)
+                .setIcon(Ae2ModernArt.Icon.S_SUBSTITUTION_DISABLED)
+                .setTooltip(I18n.format("gui.ae2enhanced.spliced_term.crafting.craft_to_network"));
+        this.buttonList.add(this.craftToNetworkBtn);
 
         // 合成台：清空（沿用原终端 Clear 按钮的动作名 ClearCrafting）
         this.clearCraftBtn = new ModernImgButton(0, 0, Settings.ACTIONS, ActionItems.CLOSE);
         this.clearCraftBtn.setHalfSize(true);
         this.buttonList.add(this.clearCraftBtn);
         this.workspaceCraftTabBtn = new ModernTabButton(0, 0,
-                new ItemStack(net.minecraft.init.Blocks.CRAFTING_TABLE),
+                new ItemStack(Blocks.CRAFTING_TABLE),
                 I18n.format("gui.ae2enhanced.spliced_term.workspace.crafting"), this.itemRender)
                 .setTabSize(22, 22);
         this.buttonList.add(this.workspaceCraftTabBtn);
         this.workspaceReturnCraftBtn = new ModernTabButton(0, 0,
-                new ItemStack(net.minecraft.init.Blocks.CRAFTING_TABLE),
+                new ItemStack(Blocks.CRAFTING_TABLE),
                 I18n.format("gui.ae2enhanced.spliced_term.workspace.crafting"), this.itemRender);
         this.buttonList.add(this.workspaceReturnCraftBtn);
 
         // 编码区：模式 tab。编码合成用 encoded pattern 图标，避免与直接合成的
         // crafting table 页签看起来重复。
-        ItemStack patternIcon = appeng.api.AEApi.instance().definitions().items()
-                .encodedPattern().maybeStack(1).orElse(ItemStack.EMPTY);
+        ItemStack patternIcon = ItemRegistry.SMART_BLANK_PATTERN == null
+                ? ItemStack.EMPTY : new ItemStack(ItemRegistry.SMART_BLANK_PATTERN);
         this.patternCraftTabBtn = new ModernTabButton(0, 0, patternIcon,
                 I18n.format("gui.ae2enhanced.spliced_term.pattern.mode.crafting"), this.itemRender)
                 .setTabSize(22, 22);
-        this.patternProcessTabBtn = new ModernTabButton(0, 0, new ItemStack(net.minecraft.init.Blocks.FURNACE),
+        this.patternProcessTabBtn = new ModernTabButton(0, 0, new ItemStack(Blocks.FURNACE),
                 I18n.format("gui.ae2enhanced.spliced_term.pattern.mode.processing"), this.itemRender)
                 .setTabSize(22, 22);
         this.buttonList.add(this.patternCraftTabBtn);
@@ -577,7 +599,7 @@ public class GuiSplicedTerm extends GuiNull
         this.encodeBtn.setTooltip((encodeMessage == null || encodeMessage.isEmpty()
                 ? "" : encodeMessage + "\n")
                 + I18n.format("gui.ae2enhanced.spliced_term.transfer.hint_encoding"));
-        this.fluidSubstituteBtn = new com.github.aeddddd.ae2enhanced.client.gui.widget.ModernGuiButton(
+        this.fluidSubstituteBtn = new ModernGuiButton(
                 11, 0, 0, 8, 8, "");
         this.fluidSubstituteBtn.setIcon(Ae2ModernArt.Icon.S_FLUID_SUBSTITUTION_ENABLED)
                 .setTooltip(I18n.format("gui.ae2enhanced.spliced_term.pattern.fluid_substitute"));
@@ -599,6 +621,9 @@ public class GuiSplicedTerm extends GuiNull
         this.patternWidgets = new SplicedTermWidgetLayer.PatternWidgets(this.patternCraftTabBtn,
                 this.patternProcessTabBtn, this.substituteEnabledBtn, this.substituteDisabledBtn,
                 this.clearPatternBtn, this.encodeBtn);
+        this.patternActions = new SplicedTermPatternActions(this.clearCraftBtn,
+                this.patternCraftTabBtn, this.patternProcessTabBtn, this.substituteEnabledBtn,
+                this.substituteDisabledBtn, this.clearPatternBtn, this.encodeBtn);
     }
 
     @Override
@@ -627,6 +652,18 @@ public class GuiSplicedTerm extends GuiNull
         this.widgetLayer.layoutList(activeList, this.sortByBtn, this.viewModeBtn, this.sortDirBtn,
                 this.searchModeBtn, this.craftingStatusBtn);
         this.widgetLayer.layoutCrafting(panelById(CraftingPanel.MODULE_ID), this.clearCraftBtn);
+        ModulePanel craftingPanel = panelById(CraftingPanel.MODULE_ID);
+        this.craftToNetworkBtn.x = this.clearCraftBtn.x + this.clearCraftBtn.width + 2;
+        this.craftToNetworkBtn.y = this.clearCraftBtn.y;
+        this.craftToNetworkBtn.visible = craftingPanel != null && craftingPanel.visible;
+        boolean sendToNetwork = this.omniContainer.isCraftToNetwork();
+        this.craftToNetworkBtn.setSelected(sendToNetwork);
+        this.craftToNetworkBtn.setIcon(sendToNetwork
+                ? Ae2ModernArt.Icon.S_SUBSTITUTION_ENABLED
+                : Ae2ModernArt.Icon.S_SUBSTITUTION_DISABLED);
+        this.craftToNetworkBtn.setTooltip(I18n.format(sendToNetwork
+                ? "gui.ae2enhanced.spliced_term.crafting.craft_to_network.on"
+                : "gui.ae2enhanced.spliced_term.crafting.craft_to_network.off"));
         ModulePanel playerPanel = panelById(PlayerInvPanel.MODULE_ID);
         int footerX = playerPanel == null ? 0 : playerPanel.x;
         int footerY = playerPanel == null ? 0 : playerPanel.y
@@ -651,8 +688,24 @@ public class GuiSplicedTerm extends GuiNull
         this.listSwitchBtn.setTooltip(I18n.format(repoList
                 ? "gui.ae2enhanced.spliced_term.list.switch_to_interface"
                 : "gui.ae2enhanced.spliced_term.list.switch_to_repo"));
+        boolean interfaceList = fixedOptions.listMode() == FixedTerminalOptions.ListMode.INTERFACE;
+        this.scopeBtn.x = railX;
+        this.scopeBtn.y = railTop + 4 * 22;
+        this.scopeBtn.visible = activeList.visible && interfaceList;
+        if (interfaceList) {
+            this.scopeBtn.setIcon(this.interfaceTerminalPanel.scopeIcon());
+            this.scopeBtn.setTooltip(I18n.format(this.interfaceTerminalPanel.searchScopeLangKey()));
+        }
+        // 接口终端有自己的搜索范围按钮；用左栏 scope 取代原生 SEARCH_MODE 按钮。
+        this.searchModeBtn.visible = activeList.visible && !interfaceList;
+        this.autoRefillBtn.x = railX;
+        this.autoRefillBtn.y = railTop + 6 * 22;
+        this.autoRefillBtn.visible = this.patternPanel.visible;
+        this.autoRefillBtn.setSelected(this.omniContainer.isAutoRefillBlank());
+        this.autoRefillBtn.setIcon(this.omniContainer.isAutoRefillBlank()
+                ? Ae2ModernArt.Icon.VALID : Ae2ModernArt.Icon.BACKGROUND_BLANK_PATTERN);
         this.autoCollapseBtn.x = railX;
-        this.autoCollapseBtn.y = railTop + 6 * 22;
+        this.autoCollapseBtn.y = railTop + 7 * 22;
         this.autoCollapseBtn.visible = activeList.visible && !repoList;
         this.autoCollapseBtn.setIcon(this.interfaceTerminalPanel.isAutoCollapse()
                 ? Ae2ModernArt.Icon.S_SUBSTITUTION_ENABLED : Ae2ModernArt.Icon.INVALID);
@@ -733,8 +786,23 @@ public class GuiSplicedTerm extends GuiNull
                             ? FixedTerminalOptions.ListMode.INTERFACE : FixedTerminalOptions.ListMode.REPO));
             return;
         }
+        if (button == this.scopeBtn) {
+            this.interfaceTerminalPanel.cycleSearchScope();
+            this.scopeBtn.setIcon(this.interfaceTerminalPanel.scopeIcon());
+            return;
+        }
         if (button == this.autoCollapseBtn) {
             this.interfaceTerminalPanel.toggleAutoCollapse();
+            return;
+        }
+        if (button == this.craftToNetworkBtn) {
+            AE2Enhanced.network.sendToServer(new PacketOmniTermAction("CraftToNetwork",
+                    this.omniContainer.isCraftToNetwork() ? "0" : "1"));
+            return;
+        }
+        if (button == this.autoRefillBtn) {
+            AE2Enhanced.network.sendToServer(new PacketOmniTermAction("AutoRefillBlank",
+                    this.omniContainer.isAutoRefillBlank() ? "0" : "1"));
             return;
         }
         if (button == this.fluidSubstituteBtn) {
@@ -779,43 +847,29 @@ public class GuiSplicedTerm extends GuiNull
     /**
      * 终端功能按钮 → {@code PacketOmniTermAction}。
      *
-     * <p>全部走服务端已有的动作名（CraftMode / Encode / ClearCrafting / ClearPattern /
-     * MultiplyByTwo... / Substitute），本阶段只新增 PanelVisibility。</p>
+     * <p>动作名与取值由 {@link SplicedTermPatternActions} 统一映射；编码/处理页签同时把工作区
+     * 切到对应模式，再发 CraftMode。</p>
      *
      * @return true 表示已处理（调用方应直接返回）
      */
     private boolean handleTerminalActionButton(GuiButton button) {
-        String action = null;
-        String value = "1";
-        if (button == this.clearCraftBtn) {
-            action = "ClearCrafting";
-        } else if (button == this.patternCraftTabBtn || button == this.patternProcessTabBtn) {
-            applyFixedOptions(this.fixedOptions.withWorkspace(button == this.patternProcessTabBtn
-                    ? FixedTerminalOptions.WorkspaceMode.PATTERN_PROCESSING
-                    : FixedTerminalOptions.WorkspaceMode.PATTERN_CRAFTING));
-            action = "CraftMode";
-            value = button == this.patternProcessTabBtn ? "1" : "0";
-        } else if (button == this.substituteEnabledBtn || button == this.substituteDisabledBtn) {
-            action = "Substitute";
-            value = button == this.substituteEnabledBtn ? "0" : "1";
-        } else if (button == this.clearPatternBtn) {
-            action = "ClearPattern";
-        } else if (button == this.encodeBtn) {
-            action = "Encode";
-            boolean shift = Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT);
-            boolean merge = this.fixedOptions.mergeSameOutputs();
-            value = shift ? (merge ? "4" : "2") : (merge ? "3" : "1");
-        }
+        boolean shift = Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT);
+        SplicedTermPatternActions.Action action = this.patternActions.route(button, shift,
+                this.fixedOptions.mergeSameOutputs());
         if (action == null) {
             return false;
         }
-        AE2Enhanced.network.sendToServer(new PacketOmniTermAction(action, value));
+        if (action.workspace != null) {
+            applyFixedOptions(this.fixedOptions.withWorkspace(action.workspace));
+        }
+        AE2Enhanced.network.sendToServer(new PacketOmniTermAction(action.name, action.value));
         return true;
     }
 
     /** 编码区页号变化（面板自持滚动条）→ 通知服务端，服务端的操作（multiply/encode）按页号定位。 */
     private void onPatternPageChanged(int offset) {
-        AE2Enhanced.network.sendToServer(new PacketOmniTermAction("Scroll", Integer.toString(offset)));
+        SplicedTermPatternActions.Action action = SplicedTermPatternActions.scroll(offset);
+        AE2Enhanced.network.sendToServer(new PacketOmniTermAction(action.name, action.value));
     }
 
     /** 与 GuiMEMonitorable 一致：清空按钮表后整体重新初始化。 */
@@ -880,10 +934,15 @@ public class GuiSplicedTerm extends GuiNull
         GlStateManager.disableLighting();
         GlStateManager.disableRescaleNormal();
         drawingRootSlots = true;
+        // dock 的窗口按 z 分带（最高可达 1500+），而 vanilla 手持物品只画在 z=200；
+        // 若继续开深度测试，手持物品会被附件槽位挡住。dock 画完后关掉深度测试，
+        // 让 drawFG / 手持物品 / tooltip 按绘制顺序覆盖在上面。
+        GlStateManager.enableDepth();
         try {
             dock.render(mouseX, mouseY, 0.0F, DOCK_Z, this::drawPanelSlot);
         } finally {
             drawingRootSlots = false;
+            GlStateManager.disableDepth();
             GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
             GlStateManager.disableLighting();
             GlStateManager.disableRescaleNormal();
@@ -891,6 +950,8 @@ public class GuiSplicedTerm extends GuiNull
         // 搜索框属于 repo 面板内容，面板本身不画它（需要 MEGuiTextField 的光标/选区状态）。
         // 底色用 AE2 19.x 的 text_field.png（聚焦态换条带），否则搜索框是"裸字"。
         if (this.repoPanel.visible) {
+            // dock 拖动/缩放/附件变化不会重新走 initGui；每帧按当前面板几何重设搜索框。
+            layoutSearchField();
             int[] bounds = this.repoPanel.searchFieldBounds();
             if (bounds != null && bounds[2] > 0 && bounds[3] > 0) {
                 // 搜索框属于 repo 面板：必须画在 repo 所在根的 z 上，否则窗口背景（同根 z）会挡住它
@@ -914,7 +975,7 @@ public class GuiSplicedTerm extends GuiNull
      * {@code +250} 的内部 z（见 {@link DockManager#ROOT_LAYER_Z}），所以这里的 {@code zLevel} 是
      * "根 z + {@code SLOT_CONTENT_Z}"，与压住本窗的那扇窗的根 z 仍差 {@code ROOT_LAYER_Z - 250 > 0}。</p>
      */
-    private void drawPanelSlot(net.minecraft.inventory.Slot slot, int mouseX, int mouseY,
+    private void drawPanelSlot(Slot slot, int mouseX, int mouseY,
             float partialTicks, float zLevel) {
         if (!slot.isEnabled()) {
             return;
@@ -936,7 +997,7 @@ public class GuiSplicedTerm extends GuiNull
      * <p>调用 AE2-UEL 的实现（SRG 名 {@code func_146977_a}，因为 AE2 的 AT 把
      * {@code GuiContainer.drawSlot} 放宽成了公开方法，AE2 自己也是覆写它）。</p>
      */
-    private void drawSlotContents(net.minecraft.inventory.Slot slot) {
+    private void drawSlotContents(Slot slot) {
         super.func_146977_a(slot);
     }
 
@@ -951,7 +1012,7 @@ public class GuiSplicedTerm extends GuiNull
      *
      * <p>不归终端管的槽位（例如 AE2 的不可达槽 {@code SlotInaccessible}）保持原版行为。</p>
      */
-    public void drawSlot(net.minecraft.inventory.Slot slot) {   // overrides GuiContainer.drawSlot via AE2's AT
+    public void drawSlot(Slot slot) {   // overrides GuiContainer.drawSlot via AE2's AT
         if (!drawingRootSlots && dockOwnsSlot(slot)) {
             return;
         }
@@ -959,7 +1020,7 @@ public class GuiSplicedTerm extends GuiNull
     }
 
     /** 该槽位是否归终端的模块面板所有（dock 会按 root 顺序画它）。 */
-    private boolean dockOwnsSlot(net.minecraft.inventory.Slot slot) {
+    private boolean dockOwnsSlot(Slot slot) {
         for (ModulePanel panel : this.dockPanels) {
             if (panel.ownsSlot(slot)) {
                 return true;
@@ -991,6 +1052,14 @@ public class GuiSplicedTerm extends GuiNull
         layoutSearchField();
         syncPanelMask();
     }
+    @Override
+    public void drawScreen(int mouseX, int mouseY, float partialTicks) {
+        super.drawScreen(mouseX, mouseY, partialTicks);
+        // drawBG 末尾为了让手持物品/提示盖住 dock 槽位而关掉了深度测试；本帧结束恢复，
+        // 避免把状态泄漏给下一个界面。
+        GlStateManager.enableDepth();
+    }
+
     @Override
     public void drawFG(int offsetX, int offsetY, int mouseX, int mouseY) {
         dock.renderForeground(mouseX, mouseY, 0.0F, DOCK_Z);
@@ -1067,7 +1136,8 @@ public class GuiSplicedTerm extends GuiNull
         }
 
         if (this.repoPanel.visible) {
-            this.searchField.mouseClicked(mouseX, mouseY, mouseButton);
+            layoutSearchField();
+        this.searchField.mouseClicked(mouseX, mouseY, mouseButton);
             if (mouseButton == 1 && this.searchField.isMouseIn(mouseX, mouseY)) {
                 // 右键清空搜索（与 AE2 原生终端一致）
                 this.searchField.setText("");
@@ -1076,6 +1146,15 @@ public class GuiSplicedTerm extends GuiNull
             }
         }
 
+        // 手持带流体的容器：左键点击仓库区任意位置即可倒入网络，不必点到流体条目。
+        if (mouseButton == 0 && this.repoPanel.visible && this.repoPanel.containsContent(mouseX, mouseY)
+                && com.github.aeddddd.ae2enhanced.integration.ae2fc.Ae2fcTerminalClickBridge
+                .drainHeldFluid(this)) {
+            dock.flushPanelLayouts();
+            layoutPanelButtons();
+            layoutSearchField();
+            return;
+        }
         boolean consumed = dock.mouseClicked(mouseX, mouseY, mouseButton);
         if (!consumed && !nativeButtonCoveredAt(mouseX, mouseY)) {
             super.mouseClicked(mouseX, mouseY, mouseButton);
@@ -1133,7 +1212,7 @@ public class GuiSplicedTerm extends GuiNull
     }
 
     @Override
-    public void postUpdate(net.minecraft.nbt.NBTTagCompound data) {
+    public void postUpdate(NBTTagCompound data) {
         this.interfaceTerminalPanel.postUpdate(data);
     }
     private void pushRepoQuery() {
@@ -1461,8 +1540,9 @@ public class GuiSplicedTerm extends GuiNull
             // SlotME（repo 物品格）与背包/view cell 一视同仁：面板可见且没有被更高窗口盖住才能点
             return this.dock.isAreaUnobscured(panel, new DockRect(slot.xPos, slot.yPos, 16, 16));
         }
-        // 不属于任何面板（已被清扫到屏幕外）：不可交互
-        return false;
+        // 未被任何面板登记、但坐标仍在屏幕内的槽位（AE2 原生输出槽/第三方容器槽）继续放行；
+        // 只有被清扫到屏幕外的隐藏槽位才拒绝。
+        return slot.xPos > -1000 && slot.yPos > -1000;
     }
 
     @Override

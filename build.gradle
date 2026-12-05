@@ -955,7 +955,7 @@ tasks.register('prepareClientMixinContractMods', Sync) {
     from(new File(mixinContractDir.get().asFile, 'mods'))
     doLast {
         def root = clientMixinContractDir.get().asFile
-        new File(root, 'options.txt').text = 'soundCategory_master:0.0\npauseOnLostFocus:false\n'
+        new File(root, 'options.txt').text = 'soundCategory_master:0.0\npauseOnLostFocus:false\nguiScale:2\n'
     }
 }
 
@@ -985,6 +985,14 @@ tasks.register('runClientMixinContract', JavaExec) {
         int gameDir = launchArgs.indexOf('--gameDir')
         if (gameDir >= 0) {
             launchArgs[gameDir + 1] = workingDir.absolutePath
+        }
+        int widthArg = launchArgs.indexOf('--width')
+        if (widthArg >= 0) {
+            launchArgs[widthArg + 1] = '1280'
+        }
+        int heightArg = launchArgs.indexOf('--height')
+        if (heightArg >= 0) {
+            launchArgs[heightArg + 1] = '720'
         }
         setArgs(launchArgs)
         jvmArgs launch.calculateJvmArgs()
@@ -1021,10 +1029,8 @@ tasks.register('verifyClientMixinContract') {
     }
 }
 
-runClientMixinContract.configure {
-    mustRunAfter runMixinContract
-    finalizedBy verifyClientMixinContract
-}
+
+
 
 tasks.register('mixinContractTest') {
     group = 'verification'
@@ -1172,5 +1178,1190 @@ tasks.register('integrationTest') {
     dependsOn integrationVerify
 }
 
+// ----------------------------------------------------------------------------
+// T2 场景套件：manifest 驱动的动态 phase -> 每阶段 JSON + JUnit XML。
+// 配置期解析 manifest（resources -> docs -> -PscenarioManifest），按 phases[] 注册
+// runScenario<Phase>；world.mode 支持 new / copy / reuse。
+// 结果判定只读 JSON，不使用日志 marker；缺结果、FAIL、ERROR、TIMEOUT、SKIP 都失败。
+// ----------------------------------------------------------------------------
+def scenarioId = providers.gradleProperty('scenario').orElse('storage-channel-a1b-a2').get()
+def scenarioManifestOverride = providers.gradleProperty('scenarioManifest').getOrNull()
+def scenarioRootFile = layout.buildDirectory.dir("verification/scenario/${scenarioId}").get().asFile
+def scenarioResultsFile = layout.buildDirectory.dir("test-results/scenario/${scenarioId}").get().asFile
+def scenarioReportsRootFile = layout.buildDirectory.dir('reports/scenarios').get().asFile
+def scenarioWatchdogSeconds = providers.gradleProperty('scenarioWatchdogSeconds').orElse('300').get()
+// 本地覆盖 T5 perf 参数；远程 runner 用 AE2E_PERF_* 环境变量覆盖同名系统属性。
+def scenarioPerfPropertyOverrides = [
+        'ae2e.perf.warmup'         : providers.gradleProperty('perfWarmup').getOrNull(),
+        'ae2e.perf.samples'        : providers.gradleProperty('perfSamples').getOrNull(),
+        'ae2e.perf.iterations'     : providers.gradleProperty('perfIterations').getOrNull(),
+        'ae2e.perf.budgetP95Us'    : providers.gradleProperty('perfBudgetP95Us').getOrNull(),
+        'ae2e.perf.machineClass'   : providers.gradleProperty('perfMachineClass').getOrNull(),
+        'ae2e.perf.timeoutSeconds' : providers.gradleProperty('perfTimeoutSeconds').getOrNull()
+].findAll { key, value -> value != null && !value.toString().trim().isEmpty() }
+
+def resolveScenarioManifest = { String id ->
+    if (scenarioManifestOverride != null && !scenarioManifestOverride.trim().isEmpty()) {
+        def overrideFile = file(scenarioManifestOverride)
+        if (!overrideFile.isFile()) {
+            throw new GradleException("scenario manifest override not found: ${overrideFile} (-PscenarioManifest)")
+        }
+        return overrideFile
+    }
+    def candidates = [
+            file("src/verification/resources/scenarios/${id}.json"),
+            file("docs/planning/test-scenarios/${id}.json")
+    ]
+    def found = candidates.find { it.isFile() }
+    if (found == null) {
+        throw new GradleException("scenario '${id}' has no manifest; looked for:\n  " +
+                candidates.collect { it.absolutePath }.join('\n  ') +
+                '\nProvide -PscenarioManifest=<path> or add one of these files.')
+    }
+    return found
+}
+
+def scenarioManifestFile = resolveScenarioManifest(scenarioId)
+def scenarioManifestData = new groovy.json.JsonSlurper().parse(scenarioManifestFile, 'UTF-8')
+if (!(scenarioManifestData instanceof Map)) {
+    throw new GradleException("scenario manifest is not a JSON object: ${scenarioManifestFile}")
+}
+def scenarioDeclaredPhases = scenarioManifestData.phases
+if (!(scenarioDeclaredPhases instanceof List) || scenarioDeclaredPhases.isEmpty()) {
+    throw new GradleException("scenario ${scenarioId} manifest declares no phases: ${scenarioManifestFile}")
+}
+
+def scenarioPhaseSpecs = [:]
+def scenarioPhaseIds = []
+scenarioDeclaredPhases.each { raw ->
+    if (!(raw instanceof Map) || raw.id == null || raw.id.toString().trim().isEmpty()) {
+        throw new GradleException("scenario ${scenarioId} has a phase without a non-empty id: ${scenarioManifestFile}")
+    }
+    def phaseId = raw.id.toString().trim()
+    if (!(phaseId ==~ /[A-Za-z0-9_.-]+/)) {
+        throw new GradleException("scenario ${scenarioId} phase id '${phaseId}' is not a valid task-name suffix")
+    }
+    if (scenarioPhaseSpecs.containsKey(phaseId)) {
+        throw new GradleException("scenario ${scenarioId} declares duplicate phase '${phaseId}'")
+    }
+    scenarioPhaseSpecs[phaseId] = raw
+    scenarioPhaseIds << phaseId
+}
+
+def scenarioWorldOf = { Map spec -> spec.world instanceof Map ? spec.world : [:] }
+def scenarioModeOf = { Map spec ->
+    def world = scenarioWorldOf(spec)
+    world.mode == null ? 'new' : world.mode.toString()
+}
+def scenarioEnergyEnabled = { Map spec ->
+    def config = spec.config instanceof Map ? spec.config : [:]
+    def value = config['bootconfig.channel.energy']
+    value == null ? true : Boolean.parseBoolean(value.toString())
+}
+def scenarioOpsOf = { Map spec ->
+    def ops = new LinkedHashSet<String>()
+    ['setup', 'actions', 'asserts', 'stopping', 'stopped'].each { group ->
+        def list = spec[group]
+        if (list instanceof List) {
+            list.each { verb ->
+                if (verb instanceof Map && verb.op != null) {
+                    ops << verb.op.toString()
+                }
+            }
+        }
+    }
+    return ops
+}
+def scenarioMixinContract = scenarioManifestData.mixinContract instanceof Map
+        ? scenarioManifestData.mixinContract : [:]
+def scenarioMixinTableFile = scenarioMixinContract.table == null
+        ? null : file(scenarioMixinContract.table.toString())
+def scenarioMixinProfile = scenarioMixinContract.profile == null
+        ? 'server' : scenarioMixinContract.profile.toString()
+def scenarioMixinProbes = scenarioMixinContract.behaviorProbes == null
+        ? true : Boolean.parseBoolean(scenarioMixinContract.behaviorProbes.toString())
+
+def scenarioModes = [:]
+def scenarioFroms = [:]
+def scenarioLaunchDirs = [:]
+scenarioPhaseIds.eachWithIndex { phaseId, index ->
+    def spec = scenarioPhaseSpecs[phaseId]
+    def mode = scenarioModeOf(spec)
+    def from = scenarioWorldOf(spec).from?.toString()
+    if (!(mode in ['new', 'copy', 'reuse'])) {
+        throw new GradleException("scenario ${scenarioId} phase ${phaseId}: unsupported world.mode '${mode}'; " +
+                'expected new|copy|reuse')
+    }
+    if (mode == 'new') {
+        if (from != null && !from.trim().isEmpty()) {
+            throw new GradleException("scenario ${scenarioId} phase ${phaseId}: world.mode=new must not declare world.from")
+        }
+        scenarioLaunchDirs[phaseId] = new File(scenarioRootFile, phaseId)
+    } else {
+        if (from == null || from.trim().isEmpty()) {
+            throw new GradleException("scenario ${scenarioId} phase ${phaseId}: world.mode=${mode} requires world.from")
+        }
+        if (!scenarioPhaseSpecs.containsKey(from)) {
+            throw new GradleException("scenario ${scenarioId} phase ${phaseId}: world.from='${from}' is not a declared phase " +
+                    "(${scenarioPhaseIds.join(', ')})")
+        }
+        def fromIndex = scenarioPhaseIds.indexOf(from)
+        if (fromIndex < 0 || fromIndex >= index) {
+            throw new GradleException("scenario ${scenarioId} phase ${phaseId}: world.from='${from}' must be an earlier phase")
+        }
+        scenarioLaunchDirs[phaseId] = mode == 'reuse'
+                ? scenarioLaunchDirs[from]
+                : new File(scenarioRootFile, phaseId)
+    }
+    scenarioModes[phaseId] = mode
+    scenarioFroms[phaseId] = from
+}
+
+// ----------------------------------------------------------------------------
+// 可选 manifest.resources：按 {from,to} 把仓库内资源复制到每个 phase 目录。
+// from 相对仓库根，to 相对 phase 目录；不接受绝对路径或 '..'。源缺失在 JVM 启动前失败。
+// ----------------------------------------------------------------------------
+if (scenarioManifestData.resources != null && !(scenarioManifestData.resources instanceof List)) {
+    throw new GradleException("scenario ${scenarioId} manifest resources must be a list: ${scenarioManifestFile}")
+}
+def scenarioResourceCopies = []
+def validateScenarioResourcePath = { String raw, String field, int index ->
+    def text = raw == null ? '' : raw.toString().trim()
+    if (text.isEmpty()) {
+        throw new GradleException("scenario ${scenarioId} resources[${index}].${field} must not be empty")
+    }
+    if (text.startsWith('/') || text.startsWith('\\') || text.contains('..') || text.contains('\\')) {
+        throw new GradleException("scenario ${scenarioId} resources[${index}].${field} must be a relative " +
+                "forward-slash path without '..': ${text}")
+    }
+    return text
+}
+(scenarioManifestData.resources instanceof List ? scenarioManifestData.resources : []).eachWithIndex { entry, index ->
+    if (!(entry instanceof Map)) {
+        throw new GradleException("scenario ${scenarioId} resources[${index}] must be an object with from/to")
+    }
+    scenarioResourceCopies << [
+            from: validateScenarioResourcePath(entry.from, 'from', index),
+            to  : validateScenarioResourcePath(entry.to, 'to', index)
+    ]
+}
+
+def scenarioWorldBase = {
+    def world = scenarioManifestData.world instanceof Map ? scenarioManifestData.world : [:]
+    def base = world.base == null ? 'void' : world.base.toString().trim().toLowerCase(java.util.Locale.ROOT)
+    if (!(base in ['void', 'flat', 'default'])) {
+        throw new GradleException("scenarioTest failed: unsupported world.base '${world.base}'; " +
+                'expected void|flat|default')
+    }
+    return base
+}
+
+def scenarioWorldSeed = {
+    def world = scenarioManifestData.world instanceof Map ? scenarioManifestData.world : [:]
+    if (world.seed instanceof Number) {
+        return ((Number) world.seed).longValue()
+    }
+    if (world.seed != null && !world.seed.toString().trim().isEmpty()) {
+        try {
+            return Long.parseLong(world.seed.toString().trim())
+        } catch (NumberFormatException ignored) {
+            throw new GradleException("scenarioTest failed: world.seed must be an integer, got '${world.seed}'")
+        }
+    }
+    return 133710L
+}
+
+def scenarioServerProperties = { String base, long seed ->
+    def lines = [
+            'server-port=0',
+            'online-mode=false',
+            'level-name=world',
+            'spawn-protection=0',
+            'enable-command-block=true',
+            'max-tick-time=10000',
+            'sync-chunk-writes=false',
+            'level-seed=' + seed
+    ]
+    if (base in ['void', 'flat']) {
+        // 1.12 flat generator string: version;layers;biome;structures.
+        // 一层基岩 + 两层空气给出稳定出生点，同时保持无地形、无结构的 void 语义。
+        lines << 'level-type=FLAT'
+        lines << 'generator-settings=3;minecraft:bedrock,2*minecraft:air;1;'
+        lines << 'generate-structures=false'
+        lines << 'spawn-monsters=false'
+        lines << 'spawn-animals=false'
+        lines << 'spawn-npcs=false'
+    } else {
+        lines << 'level-type=DEFAULT'
+        lines << 'generator-settings='
+    }
+    return lines.join('\n') + '\n'
+}
+
+def scenarioWorldBaseValue = scenarioWorldBase()
+def scenarioWorldSeedValue = scenarioWorldSeed()
+
+
+def writeScenarioConfig = { File launchDir, boolean energyEnabled ->
+    def config = new File(launchDir, 'config/ae2enhanced.cfg')
+    config.parentFile.mkdirs()
+    // 同时写旧路径（与 scope chain 一致）和 v2 路径：Forge ConfigManager 可能先于
+    // ConfigMigration 读取，只写旧路径会被 general.compatibility.storagechannels 的默认值覆盖。
+    config.text = 'general {\n' +
+            '    storagechannels {\n' +
+            '        B:energy=' + energyEnabled + '\n' +
+            '    }\n' +
+            '    compatibility {\n' +
+            '        storagechannels {\n' +
+            '            B:energy=' + energyEnabled + '\n' +
+            '        }\n' +
+            '    }\n' +
+            '}\n'
+}
+
+// ----------------------------------------------------------------------------
+// B0b1: 场景 mod resolver。按 manifest requires.mods/optional 从版本化映射装配，
+// 不再复制 serverSmokeDir/mods（那会把 -P*Verification 临时 staged 的可选 mod 带进
+// 所有场景）。映射源：src/verification/resources/test-architecture/mod-sources.tsv。
+// 行格式：module_id <TAB> mod_ids <TAB> jar_globs <TAB> source_dirs <TAB> status <TAB> notes
+// 约定：mod_ids 用 ',' 分隔；jar_globs/source_dirs 用 ';' 分隔；"同上" 继承上一行；
+// <version> 展开为项目版本；同一 mod 出现在多行时合并 globs/dirs；
+// ae2-uel 是 appliedenergistics2 的别名。
+// ----------------------------------------------------------------------------
+def scenarioModSourcesFile = file('src/verification/resources/test-architecture/mod-sources.tsv')
+def scenarioVerificationModPattern = 'AE2Enhanced-ServerSmoke-*.jar'
+
+def scenarioGlobToPattern = { String glob ->
+    def builder = new StringBuilder()
+    glob.each { ch ->
+        if (ch == '*' as char) {
+            builder.append('.*')
+        } else if (ch == '?' as char) {
+            builder.append('.')
+        } else if ('\\.[]{}()+-^$|'.indexOf((int) ch) >= 0) {
+            builder.append('\\').append(ch)
+        } else {
+            builder.append(ch)
+        }
+    }
+    return java.util.regex.Pattern.compile(builder.toString())
+}
+
+def scenarioCanonicalModId = { String raw ->
+    def id = raw == null ? '' : raw.toString().trim()
+    return id == 'ae2-uel' ? 'appliedenergistics2' : id
+}
+
+def parseScenarioModSources = { File tsv ->
+    if (!tsv.isFile()) {
+        throw new GradleException("scenarioTest failed: mod source mapping is missing: ${tsv}")
+    }
+    def entries = new LinkedHashMap<String, Map<String, Object>>()
+    List<String> inheritedGlobs = null
+    List<String> inheritedDirs = null
+    tsv.readLines('UTF-8').eachWithIndex { String line, int index ->
+        def trimmed = line.trim()
+        if (index == 0 || trimmed.isEmpty() || trimmed.startsWith('#')) {
+            return
+        }
+        def cells = line.split('\t', -1).collect { it.trim() }
+        if (cells.size() < 5) {
+            throw new GradleException("scenarioTest failed: ${tsv.name} line ${index + 1} has " +
+                    "${cells.size()} columns, expected at least 5")
+        }
+        String globsCell = cells[2]
+        String dirsCell = cells[3]
+        if (globsCell == '同上') {
+            globsCell = inheritedGlobs == null ? null : inheritedGlobs.join(';')
+        }
+        if (dirsCell == '同上') {
+            dirsCell = inheritedDirs == null ? null : inheritedDirs.join(';')
+        }
+        def globs = globsCell == null ? [] : globsCell.split(';').collect { it.trim() }
+                .findAll { !it.isEmpty() }.collect { it.replace('<version>', project.version.toString()) }
+        def dirs = dirsCell == null ? [] : dirsCell.split(';').collect { it.trim() }
+                .findAll { !it.isEmpty() }
+        inheritedGlobs = globs
+        inheritedDirs = dirs
+        cells[1].split(',').collect { it.trim() }.findAll { !it.isEmpty() }.each { rawId ->
+            def modId = scenarioCanonicalModId(rawId)
+            def entry = entries.computeIfAbsent(modId) {
+                [globs: new LinkedHashSet<String>(), dirs: new LinkedHashSet<String>(),
+                 modules: new LinkedHashSet<String>(), statuses: new LinkedHashSet<String>()]
+            }
+            entry.globs.addAll(globs)
+            entry.dirs.addAll(dirs)
+            entry.modules << cells[0]
+            entry.statuses << cells[4]
+        }
+    }
+    return entries
+}
+
+def resolveScenarioModJars = { String modId, Map entry ->
+    def searched = []
+    def jars = new LinkedHashMap<String, File>()
+    entry.dirs.each { String dirToken ->
+        if (dirToken.equalsIgnoreCase('Gradle cache')) {
+            // Gradle 依赖缓存没有稳定的目录布局；未能在本地目录命中的 mod 明确报错，
+            // 而不是猜测缓存路径。
+            searched << 'Gradle cache (not scanned)'
+            return
+        }
+        def dir = file(dirToken)
+        if (!dir.isDirectory()) {
+            searched << "${dirToken} (missing: ${dir.absolutePath})"
+            return
+        }
+        searched << dir.absolutePath
+        dir.listFiles()
+                ?.findAll { it.isFile() && it.name.toLowerCase(java.util.Locale.ROOT).endsWith('.jar') }
+                ?.sort { it.name }
+                ?.each { File candidate ->
+            def relative = project.relativePath(candidate).replace(File.separator, '/')
+            def matched = entry.globs.any { String glob ->
+                def target = glob.contains('/') ? relative : candidate.name
+                scenarioGlobToPattern(glob).matcher(target).matches()
+            }
+            if (matched) {
+                jars.putIfAbsent(candidate.name, candidate)
+            }
+        }
+    }
+    return [jars: jars, dirs: searched]
+}
+
+def scenarioModLookupFailure = { String modId, Map entry, List<String> searched ->
+    def lookup = searched.isEmpty() ? ['  (mapping declares no lookup directory)'] :
+            searched.collect { "  ${it}" }
+    return "scenarioTest failed: required mod '${modId}' has no matching jar " +
+            "(module ${entry.modules.join(', ')}, status ${entry.statuses.join('/')})\n" +
+            "  lookup dirs:\n" + lookup.join('\n') + "\n" +
+            "  jar globs: ${entry.globs.join('; ')}\n" +
+            "  mapping: ${scenarioModSourcesFile.absolutePath}"
+}
+
+def resolveScenarioVerificationJar = {
+    def libsDir = file('build/libs')
+    def candidates = libsDir.isDirectory() ? libsDir.listFiles().findAll { File candidate ->
+        candidate.isFile() &&
+                scenarioGlobToPattern(scenarioVerificationModPattern).matcher(candidate.name).matches() &&
+                !candidate.name.endsWith('-dev.jar') && !candidate.name.endsWith('-deobf.jar')
+    }.sort { it.name } : []
+    if (candidates.isEmpty()) {
+        throw new GradleException("scenarioTest failed: verification mod jar is missing; looked for " +
+                "${scenarioVerificationModPattern} in ${libsDir.absolutePath} (run reobfVerificationJar)")
+    }
+    return candidates.last()
+}
+
+tasks.register('prepareScenario') {
+    group = 'verification'
+    description = "Stages scenario ${scenarioId} phase directories."
+    dependsOn downloadVanillaJars, prepareServerSmokeMods, reobfJar, reobfVerificationJar
+    outputs.upToDateWhen { false }
+    doLast {
+        delete(scenarioRootFile)
+        scenarioRootFile.mkdirs()
+        copy { from scenarioManifestFile; into scenarioRootFile; rename { 'scenario.json' } }
+
+        def modEntries = parseScenarioModSources(scenarioModSourcesFile)
+        def requires = scenarioManifestData.requires instanceof Map ? scenarioManifestData.requires : [:]
+        def requiredMods = requires.mods instanceof List
+                ? requires.mods.collect { scenarioCanonicalModId(it) }.findAll { !it.isEmpty() } : []
+        def optionalMods = requires.optional instanceof List
+                ? requires.optional.collect { scenarioCanonicalModId(it) }.findAll { !it.isEmpty() } : []
+        def selectedJars = new LinkedHashMap<String, File>()
+        def addJar = { String origin, File jar ->
+            if (selectedJars.containsKey(jar.name)) {
+                logger.info("[AE2Enhanced] scenario ${scenarioId} mod ${jar.name} already selected; " +
+                        "skipping duplicate from ${origin}")
+            } else {
+                selectedJars[jar.name] = jar
+                logger.lifecycle("[AE2Enhanced] scenario ${scenarioId} mod ${jar.name} <- ${jar.absolutePath} (${origin})")
+            }
+        }
+
+        addJar('verification', resolveScenarioVerificationJar())
+        requiredMods.each { String modId ->
+            def entry = modEntries[modId]
+            if (entry == null) {
+                throw new GradleException("scenarioTest failed: required mod '${modId}' has no entry in " +
+                        "${scenarioModSourcesFile.absolutePath}; known mod ids: ${modEntries.keySet().sort()}")
+            }
+            def resolution = resolveScenarioModJars(modId, entry)
+            if (resolution.jars.isEmpty()) {
+                throw new GradleException(scenarioModLookupFailure(modId, entry, resolution.dirs))
+            }
+            resolution.jars.each { String name, File jar -> addJar("required:${modId}", jar) }
+        }
+        optionalMods.each { String modId ->
+            def entry = modEntries[modId]
+            if (entry == null) {
+                logger.lifecycle("[AE2Enhanced] scenario ${scenarioId} optional mod ${modId} has no mapping; skipped")
+                return
+            }
+            def resolution = resolveScenarioModJars(modId, entry)
+            if (resolution.jars.isEmpty()) {
+                logger.lifecycle("[AE2Enhanced] scenario ${scenarioId} optional mod ${modId} has no matching jar; skipped")
+                return
+            }
+            resolution.jars.each { String name, File jar -> addJar("optional:${modId}", jar) }
+        }
+
+        def digest = { File jar ->
+            java.security.MessageDigest.getInstance('SHA-256').digest(jar.bytes).encodeHex().toString()
+        }
+        def hashLines = selectedJars.values().sort { it.name }
+                .collect { "${it.name}  ${digest(it)}" }.join('\n')
+        scenarioPhaseIds.each { phaseId ->
+            def phaseDir = new File(scenarioRootFile, phaseId)
+            phaseDir.mkdirs()
+            def phaseModsDir = new File(phaseDir, 'mods')
+            phaseModsDir.mkdirs()
+            selectedJars.each { String name, File jar ->
+                copy { from jar; into phaseModsDir; rename { name } }
+            }
+            new File(phaseDir, 'mods-sha256.txt').text =
+                    (hashLines.isEmpty() ? '' : hashLines + '\n')
+            new File(phaseDir, 'eula.txt').text = 'eula=true\n'
+            new File(phaseDir, 'server.properties').text =
+                    scenarioServerProperties(scenarioWorldBaseValue, scenarioWorldSeedValue)
+            scenarioResourceCopies.each { resource ->
+                def source = file(resource.from)
+                if (!source.exists()) {
+                    throw new GradleException("scenarioTest failed: scenario ${scenarioId} resource " +
+                            "'${resource.from}' is missing: ${source.absolutePath}")
+                }
+                def destination = new File(phaseDir, resource.to)
+                if (source.isDirectory()) {
+                    destination.mkdirs()
+                    copy { from source; into destination }
+                } else {
+                    destination.parentFile.mkdirs()
+                    copy { from source; into destination.parentFile; rename { destination.name } }
+                }
+            }
+            if (scenarioOpsOf(scenarioPhaseSpecs[phaseId]).contains('mixin_contract_scan')) {
+                new File(scenarioLaunchDirs[phaseId], '.mixin.out/class').mkdirs()
+            }
+        }
+        logger.lifecycle("[AE2Enhanced] scenario ${scenarioId} prepared at ${scenarioRootFile}; " +
+                "phases: ${scenarioPhaseIds.join(', ')}; mods: ${selectedJars.keySet().sort().join(', ')}")
+    }
+}
+
+def clientScenarioId = providers.gradleProperty('clientScenario')
+        .orElse(providers.gradleProperty('scenario'))
+        .orElse('mixin-contract-client').get()
+def clientScenarioManifestFile = file("src/verification/resources/scenarios/${clientScenarioId}.json")
+def clientScenarioDir = layout.buildDirectory.dir("verification/clientScenario/${clientScenarioId}")
+def clientScenarioReportDir = layout.buildDirectory.dir("reports/scenarios/client/${clientScenarioId}")
+def clientScenarioPhase = {
+    if (!clientScenarioManifestFile.isFile()) {
+        throw new GradleException("clientScenarioTest failed: manifest missing: ${clientScenarioManifestFile}")
+    }
+    def data = new groovy.json.JsonSlurper().parse(clientScenarioManifestFile, 'UTF-8')
+    def phases = data.phases instanceof List ? data.phases : []
+    if (phases.isEmpty() || phases[0].id == null) {
+        throw new GradleException("clientScenarioTest failed: manifest declares no phases: ${clientScenarioManifestFile}")
+    }
+    return [id: phases[0].id.toString(), manifest: data]
+}
+
+tasks.register('prepareClientScenario', Sync) {
+    dependsOn 'prepareScenario'
+    def phase = clientScenarioPhase()
+    into clientScenarioDir.map { new File(it.asFile, 'mods') }
+    from(new File(new File(scenarioRootFile, phase.id), 'mods'))
+    doLast {
+        def root = clientScenarioDir.get().asFile
+        copy { from clientScenarioManifestFile; into root; rename { 'scenario.json' } }
+        new File(root, 'options.txt').text = 'soundCategory_master:0.0\npauseOnLostFocus:false\nguiScale:2\n'
+    }
+}
+
+tasks.register('runClientScenario', JavaExec) {
+    group = 'verification'
+    description = "Runs T3 client scenario ${clientScenarioId} on the real obfuscated client."
+    dependsOn downloadVanillaJars, prepareClientScenario, reobfJar, reobfVerificationJar
+    workingDir = clientScenarioDir
+    outputs.upToDateWhen { false }
+    doFirst {
+        def spec = clientScenarioPhase()
+        def root = clientScenarioDir.get().asFile
+        def phaseDir = new File(root, spec.id)
+        phaseDir.mkdirs()
+        new File(phaseDir, 'evidence').mkdirs()
+        def scenarioProps = new LinkedHashMap()
+        scenarioProps.put('ae2e.clientScenario.enabled', 'true')
+        scenarioProps.put('ae2e.clientScenario.file', new File(root, 'scenario.json').absolutePath)
+        scenarioProps.put('ae2e.clientScenario.phase', spec.id)
+        scenarioProps.put('ae2e.clientScenario.result', new File(phaseDir, 'result.json').absolutePath)
+        scenarioProps.put('ae2e.clientScenario.evidenceDir', new File(phaseDir, 'evidence').absolutePath)
+        scenarioProps.put('ae2e.clientScenario.exportDir', new File(root, '.mixin.out/class').absolutePath)
+        scenarioProps.put('ae2e.clientScenario.watchdogSeconds',
+                providers.gradleProperty('clientScenarioWatchdogSeconds').orElse('300').get())
+        def phaseSpec = (spec.manifest.phases as List)[0]
+        if (phaseSpec.systemProperties instanceof Map) {
+            phaseSpec.systemProperties.each { key, value ->
+                if (key != null && value != null) {
+                    scenarioProps.put(key.toString(), value.toString())
+                }
+            }
+        }
+        def launch = tasks.named('runObfClient').get()
+        classpath = launch.classpath.filter { classPathFile ->
+            def name = classPathFile.name.toLowerCase(java.util.Locale.ROOT)
+            !name.endsWith('-dev.jar') && !name.endsWith('-deobf.jar') &&
+                    !name.contains('jei_') && !name.contains('hadenoughitems')
+        }
+        mainClass.set(launch.mainClass.get())
+        systemProperties = launch.systemProperties + scenarioProps
+        def launchArgs = new ArrayList(launch.calculateArgs())
+        int gameDir = launchArgs.indexOf('--gameDir')
+        if (gameDir >= 0) {
+            launchArgs[gameDir + 1] = workingDir.absolutePath
+        }
+        int widthArg = launchArgs.indexOf('--width')
+        if (widthArg >= 0) {
+            launchArgs[widthArg + 1] = '1280'
+        }
+        int heightArg = launchArgs.indexOf('--height')
+        if (heightArg >= 0) {
+            launchArgs[heightArg + 1] = '720'
+        }
+        setArgs(launchArgs)
+        jvmArgs launch.calculateJvmArgs()
+    }
+}
+
+tasks.register('verifyClientScenario') {
+    group = 'verification'
+    outputs.upToDateWhen { false }
+    doLast {
+        def spec = clientScenarioPhase()
+        def root = clientScenarioDir.get().asFile
+        def phaseDir = new File(root, spec.id)
+        def resultFile = new File(phaseDir, 'result.json')
+        def report = clientScenarioReportDir.get().asFile
+        delete(report)
+        report.mkdirs()
+        def logDir = new File(report, 'logs')
+        logDir.mkdirs()
+        copy {
+            from(new File(root, 'logs')) { include '*.log' }
+            into logDir
+        }
+        if (!resultFile.isFile()) {
+            throw new GradleException("clientScenarioTest failed: missing result JSON: ${resultFile}")
+        }
+        def result = new groovy.json.JsonSlurper().parse(resultFile, 'UTF-8') as Map
+        def status = (result.status ?: 'ERROR').toString()
+        def failures = []
+        if (status != 'PASS') {
+            def reasons = []
+            if (result.assertions instanceof List) {
+                result.assertions.each { assertion ->
+                    if (assertion instanceof Map && assertion.status != null
+                            && assertion.status.toString() != 'PASS') {
+                        reasons << "${assertion.op}=${assertion.status} (${assertion.message})"
+                    }
+                }
+            }
+            failures << "status=${status}" + (reasons.isEmpty() ? '' : '; ' + reasons.join('; '))
+        }
+        def expectations = spec.manifest.expect instanceof List ? spec.manifest.expect : []
+        expectations.each { expectation ->
+            def assertions = result.assertions
+            def needle = expectation.messageContains == null ? null : expectation.messageContains.toString()
+            def matched = assertions instanceof List && assertions.any { assertion ->
+                assertion instanceof Map &&
+                        (assertion.status == null || assertion.status.toString() == 'PASS') &&
+                        (expectation.op == null || (assertion.op != null
+                                && assertion.op.toString() == expectation.op.toString())) &&
+                        (needle == null || (assertion.message != null
+                                && assertion.message.toString().contains(needle)))
+            }
+            if (!matched) {
+                failures << "expect: message~${needle ?: '*'} has no matching PASS assertion"
+            }
+        }
+        def failureCount = failures.isEmpty() ? 0 : 1
+        def errorsCount = (status in ['PASS', 'FAIL', 'SKIP']) ? 0 : 1
+        def timeSeconds = String.format(java.util.Locale.ROOT, '%.3f',
+                (result.durationMs instanceof Number ? ((Number) result.durationMs).doubleValue() : 0.0d) / 1000.0d)
+        def writer = new StringWriter()
+        def xml = new groovy.xml.MarkupBuilder(writer)
+        xml.mkp.xmlDeclaration(version: '1.0', encoding: 'UTF-8')
+        xml.testsuite(name: "${clientScenarioId}.${spec.id}", tests: 1, failures: failureCount,
+                errors: errorsCount, skipped: 0, time: timeSeconds) {
+            def world = result.world instanceof Map ? result.world : [:]
+            def counters = result.metrics instanceof Map ? result.metrics : [:]
+            xml.properties {
+                xml.property(name: 'scenario', value: clientScenarioId)
+                xml.property(name: 'module', value: (result.module ?: '').toString())
+                xml.property(name: 'tier', value: (result.tier ?: 'T3').toString())
+                xml.property(name: 'phase', value: spec.id)
+                xml.property(name: 'build', value: (result.build ?: '').toString())
+                xml.property(name: 'client', value: (world.client ?: '').toString())
+                xml.property(name: 'profile', value: (world.profile ?: '').toString())
+                xml.property(name: 'worldId', value: (result.worldId ?: '').toString())
+                xml.property(name: 'assertions', value: (counters.assertions ?: 0).toString())
+            }
+            xml.testcase(classname: "scenario.client.${clientScenarioId}", name: spec.id, time: timeSeconds) {
+                if (failureCount > 0) {
+                    xml.failure(message: failures.join('; '), type: 'FAIL')
+                } else if (errorsCount > 0) {
+                    xml.error(message: failures.join('; ') ?: "status=${status}", type: status)
+                }
+            }
+        }
+        def xmlFile = new File(report, "${spec.id}.xml")
+        xmlFile.setText(writer.toString(), 'UTF-8')
+        if (!failures.isEmpty()) {
+            throw new GradleException("clientScenarioTest failed:\n  " + failures.join('\n  '))
+        }
+        logger.lifecycle('[AE2Enhanced] client scenario {} verified: {}', clientScenarioId, resultFile)
+    }
+}
+
+tasks.register('clientScenarioTest') {
+    group = 'verification'
+    description = 'Runs one T3 client scenario and writes JSON + JUnit XML.'
+    dependsOn runClientScenario, verifyClientScenario
+}
+
+runClientScenario.configure { finalizedBy verifyClientScenario }
+
+def scenarioSha256File = { File source ->
+    def digest = java.security.MessageDigest.getInstance('SHA-256')
+    source.withInputStream { input ->
+        byte[] buffer = new byte[8192]
+        int read
+        while ((read = input.read(buffer)) >= 0) {
+            if (read > 0) digest.update(buffer, 0, read)
+        }
+    }
+    return digest.digest().encodeHex().toString()
+}
+def scenarioWorktreeHash = {
+    def digest = java.security.MessageDigest.getInstance('SHA-256')
+    def files = []
+    files.addAll(fileTree('src').files)
+    files.addAll(fileTree('gradle').files.findAll {
+        !it.path.contains('__pycache__') && !it.name.endsWith('.pyc')
+    })
+    files.add(file('build.gradle'))
+    files.add(file('gradle.properties'))
+    files.findAll { it.isFile() }.sort { project.relativePath(it) }.each { source ->
+        digest.update(project.relativePath(source).replace(File.separatorChar, '/' as char).bytes)
+        source.withInputStream { input ->
+            byte[] buffer = new byte[8192]
+            int read
+            while ((read = input.read(buffer)) >= 0) {
+                if (read > 0) digest.update(buffer, 0, read)
+            }
+        }
+    }
+    return digest.digest().encodeHex().toString()
+}
+def scenarioGitCommit = {
+    def process = ['git', 'rev-parse', 'HEAD'].execute(null, projectDir)
+    if (process.waitFor() != 0) {
+        throw new GradleException('git rev-parse HEAD failed')
+    }
+    return process.inputStream.getText('UTF-8').trim()
+}()
+
+def configureScenarioLaunch = { JavaExec task, String phaseId, String mode, File fromDir,
+                               File launchDir, File phaseDir, boolean energyEnabled,
+                               Map phaseSystemProperties, boolean mixinScan ->
+    task.workingDir = launchDir
+    task.standardInput = new ByteArrayInputStream(new byte[0])
+    task.outputs.upToDateWhen { false }
+    task.systemProperty 'ae2e.scenario.enabled', true
+    task.systemProperty 'ae2e.scenario.file', new File(scenarioRootFile, 'scenario.json').absolutePath
+    task.systemProperty 'ae2e.scenario.phase', phaseId
+    task.systemProperty 'ae2e.scenario.result', new File(phaseDir, 'result.json').absolutePath
+    task.systemProperty 'ae2e.scenario.evidenceDir', new File(phaseDir, 'evidence').absolutePath
+    task.systemProperty 'ae2e.scenario.launchDir', launchDir.absolutePath
+    task.systemProperty 'ae2e.scenario.watchdogSeconds', scenarioWatchdogSeconds
+    phaseSystemProperties.each { key, value ->
+        if (key != null && value != null) {
+            task.systemProperty key.toString(), value.toString()
+        }
+    }
+    [
+            'AE2E_PERF_WINDOW_SECONDS': 'ae2e.perf.windowSeconds',
+            'AE2E_PERF_TIMEOUT_SECONDS': 'ae2e.perf.timeoutSeconds',
+            'AE2E_SCENARIO_WATCHDOG_SECONDS': 'ae2e.scenario.watchdogSeconds'
+    ].each { envName, propertyName ->
+        def value = System.getenv(envName)
+        if (value != null && !value.trim().isEmpty()) {
+            task.systemProperty propertyName, value.trim()
+        }
+    }
+    if (mixinScan) {
+        task.systemProperty 'ae2e.mixinContract.exportDir',
+                new File(launchDir, '.mixin.out/class').absolutePath
+        task.systemProperty 'ae2e.mixinContract.profile', scenarioMixinProfile
+        task.systemProperty 'ae2e.mixinContract.behaviorProbes', scenarioMixinProbes.toString()
+        if (scenarioMixinTableFile != null) {
+            task.systemProperty 'ae2e.mixinContract.contracts', scenarioMixinTableFile.absolutePath
+        }
+    }
+    task.doFirst {
+        if (mixinScan) {
+            new File(launchDir, '.mixin.out/class').mkdirs()
+        }
+        if (mode == 'copy') {
+            def source = new File(fromDir, 'world')
+            if (!source.isDirectory()) {
+                throw new GradleException("scenarioTest failed: ${source} is missing; phase " +
+                        "${scenarioFroms[phaseId]} must run first")
+            }
+            delete(new File(phaseDir, 'world'))
+            copy { from source; into new File(phaseDir, 'world') }
+        }
+        // copy/new 在自身目录启动；reuse 在 from 的目录启动，配置随当前 phase 覆盖。
+        writeScenarioConfig(launchDir, energyEnabled)
+        task.systemProperty 'ae2e.build.gitCommit', scenarioGitCommit
+        task.systemProperty 'ae2e.build.worktreeContentHash', scenarioWorktreeHash()
+        task.systemProperty 'ae2e.scenario.sha256', scenarioSha256File(scenarioManifestFile)
+        def artifact = file("build/libs/AE2Enhanced-${project.version}.jar")
+        task.systemProperty 'ae2e.build.artifactSha256', artifact.isFile() ? scenarioSha256File(artifact) : 'missing'
+        def launch = tasks.named('runObfServer').get()
+        def scenarioProperties = new LinkedHashMap(task.systemProperties)
+        task.classpath = launch.classpath.filter { classPathFile ->
+            def name = classPathFile.name.toLowerCase(java.util.Locale.ROOT)
+            !name.endsWith('-dev.jar') && !name.endsWith('-deobf.jar') &&
+                    !name.contains('jei_') && !name.contains('hadenoughitems')
+        }
+        task.mainClass.set(launch.mainClass.get())
+        task.systemProperties = launch.systemProperties + scenarioProperties
+        task.setArgs(launch.calculateArgs() + ['--nogui'])
+        task.jvmArgs launch.calculateJvmArgs()
+        task.logger.lifecycle("[AE2Enhanced] scenario ${scenarioId} ${phaseId} mode=${mode} " +
+                "directory: ${launchDir}")
+    }
+    if (mode == 'reuse') {
+        task.doLast {
+            // reuse 与 from 共用 workingDir；服务端只保留一份 logs/latest.log，
+            // 运行后回填到本 phase 的独立目录，供 verifyScenario 归档。
+            def latestLog = new File(launchDir, 'logs/latest.log')
+            if (!latestLog.isFile()) {
+                throw new GradleException("scenarioTest failed: reuse phase ${phaseId} produced no ${latestLog}")
+            }
+            def targetDir = new File(phaseDir, 'logs')
+            targetDir.mkdirs()
+            copy { from latestLog; into targetDir; rename { 'latest.log' } }
+        }
+    }
+}
+
+def scenarioPhaseTasks = [:]
+scenarioPhaseIds.eachWithIndex { phaseId, index ->
+    def spec = scenarioPhaseSpecs[phaseId]
+    def mode = scenarioModes[phaseId]
+    def from = scenarioFroms[phaseId]
+    def phaseDir = new File(scenarioRootFile, phaseId)
+    def launchDir = scenarioLaunchDirs[phaseId]
+    def fromDir = from == null ? null : scenarioLaunchDirs[from]
+    def energyEnabled = scenarioEnergyEnabled(spec)
+    scenarioPhaseTasks[phaseId] = tasks.register("runScenario${phaseId}", JavaExec) {
+        group = 'verification'
+        description = "Runs scenario ${scenarioId} phase ${phaseId} (world.mode=${mode})."
+        dependsOn downloadVanillaJars, prepareScenario, reobfJar, reobfVerificationJar
+        if (index > 0) {
+            // 保序：后续 phase 总是等前一 phase 完成，避免 reuse 修改 from 世界后
+            // 再被 copy phase 读取。
+            dependsOn scenarioPhaseTasks[scenarioPhaseIds[index - 1]]
+        }
+        if (from != null) {
+            dependsOn scenarioPhaseTasks[from]
+        }
+        def phaseSystemProperties = spec.systemProperties instanceof Map
+                ? new LinkedHashMap(spec.systemProperties) : [:]
+        scenarioPerfPropertyOverrides.each { key, value -> phaseSystemProperties[key] = value }
+        boolean mixinScan = scenarioOpsOf(spec).contains('mixin_contract_scan')
+        configureScenarioLaunch(delegate, phaseId, mode, fromDir, launchDir, phaseDir,
+                energyEnabled, phaseSystemProperties, mixinScan)
+    }
+}
+
+tasks.register('verifyScenario') {
+    group = 'verification'
+    description = 'Validates scenario phase JSON generically and writes JUnit XML plus reports.'
+    outputs.upToDateWhen { false }
+    doLast {
+        def verificationOverride = project.findProperty('scenarioVerificationDir')
+        def root = verificationOverride != null
+                ? project.file(verificationOverride.toString())
+                : scenarioRootFile
+        def resultsRoot = project.findProperty('scenarioResultsDir') != null
+                ? project.file(project.findProperty('scenarioResultsDir').toString())
+                : (verificationOverride != null ? new File(root, 'test-results') : scenarioResultsFile)
+        def reportsRoot = project.findProperty('scenarioReportRoot') != null
+                ? project.file(project.findProperty('scenarioReportRoot').toString())
+                : (verificationOverride != null ? new File(root, 'reports') : scenarioReportsRootFile)
+        def manifestFile = new File(root, 'scenario.json')
+        if (!manifestFile.isFile()) {
+            manifestFile = scenarioManifestFile
+        }
+        if (!manifestFile.isFile()) {
+            throw new GradleException("scenarioTest failed: no manifest at ${root} or ${scenarioManifestFile}")
+        }
+        def manifest = new groovy.json.JsonSlurper().parse(manifestFile, 'UTF-8')
+        def manifestScenarioId = (manifest.id ?: scenarioId).toString()
+        def module = (manifest.module ?: 'core.storage').toString()
+        def manifestPhases = manifest.phases instanceof List
+                ? manifest.phases.findAll { it instanceof Map && it.id != null }
+                : []
+        if (manifestPhases.isEmpty()) {
+            throw new GradleException("scenarioTest failed: manifest ${manifestFile} declares no phases")
+        }
+        def phaseSpecs = [:]
+        def phaseNames = []
+        manifestPhases.each {
+            def id = it.id.toString()
+            phaseSpecs[id] = it
+            phaseNames << id
+        }
+        def worldIdPolicy = manifest.worldIdPolicy == null ? 'same' : manifest.worldIdPolicy.toString()
+        if (!(worldIdPolicy in ['same', 'per-phase'])) {
+            throw new GradleException("scenarioTest failed: unsupported worldIdPolicy '${worldIdPolicy}'; " +
+                    'expected same|per-phase')
+        }
+
+        def reportDir = new File(reportsRoot, module + '/' + manifestScenarioId)
+        delete(reportDir)
+        reportDir.mkdirs()
+        resultsRoot.mkdirs()
+        copy { from manifestFile; into reportDir; rename { 'scenario.json' } }
+
+        // manifest 中每个 op 的声明次数；结果必须为每个声明至少产出一条同 op assertion。
+        def expectedVerbCounts = { Map spec ->
+            def counts = [:]
+            ['setup', 'actions', 'asserts', 'stopping', 'stopped'].each { group ->
+                def list = spec[group]
+                if (list instanceof List) {
+                    list.each { verb ->
+                        if (verb instanceof Map && verb.op != null) {
+                            def op = verb.op.toString()
+                            counts[op] = (counts[op] ?: 0) + 1
+                        }
+                    }
+                }
+            }
+            return counts
+        }
+
+        def failures = []
+        def observedWorldIds = []
+        def worldRoots = [:]
+        def scopeIds = [:]
+        def phaseAssertions = [:]
+        phaseNames.each { phaseName ->
+            def phaseDir = new File(root, phaseName)
+            def resultFile = new File(phaseDir, 'result.json')
+            def latestLog = new File(phaseDir, 'logs/latest.log')
+            if (latestLog.isFile()) {
+                copy { from latestLog; into reportDir; rename { "${phaseName}-latest.log" } }
+            }
+            def modHashes = new File(phaseDir, 'mods-sha256.txt')
+            if (modHashes.isFile()) {
+                copy { from modHashes; into reportDir; rename { "${phaseName}-mods-sha256.txt" } }
+            }
+            def evidenceDir = new File(phaseDir, 'evidence')
+            if (evidenceDir.isDirectory()) {
+                copy { from evidenceDir; into new File(reportDir, "${phaseName}-evidence") }
+            }
+
+            String status = 'ERROR'
+            String detail = null
+            long durationMs = 0L
+            def resultMeta = [:]
+            def phaseProblems = []
+            if (!resultFile.isFile()) {
+                detail = "missing result JSON: ${resultFile}"
+                failures << "${phaseName}: ${detail}"
+            } else {
+                copy { from resultFile; into reportDir; rename { "${phaseName}-result.json" } }
+                try {
+                    def result = new groovy.json.JsonSlurper().parse(resultFile, 'UTF-8') as Map
+                    resultMeta = result
+                    status = (result.status ?: 'ERROR').toString()
+                    durationMs = result.durationMs instanceof Number ? ((Number) result.durationMs).longValue() : 0L
+                    phaseAssertions[phaseName] = result.assertions
+                    if (result.worldId != null) {
+                        observedWorldIds << result.worldId.toString()
+                    }
+                    if (result.worldRoot != null) {
+                        worldRoots[phaseName] = result.worldRoot.toString()
+                    }
+                    if (result.scopeId != null) {
+                        scopeIds[phaseName] = result.scopeId.toString()
+                    }
+                    if (result.scenarioId != null && result.scenarioId.toString() != manifestScenarioId) {
+                        phaseProblems << "scenarioId ${result.scenarioId} != ${manifestScenarioId}"
+                    }
+                    if (result.module != null && result.module.toString() != module) {
+                        phaseProblems << "module ${result.module} != ${module}"
+                    }
+                    if (result.phase != null && result.phase.toString() != phaseName) {
+                        phaseProblems << "result phase ${result.phase} != ${phaseName}"
+                    }
+                    if (status != 'PASS') {
+                        def reasons = []
+                        if (result.assertions instanceof List) {
+                            result.assertions.each { assertion ->
+                                if (assertion instanceof Map && assertion.status != null
+                                        && assertion.status.toString() != 'PASS') {
+                                    def op = assertion.op == null ? 'unknown' : assertion.op.toString()
+                                    reasons << "${op}=${assertion.status}" +
+                                            (assertion.message ? " (${assertion.message})" : '')
+                                }
+                            }
+                        }
+                        detail = "status=${status}" + (result.error ? ": ${result.error}" : '') +
+                                (reasons.isEmpty() ? '' : '; ' + reasons.join('; '))
+                        failures << "${phaseName}: ${detail}"
+                    } else {
+                        def spec = phaseSpecs[phaseName]
+                        def expectedCounts = spec == null ? [:] : expectedVerbCounts(spec)
+                        if (spec == null) {
+                            phaseProblems << "phase ${phaseName} is absent from the manifest"
+                        } else if (expectedCounts.isEmpty()) {
+                            phaseProblems << "phase ${phaseName} declares no scenario verbs"
+                        }
+                        def assertions = result.assertions
+                        if (!(assertions instanceof List) || assertions.isEmpty()) {
+                            phaseProblems << 'phase produced no assertions'
+                        } else {
+                            def scenarioAssertions = assertions.findAll { assertion ->
+                                !(assertion instanceof Map && assertion.op != null
+                                        && assertion.op.toString() == 'requires.mod')
+                            }
+                            if (scenarioAssertions.isEmpty()) {
+                                phaseProblems << 'phase produced no scenario assertion (requires.mod only)'
+                            }
+                            def actualCounts = [:]
+                            assertions.each { assertion ->
+                                def op = assertion instanceof Map && assertion.op != null
+                                        ? assertion.op.toString() : ''
+                                actualCounts[op] = (actualCounts[op] ?: 0) + 1
+                                def assertionStatus = assertion instanceof Map && assertion.status != null
+                                        ? assertion.status.toString() : 'null'
+                                if (assertionStatus != 'PASS') {
+                                    phaseProblems << "${op.isEmpty() ? 'unknown' : op} status=${assertionStatus}"
+                                }
+                                if (op == 'requires.mod') {
+                                    def actual = assertion instanceof Map ? assertion.actual : null
+                                    if (actual == null || actual.toString() != 'loaded') {
+                                        phaseProblems << "requires.mod actual=${actual}"
+                                    }
+                                } else if (!expectedCounts.containsKey(op)
+                                        && !(op in ['world.base', 'world.seed', 'world.gamerule', 'world.weather'])) {
+                                    phaseProblems << "${op.isEmpty() ? 'unknown' : op} has no manifest verb"
+                                }
+                            }
+                            expectedCounts.each { op, count ->
+                                def actual = actualCounts[op] ?: 0
+                                if (actual < count) {
+                                    phaseProblems << "manifest verb ${op} produced ${actual} assertion(s), " +
+                                            "expected ${count}"
+                                }
+                            }
+                        }
+                    }
+                } catch (Throwable throwable) {
+                    detail = "unreadable result JSON: ${throwable.message}"
+                    failures << "${phaseName}: ${detail}"
+                }
+                if (!phaseProblems.isEmpty()) {
+                    def joined = phaseProblems.join('; ')
+                    detail = detail == null ? joined : detail + '; ' + joined
+                    if (status == 'PASS') {
+                        status = 'FAIL'
+                    }
+                    failures << "${phaseName}: ${joined}"
+                }
+            }
+
+            def failuresCount = status == 'FAIL' ? 1 : 0
+            def skippedCount = status == 'SKIP' ? 1 : 0
+            def errorsCount = (status == 'PASS' || status == 'FAIL' || status == 'SKIP') ? 0 : 1
+            def timeSeconds = String.format(java.util.Locale.ROOT, '%.3f', durationMs / 1000.0d)
+            def writer = new StringWriter()
+            def xml = new groovy.xml.MarkupBuilder(writer)
+            xml.mkp.xmlDeclaration(version: '1.0', encoding: 'UTF-8')
+            xml.testsuite(name: "${manifestScenarioId}.${phaseName}".toString(),
+                    tests: 1, failures: failuresCount, errors: errorsCount,
+                    skipped: skippedCount, time: timeSeconds) {
+                def worldMeta = resultMeta.world instanceof Map ? resultMeta.world : [:]
+                def counters = resultMeta.metrics instanceof Map ? resultMeta.metrics : [:]
+                xml.properties {
+                    xml.property(name: 'scenario', value: manifestScenarioId)
+                    xml.property(name: 'module', value: module)
+                    xml.property(name: 'tier', value: (manifest.tier ?: 'T2').toString())
+                    xml.property(name: 'phase', value: phaseName)
+                    xml.property(name: 'build', value: (resultMeta.build ?: '').toString())
+                    xml.property(name: 'worldId', value: (resultMeta.worldId ?: '').toString())
+                    xml.property(name: 'worldIdPolicy', value: (resultMeta.worldIdPolicy ?: '').toString())
+                    xml.property(name: 'worldType', value: (worldMeta.worldType ?: '').toString())
+                    xml.property(name: 'worldBase', value: (worldMeta.actualBase ?: '').toString())
+                    xml.property(name: 'worldSeed', value: (worldMeta.seed ?: '').toString())
+                    xml.property(name: 'modCount',
+                            value: (resultMeta.modHashes instanceof Map ? resultMeta.modHashes.size() : 0).toString())
+                    xml.property(name: 'assertions', value: (counters.assertions ?: 0).toString())
+                    xml.property(name: 'assertionsPassed', value: (counters.assertionsPassed ?: 0).toString())
+                }
+                xml.testcase(classname: "scenario.${module}.${manifestScenarioId}".toString(),
+                        name: phaseName, time: timeSeconds) {
+                    if (failuresCount > 0) {
+                        xml.failure(message: detail ?: 'phase failed', type: 'FAIL')
+                    } else if (errorsCount > 0) {
+                        xml.error(message: detail ?: 'phase did not produce a PASS result', type: status)
+                    } else if (skippedCount > 0) {
+                        xml.skipped(message: detail ?: 'phase skipped')
+                    }
+                }
+            }
+            def xmlFile = new File(resultsRoot, "${phaseName}.xml")
+            xmlFile.parentFile.mkdirs()
+            xmlFile.setText(writer.toString(), 'UTF-8')
+            copy { from xmlFile; into reportDir }
+        }
+
+        def expectations = manifest.expect instanceof List ? manifest.expect : []
+        expectations.each { expectation ->
+            if (!(expectation instanceof Map) || expectation.phase == null) {
+                failures << "expect: entry has no phase"
+                return
+            }
+            def phaseName = expectation.phase.toString()
+            def assertions = phaseAssertions[phaseName]
+            if (!(assertions instanceof List)) {
+                failures << "expect: phase ${phaseName} produced no assertions to match"
+                return
+            }
+            def op = expectation.op == null ? null : expectation.op.toString()
+            def messageNeedle = expectation.messageContains == null
+                    ? null : expectation.messageContains.toString()
+            def actualNeedle = expectation.actualContains == null
+                    ? null : expectation.actualContains.toString()
+            def matched = assertions.any { assertion ->
+                assertion instanceof Map &&
+                        (assertion.status == null || assertion.status.toString() == 'PASS') &&
+                        (op == null || (assertion.op != null && assertion.op.toString() == op)) &&
+                        (messageNeedle == null || (assertion.message != null &&
+                                assertion.message.toString().contains(messageNeedle))) &&
+                        (actualNeedle == null || (assertion.actual != null &&
+                                assertion.actual.toString().contains(actualNeedle)))
+            }
+            if (!matched) {
+                failures << "expect: ${phaseName} ${op ?: '*'} message~${messageNeedle ?: '*'} " +
+                        "actual~${actualNeedle ?: '*'} has no matching PASS assertion"
+            }
+        }
+
+        def lifecycleDeclared = manifestPhases.any { spec ->
+            (spec.stopping instanceof List && !spec.stopping.isEmpty()) ||
+                    (spec.stopped instanceof List && !spec.stopped.isEmpty())
+        }
+        if (lifecycleDeclared) {
+            manifestPhases.each { spec ->
+                def id = spec.id.toString()
+                if (!(spec.stopping instanceof List) || spec.stopping.isEmpty()) {
+                    failures << "${id}: lifecycle scenario requires at least one stopping verb"
+                }
+                if (!(spec.stopped instanceof List) || spec.stopped.isEmpty()) {
+                    failures << "${id}: lifecycle scenario requires at least one stopped verb"
+                }
+            }
+        }
+
+        def rootGroupOf = { String phaseName ->
+            def current = phaseName
+            def visited = new LinkedHashSet<String>()
+            while (current != null && visited.add(current)) {
+                def spec = phaseSpecs[current]
+                def world = spec != null && spec.world instanceof Map ? spec.world : [:]
+                def mode = world.mode == null ? 'new' : world.mode.toString()
+                if (mode != 'reuse') {
+                    return current
+                }
+                def from = world.from == null ? null : world.from.toString()
+                if (from == null || !phaseSpecs.containsKey(from)) {
+                    return current
+                }
+                current = from
+            }
+            return phaseName
+        }
+
+        if (!worldRoots.isEmpty()) {
+            phaseNames.each { phaseName ->
+                if (!worldRoots.containsKey(phaseName)) {
+                    failures << "${phaseName}: missing worldRoot evidence"
+                }
+            }
+            def rootsByGroup = [:]
+            worldRoots.each { phaseName, worldRoot ->
+                def group = rootGroupOf(phaseName)
+                if (!rootsByGroup.containsKey(group)) {
+                    rootsByGroup[group] = []
+                }
+                rootsByGroup[group] << worldRoot
+            }
+            rootsByGroup.each { group, roots ->
+                if (roots.toSet().size() != 1) {
+                    failures << "world roots differ inside reuse group ${group}: ${roots.toSet().sort()}"
+                }
+            }
+            def groupRoots = rootsByGroup.collectEntries { group, roots -> [group, roots[0]] }
+            if (groupRoots.values().toSet().size() != groupRoots.size()) {
+                failures << "world roots are not distinct across new/copy phases: ${groupRoots}"
+            }
+        }
+
+        if (!scopeIds.isEmpty()) {
+            def missingScopeIds = phaseNames.findAll { !scopeIds.containsKey(it) }
+            if (!missingScopeIds.isEmpty()) {
+                failures << "phases without scopeId evidence: ${missingScopeIds}"
+            } else if (scopeIds.values().toSet().size() != phaseNames.size()) {
+                failures << "scope ids were reused across phases: ${scopeIds}"
+            }
+        }
+
+        if (worldIdPolicy != 'per-phase' && observedWorldIds.toSet().size() > 1) {
+            failures << "worldId differs across phases: ${observedWorldIds.toSet().sort()}"
+        }
+        if (!failures.isEmpty()) {
+            throw new GradleException('scenarioTest failed:\n' + failures.join('\n'))
+        }
+        logger.lifecycle("[AE2Enhanced] scenario ${manifestScenarioId} verified; XML: ${resultsRoot}; " +
+                "report: ${reportDir}")
+    }
+}
+
+def scenarioPhaseTaskProviders = scenarioPhaseIds.collect { scenarioPhaseTasks[it] }
+
+tasks.register('scenarioTest') {
+    group = 'verification'
+    description = 'Runs the T2 server scenario suite and verifies JSON + JUnit XML.'
+    dependsOn scenarioPhaseTaskProviders
+    dependsOn verifyScenario
+}
+
+verifyScenario.configure {
+    scenarioPhaseTaskProviders.each { mustRunAfter(it) }
+}
+
+// 最后 phase 失败时仍执行 verify，尽量留下 JUnit XML 与已产出的结果副本。
+scenarioPhaseTaskProviders.last().configure {
+    finalizedBy verifyScenario
+}
 // 快速静态审查：只读源码、资源与基线，不编译、不跑测试。规则见 gradle/static-review.gradle。
 apply from: 'gradle/static-review.gradle'

@@ -13,7 +13,6 @@ import appeng.util.item.AEItemStack;
 import com.github.aeddddd.ae2enhanced.chamber.ChamberRecipe;
 import com.github.aeddddd.ae2enhanced.chamber.ChamberRecipeIndex;
 import com.github.aeddddd.ae2enhanced.chamber.LongItemStore;
-import com.github.aeddddd.ae2enhanced.config.AE2EnhancedConfig;
 import com.github.aeddddd.ae2enhanced.item.ItemVirtualParallelCard;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;

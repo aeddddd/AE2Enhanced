@@ -1,7 +1,6 @@
 package com.github.aeddddd.ae2enhanced.specialcrafting.im;
 
 import java.math.BigInteger;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;

@@ -129,7 +129,10 @@ class TileAssemblyControllerRecoveryTest {
                     ItemUpgradeCard.META_PARALLEL));
             ItemStack pattern = new ItemStack(new ItemEncodedPattern());
             pattern.setTagInfo("crafting", new net.minecraft.nbt.NBTTagByte((byte) 1));
-            tile.getItemHandler().setStackInSlot(TileAssemblyController.UPGRADE_SLOTS, pattern);
+            tile.addPatternRecordForTest(0, pattern,
+                    new com.github.aeddddd.ae2enhanced.test.support.ReusePatternBuilder(
+                            appeng.util.item.AEItemStack.fromItemStack(new ItemStack(Items.IRON_INGOT)))
+                            .build());
             assertThat(tile.addPendingOutputForTest(new ItemStack(Items.COAL, 3))).isTrue();
             list(tile, "blackHoleBuffer").add(new ItemStack(Items.DIAMOND, 4));
         }

@@ -5,6 +5,7 @@ import appeng.api.util.AEPartLocation;
 import appeng.api.util.DimensionalCoord;
 import appeng.me.helpers.AENetworkProxy;
 import appeng.me.helpers.IGridProxyable;
+import net.minecraft.block.state.IBlockState;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
@@ -27,6 +28,11 @@ public abstract class TileAENetworkBase extends TileEntity implements IGridProxy
 
     protected AENetworkProxy proxy;
     protected boolean needsReady = false;
+
+    // ---- 客户端状态同步 ----
+    protected int clientFlags;
+    protected boolean lastPowered;
+    protected boolean lastActive;
 
     // ---- 子类必须实现 ----
 
@@ -117,5 +123,30 @@ public abstract class TileAENetworkBase extends TileEntity implements IGridProxy
 
     public void clearNeedsReady() {
         needsReady = false;
+    }
+
+    /**
+     * 记录 powered/active 变化并广播方块更新；服务端主线程调用。
+     *
+     * <p>world 为空时不广播，用于兼容无 world 的测试/早期生命周期调用。</p>
+     */
+    protected final void syncClientState(boolean powered, boolean active) {
+        if (powered == lastPowered && active == lastActive) {
+            return;
+        }
+        lastPowered = powered;
+        lastActive = active;
+        int flags = 0;
+        if (powered) {
+            flags |= 1;
+        }
+        if (active) {
+            flags |= 2;
+        }
+        this.clientFlags = flags;
+        if (world != null) {
+            IBlockState state = world.getBlockState(pos);
+            world.notifyBlockUpdate(pos, state, state, 2);
+        }
     }
 }

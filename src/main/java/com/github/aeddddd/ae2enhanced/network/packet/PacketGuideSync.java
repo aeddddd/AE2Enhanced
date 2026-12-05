@@ -6,9 +6,6 @@ import net.minecraftforge.fml.common.network.simpleimpl.IMessage;
 import net.minecraftforge.fml.common.network.simpleimpl.IMessageHandler;
 import net.minecraftforge.fml.common.network.simpleimpl.MessageContext;
 
-import java.io.IOException;
-import java.util.Arrays;
-
 /** S→C 脚本指南全量快照的一个有界分块。 */
 public class PacketGuideSync implements IMessage {
     public static final int MAX_CHUNK_BYTES = 12 * 1024;

@@ -5,7 +5,6 @@ import java.math.BigInteger;
 import java.util.HashMap;
 import java.util.Map;
 
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -75,7 +74,12 @@ public class NetworkPlanReplayTest {
     @Tag("replay")
     @Test
     public void replay() throws Exception {
-        Assumptions.assumeTrue(snapshotFile != null && snapshotFile.isFile());
+        org.junit.jupiter.api.Assertions.assertTrue(snapshotFile != null && snapshotFile.isFile(),
+                "缺少计划快照（当前路径: "
+                        + (snapshotFile == null ? "无 -Dae2e.planreplay 且 research/plansnapshot/ 下无 plansnapshot-*.json"
+                                : snapshotFile.getPath())
+                        + "）；请设置 -Dae2e.planreplay=research/plansnapshot/plansnapshot-20260915-211027.json，"
+                        + "再运行 ./gradlew test --tests '*NetworkPlanReplayTest.replay' -PtestIncludeTags=replay");
         System.out.println("[REPLAY] 快照 " + snapshotFile.getAbsolutePath() + " | 模型 IM");
         PlanSnapshot snapshot = PlanSnapshot.load(snapshotFile);
         com.github.aeddddd.ae2enhanced.diag.DiagSwitch.setOverride(
@@ -95,7 +99,9 @@ public class NetworkPlanReplayTest {
             env.addPattern(new SnapshotPlanSupport.SnapshotPattern(entry, items));
         }
         IAEItemStack root = SnapshotPlanSupport.toAe(snapshot.root, items);
-        Assumptions.assumeTrue(root != null);
+        org.junit.jupiter.api.Assertions.assertNotNull(root,
+                "快照根请求无法重建: " + snapshotFile.getPath()
+                        + "；请检查快照 root 字段，或设置有效的 -Dae2e.planreplay=<快照路径> 后重跑");
         long target = Math.max(1L, snapshot.root.count);
         if (!Boolean.getBoolean("ae2e.replayJobOnly")) {
             IntegerPlan plan = solve(env, root, target);

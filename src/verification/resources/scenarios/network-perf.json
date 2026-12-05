@@ -1,0 +1,110 @@
+{
+  "schema": 1,
+  "id": "network-perf",
+  "module": "core.network",
+  "tier": "T5",
+  "description": "T5 network codec hot path on a real dedicated server: encode and decode of representative control packets, per-packet microseconds plus allocation. Budget is fail-closed; relative regression is handled by gradle/perf_compare.py.",
+  "requires": {
+    "mods": [
+      "ae2-uel",
+      "ae2enhanced"
+    ],
+    "optional": []
+  },
+  "world": {
+    "base": "void",
+    "seed": 133710,
+    "gamerules": {
+      "doDaylightCycle": false,
+      "doWeatherCycle": false,
+      "doMobSpawning": false,
+      "keepInventory": true
+    },
+    "time": 6000,
+    "weather": "clear"
+  },
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "systemProperties": {
+        "ae2e.perf.warmup": "50",
+        "ae2e.perf.samples": "7",
+        "ae2e.perf.iterations": "50",
+        "ae2e.perf.budgetP95Us": "50000",
+        "ae2e.perf.machineClass": "auto",
+        "ae2e.perf.timeoutSeconds": "240"
+      },
+      "setup": [],
+      "actions": [
+        {
+          "op": "run_verifier",
+          "id": "network-perf",
+          "mode": "measure"
+        }
+      ],
+      "asserts": [
+        {
+          "op": "await_condition",
+          "verifier": "network-perf",
+          "condition": "perf-complete",
+          "timeoutTicks": 6000
+        }
+      ],
+      "evidence": [
+        "log"
+      ]
+    }
+  ],
+  "expect": [
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "perf.network.encode.p95Us"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "perf.network.decode.p95Us"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "perf.network.allocBytes"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "perf.network.integrity"
+    }
+  ],
+  "manual": [],
+  "perf": {
+    "enabled": true,
+    "warmup": 50,
+    "samples": 7,
+    "iterations": 50,
+    "metrics": [
+      "p50Us",
+      "p95Us",
+      "p99Us",
+      "maxUs",
+      "allocBytes"
+    ],
+    "budget": {
+      "p95Us": 50000
+    },
+    "baseline": "src/verification/resources/perf-baselines/core.network/network-perf-<machineClass>.json"
+  },
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/core.network/network-perf",
+    "failClosed": true
+  }
+}

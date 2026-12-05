@@ -1,10 +1,9 @@
 package com.github.aeddddd.ae2enhanced.omni;
 
-import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import com.github.aeddddd.ae2enhanced.item.ItemOmniWirelessTerminalBase;
+import com.github.aeddddd.ae2enhanced.ring.RingLocator;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
-import net.minecraftforge.fml.common.Loader;
 
 /**
  * 在玩家身上查找 Omni Terminal 的共享工具类.
@@ -32,19 +31,10 @@ public class OmniTerminalFinder {
 
     /** 按打开 GUI 时记录的真实槽位读取终端，不重新搜索其它终端。 */
     public static ItemStack findExactSlot(EntityPlayer player, int slot, int bauble) {
-        if (bauble == 1 && Loader.isModLoaded("baubles")) {
-            try {
-                Object handler = Class.forName("baubles.api.BaublesApi")
-                        .getMethod("getBaublesHandler", EntityPlayer.class)
-                        .invoke(null, player);
-                ItemStack stack = (ItemStack) handler.getClass()
-                        .getMethod("getStackInSlot", int.class)
-                        .invoke(handler, slot);
-                if (!stack.isEmpty() && stack.getItem() instanceof ItemOmniWirelessTerminalBase) {
-                    return stack;
-                }
-            } catch (Exception e) {
-                AE2Enhanced.LOGGER.error("[AE2E] Failed to get Bauble stack", e);
+        if (bauble == 1) {
+            ItemStack stack = RingLocator.findBaubleStackInSlot(player, slot);
+            if (!stack.isEmpty() && stack.getItem() instanceof ItemOmniWirelessTerminalBase) {
+                return stack;
             }
         }
         if (bauble == 0 && slot >= 0 && slot < player.inventory.getSizeInventory()) {
@@ -76,48 +66,11 @@ public class OmniTerminalFinder {
     }
 
     private static ItemStack findInBaubles(EntityPlayer player) {
-        if (!Loader.isModLoaded("baubles")) {
-            return ItemStack.EMPTY;
-        }
-        try {
-            Object handler = Class.forName("baubles.api.BaublesApi")
-                    .getMethod("getBaublesHandler", EntityPlayer.class)
-                    .invoke(null, player);
-            int slots = (int) handler.getClass().getMethod("getSlots").invoke(handler);
-            for (int i = 0; i < slots; i++) {
-                ItemStack stack = (ItemStack) handler.getClass()
-                        .getMethod("getStackInSlot", int.class)
-                        .invoke(handler, i);
-                if (!stack.isEmpty() && stack.getItem() instanceof ItemOmniWirelessTerminalBase) {
-                    return stack;
-                }
-            }
-        } catch (Exception e) {
-            AE2Enhanced.LOGGER.error("[AE2E] Failed to search Baubles for OmniTerminal", e);
-        }
-        return ItemStack.EMPTY;
+        return RingLocator.findBaubleStack(player,
+                stack -> stack.getItem() instanceof ItemOmniWirelessTerminalBase);
     }
 
     private static int findBaubleSlot(EntityPlayer player, ItemStack target) {
-        if (!Loader.isModLoaded("baubles")) {
-            return -1;
-        }
-        try {
-            Object handler = Class.forName("baubles.api.BaublesApi")
-                    .getMethod("getBaublesHandler", EntityPlayer.class)
-                    .invoke(null, player);
-            int slots = (int) handler.getClass().getMethod("getSlots").invoke(handler);
-            for (int i = 0; i < slots; i++) {
-                ItemStack stack = (ItemStack) handler.getClass()
-                        .getMethod("getStackInSlot", int.class)
-                        .invoke(handler, i);
-                if (stack == target) {
-                    return i;
-                }
-            }
-        } catch (Exception e) {
-            AE2Enhanced.LOGGER.error("[AE2E] Failed to find Bauble slot for OmniTerminal", e);
-        }
-        return -1;
+        return RingLocator.findBaubleSlot(player, target);
     }
 }

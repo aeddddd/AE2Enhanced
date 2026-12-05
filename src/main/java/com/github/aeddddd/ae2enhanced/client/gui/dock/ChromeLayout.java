@@ -55,10 +55,6 @@ public final class ChromeLayout {
 
     // --- 调色板（AE2 19.2.17 逐像素采样，与 ae2modern/ 贴图同族） ----------------------
 
-    /** 面板底（与 background.png 主体一致）。 */
-    public static final int COLOR_PANEL = Ae2ModernArt.PLATE;
-    /** 高光 / hover 面。 */
-    public static final int COLOR_LIGHT = Ae2ModernArt.HIGHLIGHT;
     /** 深压色（禁用面、深描边）。 */
     public static final int COLOR_DARK = Ae2ModernArt.DEEP;
     /** 中调（次要文字、阴影）。 */
@@ -71,49 +67,8 @@ public final class ChromeLayout {
     /** The same rule while the pointer sits on its divider. */
     public static final int SECTION_RULE_HOVER_COLOR = 0xCCACE9FF;
 
-    // --- AE2 19.x 视觉原语色值（贴图之外的纯色补边 / 文字 / 投影） ---
-
-    /** AE2 槽体 / 内容底（states.png SLOT_BACKGROUND 主体）。 */
-    public static final int SLOT_BG = Ae2ModernArt.SLOT;
-    /** AE2 槽格深色线 / 按钮面。 */
-    public static final int SLOT_SHADOW = Ae2ModernArt.LINE;
-    /** AE2 高光（19.x 的 F2F2F2）。 */
-    public static final int SLOT_HIGHLIGHT = Ae2ModernArt.HIGHLIGHT;
-    /** 输入框描边（19.x OUTLINE）。 */
-    public static final int FIELD_BORDER = Ae2ModernArt.OUTLINE;
-    /** 输入框内沿（19.x LINE）。 */
-    public static final int FIELD_BAND = Ae2ModernArt.LINE;
-    /** 输入区底色（19.x SLOT）。 */
-    public static final int FIELD_BG = Ae2ModernArt.SLOT;
-    /** 滚动条轨道（19.x 已无轨道，保留常量供旧调用点/主题一致性使用）。 */
-    public static final int SCROLL_TRACK = Ae2ModernArt.PLATE;
-    /** 滚动条滑块。 */
-    public static final int SCROLL_THUMB = Ae2ModernArt.SLOT;
-    /** 滚动条滑块 hover。 */
-    public static final int SCROLL_THUMB_HOVER = Ae2ModernArt.HOVER;
-    /** 滚动条轨道宽（大滑块 12px）。 */
-    public static final int SCROLL_WIDTH = 12;
-    /** 滚动条滑块高（AE2 {@code big_scroller} 高 15px）。 */
-    public static final int SCROLL_THUMB_HEIGHT = 15;
-
-    /** 面板投影（MEST {@code renderDropShadow} 的 0x55000000）。 */
-    public static final int DROP_SHADOW_COLOR = 0x55000000;
-
-    /** 标题栏按钮底色（AE2 19.x 按钮面 #9A9FB4）。 */
-    public static final int CHROME_BUTTON_COLOR = Ae2ModernArt.LINE;
-    /** 标题栏按钮 hover 底色（AE2 19.x 高亮面 #9CD3FF）。 */
-    public static final int CHROME_BUTTON_HOVER_COLOR = Ae2ModernArt.HOVER;
-    /** 标题栏按钮描边（AE2 19.x 最深色）。 */
-    public static final int CHROME_BUTTON_BORDER = Ae2ModernArt.OUTLINE;
     /** 标题栏按钮字形颜色。 */
     public static final int CHROME_GLYPH_COLOR = Ae2ModernArt.OUTLINE;
-
-    /** 内容编辑参考线：区段中线。 */
-    public static final int CONTENT_GUIDE_SECTION_COLOR = 0x66ACE9FF;
-    /** 内容编辑参考线：内容块中线。 */
-    public static final int CONTENT_GUIDE_CONTENT_COLOR = 0xBBACE9FF;
-    /** 内容编辑参考线：已吸附。 */
-    public static final int CONTENT_GUIDE_SNAP_COLOR = 0xFFE8F7FF;
 
     private ChromeLayout() {
     }

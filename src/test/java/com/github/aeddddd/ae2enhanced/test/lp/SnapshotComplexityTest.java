@@ -9,7 +9,6 @@ import com.github.aeddddd.ae2enhanced.specialcrafting.RecursiveCraftingHelper;
 import com.github.aeddddd.ae2enhanced.specialcrafting.StableOrder;
 import com.github.aeddddd.ae2enhanced.test.support.SimulationEnv;
 import net.minecraft.item.Item;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -30,7 +29,10 @@ public class SnapshotComplexityTest {
         com.github.aeddddd.ae2enhanced.test.util.AE2TestBootstrap.boot();
         String path = System.getProperty("ae2e.planreplay");
         file = path != null ? new File(path) : SnapshotGraph.latestSnapshot();
-        Assumptions.assumeTrue(file != null && file.isFile(), "无计划快照");
+        assertTrue(file != null && file.isFile(), "缺少计划快照（当前路径: "
+                + (file == null ? "无 -Dae2e.planreplay 且 research/plansnapshot/ 下无 plansnapshot-*.json" : file.getPath())
+                + "）；请设置 -Dae2e.planreplay=research/plansnapshot/plansnapshot-20260915-211027.json，"
+                + "再运行 ./gradlew test --tests '*SnapshotComplexityTest*' -PtestIncludeTags=benchmark");
         snap = PlanSnapshot.load(file);
     }
 

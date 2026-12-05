@@ -21,6 +21,7 @@ import appeng.parts.CableBusContainer;
 import appeng.tile.networking.TileCableBus;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import com.github.aeddddd.ae2enhanced.crafting.access.IComputationCoreAccess;
+import com.github.aeddddd.ae2enhanced.craftingapi.HugeCpuHost;
 import com.github.aeddddd.ae2enhanced.crafting.access.mixin.ICraftingCPUClusterAccessor;
 import com.github.aeddddd.ae2enhanced.tile.SupercausalStructure;
 import net.minecraft.block.state.IBlockState;
@@ -160,6 +161,7 @@ public class TileComputationCore extends TileAENetworkBase implements IActionHos
         for (CraftingCPUCluster cpu : new ArrayList<>(cpuPool)) {
             boolean drained = com.github.aeddddd.ae2enhanced.crafting.CpuInventoryRecovery.cancelAndDrain(
                     cpu::cancel, cpu.getInventory(), network, source, drop);
+            drained &= ((HugeCpuHost) (Object) cpu).drainHugeRecovery(network, source, drop);
             if (!drained) retained.add(cpu);
         }
         removeCpuPoolFromCraftingGridCache();

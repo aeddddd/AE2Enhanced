@@ -140,6 +140,12 @@ public class GuiCollectorRegion extends GuiScreen {
     protected void mouseClicked(int mouseX, int mouseY, int mouseButton) throws IOException {
         super.mouseClicked(mouseX, mouseY, mouseButton);
         for (GuiTextField field : allFields()) {
+            if (mouseButton == 1 && mouseX >= field.x && mouseX < field.x + field.width
+                    && mouseY >= field.y && mouseY < field.y + field.height) {
+                field.setText("");
+                field.setFocused(true);
+                continue;
+            }
             field.mouseClicked(mouseX, mouseY, mouseButton);
         }
     }

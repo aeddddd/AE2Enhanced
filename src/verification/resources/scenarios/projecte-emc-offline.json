@@ -1,0 +1,245 @@
+{
+  "schema": 1,
+  "id": "projecte-emc-offline",
+  "module": "integration.projecte",
+  "tier": "T2",
+  "description": "Real ProjectE PE1.4.1 offline playerdata and EMC interface: A1 seeds an offline owner, extracts through a different requester, flushes debt and recovers missing playerdata; A2 reuses the same world directory and verifies persisted balances, missing/write-failure recovery, rebinding refusal and no overdraw.",
+  "worldIdPolicy": "same",
+  "requires": {
+    "mods": [
+      "projecte",
+      "appliedenergistics2",
+      "ae2enhanced"
+    ],
+    "optional": []
+  },
+  "world": {
+    "base": "void",
+    "seed": 133710,
+    "gamerules": {
+      "doDaylightCycle": false,
+      "doWeatherCycle": false,
+      "doMobSpawning": false,
+      "keepInventory": true
+    },
+    "time": 6000,
+    "weather": "clear"
+  },
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "actions": [
+        {
+          "op": "run_verifier",
+          "id": "projecte-emc",
+          "mode": "extract"
+        }
+      ],
+      "asserts": [
+        {
+          "op": "await_ticks",
+          "ticks": 5
+        },
+        {
+          "op": "await_condition",
+          "verifier": "projecte-emc",
+          "condition": "extract-complete",
+          "timeoutTicks": 6000
+        }
+      ],
+      "evidence": [
+        "log"
+      ]
+    },
+    {
+      "id": "A2",
+      "jvm": "fresh",
+      "world": {
+        "mode": "reuse",
+        "from": "A1"
+      },
+      "actions": [
+        {
+          "op": "run_verifier",
+          "id": "projecte-emc",
+          "mode": "reuse"
+        }
+      ],
+      "asserts": [
+        {
+          "op": "await_ticks",
+          "ticks": 5
+        },
+        {
+          "op": "await_condition",
+          "verifier": "projecte-emc",
+          "condition": "reuse-complete",
+          "timeoutTicks": 6000
+        }
+      ],
+      "evidence": [
+        "log"
+      ]
+    }
+  ],
+  "expect": [
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "projecte.seed",
+      "actualContains": "balance=100000 knowledge=iron_ingot"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "projecte.item-emc",
+      "actualContains": "itemEmc=256"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "projecte.nbt-whitelist",
+      "actualContains": "nbtWhitelist=true"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "projecte.extract-first",
+      "actualContains": "extracted=2 debt=512"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "projecte.flush-first",
+      "actualContains": "balance=99488 provider=99488 debt=0"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "projecte.extract-second",
+      "actualContains": "extracted=1 debt=256"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "projecte.flush-second",
+      "actualContains": "balance=99232 provider=99232 debt=0"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "projecte.missing-playerdata",
+      "actualContains": "playerdataMissing=true debt=256 flushRetained=true"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "projecte.rebind-refused",
+      "actualContains": "ownerUnchanged=true"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "projecte.unload-debt",
+      "actualContains": "debtAfterUnload=256"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "projecte.restore-tile",
+      "actualContains": "restoredDebt=256"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "projecte.recovered-flush",
+      "actualContains": "balance=98976 provider=98976 debt=0"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "projecte.tile-nbt",
+      "actualContains": "whitelist=iron_ingot pendingEmc=absent"
+    },
+    {
+      "phase": "A2",
+      "op": "run_verifier",
+      "messageContains": "projecte.restart-load",
+      "actualContains": "balance=98976 provider=98976 debt=0 whitelist=iron_ingot ownerOffline=true"
+    },
+    {
+      "phase": "A2",
+      "op": "run_verifier",
+      "messageContains": "projecte.tile-nbt",
+      "actualContains": "whitelist=iron_ingot pendingEmc=absent balance=98976"
+    },
+    {
+      "phase": "A2",
+      "op": "run_verifier",
+      "messageContains": "projecte.missing-playerdata",
+      "actualContains": "playerdataMissing=true debt=256 flushRetained=true"
+    },
+    {
+      "phase": "A2",
+      "op": "run_verifier",
+      "messageContains": "projecte.missing-rebind-refused",
+      "actualContains": "ownerUnchanged=true"
+    },
+    {
+      "phase": "A2",
+      "op": "run_verifier",
+      "messageContains": "projecte.missing-restore",
+      "actualContains": "restoredDebt=256 flushRetained=true"
+    },
+    {
+      "phase": "A2",
+      "op": "run_verifier",
+      "messageContains": "projecte.missing-recovered",
+      "actualContains": "balance=98720 provider=98720 debt=0"
+    },
+    {
+      "phase": "A2",
+      "op": "run_verifier",
+      "messageContains": "projecte.write-failure",
+      "actualContains": "fileIsDirectory=true debt=256 flushRetained=true"
+    },
+    {
+      "phase": "A2",
+      "op": "run_verifier",
+      "messageContains": "projecte.write-failure-recovered",
+      "actualContains": "balance=98464 provider=98464 debt=0"
+    },
+    {
+      "phase": "A2",
+      "op": "run_verifier",
+      "messageContains": "projecte.idempotent-flush",
+      "actualContains": "balance=98464 debt=0 unchanged=true"
+    },
+    {
+      "phase": "A2",
+      "op": "run_verifier",
+      "messageContains": "projecte.no-overdraw",
+      "actualContains": "requested=391 extracted=384 balanceBefore=98464"
+    },
+    {
+      "phase": "A2",
+      "op": "run_verifier",
+      "messageContains": "projecte.no-negative",
+      "actualContains": "balance=160 provider=160 debt=0 negative=false"
+    }
+  ],
+  "manual": [],
+  "perf": null,
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/integration.projecte/projecte-emc-offline",
+    "failClosed": true
+  }
+}

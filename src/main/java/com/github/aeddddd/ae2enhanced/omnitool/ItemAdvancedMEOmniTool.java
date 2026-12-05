@@ -47,11 +47,6 @@ public class ItemAdvancedMEOmniTool extends Item implements INetworkEncodable {
     public static final int MODE_PLACEMENT = 1;
     public static final int MODE_ROTATE = 2;
     public static final int MODE_TRAVEL = 3;
-    // ---- Damage Sources ----
-    public static final DamageSource OMNITOOL_DAMAGE =
-        new DamageSource("ae2enhanced.omnitool").setDamageBypassesArmor();
-    public static final DamageSource CHAOS_DAMAGE =
-        new DamageSource("ae2enhanced.omnitool.chaos").setDamageBypassesArmor();
     private static final String[] DROP_MODE_NAMES = {"normal", "inventory", "ae"};
     private static final String[] MODE_NAMES = {
         "mode.universal", "mode.placement", "mode.rotate", "mode.travel"

@@ -37,10 +37,15 @@ public final class DeadCodeRules {
     }
 
     public static List<Rule> rules() {
-        return List.of(new UnusedMethods(), new TestOnlyMethods(), new UnusedFields(), new UnusedNestedClasses());
+        return List.of(new UnusedMethods(), new TestOnlyMethods(), new UnusedFields(), new UnusedNestedClasses(),
+                new UnusedPublicConstants());
     }
 
     record Declaration(FileFacts file, String name, int line) {
+    }
+
+    /** 按声明类归属的字段；references 用外围类与限定符还原真实读取方。 */
+    record FieldDeclaration(FileFacts file, String className, String name, int line) {
     }
 
     static final class MethodIndex {
@@ -185,11 +190,45 @@ public final class DeadCodeRules {
 
     static final class MemberIndex {
         final Map<String, Integer> raw = new HashMap<>();
-        final List<Declaration> fields = new ArrayList<>();
+        final List<FieldDeclaration> fields = new ArrayList<>();
+        final List<FieldDeclaration> publicConstants = new ArrayList<>();
         final List<Declaration> nestedClasses = new ArrayList<>();
+        final List<Facts.ReferenceFact> references = new ArrayList<>();
+        final Set<String> knownClasses = new HashSet<>();
+        final Map<String, Set<String>> fieldNamesByClass = new HashMap<>();
+        final Set<String> backgroundNames = new HashSet<>();
+        final Set<String> writtenNames = new HashSet<>();
 
         int count(String token) {
             return raw.getOrDefault(token, 0);
+        }
+
+        boolean used(FieldDeclaration field) {
+            if (backgroundNames.contains(field.name)) {
+                return true;
+            }
+            Set<String> declaringClasses = fieldNamesByClass.getOrDefault(field.name, Set.of());
+            for (Facts.ReferenceFact reference : references) {
+                if (!reference.name().equals(field.name)) {
+                    continue;
+                }
+                String qualifier = reference.qualifier();
+                if (qualifier != null && knownClasses.contains(qualifier)) {
+                    if (qualifier.equals(field.className)) {
+                        return true;
+                    }
+                    continue;
+                }
+                if (declaringClasses.stream().anyMatch(reference.owners()::contains)) {
+                    if (reference.owners().contains(field.className)) {
+                        return true;
+                    }
+                    continue;
+                }
+                // 限定符不是已知类，且外围类都不声明该名字：静态导入/嵌套类访问，保守全局视为已用。
+                return true;
+            }
+            return false;
         }
     }
 
@@ -206,17 +245,37 @@ public final class DeadCodeRules {
         addRaw(context, mainRoot, index.raw);
         addRaw(context, testRoot, index.raw);
         addRaw(context, verifyRoot, index.raw);
-        if (!context.fixture()) {
-            File resources = new File(context.projectRoot(), "src/main/resources");
-            if (resources.exists()) {
-                for (File file : Util.files(resources, "")) {
-                    addTokens(Util.readText(file), index.raw);
+        File resources = context.dataFile("src/main/resources");
+        if (resources.exists()) {
+            for (File file : Util.files(resources, "")) {
+                if (!isTextResource(file)) {
+                    continue;
+                }
+                String text = Util.readText(file);
+                addRawTokens(text, index.raw);
+                if (file.getName().endsWith(".lang")) {
+                    for (String line : text.split("\\R")) {
+                        int separator = line.indexOf('=');
+                        if (separator > 0 && !line.trim().startsWith("#")) {
+                            addTokens(line.substring(0, separator), index.backgroundNames);
+                        }
+                    }
+                } else {
+                    addTokens(text, index.backgroundNames);
                 }
             }
         }
+        addReferences(context, mainRoot, index);
+        addReferences(context, testRoot, index);
+        addReferences(context, verifyRoot, index);
         for (FileFacts facts : context.filesUnder(mainRoot)) {
             if (facts.rel.contains("/mixin/") || facts.rel.contains("/api/")) {
                 continue;
+            }
+            for (Facts.AssignmentFact assignment : facts.assignments) {
+                int separator = assignment.target().lastIndexOf('.');
+                index.writtenNames.add(separator < 0 ? assignment.target()
+                        : assignment.target().substring(separator + 1));
             }
             for (Facts.ClassFact cls : facts.classes) {
                 boolean frameworkClass = false;
@@ -247,12 +306,47 @@ public final class DeadCodeRules {
                 if (variable.name.equals("serialVersionUID") || variable.name.equals("serialPersistentFields")) {
                     continue;
                 }
+                FieldDeclaration field = new FieldDeclaration(facts, variable.className, variable.name,
+                        variable.line);
                 if (!variable.isPublic && !variable.isProtected) {
-                    index.fields.add(new Declaration(facts, variable.name, variable.line));
+                    index.fields.add(field);
+                    index.fieldNamesByClass.computeIfAbsent(variable.name, ignored -> new HashSet<>())
+                            .add(variable.className);
+                } else if (variable.isPublic && variable.isStatic && variable.isFinal
+                        && !variable.classKind.equals("ENUM")) {
+                    index.publicConstants.add(field);
+                    index.fieldNamesByClass.computeIfAbsent(variable.name, ignored -> new HashSet<>())
+                            .add(variable.className);
                 }
             }
         }
         return index;
+    }
+
+    private static void addReferences(Context context, File root, MemberIndex index) {
+        if (root == null) {
+            return;
+        }
+        for (FileFacts facts : context.filesUnder(root)) {
+            for (Facts.ClassFact cls : facts.classes) {
+                index.knownClasses.add(cls.simpleName);
+            }
+            index.references.addAll(facts.references);
+        }
+    }
+
+    private static boolean isTextResource(File file) {
+        String name = file.getName();
+        return name.endsWith(".json") || name.endsWith(".mcmeta") || name.endsWith(".lang")
+                || name.endsWith(".tsv") || name.endsWith(".txt") || name.endsWith(".cfg")
+                || name.endsWith(".properties") || name.endsWith(".xml") || name.endsWith(".md");
+    }
+
+    private static void addTokens(String text, Set<String> names) {
+        Matcher matcher = TOKEN.matcher(text);
+        while (matcher.find()) {
+            names.add(matcher.group());
+        }
     }
 
     private static void addRaw(Context context, File root, Map<String, Integer> raw) {
@@ -260,11 +354,11 @@ public final class DeadCodeRules {
             return;
         }
         for (FileFacts facts : context.filesUnder(root)) {
-            addTokens(Util.readText(facts.file), raw);
+            addRawTokens(Util.readText(facts.file), raw);
         }
     }
 
-    private static void addTokens(String text, Map<String, Integer> raw) {
+    private static void addRawTokens(String text, Map<String, Integer> raw) {
         Matcher matcher = TOKEN.matcher(text);
         while (matcher.find()) {
             raw.merge(matcher.group(), 1, Integer::sum);
@@ -280,13 +374,32 @@ public final class DeadCodeRules {
         public Result run(Context context) {
             MemberIndex index = memberIndex(context);
             List<Issue> issues = new ArrayList<>();
-            for (Declaration field : index.fields) {
-                if (index.count(field.name) <= 1) {
+            for (FieldDeclaration field : index.fields) {
+                if (!index.used(field) && !index.writtenNames.contains(field.name)) {
                     issues.add(Issue.error(field.file.rel + ":" + field.line + " " + field.name
-                            + " 是私有/包级字段但没有任何读写；删除或补使用"));
+                            + " 是私有/包级字段但没有任何读取方；删除或补使用"));
                 }
             }
             return Result.of(index.fields.size() + " 个私有/包级字段", issues);
+        }
+    }
+
+    private static final class UnusedPublicConstants extends Rule {
+        UnusedPublicConstants() {
+            super("R48", "unused-public-constant");
+        }
+
+        @Override
+        public Result run(Context context) {
+            MemberIndex index = memberIndex(context);
+            List<Issue> issues = new ArrayList<>();
+            for (FieldDeclaration field : index.publicConstants) {
+                if (!index.used(field)) {
+                    issues.add(Issue.error(field.file.rel + ":" + field.line + " " + field.name
+                            + " 是 public static final 常量但项目内没有读取方；删除、降级可见性或补使用"));
+                }
+            }
+            return Result.of(index.publicConstants.size() + " 个 public static final 常量", issues);
         }
     }
 

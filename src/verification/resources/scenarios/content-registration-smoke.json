@@ -1,0 +1,102 @@
+{
+  "schema": 1,
+  "id": "content-registration-smoke",
+  "module": "core.content",
+  "tier": "T2",
+  "description": "Dedicated-server content registration: Forge block/item/item-block/tile registries, ContentDefinition duplicate and orphan checks, representative class identity, and a real ItemStack NBT round-trip. No client models or rendering.",
+  "requires": {
+    "mods": [
+      "appliedenergistics2",
+      "ae2enhanced"
+    ],
+    "optional": []
+  },
+  "world": {
+    "base": "void",
+    "seed": 133710
+  },
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "setup": [],
+      "actions": [],
+      "asserts": [
+        {
+          "op": "run_verifier",
+          "id": "content-registry"
+        },
+        {
+          "op": "await_condition",
+          "condition": "complete",
+          "timeoutTicks": 100
+        }
+      ]
+    }
+  ],
+  "manual": [],
+  "perf": null,
+  "expect": [
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "content.registry.blocks"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "content.registry.items"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "content.registry.item_blocks"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "content.definition.duplicates"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "content.definition.orphans"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "content.tile.mapping"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "content.classes.block"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "content.classes.item"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "content.classes.tile"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "content.stack.nbt_roundtrip"
+    }
+  ],
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/core.content/content-registration-smoke",
+    "failClosed": true
+  }
+}

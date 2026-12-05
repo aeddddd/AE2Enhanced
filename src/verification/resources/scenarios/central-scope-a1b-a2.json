@@ -1,0 +1,129 @@
+{
+  "schema": 1,
+  "id": "central-scope-a1b-a2",
+  "module": "core.central",
+  "tier": "T2",
+  "description": "Central scope lifecycle across three dedicated-server JVMs: A1 writes a recovery session, B starts a second fresh root, A2 reuses A1 and restores the session.",
+  "worldIdPolicy": "per-phase",
+  "requires": {
+    "mods": [
+      "appliedenergistics2",
+      "ae2enhanced"
+    ],
+    "optional": []
+  },
+  "world": {
+    "base": "void",
+    "seed": 133710,
+    "gamerules": {
+      "doDaylightCycle": false,
+      "doWeatherCycle": false,
+      "doMobSpawning": false,
+      "keepInventory": true
+    },
+    "time": 6000,
+    "weather": "clear"
+  },
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "setup": [
+        {
+          "op": "scope_start"
+        }
+      ],
+      "actions": [
+        {
+          "op": "scope_recovery_write"
+        }
+      ],
+      "asserts": [],
+      "stopping": [
+        {
+          "op": "scope_stopping"
+        }
+      ],
+      "stopped": [
+        {
+          "op": "scope_stopped"
+        }
+      ],
+      "evidence": [
+        "log"
+      ]
+    },
+    {
+      "id": "B",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "setup": [
+        {
+          "op": "scope_start"
+        }
+      ],
+      "actions": [],
+      "asserts": [],
+      "stopping": [
+        {
+          "op": "scope_stopping"
+        }
+      ],
+      "stopped": [
+        {
+          "op": "scope_stopped"
+        }
+      ],
+      "evidence": [
+        "log"
+      ]
+    },
+    {
+      "id": "A2",
+      "jvm": "fresh",
+      "world": {
+        "mode": "reuse",
+        "from": "A1"
+      },
+      "setup": [
+        {
+          "op": "scope_start"
+        }
+      ],
+      "actions": [],
+      "asserts": [
+        {
+          "op": "scope_recovery_restore"
+        }
+      ],
+      "stopping": [
+        {
+          "op": "scope_stopping"
+        }
+      ],
+      "stopped": [
+        {
+          "op": "scope_stopped"
+        }
+      ],
+      "evidence": [
+        "log"
+      ]
+    }
+  ],
+  "manual": [],
+  "perf": null,
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/core.central/central-scope-a1b-a2",
+    "failClosed": true
+  }
+}

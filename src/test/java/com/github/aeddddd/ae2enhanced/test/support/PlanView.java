@@ -53,10 +53,6 @@ public final class PlanView {
         return this.job.isSimulation();
     }
 
-    public long bytes() {
-        return this.job.getByteTotal();
-    }
-
     public IAEItemStack finalOutput() {
         return this.job.getOutput();
     }

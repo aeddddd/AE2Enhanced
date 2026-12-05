@@ -73,7 +73,6 @@ public class ThaumcraftHandler implements IRemoteHandler, IVirtualBatchCraftingH
     private static Field FIELD_RECIPE_INSTABILITY;
     private static Field FIELD_RECIPE_XP;
     private static Field FIELD_RECIPE_PLAYER;
-    private static Field FIELD_CHECK_SURROUNDINGS;
     private static boolean reflectionReady = false;
 
     private static void initReflection() {
@@ -115,7 +114,6 @@ public class ThaumcraftHandler implements IRemoteHandler, IVirtualBatchCraftingH
             FIELD_RECIPE_XP.setAccessible(true);
             FIELD_RECIPE_PLAYER = CLASS_TILE_INFUSION_MATRIX.getDeclaredField("recipePlayer");
             FIELD_RECIPE_PLAYER.setAccessible(true);
-            FIELD_CHECK_SURROUNDINGS = CLASS_TILE_INFUSION_MATRIX.getField("checkSurroundings");
 
             reflectionReady = true;
         } catch (Exception e) {

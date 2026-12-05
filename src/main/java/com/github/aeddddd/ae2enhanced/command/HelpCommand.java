@@ -27,9 +27,11 @@ final class HelpCommand implements CommandAdapter {
         line(sender, TextFormatting.YELLOW, "/ae2e migratefluids");
         line(sender, TextFormatting.GRAY, "  Convert legacy AE2E fluid_drop items in all ME networks to ae2fc format.");
         line(sender, TextFormatting.GRAY, "  Requires ae2fc to be loaded and OP permission.");
-        line(sender, TextFormatting.YELLOW, "/ae2e pd list|info|delete [player]|tp <player>|invite <player>|kick <player>");
-        line(sender, TextFormatting.GRAY, "  Manage personal dimensions and team invites. All players can use these; no OP required.");
-        line(sender, TextFormatting.GRAY, "  invite/kick: manage the team whitelist of your own dimension; tp: enter your own or a teammate's dimension.");
+        line(sender, TextFormatting.YELLOW, "/ae2e pd list|info [player|personal|team]|delete [player|team]|tp <player>");
+        line(sender, TextFormatting.YELLOW, "/ae2e pd enter [auto|team|personal]|mode [auto|team|personal]|floor [style <id>|color <0-15> <dye>|apply]");
+        line(sender, TextFormatting.GRAY, "  Manage personal dimensions. Deleting another player's dimension or managing a team dimension requires permission.");
+        line(sender, TextFormatting.GRAY, "  tp: enter your own or a teammate's dimension; mode: set your dimension preference.");
+        line(sender, TextFormatting.GRAY, "  floor: inside a personal/team dimension, inspect or change its floor style and colors.");
         line(sender, TextFormatting.YELLOW, "/ae2e specialcrafting <enable|disable|status>");
         line(sender, TextFormatting.GRAY, "  Toggle special crafting plans (self-referencing/cyclic productive recipes).");
         line(sender, TextFormatting.GRAY, "  When enabled, such plans are solved in closed form and run on Computation Cores.");

@@ -12,7 +12,6 @@ import java.util.List;
 public final class UpgradePanel extends SlotHostPanel {
     public static final String MODULE_ID = "upgrade";
     private static final int SLOT_SIZE = 18;
-    private static final int COLUMNS = 1;
     private static final int ROWS = 5;
     private final SideScrollbarDrag scrollbarDrag = new SideScrollbarDrag();
     private int scrollOffset;
@@ -172,7 +171,7 @@ public final class UpgradePanel extends SlotHostPanel {
     @Override
     public void renderBackgroundContent(int mouseX, int mouseY, float partialTicks, float zLevel) {
         if (visible) {
-            FixedTerminalChrome.drawUpgradeColumn(x, y, ROWS, zLevel);
+            FixedTerminalChrome.drawUpgradeColumnWithScrollbar(x, y, ROWS, zLevel);
             FixedTerminalChrome.drawSideScrollbar(ExtraPanelMetrics.columnScrollbarX(x), y,
                     scrollbarTrackHeight(), scrollOffset, maxScroll(), zLevel);
         }

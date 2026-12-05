@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "id": "integration-thermal-smoke",
+  "module": "integration.thermal",
+  "tier": "T2",
+  "description": "I11 Thermal Expansion load smoke only: verifies Thermal Expansion classes, our machine handler class and the machine registration. It does not place or run a machine.",
+  "requires": {
+    "mods": [
+      "thermalexpansion",
+      "thermalfoundation",
+      "cofhcore",
+      "redstoneflux",
+      "cofhworld",
+      "codechickenlib",
+      "appliedenergistics2",
+      "ae2enhanced"
+    ],
+    "optional": []
+  },
+  "world": {
+    "base": "void",
+    "seed": 505011
+  },
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "setup": [],
+      "actions": [],
+      "asserts": [
+        {
+          "op": "assert_class",
+          "class": "com.github.aeddddd.ae2enhanced.centralinterface.handler.thermalexpansion.ThermalExpansionMachineHandler"
+        },
+        {
+          "op": "assert_resource",
+          "path": "cofh/thermalexpansion/block/machine/BlockMachine.class"
+        },
+        {
+          "op": "assert_registry",
+          "type": "block",
+          "id": "thermalexpansion:machine"
+        }
+      ]
+    }
+  ],
+  "manual": [],
+  "perf": null,
+  "expect": [
+    {
+      "phase": "A1",
+      "op": "assert_class",
+      "actualContains": "handler.thermalexpansion.ThermalExpansionMachineHandler"
+    },
+    {
+      "phase": "A1",
+      "op": "assert_resource",
+      "actualContains": "cofh/thermalexpansion/block/machine/BlockMachine.class"
+    },
+    {
+      "phase": "A1",
+      "op": "assert_registry",
+      "actualContains": "thermalexpansion:machine"
+    }
+  ],
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/integration.thermal/integration-thermal-smoke",
+    "failClosed": true
+  }
+}

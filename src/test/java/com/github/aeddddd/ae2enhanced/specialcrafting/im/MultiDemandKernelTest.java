@@ -128,7 +128,7 @@ public class MultiDemandKernelTest {
                     best = objectives;
                 }
             } catch (ArithmeticException e) {
-                // 不可行组合不参与候选。
+                throw new AssertionError("组合求解不应产生算术溢出", e);
             }
             int at = variables - 1;
             while (at >= 0) {

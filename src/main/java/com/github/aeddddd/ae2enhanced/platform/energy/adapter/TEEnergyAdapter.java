@@ -48,11 +48,13 @@ public class TEEnergyAdapter extends ForgeEnergyAdapter {
 
     @Override
     public long getReceiveableEnergy(TileEntity tile, IEnergyStorage cap) {
-        if (reflectionReady && tile != null && tilePoweredClass.isInstance(tile)) {
+        if (reflectionReady && tile != null && tilePoweredClass.isInstance(tile)
+                && cap != null && cap.canReceive()) {
             try {
-                int current = cap != null ? cap.getEnergyStored() : 0;
-                int max = cap != null ? cap.getMaxEnergyStored() : 0;
-                return Math.max(0L, (long) max - current);
+                int current = cap.getEnergyStored();
+                int max = cap.getMaxEnergyStored();
+                int accepted = cap.receiveEnergy(Integer.MAX_VALUE, true);
+                return Math.max(0L, Math.min((long) max - current, accepted));
             } catch (Exception e) {
                 // 反射失败,回退
             }
@@ -65,12 +67,14 @@ public class TEEnergyAdapter extends ForgeEnergyAdapter {
         if (amount <= 0) {
             return 0;
         }
-        if (reflectionReady && tile != null && tilePoweredClass.isInstance(tile)) {
+        if (reflectionReady && tile != null && tilePoweredClass.isInstance(tile)
+                && cap != null && cap.canReceive()) {
             try {
-                int current = cap != null ? cap.getEnergyStored() : 0;
-                int max = cap != null ? cap.getMaxEnergyStored() : 0;
+                int current = cap.getEnergyStored();
+                int max = cap.getMaxEnergyStored();
                 long canAdd = Math.max(0L, (long) max - current);
-                long toAdd = Math.min(amount, canAdd);
+                int accepted = cap.receiveEnergy((int) Math.min(amount, Integer.MAX_VALUE), true);
+                long toAdd = Math.min(Math.min(amount, canAdd), Math.max(0, accepted));
                 if (toAdd > 0 && !simulate) {
                     long newEnergy = (long) current + toAdd;
                     setEnergyStoredMethod.invoke(tile, (int) Math.min(newEnergy, Integer.MAX_VALUE));

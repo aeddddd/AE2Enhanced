@@ -10,8 +10,11 @@ public final class SaturatedMath {
     }
 
     public static long add(long a, long b) {
+        if (a < 0 || b < 0) {
+            throw new IllegalArgumentException("SaturatedMath.add only accepts non-negative inputs");
+        }
         long r = a + b;
-        return r < 0 ? Long.MAX_VALUE : r; // 两正数相加溢出必绕回负数
+        return r < 0 ? Long.MAX_VALUE : r;
     }
 
     public static long multiply(long a, long b) {
@@ -24,6 +27,4 @@ public final class SaturatedMath {
         return a * b;
     }
 
-
-    /** 向上取整除法(a、b 为正).溢出安全:不用 (a+b-1) 形式,a 接近 Long.MAX 时加法必回绕. */
-    }
+}

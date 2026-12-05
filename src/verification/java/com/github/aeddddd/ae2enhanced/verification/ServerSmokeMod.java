@@ -5,6 +5,7 @@ import com.github.aeddddd.ae2enhanced.item.ItemRegistry;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.world.WorldServer;
+import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.fml.common.FMLCommonHandler;
 import net.minecraftforge.fml.common.Loader;
 import net.minecraftforge.fml.common.Mod;
@@ -13,10 +14,18 @@ import net.minecraftforge.fml.common.event.FMLPreInitializationEvent;
 import net.minecraftforge.fml.common.event.FMLServerStartedEvent;
 import net.minecraftforge.fml.common.event.FMLServerStoppedEvent;
 import net.minecraftforge.fml.common.event.FMLServerStoppingEvent;
+import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
+import net.minecraftforge.fml.common.gameevent.TickEvent;
 import net.minecraftforge.fml.common.registry.ForgeRegistries;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.util.Collections;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -40,6 +49,9 @@ public final class ServerSmokeMod {
     private static final AtomicBoolean FINISHED = new AtomicBoolean();
 
     private ScheduledExecutorService watchdog;
+    private CentralScopeVerifier scopeVerifier;
+    private String scopeCase;
+    private Path scopeJournal;
 
     @Mod.EventHandler
     public void preInit(FMLPreInitializationEvent event) {
@@ -62,9 +74,27 @@ public final class ServerSmokeMod {
                     FMLCommonHandler.instance().exitJava(2, true);
                 }
             }, timeoutSeconds, TimeUnit.SECONDS);
+            MinecraftForge.EVENT_BUS.register(this);
+            String configuredCase = System.getProperty("ae2e.smoke.scopeCase");
+            if (configuredCase != null && !configuredCase.trim().isEmpty()) {
+                scopeCase = configuredCase.trim();
+                Path expectedRoot = new File(requiredProperty("ae2e.smoke.scopeRoot"))
+                        .getCanonicalFile().toPath();
+                scopeJournal = new File(requiredProperty("ae2e.smoke.scopeJournal"))
+                        .getCanonicalFile().toPath();
+                scopeVerifier = new CentralScopeVerifier(scopeCase, expectedRoot);
+            }
         } catch (Throwable throwable) {
             fail("preInit failed: " + describe(throwable), throwable);
         }
+    }
+
+    @SubscribeEvent
+    public void onServerTick(TickEvent.ServerTickEvent event) {
+        if (event.phase != TickEvent.Phase.END || !Boolean.getBoolean("ae2e.smoke.enabled")) {
+            return;
+        }
+        FTBVerifier.tick();
     }
 
     @Mod.EventHandler
@@ -78,8 +108,13 @@ public final class ServerSmokeMod {
             verifyWorlds();
             verifySmartPatternRepository();
             verifyOptionalIntegrations();
-            if (ScopeChainVerifier.enabled()) {
-                ScopeChainVerifier.started();
+            if (scopeVerifier != null) {
+                applyStep(scopeVerifier.start());
+                if ("A1".equals(scopeCase)) {
+                    applyStep(scopeVerifier.writeRecoveryMarker());
+                } else if ("A2".equals(scopeCase)) {
+                    applyStep(scopeVerifier.verifyRecoveryRestored());
+                }
             }
             PREREQUISITES_PASSED.set(true);
             if (Boolean.getBoolean("ae2e.smoke.holdForClient")) {
@@ -99,7 +134,9 @@ public final class ServerSmokeMod {
         if (Boolean.getBoolean("ae2e.smoke.enabled")) {
             STOPPING_OBSERVED.set(true);
             try {
-                ScopeChainVerifier.stopping();
+                if (scopeVerifier != null) {
+                    applyStep(scopeVerifier.stopping());
+                }
             } catch (Throwable throwable) {
                 fail("serverStopping scope checks failed: " + describe(throwable), throwable);
             }
@@ -139,7 +176,11 @@ public final class ServerSmokeMod {
             return;
         }
         try {
-            ScopeChainVerifier.stopped();
+            if (scopeVerifier != null) {
+                applyStep(scopeVerifier.stopped());
+                LOGGER.info("SCOPE_CHAIN_PASS case={} root={}",
+                        scopeVerifier.caseId(), scopeVerifier.saveRoot());
+            }
         } catch (Throwable throwable) {
             LOGGER.error("SMOKE_FAIL: serverStopped scope checks failed: " + describe(throwable), throwable);
             return;
@@ -228,6 +269,25 @@ public final class ServerSmokeMod {
                 "SmartPattern stale copy did not reload repository content");
     }
 
+    private void applyStep(CentralScopeVerifier.Step step) throws Exception {
+        if (step == null) {
+            throw new IllegalStateException("scope verifier returned no step");
+        }
+        if (!step.passed()) {
+            throw new IllegalStateException("scope chain check failed: " + step.failureSummary());
+        }
+        if (step.journalLine == null) {
+            return;
+        }
+        if (scopeJournal == null) {
+            throw new IllegalStateException("missing ae2e.smoke.scopeJournal");
+        }
+        Files.createDirectories(scopeJournal.getParent());
+        Files.write(scopeJournal, Collections.singletonList(step.journalLine), StandardCharsets.UTF_8,
+                StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        LOGGER.info("SCOPE_CHAIN {}", step.journalLine);
+    }
+
     static void requestShutdown() {
         MinecraftServer server = FMLCommonHandler.instance().getMinecraftServerInstance();
         require(server != null, "cannot request shutdown without a server");
@@ -274,6 +334,14 @@ public final class ServerSmokeMod {
         if (!condition) {
             throw new IllegalStateException(message);
         }
+    }
+
+    private static String requiredProperty(String name) {
+        String value = System.getProperty(name);
+        if (value == null || value.trim().isEmpty()) {
+            throw new IllegalArgumentException("missing " + name);
+        }
+        return value;
     }
 
     private static long longProperty(String name, long defaultValue) {

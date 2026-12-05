@@ -120,7 +120,6 @@ public class GuiUniversalMemoryCard extends GuiContainer {
 
     // 预览模型缓存:仅在 config NBT 引用变化时重建(服务端同步会整体替换 NBT 实例)
     private NBTTagCompound lastConfigRef = null;
-    private TileEntity dummyTile = null;
     private IBakedModel previewModel = null;
     private boolean previewUseTeisr = false;
     /** 无物品形态的方块渲染载体(RenderItem.renderItem 对空堆直接跳过). */
@@ -262,7 +261,6 @@ public class GuiUniversalMemoryCard extends GuiContainer {
             }
         } else if (lastConfigRef != null) {
             lastConfigRef = null;
-            dummyTile = null;
             previewModel = null;
             previewUseTeisr = false;
         }
@@ -655,7 +653,6 @@ public class GuiUniversalMemoryCard extends GuiContainer {
     private void rebuildPreview(NBTTagCompound config) {
         previewModel = null;
         previewUseTeisr = false;
-        dummyTile = null;
         Minecraft mc = Minecraft.getMinecraft();
         IBakedModel missingModel = mc.getRenderItem().getItemModelMesher().getModelManager().getMissingModel();
         try {
@@ -683,14 +680,12 @@ public class GuiUniversalMemoryCard extends GuiContainer {
             if (renderState != null && config.hasKey("data", 10)) {
                 TileEntity te = createDummyTile(renderState, config.getCompoundTag("data"));
                 if (te != null) {
-                    dummyTile = te;
                     try {
                         IBlockState ext = renderState.getBlock().getExtendedState(renderState,
                                 new PreviewBlockAccess(renderState, te), BlockPos.ORIGIN);
                         if (ext != null) stateForModel = ext;
                     } catch (Throwable t) {
                         // getExtendedState 不容忍假世界时退回普通状态
-                        dummyTile = null;
                     }
                 }
             }
@@ -706,7 +701,6 @@ public class GuiUniversalMemoryCard extends GuiContainer {
         } catch (Throwable t) {
             previewModel = null;
             previewUseTeisr = false;
-            dummyTile = null;
         }
     }
 

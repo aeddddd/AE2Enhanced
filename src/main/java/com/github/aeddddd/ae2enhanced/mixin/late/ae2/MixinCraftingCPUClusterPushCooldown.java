@@ -15,7 +15,7 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 
 /** 推送失败冷却注入壳。 */
-@Mixin(value = CraftingCPUCluster.class, remap = false)
+@Mixin(value = CraftingCPUCluster.class, remap = false, priority = 1003)
 public abstract class MixinCraftingCPUClusterPushCooldown {
 
     @Shadow

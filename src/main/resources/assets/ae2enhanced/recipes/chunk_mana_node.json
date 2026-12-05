@@ -11,7 +11,7 @@
   "key": {
     "I": { "item": "minecraft:iron_block" },
     "M": { "item": "botania:manaresource", "data": 1 },
-    "P": { "item": "botania:pool" },
+    "P": { "item": "botania:pool", "data": 0 },
     "C": { "item": "ae2enhanced:stable_spacetime_manifold" }
   },
   "result": { "item": "ae2enhanced:chunk_mana_node" }

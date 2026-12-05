@@ -1,0 +1,115 @@
+{
+  "schema": 1,
+  "id": "terminal-perf",
+  "module": "core.terminal-gui",
+  "tier": "T5",
+  "description": "T5 terminal-gui server-side query hot path on a real dedicated server: page sort, name search and view-cell filtering over a fixed synthetic inventory of a few thousand stacks (including Huge exact counts). Each sample rebuilds the dirty snapshot, so query, index rebuild, filtering and sorting are measured together; perf.json records p50/p95/p99/allocation. Client rendering and widget layout are T3/T4 and are not measured.",
+  "requires": {
+    "mods": [
+      "ae2-uel",
+      "ae2enhanced"
+    ],
+    "optional": []
+  },
+  "world": {
+    "base": "void",
+    "seed": 133710,
+    "gamerules": {
+      "doDaylightCycle": false,
+      "doWeatherCycle": false,
+      "doMobSpawning": false,
+      "keepInventory": true
+    },
+    "time": 6000,
+    "weather": "clear"
+  },
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "systemProperties": {
+        "ae2e.perf.warmup": "10",
+        "ae2e.perf.samples": "7",
+        "ae2e.perf.iterations": "10",
+        "ae2e.perf.budgetP95Us": "50000",
+        "ae2e.perf.machineClass": "auto",
+        "ae2e.perf.timeoutSeconds": "240"
+      },
+      "setup": [],
+      "actions": [
+        {
+          "op": "run_verifier",
+          "id": "terminal-perf",
+          "mode": "measure"
+        }
+      ],
+      "asserts": [
+        {
+          "op": "await_condition",
+          "verifier": "terminal-perf",
+          "condition": "perf-complete",
+          "timeoutTicks": 6000
+        }
+      ],
+      "evidence": [
+        "log"
+      ]
+    }
+  ],
+  "expect": [
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "perf.terminal.query.p95Us"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "perf.terminal.search.p95Us"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "perf.terminal.filter.p95Us"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "perf.terminal.allocBytes"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "perf.terminal.integrity"
+    }
+  ],
+  "manual": [],
+  "perf": {
+    "enabled": true,
+    "warmup": 10,
+    "samples": 7,
+    "iterations": 10,
+    "metrics": [
+      "p50Us",
+      "p95Us",
+      "p99Us",
+      "maxUs",
+      "allocBytes"
+    ],
+    "budget": {
+      "p95Us": 50000
+    },
+    "baseline": "src/verification/resources/perf-baselines/core.terminal-gui/terminal-perf-<machineClass>.json"
+  },
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/core.terminal-gui/terminal-perf",
+    "failClosed": true
+  }
+}

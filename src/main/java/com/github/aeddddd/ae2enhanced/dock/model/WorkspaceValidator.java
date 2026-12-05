@@ -65,14 +65,6 @@ public final class WorkspaceValidator {
             throw new WorkspaceValidationException(
                     "module set differs from catalog; missing=" + missing + ", unexpected=" + unexpected);
         }
-
-        for (String moduleId : moduleIds) {
-            if (!catalog.contains(moduleId)) {
-                // Keep the explicit unknown-module diagnostic used by callers that validate a
-                // workspace against a catalog with a mismatched set.
-                throw new WorkspaceValidationException("unknown module: " + moduleId);
-            }
-        }
     }
 
     private static void validateNodeStructure(

@@ -1,6 +1,7 @@
 package com.github.aeddddd.ae2enhanced.crafting;
 
 import appeng.api.networking.crafting.ICraftingPatternDetails;
+import appeng.api.storage.IMEInventory;
 import appeng.api.storage.data.IAEItemStack;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 
@@ -38,6 +39,20 @@ public final class VirtualBatchCraftingService {
             AE2Enhanced.LOGGER.error("[AE2E] Virtual batch CPU correction failed: {}", e.toString(), e);
         }
         return true;
+    }
+
+    public static boolean dispatchHuge(IMEInventory<IAEItemStack> inventory, VirtualBatchCraftingHandler duality,
+            ICraftingPatternDetails details, PushCall original) {
+        if (duality == null) {
+            return original.call();
+        }
+        duality.setNextVirtualBatchLimit(1L);
+        duality.setVirtualItemSource(inventory);
+        try {
+            return original.call();
+        } finally {
+            duality.setVirtualItemSource(null);
+        }
     }
 
     private static void correctCounts(CraftingCpuAdapter cpu, ICraftingPatternDetails details, long batchSize) {

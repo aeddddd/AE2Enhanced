@@ -1,0 +1,89 @@
+{
+  "schema": 1,
+  "id": "nae2-wire-contract",
+  "module": "integration.nae2",
+  "tier": "T2",
+  "description": "I06 NAE2 wire contract without the NAE2 jar: our fallback gate returns false, buildRecipeTag writes the #0..#8/outputs/nae2 PacketJEIRecipe tag, an input stack round-trips through ItemStack NBT, and the craft-tag predicate rejects incomplete tags. It does not run NAE2 recipe validation or a crafting GUI.",
+  "requires": {
+    "mods": [
+      "ae2-uel",
+      "ae2enhanced"
+    ],
+    "optional": []
+  },
+  "world": {
+    "base": "void",
+    "seed": 133710
+  },
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "setup": [],
+      "actions": [
+        {
+          "op": "run_verifier",
+          "id": "nae2-wire-contract"
+        }
+      ],
+      "asserts": [
+        {
+          "op": "await_condition",
+          "verifier": "nae2-wire-contract",
+          "condition": "complete",
+          "timeoutTicks": 100
+        }
+      ]
+    }
+  ],
+  "manual": [],
+  "perf": null,
+  "expect": [
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "nae2.gate.available"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "nae2.gate.send"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "nae2.wire.slots"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "nae2.wire.outputs"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "nae2.wire.compound"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "nae2.wire.roundtrip"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "nae2.wire.predicate"
+    }
+  ],
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/integration.nae2/nae2-wire-contract",
+    "failClosed": true
+  }
+}

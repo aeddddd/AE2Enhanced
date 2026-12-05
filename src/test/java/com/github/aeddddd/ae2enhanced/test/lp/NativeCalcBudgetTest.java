@@ -50,7 +50,7 @@ public class NativeCalcBudgetTest {
 
         CraftingJob job = env.newImJob(mult(b, 10));
         // 挂载已超期的预算(等价于原生路径跑了整个预算时长)
-        NativeCalcBudget.armForTest(job, 30000);
+        NativeCalcBudget.arm(job, 30000);
         ((com.github.aeddddd.ae2enhanced.craftingapi.CraftingJobBudgetAccess) job)
                 .ae2enhanced$armNativeCalcBudget(System.nanoTime() - 1);
 
@@ -59,7 +59,7 @@ public class NativeCalcBudgetTest {
                 .as("超预算必须借原生取消语义中断")
                 .isInstanceOf(InterruptedException.class);
         assertThat(job.isSimulation()).as("中断前必须把计划钉为模拟态").isTrue();
-        assertThat(NativeCalcBudget.warnIfAbortedForTest(job, 30000)).as("中断标记置位").isTrue();
+        assertThat(NativeCalcBudget.warnIfAborted(job, 30000)).as("中断标记置位").isTrue();
     }
 
     /**
@@ -75,14 +75,14 @@ public class NativeCalcBudgetTest {
         env.addStoredItem(mult(a, 1_000_000L));
 
         CraftingJob armed = env.newImJob(mult(b, 10));
-        NativeCalcBudget.armForTest(armed, 30000); // 挂载但未超期
+        NativeCalcBudget.arm(armed, 30000); // 挂载但未超期
         try {
             NativeCalcBudget.checkDeadline(armed);
         } catch (InterruptedException e) {
             throw new AssertionError("未超期不得中断", e);
         }
         assertThat(armed.isSimulation()).isFalse();
-        assertThat(NativeCalcBudget.warnIfAbortedForTest(armed, 30000)).isFalse();
+        assertThat(NativeCalcBudget.warnIfAborted(armed, 30000)).isFalse();
 
         // 未挂预算(deadline=0):任何时刻都不中断
         CraftingJob unarmed = env.newImJob(mult(b, 10));
@@ -92,6 +92,57 @@ public class NativeCalcBudgetTest {
             throw new AssertionError("未挂预算不得中断", e);
         }
         assertThat(unarmed.isSimulation()).isFalse();
+    }
+
+    @Test
+    public void testRunArmsOnlyWhenConfigured() {
+        SimulationEnv env = new SimulationEnv();
+        IAEItemStack target = mult(block(Blocks.STONE), 1);
+        System.setProperty("ae2e.imFuseMs", "60000");
+        try {
+            CraftingJob enabled = env.runIm(target);
+            long deadline = ((com.github.aeddddd.ae2enhanced.craftingapi.CraftingJobBudgetAccess) enabled)
+                    .ae2enhanced$nativeCalcDeadlineNanos();
+            assertThat(deadline).isGreaterThan(0L);
+
+            System.clearProperty("ae2e.imFuseMs");
+            CraftingJob disabled = env.runIm(target);
+            assertThat(((com.github.aeddddd.ae2enhanced.craftingapi.CraftingJobBudgetAccess) disabled)
+                    .ae2enhanced$nativeCalcDeadlineNanos()).isZero();
+        } finally {
+            System.clearProperty("ae2e.imFuseMs");
+        }
+    }
+
+    @Test
+    public void testRunInterruptionUsesAbortedFinishPath() {
+        SimulationEnv env = new SimulationEnv();
+        CraftingJob job = env.newImJob(mult(block(Blocks.STONE), 1));
+        ((com.github.aeddddd.ae2enhanced.craftingapi.CraftingJobBudgetAccess) job)
+                .ae2enhanced$armNativeCalcBudget(System.nanoTime() - 1L);
+        assertThatThrownBy(() -> NativeCalcBudget.checkDeadline(job))
+                .isInstanceOf(InterruptedException.class);
+
+        Thread.currentThread().interrupt();
+        try {
+            job.run();
+        } finally {
+            Thread.interrupted();
+        }
+
+        assertThat(job.isSimulation()).isTrue();
+        assertThat(job.isDone()).isTrue();
+    }
+
+    @Test
+    public void testOverflowingBudgetIsDisabledInsteadOfWrappingDeadline() {
+        SimulationEnv env = new SimulationEnv();
+        CraftingJob job = env.newImJob(mult(block(Blocks.STONE), 1));
+        NativeCalcBudget.arm(job, Long.MAX_VALUE);
+
+        long deadline = ((com.github.aeddddd.ae2enhanced.craftingapi.CraftingJobBudgetAccess) job)
+                .ae2enhanced$nativeCalcDeadlineNanos();
+        assertThat(deadline).isZero();
     }
 
     /**

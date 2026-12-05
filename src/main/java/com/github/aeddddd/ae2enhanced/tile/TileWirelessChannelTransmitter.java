@@ -9,7 +9,6 @@ import appeng.api.util.AEPartLocation;
 import appeng.me.GridAccessException;
 import appeng.me.helpers.AENetworkProxy;
 import appeng.util.Platform;
-import com.github.aeddddd.ae2enhanced.config.AE2EnhancedConfig;
 import com.github.aeddddd.ae2enhanced.item.ItemChannelReceiverCard;
 import com.github.aeddddd.ae2enhanced.item.ItemUniversalMemoryCard;
 import net.minecraft.block.state.IBlockState;
@@ -54,11 +53,6 @@ public class TileWirelessChannelTransmitter extends TileAENetworkBase implements
                 || stack.getItem() instanceof ItemUniversalMemoryCard;
         }
     };
-
-    // 客户端同步标志
-    private int clientFlags = 0;
-    private boolean lastPowered = false;
-    private boolean lastActive = false;
 
     public TileWirelessChannelTransmitter() {
     }
@@ -142,22 +136,7 @@ public class TileWirelessChannelTransmitter extends TileAENetworkBase implements
         }
 
         processBinding();
-        syncClientState();
-    }
-
-    private void syncClientState() {
-        boolean powered = isPowered();
-        boolean active = isActive();
-        if (powered != lastPowered || active != lastActive) {
-            lastPowered = powered;
-            lastActive = active;
-            int flags = 0;
-            if (powered) flags |= 1;
-            if (active) flags |= 2;
-            this.clientFlags = flags;
-            IBlockState state = world.getBlockState(pos);
-            world.notifyBlockUpdate(pos, state, state, 2);
-        }
+        syncClientState(isPowered(), isActive());
     }
 
     // ---------- AE 网络事件 ----------

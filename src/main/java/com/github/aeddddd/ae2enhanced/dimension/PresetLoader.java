@@ -56,9 +56,18 @@ public final class PresetLoader {
         cached = null;
     }
 
+    public static boolean isDefaultPreset() {
+        return "ae2enhanced/personal_dimension_floor.json"
+                .equals(ServerConfig.current().personalDimension.presetPath);
+    }
+
     public static FloorPreset load(String path) {
         if (path == null || path.isEmpty()) {
             return fallback();
+        }
+        if (path.matches("[a-z0-9_.:-]+")) {
+            FloorPreset named = FloorStyleRegistry.get(path);
+            if (named != null) return named;
         }
         FloorPreset fromFile = loadFromFile(path);
         if (fromFile != null) return fromFile;
@@ -221,15 +230,15 @@ public final class PresetLoader {
         if (block != null) {
             return block.getDefaultState();
         }
-        AE2Enhanced.LOGGER.warn("[AE2E] Preset block {} not found, falling back to bedrock.", name);
-        return Blocks.BEDROCK.getDefaultState();
+        AE2Enhanced.LOGGER.warn("[AE2E] Preset block {} not found, falling back to air.", name);
+        return Blocks.AIR.getDefaultState();
     }
 
     private static FloorPreset fallback() {
         IBlockState[] palette = new IBlockState[] {
                 Block.getBlockFromName("ae2enhanced:yellow_stripes_block_b") != null
                         ? Block.getBlockFromName("ae2enhanced:yellow_stripes_block_b").getDefaultState()
-                        : Blocks.BEDROCK.getDefaultState()
+                        : Blocks.AIR.getDefaultState()
         };
         int[] states = new int[96 * 96];
         return new FloorPreset(96, 96, palette, states);

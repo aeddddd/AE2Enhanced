@@ -49,17 +49,6 @@ public final class ImTestSupport {
                 index / palette.length));
     }
 
-    public static void buildChordWeb(SimulationEnv env, int size, int... chordOffsets) {
-        for (int index = 0; index < size; index++) {
-            env.addPattern(new ProcessingPatternBuilder(key((index + 1) % size))
-                    .addPreciseInput(1, key(index)).build());
-            for (int offset : chordOffsets) {
-                env.addPattern(new ProcessingPatternBuilder(key((index + offset) % size))
-                        .addPreciseInput(1, key(index)).build());
-            }
-        }
-    }
-
     public static final class MiniWeb {
         public IAEItemStack[] keys;
         public ICraftingPatternDetails[] ring;

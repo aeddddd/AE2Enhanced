@@ -47,8 +47,6 @@ public final class SplicedTermDefaultLayout {
     public static final int GRID_TOTAL_WIDTH = ExtraPanelMetrics.GRID_TOTAL_WIDTH;
     public static final int GRID_HEIGHT = ExtraPanelMetrics.GRID_HEIGHT;
     public static final int STORAGE_HEIGHT = ExtraPanelMetrics.STORAGE_HEIGHT;
-    /** 右栏总宽：升级+状态并排 60；存储 66；启用 viewcell 时 85。 */
-    public static final int RIGHT_WIDTH = GRID_TOTAL_WIDTH;
     /** 右栏总高：上排 102 + 2 + 存储 76（含动作栏）+ 2 + 网络工具 66。 */
     public static final int RIGHT_HEIGHT = COLUMN_HEIGHT + ATTACHMENT_ROW_GAP + STORAGE_HEIGHT
             + ATTACHMENT_ROW_GAP + GRID_HEIGHT;

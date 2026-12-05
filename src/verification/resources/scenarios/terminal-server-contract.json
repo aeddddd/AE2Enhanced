@@ -1,0 +1,112 @@
+{
+  "schema": 1,
+  "id": "terminal-server-contract",
+  "module": "core.terminal-gui",
+  "tier": "T2",
+  "description": "Dedicated-server terminal contract: GuiCatalog uniqueness and coverage, server/client endpoint id coverage, retired id exclusion, display-wall and spliced-terminal container slot layout, client container binding, and TerminalQueryService ordering/paging/HugeCount conservation. No client startup or pixel assertions.",
+  "requires": {
+    "mods": [
+      "appliedenergistics2",
+      "ae2enhanced"
+    ],
+    "optional": []
+  },
+  "world": {
+    "base": "void",
+    "seed": 133710
+  },
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "setup": [],
+      "actions": [],
+      "asserts": [
+        {
+          "op": "run_verifier",
+          "id": "terminal-server"
+        },
+        {
+          "op": "await_condition",
+          "condition": "complete",
+          "timeoutTicks": 100
+        }
+      ]
+    }
+  ],
+  "manual": [],
+  "perf": null,
+  "expect": [
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "terminal.catalog.unique"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "terminal.catalog.coverage"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "terminal.routing.server"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "terminal.routing.client"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "terminal.routing.retired"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "terminal.container.monitor"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "terminal.container.terminal"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "terminal.container.clientshare"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "terminal.query.entries"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "terminal.query.order"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "terminal.query.total"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "terminal.query.paging"
+    }
+  ],
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/core.terminal-gui/terminal-server-contract",
+    "failClosed": true
+  }
+}

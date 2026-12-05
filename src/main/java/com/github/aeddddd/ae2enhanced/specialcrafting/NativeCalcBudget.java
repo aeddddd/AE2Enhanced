@@ -6,11 +6,9 @@ import com.github.aeddddd.ae2enhanced.craftingapi.CraftingJobBudgetAccess;
 import com.github.aeddddd.ae2enhanced.observation.Observations;
 
 /**
- * 原生回落计算的时间预算助手.
- * <p>复杂大单回落到原生递归计算时可能长时间不结束,而下单流程会同步等待
- * future,把服务器线程挂起整个计算时长;预算状态由本模组 job 类自持
- * ({@link CraftingJobBudgetAccess}),心跳检查由 MixinCraftingJob
- * 挂在原生 handlePausing 上.</p>
+ * IM 计算的墙钟保险；仅在 imFuseMs 大于零时生效.
+ * <p>预算状态由本模组 job 类自持（{@link CraftingJobBudgetAccess}），心跳检查由
+ * MixinCraftingJob 挂在原生 handlePausing 上；超时必须让不完整计划保持模拟态.</p>
  */
 public final class NativeCalcBudget {
 
@@ -21,11 +19,16 @@ public final class NativeCalcBudget {
      * 进入原生计算路径前挂上时间预算.仅本模组 job 类(实现了预算访问器)生效;
      * 普通原生 job 不受影响.
      */
-    public static void armForTest(CraftingJob job, int configuredBudgetMs) {
+    public static void arm(CraftingJob job, long configuredBudgetMs) {
         if (job instanceof CraftingJobBudgetAccess) {
             long budgetMs = Math.max(1, configuredBudgetMs);
-            ((CraftingJobBudgetAccess) job)
-                    .ae2enhanced$armNativeCalcBudget(System.nanoTime() + budgetMs * 1_000_000L);
+            long deadline;
+            try {
+                deadline = Math.addExact(System.nanoTime(), Math.multiplyExact(budgetMs, 1_000_000L));
+            } catch (ArithmeticException overflow) {
+                deadline = 0L;
+            }
+            ((CraftingJobBudgetAccess) job).ae2enhanced$armNativeCalcBudget(deadline);
         }
     }
 
@@ -54,7 +57,7 @@ public final class NativeCalcBudget {
      *
      * @return 是否发生了超预算中断
      */
-    public static boolean warnIfAbortedForTest(CraftingJob job, int configuredBudgetMs) {
+    public static boolean warnIfAborted(CraftingJob job, long configuredBudgetMs) {
         if (job instanceof CraftingJobBudgetAccess
                 && ((CraftingJobBudgetAccess) job).ae2enhanced$nativeCalcAborted()) {
             AE2Enhanced.LOGGER.warn("[合成计划] 原生计算超预算({}ms)已中断,计划按缺料处理(不可提交): {}",

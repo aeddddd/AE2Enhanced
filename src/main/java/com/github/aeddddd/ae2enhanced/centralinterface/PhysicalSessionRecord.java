@@ -15,13 +15,14 @@ import java.util.UUID;
 public final class PhysicalSessionRecord {
     public final UUID id;
     public final TargetBinding binding;
-    public final IAEItemStack[] expectedOutputs;
+    public IAEItemStack[] expectedOutputs;
     public final List<ItemStack> inputs;
     public final List<FluidStack> inputFluids;
     private final List<NBTTagCompound> rawOutputs = new ArrayList<>();
     private final List<NBTTagCompound> rawInputs = new ArrayList<>();
     private final List<NBTTagCompound> rawFluids = new ArrayList<>();
     private NBTTagCompound preservedRoot;
+    private boolean recoveryProductsSecured;
 
     private PhysicalSessionRecord(UUID id, TargetBinding binding, IAEItemStack[] expectedOutputs,
             List<ItemStack> inputs, List<FluidStack> inputFluids) {
@@ -80,6 +81,7 @@ public final class PhysicalSessionRecord {
         record.rawInputs.addAll(rawInputs);
         record.rawFluids.addAll(rawFluids);
         record.preservedRoot = tag.copy();
+        record.recoveryProductsSecured = tag.getBoolean("recoveryProductsSecured");
         return record;
     }
 
@@ -115,9 +117,20 @@ public final class PhysicalSessionRecord {
             if (fluid != null && fluid.amount > 0) fluidsTag.appendTag(fluid.writeToNBT(new NBTTagCompound()));
         }
         tag.setTag("inputFluids", fluidsTag);
+        if (recoveryProductsSecured) tag.setBoolean("recoveryProductsSecured", true);
         return com.github.aeddddd.ae2enhanced.storage.PreservedNbt.mergeRoot(tag, preservedRoot,
                 new java.util.HashSet<>(java.util.Arrays.asList(
-                        "idMost", "idLeast", "binding", "expectedOutputs", "inputs", "inputFluids")));
+                        "idMost", "idLeast", "binding", "expectedOutputs", "inputs", "inputFluids",
+                        "recoveryProductsSecured")));
+    }
+
+    public boolean recoveryProductsSecured() {
+        return recoveryProductsSecured;
+    }
+
+    public void markRecoveryProductsSecured() {
+        this.recoveryProductsSecured = true;
+        this.expectedOutputs = new IAEItemStack[0];
     }
 
     public boolean hasPreservedContent() {
@@ -125,7 +138,8 @@ public final class PhysicalSessionRecord {
         if (preservedRoot == null) return false;
         for (String key : preservedRoot.getKeySet()) {
             if (!key.equals("idMost") && !key.equals("idLeast") && !key.equals("binding")
-                    && !key.equals("expectedOutputs") && !key.equals("inputs") && !key.equals("inputFluids")) {
+                    && !key.equals("expectedOutputs") && !key.equals("inputs") && !key.equals("inputFluids")
+                    && !key.equals("recoveryProductsSecured")) {
                 return true;
             }
         }

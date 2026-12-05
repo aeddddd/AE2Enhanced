@@ -25,9 +25,7 @@ public class GasDescriptorCodec implements DescriptorCodec<GasDescriptor> {
 
     @Override
     public GasDescriptor read(DataInput in) throws IOException {
-        int len = in.readInt();
-        byte[] bytes = new byte[len];
-        in.readFully(bytes);
+        byte[] bytes = DescriptorBytes.readIdentifier(in);
         String gasName = new String(bytes, "UTF-8");
         if (gasName.isEmpty()) {
             return null;

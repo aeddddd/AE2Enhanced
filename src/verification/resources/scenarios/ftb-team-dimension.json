@@ -1,0 +1,184 @@
+{
+  "schema": 1,
+  "id": "ftb-team-dimension",
+  "module": "integration.ftb",
+  "tier": "T2",
+  "description": "Real FTBLib/FTBUtilities team dimension contract: A1 creates a player team, joins a member, binds the team data, enters a real team dimension and quarantines the entry with a replacement binding; A2 reuses the same world and verifies team/player persistence, binding persistence, quarantine retention, replacement isolation and denied unauthorized access.",
+  "worldIdPolicy": "same",
+  "requires": {
+    "mods": [
+      "ftblib",
+      "ftbutilities",
+      "appliedenergistics2",
+      "ae2enhanced"
+    ],
+    "optional": []
+  },
+  "world": {
+    "base": "void",
+    "seed": 133710,
+    "gamerules": {
+      "doDaylightCycle": false,
+      "doWeatherCycle": false,
+      "doMobSpawning": false,
+      "keepInventory": true
+    },
+    "time": 6000,
+    "weather": "clear"
+  },
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "actions": [
+        {
+          "op": "run_verifier",
+          "id": "ftb-team",
+          "mode": "new"
+        }
+      ],
+      "asserts": [
+        {
+          "op": "await_condition",
+          "verifier": "ftb-team",
+          "condition": "universe-ready",
+          "timeoutTicks": 6000
+        },
+        {
+          "op": "await_condition",
+          "verifier": "ftb-team",
+          "condition": "team-ready",
+          "timeoutTicks": 6000
+        }
+      ],
+      "evidence": [
+        "log"
+      ]
+    },
+    {
+      "id": "A2",
+      "jvm": "fresh",
+      "world": {
+        "mode": "reuse",
+        "from": "A1"
+      },
+      "actions": [
+        {
+          "op": "run_verifier",
+          "id": "ftb-team",
+          "mode": "reuse"
+        }
+      ],
+      "asserts": [
+        {
+          "op": "await_condition",
+          "verifier": "ftb-team",
+          "condition": "universe-ready",
+          "timeoutTicks": 6000
+        },
+        {
+          "op": "await_condition",
+          "verifier": "ftb-team",
+          "condition": "reuse-complete",
+          "timeoutTicks": 6000
+        }
+      ],
+      "evidence": [
+        "log"
+      ]
+    }
+  ],
+  "expect": [
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "ftb.team-created",
+      "actualContains": "team=ae2e_ftb_verify owner=AE2EOwner member=AE2EMember"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "ftb.member-joined",
+      "actualContains": "ownerStatus=OWNER memberStatus=MEMBER memberResolved=true"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "ftb.permissions",
+      "actualContains": "ownerManage=true memberManage=false"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "ftb.binding",
+      "actualContains": "binding=ae2e-ftb-binding-v1 valid=true"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "ftb.dimension-entry",
+      "actualContains": "created=true registered=true ownerEnter=true memberEnter=true intruderEnter=false"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "ftb.quarantine",
+      "actualContains": "quarantine=1 frozen=true oldBindingRetained=true"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "ftb.replacement",
+      "actualContains": "replacementDimensionId=-2147483648"
+    },
+    {
+      "phase": "A2",
+      "op": "run_verifier",
+      "messageContains": "ftb.restart-team",
+      "actualContains": "team=ae2e_ftb_verify owner=AE2EOwner member=AE2EMember"
+    },
+    {
+      "phase": "A2",
+      "op": "run_verifier",
+      "messageContains": "ftb.restart-binding",
+      "actualContains": "binding=ae2e-ftb-binding-v1 valid=true"
+    },
+    {
+      "phase": "A2",
+      "op": "run_verifier",
+      "messageContains": "ftb.restart-persistence",
+      "actualContains": "teamFile=true players=true"
+    },
+    {
+      "phase": "A2",
+      "op": "run_verifier",
+      "messageContains": "ftb.restart-quarantine",
+      "actualContains": "quarantine=1 frozen=true"
+    },
+    {
+      "phase": "A2",
+      "op": "run_verifier",
+      "messageContains": "ftb.restart-replacement",
+      "actualContains": "replacementDimensionId=-2147483648"
+    },
+    {
+      "phase": "A2",
+      "op": "run_verifier",
+      "messageContains": "ftb.restart-unauthorized",
+      "actualContains": "intruderEnter=false"
+    }
+  ],
+  "manual": [],
+  "perf": null,
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/integration.ftb/ftb-team-dimension",
+    "failClosed": true
+  }
+}

@@ -8,14 +8,12 @@ import org.junit.jupiter.api.Test;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 
-import net.minecraft.util.math.BlockPos;
 import net.minecraftforge.fml.common.network.simpleimpl.IMessage;
 
 /**
  * 简单负载网络包的 toBytes/fromBytes 往返测试。
  *
- * <p>覆盖 {@link PacketOmniToolPlacementSubMode}（单布尔）、
- * {@link PacketSmartPatternToggle}（BlockPos long + int）、
+ * <p>覆盖 {@link PacketOmniToolPlacementSubMode}（单布尔）与
  * {@link PacketPlacementSelectPreset}（单字节 slot）。
  * 仅测序列化层，不涉及 Handler 逻辑；负载均为基本类型，无需 MC 引导。</p>
  */
@@ -58,43 +56,6 @@ public class SimplePacketRoundTripTest {
         assertThat(prev.isNext()).isFalse();
 
         assertThat(write(new PacketOmniToolPlacementSubMode(true)).readableBytes()).isEqualTo(1);
-    }
-
-    // ------------------------------------------------------------------
-    // PacketSmartPatternToggle：BlockPos(long) + int
-    // ------------------------------------------------------------------
-
-    /** 普通坐标 + 正配方索引往返：getPos 解码回相同坐标，recipeIndex 一致。 */
-    @Test
-    public void testSmartPatternToggleRoundTrip() {
-        BlockPos pos = new BlockPos(123, 64, -456);
-        PacketSmartPatternToggle decoded = roundTrip(
-                new PacketSmartPatternToggle(pos, 7), PacketSmartPatternToggle.class);
-
-        assertThat(decoded.getPos()).isEqualTo(pos);
-        assertThat(decoded.getRecipeIndex()).isEqualTo(7);
-    }
-
-    /** 边界值：原点坐标、负配方索引、Integer 极值索引均可往返。 */
-    @Test
-    public void testSmartPatternToggleBoundaryValues() {
-        PacketSmartPatternToggle origin = roundTrip(
-                new PacketSmartPatternToggle(BlockPos.ORIGIN, -1), PacketSmartPatternToggle.class);
-        assertThat(origin.getPos()).isEqualTo(BlockPos.ORIGIN);
-        assertThat(origin.getRecipeIndex()).isEqualTo(-1);
-
-        PacketSmartPatternToggle extremes = roundTrip(
-                new PacketSmartPatternToggle(new BlockPos(-30000000, 255, 30000000), Integer.MAX_VALUE),
-                PacketSmartPatternToggle.class);
-        assertThat(extremes.getPos()).isEqualTo(new BlockPos(-30000000, 255, 30000000));
-        assertThat(extremes.getRecipeIndex()).isEqualTo(Integer.MAX_VALUE);
-    }
-
-    /** 负载布局：8 字节 long 坐标 + 4 字节 int 索引，共 12 字节。 */
-    @Test
-    public void testSmartPatternTogglePayloadSize() {
-        assertThat(write(new PacketSmartPatternToggle(BlockPos.ORIGIN, 0)).readableBytes())
-                .isEqualTo(12);
     }
 
     // ------------------------------------------------------------------

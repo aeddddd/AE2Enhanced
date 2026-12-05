@@ -166,7 +166,8 @@ final class RepoQueryController {
     private void syncViewCells() {
         boolean update = false;
         for (int index = 0; index < viewCells.length; index++) {
-            ItemStack current = container.getCellViewSlot(index).getStack();
+            net.minecraft.inventory.Slot cellSlot = container.getCellViewSlot(index);
+            ItemStack current = cellSlot == null ? ItemStack.EMPTY : cellSlot.getStack();
             if (viewCells[index] == current) {
                 continue;
             }

@@ -114,7 +114,7 @@ public final class StoragePanel extends SlotHostPanel {
     public boolean containsContent(double mx, double my) {
         // 动作栏在槽格上方（y..y+10），不属于 ModulePanel 的 contentTop 区域；
         // 不纳入 containsContent 的话 dock 的固定布局门禁会直接吞掉按钮点击。
-        boolean actionBar = usesActionBar() && mx >= x && mx < x + ExtraPanelMetrics.GRID_WIDTH
+        boolean actionBar = usesActionBar() && mx >= x && mx < x + ExtraPanelMetrics.GRID_TOTAL_WIDTH
                 && my >= y && my < y + ExtraPanelMetrics.ACTION_BAR_HEIGHT;
         return actionBar || super.containsContent(mx, my)
                 || ExtraPanelMetrics.inScrollbar(mx, my,
@@ -167,11 +167,11 @@ public final class StoragePanel extends SlotHostPanel {
     // 两个按钮放在 3×3 槽格上方的 10px 动作栏里（右对齐），不再占槽位右侧；
     // y+1 起画，避开附件顶部 7px 的窗口拖动条。
     private int[] extractButtonRect() {
-        return new int[] {x + ExtraPanelMetrics.GRID_WIDTH - BUTTON_SIZE * 2 - 2, y + 1, BUTTON_SIZE};
+        return new int[] {x + ExtraPanelMetrics.GRID_BODY_WIDTH - BUTTON_SIZE * 2 - 2, y + 1, BUTTON_SIZE};
     }
 
     private int[] storeButtonRect() {
-        return new int[] {x + ExtraPanelMetrics.GRID_WIDTH - BUTTON_SIZE, y + 1, BUTTON_SIZE};
+        return new int[] {x + ExtraPanelMetrics.GRID_BODY_WIDTH - BUTTON_SIZE, y + 1, BUTTON_SIZE};
     }
 
     /** 动作按钮命中（宿主在窗口拖动条判定前先问一次，避免按下被当成拖动附件）。 */
@@ -246,7 +246,7 @@ public final class StoragePanel extends SlotHostPanel {
                 drawActionButton(extractButtonRect(), mouseX, mouseY, false);
                 drawActionButton(storeButtonRect(), mouseX, mouseY, true);
             }
-            FixedTerminalChrome.drawExtraPanel3x3(x,
+            FixedTerminalChrome.drawExtraPanel3x3WithScrollbar(x,
                     y + (usesActionBar() ? ExtraPanelMetrics.ACTION_BAR_HEIGHT : 0), zLevel);
             FixedTerminalChrome.drawSideScrollbar(ExtraPanelMetrics.gridScrollbarX(x), scrollbarTrackTop(),
                     scrollbarTrackHeight(), scrollOffset, maxScroll(), zLevel);
@@ -256,14 +256,13 @@ public final class StoragePanel extends SlotHostPanel {
     private void drawActionBar(int mouseX, int mouseY, float zLevel) {
         boolean pushed = com.github.aeddddd.ae2enhanced.client.gui.dock.NinePatch.pushZLevel(zLevel);
         try {
-            net.minecraft.client.gui.Gui.drawRect(x, y, x + ExtraPanelMetrics.GRID_WIDTH,
+            int barRight = x + ExtraPanelMetrics.GRID_TOTAL_WIDTH;
+            net.minecraft.client.gui.Gui.drawRect(x, y, barRight,
                     y + ExtraPanelMetrics.ACTION_BAR_HEIGHT,
                     com.github.aeddddd.ae2enhanced.client.gui.dock.Ae2ModernArt.PLATE);
-            net.minecraft.client.gui.Gui.drawRect(x, y, x + ExtraPanelMetrics.GRID_WIDTH, y + 1,
+            net.minecraft.client.gui.Gui.drawRect(x, y, barRight, y + 1,
                     com.github.aeddddd.ae2enhanced.client.gui.dock.Ae2ModernArt.LINE);
-            net.minecraft.client.gui.Gui.drawRect(x, y + ExtraPanelMetrics.ACTION_BAR_HEIGHT - 1,
-                    x + ExtraPanelMetrics.GRID_WIDTH, y + ExtraPanelMetrics.ACTION_BAR_HEIGHT,
-                    com.github.aeddddd.ae2enhanced.client.gui.dock.Ae2ModernArt.LINE);
+            // 底边不再单独画：panel 纹理的顶部 OUTLINE 就是分隔线，重复画会形成双线缝。
             drawActionButton(extractButtonRect(), mouseX, mouseY, false);
             drawActionButton(storeButtonRect(), mouseX, mouseY, true);
         } finally {

@@ -26,12 +26,20 @@ public abstract class MixinCraftingCPUClusterSemantics {
     private int ae2e$previousUsed0;
     @Unique
     private int ae2e$previousUsed1;
+    @Unique
+    private boolean ae2e$bookkeepingArmed;
 
     @Redirect(method = "submitJob", at = @At(value = "FIELD",
             target = "Lappeng/me/cluster/implementations/CraftingCPUCluster;availableStorage:J",
             opcode = org.objectweb.asm.Opcodes.GETFIELD))
     private long ae2e$submissionCapacity(CraftingCPUCluster cluster) {
         return CpuExecutionSemantics.submissionCapacity(cluster.getAvailableStorage());
+    }
+
+    @Inject(method = "updateCraftingLogic", at = @At("HEAD"))
+    private void ae2e$clearStaleBookkeeping(IGrid grid, IEnergyGrid energy, CraftingGridCache cache,
+            CallbackInfo ci) {
+        ae2e$bookkeepingArmed = false;
     }
 
     @Inject(method = "updateCraftingLogic", at = @At(value = "FIELD",
@@ -41,12 +49,17 @@ public abstract class MixinCraftingCPUClusterSemantics {
         ae2e$tickStart = remainingOperations;
         ae2e$previousUsed0 = usedOps[0];
         ae2e$previousUsed1 = usedOps[1];
+        ae2e$bookkeepingArmed = true;
         remainingOperations = CpuExecutionSemantics.operationsForTick(remainingOperations);
     }
 
     @Inject(method = "updateCraftingLogic", at = @At("RETURN"))
     private void ae2e$restoreOperationBookkeeping(IGrid grid, IEnergyGrid energy, CraftingGridCache cache,
             CallbackInfo ci) {
+        if (!ae2e$bookkeepingArmed) {
+            return;
+        }
+        ae2e$bookkeepingArmed = false;
         remainingOperations = CpuExecutionSemantics.finishTick(ae2e$tickStart, remainingOperations,
                 ae2e$previousUsed0, ae2e$previousUsed1, usedOps);
     }

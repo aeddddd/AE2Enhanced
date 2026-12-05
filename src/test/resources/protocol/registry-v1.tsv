@@ -1,6 +1,10 @@
 # AE2Enhanced registry v1. kind=block/item/part/tile/alias; holder is the registry field or tile class.
 # Source scanning is only a ratchet and does not replace Forge runtime registration.
 # Conditions are part of the compatibility contract; 'always' means unconditional.
+# expected-counts=block:32,item:52,part:4,tile:21,alias:7
+# expected-total=116
+# expected-conditional=12
+# required-alias=item->ae2enhanced:omni_wireless_terminal_ii=ae2enhanced:omni_wireless_terminal
 kind	registry_name	holder	condition
 block	ae2enhanced:assembly_controller	BlockRegistry.ASSEMBLY_CONTROLLER	always
 block	ae2enhanced:assembly_me_interface	BlockRegistry.ASSEMBLY_ME_INTERFACE	always
@@ -110,6 +114,7 @@ tile	ae2enhanced:me_network_recycler	TileMENetworkRecycler	always
 tile	ae2enhanced:display_panel	TileDisplayPanel	always
 tile	ae2enhanced:singularity_chamber	TileSingularityChamber	always
 tile	ae2enhanced:emc_interface	TileEMCInterface	projecte+config:emcInterface.enabled
+tile	ae2enhanced:personal_dimension_manager	TilePersonalDimensionManager	always
 alias	ae2enhanced:rf_access_node	block->ae2enhanced:network_access_node	always
 alias	ae2enhanced:mana_access_node	block->ae2enhanced:network_access_node	always
 alias	ae2enhanced:starlight_access_node	block->ae2enhanced:network_access_node	always

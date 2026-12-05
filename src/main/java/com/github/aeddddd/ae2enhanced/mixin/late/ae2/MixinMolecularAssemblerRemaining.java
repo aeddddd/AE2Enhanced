@@ -2,7 +2,6 @@ package com.github.aeddddd.ae2enhanced.mixin.late.ae2;
 
 import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.tile.crafting.TileMolecularAssembler;
-import appeng.util.Platform;
 import com.github.aeddddd.ae2enhanced.crafting.AssemblerRemainingService;
 import net.minecraft.inventory.InventoryCrafting;
 import net.minecraft.item.ItemStack;

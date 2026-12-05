@@ -145,8 +145,7 @@ public final class GuiServerEndpoint implements IGuiHandler {
         if (ID == GUI_PERSONAL_DIMENSION_CONFIG) {
             java.util.UUID target = player.getUniqueID();
             if (player instanceof net.minecraft.entity.player.EntityPlayerMP) {
-                com.github.aeddddd.ae2enhanced.dimension.PersonalDimensionManager.sendRulesToPlayer(
-                        target, (net.minecraft.entity.player.EntityPlayerMP) player);
+                ContainerPersonalDimensionConfig.sendRulesToPlayer((net.minecraft.entity.player.EntityPlayerMP) player);
             }
             return new ContainerPersonalDimensionConfig(target, x == 0 && y == 0 && z == 0
                     ? null : new net.minecraft.util.math.BlockPos(x, y, z));

@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "scenario": "terminal-perf",
+  "module": "core.terminal-gui",
+  "machineClass": "linux-28c-10g",
+  "samples": 7,
+  "build": "1.7.9.0",
+  "metrics": {
+    "p50Ms": 3.4540509999999998,
+    "p95Ms": 7.284327,
+    "p99Ms": 11.154637000000001,
+    "allocBytes": 2106655224.0
+  },
+  "generatedAt": "2026-12-02T02:40:19.199698+00:00"
+}

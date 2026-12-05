@@ -9,7 +9,6 @@ import net.minecraft.world.World;
 
 import javax.annotation.Nonnull;
 import java.util.List;
-import java.util.Objects;
 
 /**
  * 由 {@link AssemblyPatternRecord} 直接构造的轻量样板详情.
@@ -147,7 +146,10 @@ public final class CompactPatternDetails implements ICraftingPatternDetails {
 
     @Override
     public int hashCode() {
-        return Objects.hash(record.keyHigh(), record.keyLow());
+        long high = record.keyHigh();
+        long low = record.keyLow();
+        int result = (int) (high ^ (high >>> 32));
+        return 31 * result + (int) (low ^ (low >>> 32));
     }
 
     @Override

@@ -1,0 +1,62 @@
+{
+  "schema": 1,
+  "id": "content-client-smoke",
+  "module": "core.content",
+  "tier": "T3",
+  "description": "T3 client content: assert representative item model and texture map are loaded, render the item into the framebuffer, read pixels back and save a screenshot.",
+  "requires": {
+    "mods": [
+      "ae2-uel",
+      "ae2enhanced"
+    ],
+    "optional": []
+  },
+  "world": {
+    "base": "void",
+    "seed": 133710
+  },
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "setup": [],
+      "actions": [
+        {
+          "op": "run_verifier",
+          "id": "content-client-smoke",
+          "mode": "client"
+        }
+      ],
+      "asserts": [],
+      "evidence": [
+        "log",
+        "screenshot"
+      ]
+    }
+  ],
+  "expect": [
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "client.content.renderItem"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "client.content.model"
+    }
+  ],
+  "manual": [],
+  "perf": null,
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/client/content-client-smoke",
+    "failClosed": true
+  }
+}

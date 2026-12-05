@@ -1,0 +1,66 @@
+{
+  "schema": 1,
+  "id": "runner-selfcheck-new",
+  "module": "verification.runner",
+  "tier": "T2",
+  "description": "Single-phase runner self-check: fresh world, inject 123456 FE, flush, assert it.",
+  "requires": {
+    "mods": [
+      "ae2-uel",
+      "ae2enhanced"
+    ],
+    "optional": []
+  },
+  "world": {
+    "base": "void",
+    "seed": 133710,
+    "fixture": "storage-nexus"
+  },
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "setup": [
+        {
+          "op": "place_fixture",
+          "fixture": "storage-nexus"
+        }
+      ],
+      "actions": [
+        {
+          "op": "storage_inject",
+          "channel": "energy",
+          "amount": 123456
+        },
+        {
+          "op": "storage_flush",
+          "channel": "energy"
+        }
+      ],
+      "asserts": [
+        {
+          "op": "assert_storage",
+          "channel": "energy",
+          "amount": 123456
+        }
+      ],
+      "evidence": [
+        "log",
+        "storage-files"
+      ]
+    }
+  ],
+  "manual": [],
+  "perf": null,
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/verification.runner/runner-selfcheck-new",
+    "failClosed": true
+  }
+}

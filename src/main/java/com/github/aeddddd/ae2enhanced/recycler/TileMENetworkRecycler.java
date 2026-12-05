@@ -16,7 +16,6 @@ import appeng.api.util.AECableType;
 import appeng.api.util.AEPartLocation;
 import appeng.api.util.DimensionalCoord;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
-import com.github.aeddddd.ae2enhanced.config.AE2EnhancedConfig;
 import com.github.aeddddd.ae2enhanced.recycler.packet.PacketRecyclerSync;
 import com.github.aeddddd.ae2enhanced.recycler.RecyclerBindingRegistry;
 import com.github.aeddddd.ae2enhanced.recycler.RecyclerFluidNetworkHandler;
@@ -35,7 +34,10 @@ import net.minecraftforge.common.util.Constants;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.UUID;
 
 /**
  * ME 网络回收节点的 TileEntity.
@@ -51,9 +53,6 @@ public class TileMENetworkRecycler extends TileAENetworkBase
     private final TargetManager targetManager = new TargetManager();
     private final RecyclerNetworkHandler networkHandler = new RecyclerNetworkHandler(this);
     private final RecyclerFluidNetworkHandler fluidNetworkHandler = new RecyclerFluidNetworkHandler(this);
-    private boolean lastPowered = false;
-    private boolean lastActive = false;
-    private int clientFlags = 0;
     private int tickCounter = 0;
     // 客户端同步字段
     private int clientTargetCount = 0;
@@ -62,6 +61,11 @@ public class TileMENetworkRecycler extends TileAENetworkBase
 
     // ---- TileAENetworkBase ----
     private boolean clientPowered = false;
+    private int lastSyncTargetCount = Integer.MIN_VALUE;
+    private long lastSyncRecycled = Long.MIN_VALUE;
+    private boolean lastSyncActive = false;
+    private boolean lastSyncPowered = false;
+    private final Set<UUID> syncedPlayers = new HashSet<>();
     private NBTTagCompound preservedOutbox;
 
     public TileMENetworkRecycler() {
@@ -191,7 +195,7 @@ public class TileMENetworkRecycler extends TileAENetworkBase
             getProxy().onReady();
         }
 
-        syncClientState();
+        syncClientState(isPowered(), isActive());
 
         tickCounter++;
         if (isActive()) {
@@ -205,23 +209,6 @@ public class TileMENetworkRecycler extends TileAENetworkBase
     }
 
     // ---- 目标管理 ----
-
-    private void syncClientState() {
-        boolean powered = isPowered();
-        boolean active = isActive();
-        if (powered != lastPowered || active != lastActive) {
-            lastPowered = powered;
-            lastActive = active;
-            int flags = 0;
-            if (powered) flags |= 1;
-            if (active) flags |= 2;
-            this.clientFlags = flags;
-            if (world != null) {
-                net.minecraft.block.state.IBlockState state = world.getBlockState(pos);
-                world.notifyBlockUpdate(pos, state, state, 2);
-            }
-        }
-    }
 
     @MENetworkEventSubscribe
     public void chanRender(MENetworkChannelsChanged c) {
@@ -278,21 +265,37 @@ public class TileMENetworkRecycler extends TileAENetworkBase
 
     private void syncToWatchingPlayers() {
         if (world == null || world.isRemote) return;
-        PacketRecyclerSync packet = new PacketRecyclerSync(
-                pos,
-                targetManager.getTargetCount(),
-                networkHandler.getLastRecycledCount(),
-                isActive(),
-                isPowered()
-        );
+        int targetCount = targetManager.getTargetCount();
+        long recycled = networkHandler.getLastRecycledCount();
+        boolean active = isActive();
+        boolean powered = isPowered();
+        boolean changed = targetCount != lastSyncTargetCount || recycled != lastSyncRecycled
+                || active != lastSyncActive || powered != lastSyncPowered;
+
+        PacketRecyclerSync packet = null;
+        Set<UUID> present = new HashSet<>();
         for (net.minecraft.entity.player.EntityPlayer player : world.playerEntities) {
             if (player instanceof net.minecraft.entity.player.EntityPlayerMP) {
                 double distSq = player.getDistanceSq(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
                 if (distSq < 64 * 64) {
-                    AE2Enhanced.network.sendTo(packet, (net.minecraft.entity.player.EntityPlayerMP) player);
+                    UUID id = player.getUniqueID();
+                    present.add(id);
+                    if (changed || !syncedPlayers.contains(id)) {
+                        if (packet == null) {
+                            packet = new PacketRecyclerSync(pos, targetCount, recycled, active, powered);
+                        }
+                        AE2Enhanced.network.sendTo(packet,
+                                (net.minecraft.entity.player.EntityPlayerMP) player);
+                    }
                 }
             }
         }
+        syncedPlayers.clear();
+        syncedPlayers.addAll(present);
+        lastSyncTargetCount = targetCount;
+        lastSyncRecycled = recycled;
+        lastSyncActive = active;
+        lastSyncPowered = powered;
     }
 
     public void dropContents() {
@@ -406,6 +409,14 @@ public class TileMENetworkRecycler extends TileAENetworkBase
         NBTTagCompound tag = super.getUpdateTag();
         tag.setInteger("ClientFlags", clientFlags);
         return tag;
+    }
+
+    @Override
+    public void handleUpdateTag(NBTTagCompound tag) {
+        this.clientFlags = tag.getInteger("ClientFlags");
+        if (world != null) {
+            world.markBlockRangeForRenderUpdate(pos, pos);
+        }
     }
 
     @Override

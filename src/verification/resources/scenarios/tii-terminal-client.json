@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "id": "tii-terminal-client",
+  "module": "integration.tii-resources",
+  "tier": "T3",
+  "description": "T3 client terminal with TII loaded: open the real GuiSplicedTerm on an integrated world, assert TII presence, screen/size/framebuffer and screenshot.",
+  "requires": {
+    "mods": ["terminal_interaction_integration", "ae2-uel", "ae2enhanced"],
+    "optional": ["botania", "baubles", "astralsorcery"]
+  },
+  "world": {"base": "void", "seed": 133710},
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {"mode": "new"},
+      "setup": [],
+      "actions": [{"op": "run_verifier", "id": "tii-terminal-client", "mode": "client"}],
+      "asserts": [],
+      "evidence": ["log", "screenshot"]
+    }
+  ],
+  "expect": [
+    {"phase": "A1", "op": "run_verifier", "messageContains": "client.tii.loaded"},
+    {"phase": "A1", "op": "run_verifier", "messageContains": "client.terminal.screen"},
+    {"phase": "A1", "op": "run_verifier", "messageContains": "client.terminal.size"},
+    {"phase": "A1", "op": "run_verifier", "messageContains": "client.terminal.framebuffer"},
+    {"phase": "A1", "op": "run_verifier", "messageContains": "client.terminal.screenshot"}
+  ],
+  "manual": [],
+  "perf": null,
+  "result": {"formats": ["json", "junit-xml"], "directory": "build/reports/scenarios/client/tii-terminal-client", "failClosed": true}
+}

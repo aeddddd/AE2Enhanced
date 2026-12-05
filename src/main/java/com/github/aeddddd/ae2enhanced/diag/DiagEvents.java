@@ -1,9 +1,10 @@
 package com.github.aeddddd.ae2enhanced.diag;
 
-import java.text.SimpleDateFormat;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.List;
 
 /**
@@ -33,10 +34,14 @@ public final class DiagEvents {
 
         @Override
         public String toString() {
-            return "[" + new SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(new Date(timestamp))
+            return "[" + TIMESTAMP_FORMAT.format(Instant.ofEpochMilli(timestamp))
                     + "] [" + level + "] [" + system + "] " + message;
         }
     }
+
+    /** 事件时间戳格式：本地时区、秒级；{@link DateTimeFormatter} 线程安全，可静态复用。 */
+    private static final DateTimeFormatter TIMESTAMP_FORMAT =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(ZoneId.systemDefault());
 
     private static final int CAPACITY = 256;
     private static final ArrayDeque<Event> EVENTS = new ArrayDeque<>(CAPACITY);

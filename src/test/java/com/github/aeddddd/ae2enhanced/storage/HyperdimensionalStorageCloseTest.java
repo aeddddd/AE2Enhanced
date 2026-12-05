@@ -8,6 +8,7 @@ import appeng.api.AEApi;
 import appeng.api.config.Actionable;
 import appeng.api.storage.channels.IItemStorageChannel;
 import appeng.api.storage.data.IAEItemStack;
+import com.github.aeddddd.ae2enhanced.runtime.RuntimeScopes;
 import com.github.aeddddd.ae2enhanced.storage.energy.EnergyStorageChannel;
 import com.github.aeddddd.ae2enhanced.storage.energy.IEnergyStorageChannel;
 import com.github.aeddddd.ae2enhanced.test.util.AE2TestBootstrap;
@@ -22,6 +23,8 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -37,6 +40,7 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 class HyperdimensionalStorageCloseTest {
 
@@ -162,6 +166,24 @@ class HyperdimensionalStorageCloseTest {
         executor.firstTaskRelease.countDown();
         file.awaitLoaded();
         assertThat(file.close().isSuccess()).isTrue();
+    }
+
+    @Test
+    void closedSessionRejectsMutationBeforeChangingMemory() {
+        Fixture fixture = fixture(UUID.randomUUID());
+        fixture.inject(4, 7);
+        assertThat(fixture.file.close().isSuccess()).isTrue();
+        HugeCount before = fixture.adapter.getTotalCount();
+        IAEItemStack stack = channel().createStack(new ItemStack(Items.DYE, 1, 4));
+        stack.setStackSize(9L);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> fixture.adapter.injectItems(stack, Actionable.MODULATE, null))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("拒绝变更");
+        assertThat(fixture.adapter.getTotalCount()).isEqualTo(before);
+        assertThat(fixture.adapter.getStorageMap().values())
+                .containsExactly(HugeCount.of(7L));
     }
 
     @Test
@@ -322,6 +344,186 @@ class HyperdimensionalStorageCloseTest {
         HyperdimensionalStorageManager.release(recoveredA);
         HyperdimensionalStorageManager.closeAll();
         assertThat(HyperdimensionalStorageManager.sessionCountForTests()).isZero();
+    }
+
+    @Test
+    void releaseWaitsOnSessionsMonitorBeforeMutatingAttachState() throws Exception {
+        UUID id = UUID.randomUUID();
+        World world = world(tempDir);
+        installManagerFactory();
+        HyperdimensionalStorageManager.NexusSession session = HyperdimensionalStorageManager.acquire(world, id);
+        session.getFile().awaitLoaded();
+        assertThat(attachCount(session)).isEqualTo(1);
+
+        assertBlocksOnSessionsMonitor(() -> HyperdimensionalStorageManager.release(session));
+
+        assertThat(attachCount(session)).isZero();
+        assertThat(lastDetachMs(session)).isNotZero();
+    }
+
+    @Test
+    void acquireWaitsOnSessionsMonitorForExistingSession() throws Exception {
+        UUID id = UUID.randomUUID();
+        World world = world(tempDir);
+        installManagerFactory();
+        HyperdimensionalStorageManager.NexusSession first = HyperdimensionalStorageManager.acquire(world, id);
+        first.getFile().awaitLoaded();
+        assertThat(attachCount(first)).isEqualTo(1);
+
+        AtomicReference<HyperdimensionalStorageManager.NexusSession> acquired = new AtomicReference<>();
+        assertBlocksOnSessionsMonitor(() -> acquired.set(HyperdimensionalStorageManager.acquire(world, id)));
+
+        assertThat(acquired.get()).isSameAs(first);
+        assertThat(attachCount(first)).isEqualTo(2);
+        HyperdimensionalStorageManager.release(acquired.get());
+        HyperdimensionalStorageManager.release(first);
+        assertThat(attachCount(first)).isZero();
+    }
+
+    @Test
+    void idleScanWaitsOnSessionsMonitor() throws Exception {
+        boolean startedHere = !RuntimeScopes.currentServer().isPresent();
+        if (startedHere) RuntimeScopes.startServer();
+        try {
+            Method scan = HyperdimensionalStorageManager.class.getDeclaredMethod("scanIdleSessions");
+            scan.setAccessible(true);
+            assertBlocksOnSessionsMonitor(() -> invokeScan(scan));
+        } finally {
+            if (startedHere) {
+                RuntimeScopes.stopServer();
+                RuntimeScopes.closeServer();
+                RuntimeScopes.releaseServer();
+            }
+        }
+    }
+
+    @Test
+    void acquireAndReleaseKeepAttachCountAndDetachTimestampConsistent() {
+        UUID id = UUID.randomUUID();
+        World world = world(tempDir);
+        installManagerFactory();
+        HyperdimensionalStorageManager.NexusSession first = HyperdimensionalStorageManager.acquire(world, id);
+        first.getFile().awaitLoaded();
+        HyperdimensionalStorageManager.NexusSession second = HyperdimensionalStorageManager.acquire(world, id);
+        assertThat(second).isSameAs(first);
+        assertThat(attachCount(first)).isEqualTo(2);
+        assertThat(lastDetachMs(first)).isZero();
+
+        HyperdimensionalStorageManager.release(second);
+        assertThat(attachCount(first)).isEqualTo(1);
+        assertThat(lastDetachMs(first)).isZero();
+
+        HyperdimensionalStorageManager.release(first);
+        assertThat(attachCount(first)).isZero();
+        assertThat(lastDetachMs(first)).isNotZero();
+
+        HyperdimensionalStorageManager.NexusSession again = HyperdimensionalStorageManager.acquire(world, id);
+        assertThat(again).isSameAs(first);
+        assertThat(attachCount(first)).isEqualTo(1);
+        HyperdimensionalStorageManager.release(again);
+        assertThat(attachCount(first)).isZero();
+    }
+
+    @Test
+    void closeAllDefersAttachedSessionUntilLastRelease() {
+        UUID id = UUID.randomUUID();
+        World world = world(tempDir);
+        installManagerFactory();
+        HyperdimensionalStorageManager.NexusSession session = HyperdimensionalStorageManager.acquire(world, id);
+        session.getFile().awaitLoaded();
+
+        HyperdimensionalStorageManager.closeAll();
+
+        assertThat(HyperdimensionalStorageManager.sessionCountForTests()).isEqualTo(1);
+        assertThat(session.getFile().isClosed()).isFalse();
+        HyperdimensionalStorageManager.release(session);
+        assertThat(HyperdimensionalStorageManager.sessionCountForTests()).isZero();
+        assertThat(session.getFile().isClosed()).isTrue();
+    }
+
+    private static void invokeScan(Method scan) throws Exception {
+        try {
+            scan.invoke(null);
+        } catch (InvocationTargetException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof Error) throw (Error) cause;
+            if (cause instanceof Exception) throw (Exception) cause;
+            throw e;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, HyperdimensionalStorageManager.NexusSession> sessions()
+            throws ReflectiveOperationException {
+        Field sessionsField = HyperdimensionalStorageManager.class.getDeclaredField("SESSIONS");
+        sessionsField.setAccessible(true);
+        return (Map<String, HyperdimensionalStorageManager.NexusSession>) sessionsField.get(null);
+    }
+
+    private static int attachCount(HyperdimensionalStorageManager.NexusSession session) {
+        try {
+            synchronized (sessions()) {
+                Field field = session.getClass().getDeclaredField("attachCount");
+                field.setAccessible(true);
+                return field.getInt(session);
+            }
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    private static long lastDetachMs(HyperdimensionalStorageManager.NexusSession session) {
+        try {
+            synchronized (sessions()) {
+                Field field = session.getClass().getDeclaredField("lastDetachMs");
+                field.setAccessible(true);
+                return field.getLong(session);
+            }
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    private static void assertBlocksOnSessionsMonitor(ThrowingRunnable action) throws Exception {
+        Object monitor = sessions();
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+        CountDownLatch started = new CountDownLatch(1);
+        Thread worker = new Thread(() -> {
+            started.countDown();
+            try {
+                action.run();
+            } catch (Throwable throwable) {
+                failure.set(throwable);
+            }
+        }, "AE2E-Storage-Lock-Probe");
+        worker.setDaemon(true);
+        synchronized (monitor) {
+            worker.start();
+            if (!started.await(10, TimeUnit.SECONDS)) {
+                throw new AssertionError("worker did not start");
+            }
+            awaitMonitorBlocked(worker);
+        }
+        worker.join(TimeUnit.SECONDS.toMillis(10));
+        assertThat(worker.isAlive()).as("worker must finish after the SESSIONS monitor is released").isFalse();
+        assertThat(failure.get()).isNull();
+    }
+
+    private static void awaitMonitorBlocked(Thread worker) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (System.nanoTime() < deadline) {
+            Thread.State state = worker.getState();
+            if (state == Thread.State.BLOCKED) return;
+            if (state == Thread.State.TERMINATED) {
+                throw new AssertionError("worker completed without waiting for the SESSIONS monitor");
+            }
+            Thread.sleep(1L);
+        }
+        throw new AssertionError("worker did not block on the SESSIONS monitor, state=" + worker.getState());
+    }
+
+    private interface ThrowingRunnable {
+        void run() throws Exception;
     }
 
     private Fixture fixture(UUID id) {
@@ -513,7 +715,7 @@ class HyperdimensionalStorageCloseTest {
         int pendingTotal() throws Exception {
             Field field = HyperdimensionalStorageFile.class.getDeclaredField("pendingTotal");
             field.setAccessible(true);
-            return field.getInt(file);
+            return ((java.util.concurrent.atomic.AtomicInteger) field.get(file)).get();
         }
 
         long mutationRev() throws Exception {

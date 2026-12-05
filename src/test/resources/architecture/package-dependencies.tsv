@@ -1,8 +1,10 @@
-# AE2Enhanced 1.7.9.0 包依赖基线。只许减少；新增边需同步迁移说明。
+# AE2Enhanced 1.8.0.0-beta 包依赖基线。只许减少；新增边需同步迁移说明。
 # M8 依赖环收尾：crafting/specialcrafting 经 craftingapi，客户端执行经 clientapi，GUI ID 经 guiapi，结构结果与延期经 structureapi。
-# 当前 46 包、268 边，package_scc.py 复算 cyclic_sccs=0；禁止恢复历史反向边。
+# 当前 46 包、266 条显式导入边（AST 含 4 条通配导入共 270），package_scc.py 复算 cyclic_sccs=0；禁止恢复历史反向边。
+# 2026-12-05：craftingapi 的 Huge 数量 codec 使用 storage 值类型；维度管理会话归 container，禁止反向依赖。
 # 2026-11-30：network.packet 经 util.compat.Ae2fcGasHelper 打包气体假物品，允许 network → util（util 不依赖 network，无环）。
 # 2026-11-30：新增 drop 包（统一掉落会话与出站路由）；drop → runtime，event/mixin/omnitool → drop，drop 不反向依赖业务包。
+# 2026-12-01：omni → ring，复用 RingLocator 的 Baubles 反射缓存，删除 OmniTerminalFinder 的重复 Class.forName；package_scc 复算 cyclic_sccs=0。
 (root)	config
 (root)	dimension
 (root)	event
@@ -77,6 +79,7 @@ container	centralinterface
 container	chamber
 container	collector
 container	crafting
+container	dimension
 container	dock
 container	item
 container	part
@@ -89,9 +92,11 @@ crafting	craftingapi
 crafting	observation
 crafting	runtime
 crafting	storage
+craftingapi	storage
 diag	AE2Enhanced
 diag	observation
 dimension	AE2Enhanced
+dimension	api
 dimension	config
 dimension	guiapi
 dimension	observation
@@ -114,12 +119,12 @@ gridcrafting	tile
 gui	AE2Enhanced
 gui	collector
 gui	container
+gui	tile
 gui	guiapi
 gui	item
 gui	omni
 gui	part
 gui	recycler
-gui	tile
 guide	AE2Enhanced
 guide	client
 guide	config
@@ -192,8 +197,8 @@ network	storage
 network	terminal
 network	tile
 network	util
-omni	AE2Enhanced
 omni	item
+omni	ring
 omnitool	AE2Enhanced
 omnitool	config
 omnitool	drop
@@ -213,7 +218,6 @@ proxy	item
 proxy	runtime
 proxy	tile
 recycler	AE2Enhanced
-recycler	config
 recycler	guiapi
 recycler	runtime
 recycler	storage
@@ -223,12 +227,12 @@ registry	block
 registry	collector
 registry	crafting
 registry	dimension
+registry	tile
 registry	item
 registry	omnitool
 registry	part
 registry	recycler
 registry	ring
-registry	tile
 ring	AE2Enhanced
 ring	craftingapi
 ring	dimension

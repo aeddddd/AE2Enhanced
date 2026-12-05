@@ -24,6 +24,7 @@ import java.util.UUID;
 public class BlockHyperdimensionalController extends Block {
 
     public static final PropertyDirection FACING = PropertyDirection.create("facing", EnumFacing.Plane.HORIZONTAL);
+    private TileEntity harvestTileEntity;
 
     public BlockHyperdimensionalController() {
         super(Material.IRON);
@@ -90,10 +91,22 @@ public class BlockHyperdimensionalController extends Block {
     }
 
     @Override
+    public void harvestBlock(World world, EntityPlayer player, BlockPos pos, IBlockState state,
+                             @Nullable TileEntity te, ItemStack tool) {
+        TileEntity previous = harvestTileEntity;
+        harvestTileEntity = te;
+        try {
+            super.harvestBlock(world, player, pos, state, te, tool);
+        } finally {
+            harvestTileEntity = previous;
+        }
+    }
+
+    @Override
     public void getDrops(net.minecraft.util.NonNullList<ItemStack> drops, net.minecraft.world.IBlockAccess world,
                          BlockPos pos, IBlockState state, int fortune) {
         ItemStack stack = new ItemStack(this);
-        TileEntity te = world.getTileEntity(pos);
+        TileEntity te = harvestTileEntity != null ? harvestTileEntity : world.getTileEntity(pos);
         if (te instanceof TileHyperdimensionalController) {
             UUID nexusId = ((TileHyperdimensionalController) te).getNexusId();
             if (nexusId != null) {

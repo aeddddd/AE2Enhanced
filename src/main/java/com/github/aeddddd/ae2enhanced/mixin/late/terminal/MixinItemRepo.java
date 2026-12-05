@@ -20,7 +20,7 @@ import java.util.regex.Pattern;
 /**
  * 优化 ItemRepo：
  * 1. addIAE() 空搜索快速路径：在方法 HEAD 注入,跳过 getDisplayName / Pattern.compile / 字符串匹配等过滤逻辑
- * 2. Pattern.compile 缓存：通过 Redirect 替换调用,同一 tick 内只编译一次正则
+ * 2. Pattern.compile 缓存：通过 Redirect 替换调用,按正则字符串跨 tick 缓存编译结果
  * 3. updateView() 并行排序：用 Arrays.parallelSort 替代 ArrayList.sort,加速 50 万+ 物品的排序
  *
  * <p><b>关键兼容性说明</b>：不得使用 @Overwrite 重写 addIAE(),因为 jecharacters(拼音搜索模组)
@@ -76,7 +76,8 @@ public class MixinItemRepo {
 
     /**
      * Pattern.compile 缓存：通过 Redirect 替换原生的 Pattern.compile 调用.
-     * 当 innerSearch 不变时,直接返回缓存的 Pattern 实例,避免同一 tick 内重复编译正则.
+     * 缓存按正则字符串命中,跨 tick 存活(不随 tick 重置),innerSearch 不变时直接返回缓存的
+     * Pattern 实例,避免重复编译正则.
      */
     @Redirect(
             method = "addIAE",

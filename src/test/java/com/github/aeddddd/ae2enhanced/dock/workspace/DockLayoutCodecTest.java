@@ -20,6 +20,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 import com.github.aeddddd.ae2enhanced.dock.model.DockRect;
+import com.github.aeddddd.ae2enhanced.dock.model.FixedTerminalOptions;
 import com.github.aeddddd.ae2enhanced.dock.model.LeafNode;
 import com.github.aeddddd.ae2enhanced.dock.model.ModuleLayoutPolicy;
 import com.github.aeddddd.ae2enhanced.dock.model.SplitNode;
@@ -114,6 +115,24 @@ class DockLayoutCodecTest {
         assertEquals(original.restoreSizes(), decoded.restoreSizes());
         assertTrue(encoded.contains("restoreSizes"));
         assertFalse(codec().decode(encoded).needsRewrite());
+    }
+
+    @Test
+    void roundTripsFixedTerminalOptionsWithoutChangingTheJsonShape() throws Exception {
+        FixedTerminalOptions options = FixedTerminalOptions.defaults()
+                .withModule("storage", false)
+                .withAttachmentOffset("upgrade", 3, -4)
+                .withMergeSameOutputs(true);
+        com.github.aeddddd.ae2enhanced.dock.model.DockWorkspace original =
+                WorkspacePersistenceFixtures.workspace().withFixedOptions(options);
+
+        String encoded = codec().encode(original);
+        DockLayoutCodec.DecodedLayout decoded = codec().decode(encoded);
+
+        assertEquals(options, decoded.workspace().fixedOptions());
+        assertTrue(encoded.contains("\"fixed\""));
+        assertTrue(encoded.contains("\"offsets\""));
+        assertFalse(decoded.needsRewrite());
     }
 
     @Test

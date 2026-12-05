@@ -1,0 +1,73 @@
+{
+  "schema": 1,
+  "id": "integration-botania-smoke",
+  "module": "integration.botania",
+  "tier": "T2",
+  "description": "I09 Botania load smoke only: verifies Botania classes, our BotaniaHandler class and one Botania registration. It does not place a mana pool or run a recipe; client rendering remains T3/T4.",
+  "requires": {
+    "mods": [
+      "botania",
+      "baubles",
+      "appliedenergistics2",
+      "ae2enhanced"
+    ],
+    "optional": []
+  },
+  "world": {
+    "base": "void",
+    "seed": 505009
+  },
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "setup": [],
+      "actions": [],
+      "asserts": [
+        {
+          "op": "assert_class",
+          "class": "com.github.aeddddd.ae2enhanced.centralinterface.handler.botania.BotaniaHandler"
+        },
+        {
+          "op": "assert_resource",
+          "path": "vazkii/botania/common/block/mana/BlockPool.class"
+        },
+        {
+          "op": "assert_registry",
+          "type": "block",
+          "id": "botania:pool"
+        }
+      ]
+    }
+  ],
+  "manual": [],
+  "perf": null,
+  "expect": [
+    {
+      "phase": "A1",
+      "op": "assert_class",
+      "actualContains": "handler.botania.BotaniaHandler"
+    },
+    {
+      "phase": "A1",
+      "op": "assert_resource",
+      "actualContains": "vazkii/botania/common/block/mana/BlockPool.class"
+    },
+    {
+      "phase": "A1",
+      "op": "assert_registry",
+      "actualContains": "botania:pool"
+    }
+  ],
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/integration.botania/integration-botania-smoke",
+    "failClosed": true
+  }
+}

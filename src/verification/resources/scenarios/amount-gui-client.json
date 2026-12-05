@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "id": "amount-gui-client",
+  "module": "core.terminal-gui",
+  "tier": "T3",
+  "description": "T3 amount GUI: construct AE2 GuiCraftAmount on the real client, enter 3k and verify the Next button is enabled and clickable.",
+  "requires": {"mods": ["ae2-uel", "ae2enhanced"], "optional": []},
+  "world": {"base": "void", "seed": 133710},
+  "phases": [{
+    "id": "A1", "jvm": "fresh", "world": {"mode": "new"},
+    "setup": [],
+    "actions": [{"op": "run_verifier", "id": "amount-gui-client", "mode": "client"}],
+    "asserts": [],
+    "evidence": ["log"]
+  }],
+  "expect": [
+    {"phase": "A1", "op": "run_verifier", "messageContains": "client.amount.next"},
+    {"phase": "A1", "op": "run_verifier", "messageContains": "client.amount.click"}
+  ],
+  "manual": [], "perf": null,
+  "result": {"formats": ["json", "junit-xml"], "directory": "build/reports/scenarios/client/amount-gui-client", "failClosed": true}
+}

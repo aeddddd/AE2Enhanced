@@ -261,12 +261,13 @@ public final class RingManager {
 
     // ==================== 全身供能 ====================
 
-    /** 供能目标复用列表：只在服务器 tick 线程内使用, 每次调用前清空. */
-    private static final List<ItemStack> FEED_TARGETS = new ArrayList<>(64);
+    /** 供能目标复用列表：按线程复用, 每次调用前清空. */
+    private static final ThreadLocal<List<ItemStack>> FEED_TARGETS =
+            ThreadLocal.withInitial(() -> new ArrayList<>(64));
 
     private static void tickFeedItems(EntityPlayerMP player, ItemStack ring) {
         int mode = RingNBT.getFeedMode(ring);
-        List<ItemStack> targets = FEED_TARGETS;
+        List<ItemStack> targets = FEED_TARGETS.get();
         targets.clear();
         targets.add(player.getHeldItemMainhand());
         targets.add(player.getHeldItemOffhand());
@@ -300,12 +301,17 @@ public final class RingManager {
                 int actual = cap.receiveEnergy((int) Math.min(demand, remaining), false);
                 if (actual > 0) {
                     long spent = RingEnergyHandler.consume(player, ring, (long) Math.ceil(actual * mult));
-                    remaining = remaining == Integer.MAX_VALUE ? -1L : remaining - spent;
+                    remaining = nextRemaining(remaining, spent);
                 }
             }
         } finally {
             targets.clear();
         }
+    }
+
+    /** 探测值 Integer.MAX_VALUE 表示“本 tick 充足”，扣费后需重新探测；其余情况本地递减。 */
+    static long nextRemaining(long remaining, long spent) {
+        return remaining == Integer.MAX_VALUE ? -1L : remaining - spent;
     }
 
     // ==================== 飞升异常位移回滚 ====================

@@ -39,7 +39,7 @@ public final class PacketDisplayActionHandler implements IMessageHandler<PacketD
                     tile.toggleSlotVisible(message.getArg());
                     break;
                 case PacketDisplayAction.ACTION_REQUEST_SYNC:
-                    tile.syncToClient();
+                    tile.syncHistoryToClient();
                     break;
                 case PacketDisplayAction.ACTION_SET_CHART:
                     tile.setChartType(message.getArg());

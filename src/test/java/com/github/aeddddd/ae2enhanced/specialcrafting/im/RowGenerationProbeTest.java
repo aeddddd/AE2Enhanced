@@ -34,7 +34,10 @@ public class RowGenerationProbeTest {
     @Test
     public void probeLargestRealUnit() throws Exception {
         String path = System.getProperty("ae2e.planreplay");
-        org.junit.jupiter.api.Assumptions.assumeTrue(path != null && new File(path).isFile());
+        org.junit.jupiter.api.Assertions.assertTrue(path != null && new File(path).isFile(),
+                "缺少 -Dae2e.planreplay 指定的计划快照（当前值: " + path + "）；请设置 "
+                        + "-Dae2e.planreplay=research/plansnapshot/plansnapshot-20260915-211027.json，"
+                        + "再运行 ./gradlew test --tests '*RowGenerationProbeTest*' -PtestIncludeTags=benchmark");
         PlanSnapshot snapshot = PlanSnapshot.load(new File(path));
         com.github.aeddddd.ae2enhanced.diag.DiagSwitch.setOverride(
                 com.github.aeddddd.ae2enhanced.diag.DiagSwitch.SPECIAL_CRAFTING, false);

@@ -1,43 +1,84 @@
 package com.github.aeddddd.ae2enhanced.mixin.late.ae2;
 
-import appeng.container.AEBaseContainer;
+import appeng.api.networking.crafting.ICraftingJob;
+import appeng.api.storage.data.IAEItemStack;
+import appeng.crafting.CraftingJob;
+import appeng.container.guisync.GuiSync;
 import appeng.container.implementations.ContainerCraftConfirm;
-import appeng.core.sync.GuiBridge;
-import appeng.helpers.WirelessTerminalGuiObject;
-import appeng.util.Platform;
-import com.github.aeddddd.ae2enhanced.AE2Enhanced;
-import com.github.aeddddd.ae2enhanced.guiapi.GuiCatalog;
-import com.github.aeddddd.ae2enhanced.item.ItemOmniWirelessTerminalBase;
-import net.minecraft.entity.player.EntityPlayer;
+import com.github.aeddddd.ae2enhanced.client.gui.planview.PlanStatsAccess;
+import com.github.aeddddd.ae2enhanced.craftingapi.HugeCraftingJob;
+import com.github.aeddddd.ae2enhanced.specialcrafting.SpecialPlanInfo;
 import net.minecraft.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Redirect;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 
-/**
- * 合成确认 GUI 提交任务后,自动返回原终端.
- * 当原终端是 Omni Terminal 时,拦截返回标准无线终端的逻辑,改为打开 Omni Terminal.
- */
+/** 把计划涉及的不同样板数与合成目标同步到计划统计面板。 */
 @Mixin(value = ContainerCraftConfirm.class, remap = false)
-public class MixinContainerCraftConfirm {
+public abstract class MixinContainerCraftConfirm implements PlanStatsAccess {
 
-    @Redirect(
-        method = "startJob",
-        at = @At(
-            value = "INVOKE",
-            target = "Lappeng/util/Platform;openGUI(Lnet/minecraft/entity/player/EntityPlayer;ILappeng/core/sync/GuiBridge;Z)V"
-        )
-    )
-    private void ae2enhanced$redirectOpenGUI(EntityPlayer player, int slot, GuiBridge gui, boolean isBauble) {
-        Object target = ((AEBaseContainer) (Object) this).getTarget();
-        if (target instanceof WirelessTerminalGuiObject && gui == GuiBridge.GUI_WIRELESS_TERM) {
-            ItemStack stack = ((WirelessTerminalGuiObject) target).getItemStack();
-            if (stack.getItem() instanceof ItemOmniWirelessTerminalBase) {
-                player.openGui(AE2Enhanced.instance, GuiCatalog.GUI_SPLICED_TERMINAL,
-                        player.world, slot, isBauble ? 1 : 0, 0);
-                return;
-            }
+    @Shadow
+    private ICraftingJob result;
+
+    @Unique
+    @GuiSync(93)
+    public int ae2e$patternCount = -1;
+
+    @Unique
+    @GuiSync(94)
+    public String ae2e$targetName = "";
+
+    @Unique
+    @GuiSync(95)
+    public boolean ae2e$hugeSubmission;
+
+    @Inject(method = "func_75142_b", at = @At("HEAD"))
+    private void ae2e$syncPlanStats(CallbackInfo ci) {
+        if (this.result == null) {
+            this.ae2e$hugeSubmission = false;
+            return;
         }
-        Platform.openGUI(player, slot, gui, isBauble);
+        try {
+            this.ae2e$hugeSubmission = this.result instanceof HugeCraftingJob
+                    && ((HugeCraftingJob) this.result).isHugeSubmission();
+            IAEItemStack output = this.result.getOutput();
+            if (output != null) {
+                ItemStack display = output.asItemStackRepresentation();
+                this.ae2e$targetName = display == null || display.isEmpty()
+                        ? "" : display.getDisplayName();
+            }
+            if (this.result instanceof CraftingJob) {
+                this.ae2e$patternCount = SpecialPlanInfo.patternTypeCount(
+                        (CraftingJob) this.result);
+            }
+        } catch (Throwable ignored) {
+            // 统计同步失败不能影响计划界面。
+        }
+    }
+
+    @WrapOperation(method = "startJob", at = @At(value = "INVOKE",
+            target = "Lappeng/container/implementations/ContainerCraftConfirm;isSimulation()Z"))
+    private boolean ae2e$allowHugeStart(ContainerCraftConfirm self, Operation<Boolean> original) {
+        return this.ae2e$hugeSubmission ? false : original.call(self);
+    }
+
+    @Override
+    public boolean ae2e$hugeSubmissionValue() {
+        return this.ae2e$hugeSubmission;
+    }
+
+    @Override
+    public int ae2e$patternCountValue() {
+        return this.ae2e$patternCount;
+    }
+
+    @Override
+    public String ae2e$targetNameValue() {
+        return this.ae2e$targetName;
     }
 }

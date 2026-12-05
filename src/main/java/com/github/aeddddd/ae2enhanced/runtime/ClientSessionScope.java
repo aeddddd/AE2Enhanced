@@ -21,6 +21,9 @@ public final class ClientSessionScope implements AutoCloseable {
     }
 
     public synchronized void putLayoutPreferenceForTest(String key, String value) {
+        if (closed) {
+            throw new IllegalStateException("Client session is closed");
+        }
         layoutPreferences.put(key, value);
     }
 

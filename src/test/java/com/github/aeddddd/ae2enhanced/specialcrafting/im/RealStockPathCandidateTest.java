@@ -15,7 +15,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -52,7 +51,9 @@ public class RealStockPathCandidateTest {
     @Test
     public void fullStockAscensionRequestIsResolved() throws Exception {
         File file = new File(SNAPSHOT_PATH);
-        Assumptions.assumeTrue(file.isFile(), "缺少真实计划快照: " + SNAPSHOT_PATH);
+        assertTrue(file.isFile(), "缺少真实计划快照: " + SNAPSHOT_PATH
+                + "；请把开发实例 logs/ae2enhanced/ 下的 plansnapshot-*.json 复制到 research/plansnapshot/，"
+                + "再运行 ./gradlew test --tests '*RealStockPathCandidateTest*' -PtestIncludeTags=benchmark");
         PlanSnapshot snapshot = PlanSnapshot.load(file);
         com.github.aeddddd.ae2enhanced.diag.DiagSwitch.setOverride(
                 com.github.aeddddd.ae2enhanced.diag.DiagSwitch.SPECIAL_CRAFTING, false);

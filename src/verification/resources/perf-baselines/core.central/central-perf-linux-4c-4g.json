@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "scenario": "central-perf",
+  "module": "core.central",
+  "machineClass": "linux-4c-4g",
+  "samples": 7,
+  "build": "1.7.9.0",
+  "metrics": {
+    "p50Ms": 0.00041099999999999996,
+    "p95Ms": 0.0005639999999999999,
+    "p99Ms": 0.000614,
+    "allocBytes": 74287968.0
+  },
+  "generatedAt": "2026-12-02T02:34:53.775622+00:00"
+}

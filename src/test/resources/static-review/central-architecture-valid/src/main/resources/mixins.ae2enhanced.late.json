@@ -1,0 +1,12 @@
+{
+  "package": "demo.mixin.late",
+  "mixins": [
+    "ae2.MixinCraftingCPUClusterAggregate",
+    "ae2.MixinCraftingCPUClusterBatch",
+    "ae2.MixinCraftingCPUClusterCanCraft",
+    "ae2.MixinCraftingCPUClusterVirtualBatch",
+    "ae2.MixinCraftingCPUClusterRemaining",
+    "ae2.MixinCraftingCPUClusterPushCooldown",
+    "other.MixinNative"
+  ]
+}

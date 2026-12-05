@@ -2,15 +2,11 @@ package com.github.aeddddd.ae2enhanced.mixin.late.world;
 
 import com.github.aeddddd.ae2enhanced.drop.DropContext;
 import com.github.aeddddd.ae2enhanced.drop.DropSessions;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import net.minecraft.entity.Entity;
 import net.minecraft.world.World;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-
-import java.util.ArrayDeque;
-import java.util.Deque;
 
 /**
  * 在实体 tick 期间挂上它的掉落会话。
@@ -22,23 +18,15 @@ import java.util.Deque;
 @Mixin(value = World.class, remap = true)
 public class MixinWorldUpdateEntity {
 
-    private static final ThreadLocal<Deque<Boolean>> AE2E_ENTERED =
-            ThreadLocal.withInitial(ArrayDeque::new);
-
-    @Inject(method = "updateEntity", at = @At("HEAD"))
-    private void ae2e$pushDropSession(Entity entity, CallbackInfo ci) {
-        AE2E_ENTERED.get().push(DropContext.enterIfPresent(DropSessions.forEntity(entity)));
-    }
-
-    @Inject(method = "updateEntity", at = @At("RETURN"))
-    private void ae2e$popDropSession(Entity entity, CallbackInfo ci) {
-        Deque<Boolean> entered = AE2E_ENTERED.get();
-        Boolean pushed = entered.poll();
-        if (pushed != null && pushed) {
-            DropContext.exitCurrent();
-        }
-        if (entered.isEmpty()) {
-            AE2E_ENTERED.remove();
+    @WrapMethod(method = {"updateEntity", "func_72870_g"}, remap = false)
+    private void ae2e$withDropSession(Entity entity, Operation<Void> original) {
+        boolean entered = DropContext.enterIfPresent(DropSessions.forEntity(entity));
+        try {
+            original.call(entity);
+        } finally {
+            if (entered) {
+                DropContext.exitCurrent();
+            }
         }
     }
 }

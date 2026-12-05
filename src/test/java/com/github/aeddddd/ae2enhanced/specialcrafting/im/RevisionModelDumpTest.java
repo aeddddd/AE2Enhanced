@@ -17,7 +17,6 @@ import appeng.api.storage.data.IAEItemStack;
 
 import com.github.aeddddd.ae2enhanced.diag.plansnapshot.PlanSnapshot;
 import com.github.aeddddd.ae2enhanced.specialcrafting.NetworkPatternIndex;
-import com.github.aeddddd.ae2enhanced.specialcrafting.RecursiveCraftingHelper;
 import com.github.aeddddd.ae2enhanced.specialcrafting.RequestConfigSnapshot;
 import com.github.aeddddd.ae2enhanced.test.lp.SnapshotPlanSupport;
 import com.github.aeddddd.ae2enhanced.test.support.SimulationEnv;
@@ -91,7 +90,10 @@ public class RevisionModelDumpTest {
     @Test
     public void dumpLargestRealUnit() throws Exception {
         String path = System.getProperty("ae2e.planreplay");
-        org.junit.jupiter.api.Assumptions.assumeTrue(path != null && new File(path).isFile());
+        org.junit.jupiter.api.Assertions.assertTrue(path != null && new File(path).isFile(),
+                "缺少 -Dae2e.planreplay 指定的计划快照（当前值: " + path + "）；请设置 "
+                        + "-Dae2e.planreplay=research/plansnapshot/plansnapshot-20260915-211027.json，"
+                        + "再运行 ./gradlew test --tests '*RevisionModelDumpTest*' -PtestIncludeTags=benchmark");
         PlanSnapshot snapshot = PlanSnapshot.load(new File(path));
         com.github.aeddddd.ae2enhanced.diag.DiagSwitch.setOverride(
                 com.github.aeddddd.ae2enhanced.diag.DiagSwitch.SPECIAL_CRAFTING, false);
@@ -123,7 +125,7 @@ public class RevisionModelDumpTest {
                     + result.pivots + " time=" + (System.nanoTime() - started) / 1000000L + "ms objectives="
                     + result.objectives + " reason=" + result.reason);
         }
-        File output = new File(System.getProperty("ae2e.revisionDump", "research/ilp-lab/build/real-leontief.lp.tsv"));
+        File output = new File(System.getProperty("ae2e.revisionDump", "build/revision-dump/real-leontief.lp.tsv"));
         File parent = output.getParentFile();
         if (parent != null) {
             parent.mkdirs();

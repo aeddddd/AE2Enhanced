@@ -70,6 +70,10 @@ public class PacketAssemblyAction implements IMessage {
             AE2Enhanced.network.sendTo(new PacketAssemblyWindow(container.getBaseRow(), status), player);
         }
 
+        private static String statusWithCount(String key, int count) {
+            return key + PacketAssemblyWindow.STATUS_ARG_SEPARATOR + count;
+        }
+
         @Override
         public IMessage onMessage(PacketAssemblyAction message, MessageContext ctx) {
             EntityPlayerMP player = ctx.getServerHandler().player;
@@ -93,25 +97,39 @@ public class PacketAssemblyAction implements IMessage {
                 switch (message.action) {
                     case SCROLL:
                         container.setBaseRow(message.value);
+                        if (container.getBaseRow() != message.value) {
+                            sendWindow(player, container, "");
+                        }
                         break;
                     case SEARCH: {
-                        int row = tile.findPatternRow(message.query);
-                        if (row >= 0) {
-                            container.setBaseRow(row);
-                            sendWindow(player, container, "Found pattern");
+                        int[] matches = tile.findMatchingSlots(message.query);
+                        container.setFilter(matches);
+                        if (matches == null) {
+                            sendWindow(player, container, "");
+                        } else if (matches.length > 0) {
+                            sendWindow(player, container, statusWithCount(
+                                    "gui.ae2enhanced.assembly.status.found", matches.length));
                         } else {
-                            sendWindow(player, container, "No matching pattern");
+                            sendWindow(player, container,
+                                    "gui.ae2enhanced.assembly.status.no_match");
                         }
                         break;
                     }
                     case IMPORT: {
+                        if (!tile.hasConnectedGrid()) {
+                            sendWindow(player, container,
+                                    "gui.ae2enhanced.assembly.status.offline");
+                            break;
+                        }
                         int imported = tile.importPatternsFromNetwork(player);
-                        sendWindow(player, container, "Imported " + imported + " pattern(s)");
+                        sendWindow(player, container, statusWithCount(
+                                "gui.ae2enhanced.assembly.status.imported", imported));
                         break;
                     }
                     case OPTIMIZE: {
                         int removed = tile.optimizePatterns(player);
-                        sendWindow(player, container, "Removed " + removed + " duplicate(s)");
+                        sendWindow(player, container, statusWithCount(
+                                "gui.ae2enhanced.assembly.status.removed", removed));
                         break;
                     }
                     default:

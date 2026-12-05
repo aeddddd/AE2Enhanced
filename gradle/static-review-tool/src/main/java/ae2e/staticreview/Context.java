@@ -27,6 +27,15 @@ public final class Context {
         return projectRoot;
     }
 
+    /** 规则读取的资源根：真实模式为项目根，fixture 模式为 fixture 根。 */
+    public File dataRoot() {
+        return fixtureRoot != null ? fixtureRoot : projectRoot;
+    }
+
+    public File dataFile(String relative) {
+        return new File(dataRoot(), relative);
+    }
+
     public File fixtureRoot() {
         return fixtureRoot;
     }

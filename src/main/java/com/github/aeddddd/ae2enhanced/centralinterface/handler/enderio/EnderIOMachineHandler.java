@@ -10,7 +10,6 @@ import com.github.aeddddd.ae2enhanced.centralinterface.machine.ISlotCatalog;
 import com.github.aeddddd.ae2enhanced.centralinterface.machine.ItemTransferHelper;
 import com.github.aeddddd.ae2enhanced.centralinterface.machine.MachineIdle;
 import com.github.aeddddd.ae2enhanced.centralinterface.machine.MachineSpec;
-import com.github.aeddddd.ae2enhanced.centralinterface.machine.MachineStorageAccess;
 import com.github.aeddddd.ae2enhanced.centralinterface.machine.SlotRef;
 import com.github.aeddddd.ae2enhanced.centralinterface.machine.SlotRole;
 import net.minecraft.item.ItemStack;

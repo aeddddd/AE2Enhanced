@@ -22,10 +22,7 @@ import java.util.Map;
  *   <li>{@link #INJECT} / {@link #INJECT_OK} / {@link #INJECT_REJECT} / {@link #INJECT_THROW}
  *       —— 注入 AE 流体通道（尝试 / 全部接受 / 部分或全部被拒 / 抛异常）</li>
  *   <li>{@link #PUSHBACK_OK} / {@link #PUSHBACK_FAIL} —— 兜底第 1 级：推回目标机器</li>
- *   <li>{@link #BUFFER} / {@link #BUFFER_FLUSH} / {@link #BUFFER_EXPIRE} —— 兜底第 2 级：接口流体缓冲</li>
- *   <li>{@link #PACK} / {@link #PACK_FAIL} —— 兜底第 3 级：转流体假物品</li>
- *   <li>{@link #DROP_INJECT} / {@link #DROP_STASH} —— 假物品走物品通道 / 进接口 storage 槽</li>
- *   <li>{@link #DESTROYED} —— 真正被丢弃（唯一会丢流体的节点，必须重点看）</li>
+ *   <li>{@link #BUFFER} / {@link #BUFFER_FLUSH} —— 兜底第 2 级：接口流体缓冲</li>
  * </ul>
  *
  * <p><b>节流</b>：按 (节点, 流体名) 计数，前 {@link #BURST} 条原样输出，之后每
@@ -60,18 +57,6 @@ public final class FluidFlowDiag {
     public static final String BUFFER = "BUFFER";
     /** 缓冲重试成功注入流体通道。 */
     public static final String BUFFER_FLUSH = "BUFFER-FLUSH";
-    /** 缓冲重试耗尽，转入假物品兜底。 */
-    public static final String BUFFER_EXPIRE = "BUFFER-EXPIRE";
-    /** 兜底第 3 级：转流体假物品。 */
-    public static final String PACK = "PACK";
-    /** 无法转成流体假物品。 */
-    public static final String PACK_FAIL = "PACK-FAIL";
-    /** 假物品注入物品通道。 */
-    public static final String DROP_INJECT = "DROP-INJECT";
-    /** 假物品被物品通道拒绝，落到接口 storage 槽/世界。 */
-    public static final String DROP_STASH = "DROP-STASH";
-    /** 流体被真正丢弃（走投无路）。 */
-    public static final String DESTROYED = "DESTROYED";
 
     /** 每个 (节点, 流体) 无节流输出的条数上限。 */
     private static final int BURST = 5;

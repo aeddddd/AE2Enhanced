@@ -25,16 +25,11 @@ public final class OmniTerminalLayoutNbt {
     public static final String KEY_LAYOUT = "omni_layout";
 
     /**
-     * Forge 1.12.2 网络字符串的**硬上限**：{@code ByteBufUtils.writeUTF8String} 要求长度前缀
-     * （VarInt）不超过 2 字节，即 UTF-8 字节数 ≤ 16383，超了会直接抛 {@code IllegalArgumentException}。
-     */
-    public static final int MAX_WIRE_BYTES = 16383;
-
-    /**
      * 服务端/客户端共同接受的布局 JSON 上限（UTF-8 字节数）。
      *
-     * <p>比 {@link #MAX_WIRE_BYTES} 再留一点余量：7 个模块的布局实测只有 2~4 KB，
-     * 16 KB 足够容纳未来加模块，同时保证任何被我们接受的载荷都必然能过网络。</p>
+     * <p>比 Forge 1.12.2 网络字符串的硬上限（{@code ByteBufUtils.writeUTF8String} 的
+     * VarInt 长度前缀最多 2 字节，即 UTF-8 字节数 ≤ 16383）再留一点余量：7 个模块的布局
+     * 实测只有 2~4 KB，16 KB 足够容纳未来加模块，同时保证任何被我们接受的载荷都必然能过网络。</p>
      */
     public static final int MAX_LAYOUT_BYTES = 16000;
 

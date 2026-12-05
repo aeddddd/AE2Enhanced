@@ -1,0 +1,4 @@
+package part;
+
+class PartRegistry {
+}

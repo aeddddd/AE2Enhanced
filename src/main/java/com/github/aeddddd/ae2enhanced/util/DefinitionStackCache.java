@@ -39,11 +39,10 @@ public final class DefinitionStackCache {
         }
     }
 
-    /** 当前条目数（诊断用：正常是"用到的定义数"，绝不能随调用次数增长）。 */
-    public static int size() {
+    /** 仅供单元测试使用：当前条目数（正常是"用到的定义数"，绝不能随调用次数增长）。 */
+    public static int sizeForTest() {
         return CACHE.size();
     }
-
 
     /** 仅供单元测试隔离用：清空缓存。 */
     public static void clearForTest() {

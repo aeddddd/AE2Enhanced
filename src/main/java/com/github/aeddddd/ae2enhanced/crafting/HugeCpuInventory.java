@@ -55,14 +55,28 @@ public final class HugeCpuInventory implements HugeStockSource {
         return contents.isEmpty() && preservedEntries.isEmpty();
     }
 
+    public boolean hasPreservedEntries() {
+        return !preservedEntries.isEmpty();
+    }
+
     public void mergeFrom(HugeCpuInventory other) {
         if (other == null) {
             return;
+        }
+        java.util.Set<ResourceKey> mergedKeys = new java.util.HashSet<>(contents.keySet());
+        mergedKeys.addAll(other.contents.keySet());
+        if (mergedKeys.size() + preservedEntries.size() + other.preservedEntries.size() > MAX_ENTRIES) {
+            throw new IllegalStateException("Huge CPU 合并库存条目超限");
         }
         for (Map.Entry<ResourceKey, HugeCount> entry : other.contents.entrySet()) {
             contents.merge(entry.getKey(), entry.getValue(), HugeCount::add);
         }
         preservedEntries.addAll(other.preservedEntries);
+        for (String key : other.unknownRoot.getKeySet()) {
+            if (!unknownRoot.hasKey(key)) {
+                unknownRoot.setTag(key, other.unknownRoot.getTag(key).copy());
+            }
+        }
     }
 
     public Map<ResourceKey, HugeCount> snapshot() {
@@ -70,15 +84,22 @@ public final class HugeCpuInventory implements HugeStockSource {
     }
 
     public NBTTagCompound writeNbt() {
+        if (contents.size() + preservedEntries.size() > MAX_ENTRIES) {
+            throw new IllegalStateException("Huge CPU 库存条目超限");
+        }
         NBTTagCompound root = unknownRoot.copy();
         root.setInteger("ae2eHugeCpuVersion", 1);
         NBTTagList entries = new NBTTagList();
         for (Map.Entry<ResourceKey, HugeCount> entry : contents.entrySet()) {
+            byte[] amount = entry.getValue().toByteArray();
+            if (entry.getValue().isZero() || amount.length == 0 || amount.length > MAX_ENTRY_BYTES) {
+                throw new IllegalStateException("Huge CPU 数量长度非法");
+            }
             NBTTagCompound item = new NBTTagCompound();
             ItemStack stack = entry.getKey().toItemStack();
             stack.writeToNBT(item);
             item.setInteger("Count", 1);
-            item.setByteArray("HugeAmount", entry.getValue().toByteArray());
+            item.setByteArray("HugeAmount", amount);
             entries.appendTag(item);
         }
         for (NBTTagCompound preserved : preservedEntries) entries.appendTag(preserved.copy());
@@ -95,6 +116,9 @@ public final class HugeCpuInventory implements HugeStockSource {
         if (root.getInteger("ae2eHugeCpuVersion") != 1) {
             throw new IllegalArgumentException("未知 Huge CPU 库存版本");
         }
+        if (!root.hasKey("HugeInventory", 9)) {
+            throw new IllegalArgumentException("Huge CPU 库存列表缺失");
+        }
         NBTTagList entries = root.getTagList("HugeInventory", Constants.NBT.TAG_COMPOUND);
         if (entries.tagCount() > MAX_ENTRIES) throw new IllegalArgumentException("Huge CPU 库存条目超限");
         for (int i = 0; i < entries.tagCount(); i++) {
@@ -104,11 +128,17 @@ public final class HugeCpuInventory implements HugeStockSource {
                 throw new IllegalArgumentException("Huge CPU 数量长度非法");
             }
             HugeCount count = HugeCount.fromByteArray(amount);
+            if (count.isZero()) {
+                throw new IllegalArgumentException("Huge CPU 库存不允许零值条目");
+            }
             ItemStack stack = new ItemStack(item);
             if (stack.isEmpty()) {
                 preservedEntries.add(item.copy());
             } else {
-                contents.merge(ResourceKey.of(stack), count, HugeCount::add);
+                ResourceKey key = ResourceKey.of(stack);
+                if (contents.putIfAbsent(key, count) != null) {
+                    throw new IllegalArgumentException("Huge CPU 库存存在重复资源键: " + key);
+                }
             }
         }
     }

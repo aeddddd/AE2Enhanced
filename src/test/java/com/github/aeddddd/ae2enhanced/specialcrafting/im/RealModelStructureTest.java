@@ -33,7 +33,10 @@ public class RealModelStructureTest {
     public void inspectZeroDeficitRelaxation() throws Exception {
         String configured = System.getProperty("ae2e.planreplay");
         File file = new File(configured == null ? "research/plansnapshot/plansnapshot-20260915-211027.json" : configured);
-        org.junit.jupiter.api.Assumptions.assumeTrue(file.isFile());
+        org.junit.jupiter.api.Assertions.assertTrue(file.isFile(), "缺少真实计划快照: " + file.getPath()
+                + "；请把开发实例 logs/ae2enhanced/ 下的 plansnapshot-*.json 复制到 research/plansnapshot/，"
+                + "或设置 -Dae2e.planreplay=<快照路径>，再运行 "
+                + "./gradlew test --tests '*RealModelStructureTest*' -PtestIncludeTags=benchmark");
         PlanSnapshot snapshot = PlanSnapshot.load(file);
         Map<String, Item> items = new HashMap<>();
         SimulationEnv env = SnapshotPlanSupport.envOf(snapshot, items);

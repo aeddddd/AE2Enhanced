@@ -7,6 +7,7 @@
 package com.github.aeddddd.ae2enhanced.client.gui.dock.workspace;
 
 import com.github.aeddddd.ae2enhanced.dock.model.DockWorkspace;
+import com.github.aeddddd.ae2enhanced.dock.model.NodeIds;
 import com.github.aeddddd.ae2enhanced.dock.workspace.DockLayoutCodec;
 import com.github.aeddddd.ae2enhanced.dock.workspace.DockLayoutFormatException;
 import com.google.gson.*;
@@ -120,7 +121,7 @@ public final class LayoutPresetBank {
     }
 
     public static Data read(String json, DockLayoutCodec codec, Data fallback) throws DockLayoutFormatException {
-        if (json == null || isBlank(json)) {
+        if (json == null || NodeIds.isBlank(json)) {
             throw new DockLayoutFormatException("preset document is empty");
         }
         JsonElement parsed;
@@ -248,18 +249,6 @@ public final class LayoutPresetBank {
      */
     private static JsonElement parseJson(String json) {
         return new JsonParser().parse(json);
-    }
-
-    /** Java 8 等价实现：{@code String.isBlank()}，按 Unicode 码点判定空白。 */
-    private static boolean isBlank(String value) {
-        for (int i = 0; i < value.length(); ) {
-            int codePoint = value.codePointAt(i);
-            if (!Character.isWhitespace(codePoint)) {
-                return false;
-            }
-            i += Character.charCount(codePoint);
-        }
-        return true;
     }
 
     /** Java 8 等价实现：{@code String.strip()}，按 Unicode 码点去除首尾空白。 */

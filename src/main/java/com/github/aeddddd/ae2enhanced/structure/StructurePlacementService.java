@@ -73,26 +73,45 @@ public final class StructurePlacementService {
             if (count > 0) return false;
         }
 
-        List<ItemStack> removed = new ArrayList<>();
+        // 扣料前记录每个被触及槽位的原始内容。回滚按原槽位精确恢复，
+        // 不依赖 addItemStackToInventory 的布尔返回值，背包已满时也不会丢失材料。
+        Map<Integer, ItemStack> originals = new LinkedHashMap<>();
         for (Map.Entry<Block, Integer> entry : plan.missing.entrySet()) {
             int remaining = entry.getValue();
             Item item = Item.getItemFromBlock(entry.getKey());
             for (int slot = 0; slot < inventory.mainInventory.size() && remaining > 0; slot++) {
                 ItemStack stack = inventory.mainInventory.get(slot);
                 if (stack.getItem() != item) continue;
+                originals.putIfAbsent(slot, stack.copy());
                 int take = Math.min(stack.getCount(), remaining);
                 ItemStack removedStack = inventory.decrStackSize(slot, take);
-                removed.add(removedStack);
                 remaining -= removedStack.getCount();
             }
             if (remaining > 0) {
-                for (ItemStack stack : removed) inventory.addItemStackToInventory(stack);
+                refund(inventory, originals);
                 return false;
             }
         }
-        if (execute(plan, verify)) return true;
-        for (ItemStack stack : removed) inventory.addItemStackToInventory(stack);
+        boolean placed;
+        try {
+            placed = execute(plan, verify);
+        } catch (RuntimeException failure) {
+            // 世界回滚本身抛错时仍要归还材料，避免库存已扣但放置失败。
+            placed = false;
+        }
+        if (placed) return true;
+        refund(inventory, originals);
         return false;
+    }
+
+    /**
+     * 按扣料前记录的槽位精确写回；只恢复 consume 触及的槽位，因此不依赖背包剩余空间。
+     * 调用方在放置与复验期间不得改写这些槽位，否则回滚会覆盖其修改。
+     */
+    private static void refund(InventoryPlayer inventory, Map<Integer, ItemStack> originals) {
+        for (Map.Entry<Integer, ItemStack> entry : originals.entrySet()) {
+            inventory.setInventorySlotContents(entry.getKey(), entry.getValue().copy());
+        }
     }
 
     public static final class Plan {

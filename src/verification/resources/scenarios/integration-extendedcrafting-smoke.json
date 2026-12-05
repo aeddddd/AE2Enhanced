@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "id": "integration-extendedcrafting-smoke",
+  "module": "integration.extendedcrafting",
+  "tier": "T2",
+  "description": "I22 Extended Crafting load smoke only: verifies Extended Crafting/Cucumber classes, our crafting core and table handlers, and one Extended Crafting registration. It does not run a combination recipe.",
+  "requires": {
+    "mods": [
+      "extendedcrafting",
+      "cucumber",
+      "appliedenergistics2",
+      "ae2enhanced"
+    ],
+    "optional": []
+  },
+  "world": {
+    "base": "void",
+    "seed": 505022
+  },
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "setup": [],
+      "actions": [],
+      "asserts": [
+        {
+          "op": "assert_class",
+          "class": "com.github.aeddddd.ae2enhanced.centralinterface.handler.extendedcrafting.ExtendedCraftingHandler"
+        },
+        {
+          "op": "assert_class",
+          "class": "com.github.aeddddd.ae2enhanced.centralinterface.handler.extendedcrafting.ExtendedCraftingTableHandler"
+        },
+        {
+          "op": "assert_resource",
+          "path": "com/blakebr0/extendedcrafting/tile/TileCraftingCore.class"
+        },
+        {
+          "op": "assert_registry",
+          "type": "block",
+          "id": "extendedcrafting:crafting_core"
+        }
+      ]
+    }
+  ],
+  "manual": [],
+  "perf": null,
+  "expect": [
+    {
+      "phase": "A1",
+      "op": "assert_class",
+      "actualContains": "handler.extendedcrafting.ExtendedCraftingHandler"
+    },
+    {
+      "phase": "A1",
+      "op": "assert_resource",
+      "actualContains": "com/blakebr0/extendedcrafting/tile/TileCraftingCore.class"
+    },
+    {
+      "phase": "A1",
+      "op": "assert_registry",
+      "actualContains": "extendedcrafting:crafting_core"
+    }
+  ],
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/integration.extendedcrafting/integration-extendedcrafting-smoke",
+    "failClosed": true
+  }
+}

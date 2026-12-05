@@ -44,7 +44,7 @@ public final class EntityScanThrottle {
      */
     public static final int DEFAULT_INTERVAL_TICKS = 4;
 
-    /** 缓存条目数上限；达到上限时清理长期未访问的条目，避免卸载区块后的坐标永久驻留。 */
+    /** 缓存条目数上限；插入前若仍达到上限，先清理长期未访问条目，再按 {@code lastUse} 淘汰最旧条目。 */
     private static final int MAX_ENTRIES = 512;
 
     /** 清理阈值：超过该 tick 数未被访问的条目会被丢弃。 */
@@ -91,7 +91,7 @@ public final class EntityScanThrottle {
         List<T> result = new ArrayList<>(world.getEntitiesWithinAABB(type, box));
         if (entry == null) {
             if (CACHE.size() >= MAX_ENTRIES) {
-                cleanup(now);
+                evict(now);
             }
             entry = new CacheEntry<>();
             CACHE.put(key, entry);
@@ -102,14 +102,33 @@ public final class EntityScanThrottle {
         return result;
     }
 
-    /** 丢弃长期未访问的条目（仅在缓存达到上限时触发，保证内存上界）。 */
-    private static void cleanup(long now) {
+    /**
+     * 保证插入前缓存仍有余量（仅在当前 key 尚未缓存时调用，因此不会淘汰本次写入的条目）：
+     * 先丢弃长期未访问的条目，若仍达到 {@link #MAX_ENTRIES} 则按 {@code lastUse} 从旧到新淘汰，
+     * 直到低于上限。
+     */
+    private static void evict(long now) {
         Iterator<CacheEntry<?>> it = CACHE.values().iterator();
         while (it.hasNext()) {
             CacheEntry<?> entry = it.next();
             if (now - entry.lastUse > STALE_TICKS) {
                 it.remove();
             }
+        }
+        while (CACHE.size() >= MAX_ENTRIES) {
+            ScanKey oldestKey = null;
+            long oldestUse = Long.MAX_VALUE;
+            for (Map.Entry<ScanKey, CacheEntry<?>> candidate : CACHE.entrySet()) {
+                long lastUse = candidate.getValue().lastUse;
+                if (lastUse < oldestUse) {
+                    oldestUse = lastUse;
+                    oldestKey = candidate.getKey();
+                }
+            }
+            if (oldestKey == null) {
+                return;
+            }
+            CACHE.remove(oldestKey);
         }
     }
 

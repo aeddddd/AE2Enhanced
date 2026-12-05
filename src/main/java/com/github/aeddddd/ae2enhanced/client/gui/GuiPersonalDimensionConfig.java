@@ -5,6 +5,7 @@ import com.github.aeddddd.ae2enhanced.client.ClientPersonalDimensionRules;
 import com.github.aeddddd.ae2enhanced.config.ServerConfig;
 import com.github.aeddddd.ae2enhanced.container.ContainerPersonalDimensionConfig;
 import com.github.aeddddd.ae2enhanced.dimension.*;
+import com.github.aeddddd.ae2enhanced.dimension.DimensionOwner.Scope;
 import com.github.aeddddd.ae2enhanced.network.packet.PacketPersonalDimensionFloorAction;
 import com.github.aeddddd.ae2enhanced.network.packet.PacketPersonalDimensionLayoutAction;
 import com.github.aeddddd.ae2enhanced.network.packet.PacketPersonalDimensionRules;
@@ -47,6 +48,8 @@ public final class GuiPersonalDimensionConfig extends GuiContainer {
     private PersonalDimFloorLayout layout;
     private int tab;
     private int dragParam = -1;
+    private int colorEditorRole = -1;
+    private int previewCells = FloorPreviewMath.DEFAULT_CELLS;
     private int submitCount;
 
     public GuiPersonalDimensionConfig(EntityPlayer player, ContainerPersonalDimensionConfig container) {
@@ -79,13 +82,26 @@ public final class GuiPersonalDimensionConfig extends GuiContainer {
             background = sourceV == 124 ? 0xBAE4FF : sourceV == 104 ? 0x9CD3FF
                     : sourceV == 84 ? 0xADB0C4 : 0x9A9FB4;
         } else if (u == 256 && v == 148) {
-            background = sourceV == 188 ? 0x696D88 : sourceV == 168 ? 0xADB0C4 : 0x9A9FB4;
+            background = sourceV == 192 ? 0x696D88 : sourceV == 170 ? 0xADB0C4 : 0x9A9FB4;
         }
         int r = (background >> 16) & 0xFF;
         int g = (background >> 8) & 0xFF;
         int b = background & 0xFF;
         double luminance = (0.299D * r + 0.587D * g + 0.114D * b) / 255.0D;
         return luminance < 0.62D ? 0xF2F2F2 : 0x413F54;
+    }
+
+    static int buttonSpriteV(int u, int v, boolean selected, boolean hovered, boolean enabled) {
+        if (!enabled) {
+            return v;
+        }
+        if (u == 256 && v == 64) {
+            return selected ? hovered ? 124 : 104 : hovered ? 84 : 64;
+        }
+        if (u == 256 && v == 148) {
+            return selected ? 192 : hovered ? 170 : 148;
+        }
+        return selected ? v + 40 : hovered ? v + 20 : v;
     }
 
     private void rebuildButtons() {
@@ -114,10 +130,16 @@ public final class GuiPersonalDimensionConfig extends GuiContainer {
                 PdimButton button = new PdimButton(20 + index, guiLeft + 8 + index * 77, guiTop + 180,
                         72, 18, I18n.format("gui.ae2enhanced.personal_dimension.mode."
                         + modes[index].name().toLowerCase(Locale.ROOT)), 336, 0, current == modes[index]);
-                button.enabled = current != modes[index];
+                button.enabled = current != modes[index]
+                        && (modes[index] != DimensionPreference.TEAM
+                        || ClientPersonalDimensionRules.teamInfo().teamAvailable);
                 buttonList.add(button);
             }
         } else if (tab == TAB_PRESET) {
+            PdimButton style = new PdimButton(14, guiLeft + 8, guiTop + 108, 118, 18,
+                    I18n.format("gui.ae2enhanced.personal_dimension.floor.style", styleId), 256, 440, false);
+            style.enabled = canManage;
+            buttonList.add(style);
             for (int index = 0; index < COLOR_ROLES.length; index++) {
                 int role = COLOR_ROLES[index];
                 String dye = new ItemStack(Blocks.CONCRETE, 1, colors[role]).getDisplayName();
@@ -131,16 +153,23 @@ public final class GuiPersonalDimensionConfig extends GuiContainer {
                     I18n.format("gui.ae2enhanced.personal_dimension.floor.apply"), 256, 148, false);
             apply.enabled = canManage;
             buttonList.add(apply);
+            if (colorEditorRole >= 0) {
+                for (int dye = 0; dye < FloorDefinition.COLOR_ROLES; dye++) {
+                    buttonList.add(new PdimButton(40 + dye, guiLeft + 132 + dye % 4 * 20,
+                            guiTop + 66 + dye / 4 * 20, 18, 18, "", 256, 440, false));
+                }
+                buttonList.add(new PdimButton(56, guiLeft + 214, guiTop + 46, 18, 18, "X", 256, 440, false));
+            }
         } else {
             PdimButton road = new PdimButton(30, guiLeft + 8, guiTop + 54, 110, 18,
                     I18n.format("gui.ae2enhanced.personal_dimension.layout.road") + ": "
                             + I18n.format(layout.roadEnabled ? "gui.ae2enhanced.personal_dimension.on"
                             : "gui.ae2enhanced.personal_dimension.off"), 256, 64, layout.roadEnabled);
-            road.enabled = canManage;
+            road.enabled = canManage && ClientPersonalDimensionRules.teamInfo().layoutApplies;
             buttonList.add(road);
             PdimButton apply = new PdimButton(31, guiLeft + 8, guiTop + 140, 100, 20,
                     I18n.format("gui.ae2enhanced.personal_dimension.layout.apply"), 256, 148, false);
-            apply.enabled = canManage;
+            apply.enabled = canManage && ClientPersonalDimensionRules.teamInfo().layoutApplies;
             buttonList.add(apply);
         }
     }
@@ -152,14 +181,31 @@ public final class GuiPersonalDimensionConfig extends GuiContainer {
             rebuildButtons();
             return;
         }
+        if (button.id >= 40 && button.id < 56 && colorEditorRole >= 0) {
+            colors[colorEditorRole] = button.id - 40;
+            colorEditorRole = -1;
+            rebuildButtons();
+            return;
+        }
+        if (button.id == 56) {
+            colorEditorRole = -1;
+            rebuildButtons();
+            return;
+        }
+        if (button.id == 14) {
+            java.util.List<String> styles = FloorStyleRegistry.availableStyles();
+            int next = (styles.indexOf(styleId) + 1 + styles.size()) % styles.size();
+            styleId = styles.get(next);
+            rebuildButtons();
+            return;
+        }
         if (button.id >= 0 && button.id < RULE_KEYS.length) {
             toggleRule(button.id);
         } else if (button.id >= 20 && button.id < 20 + DimensionPreference.values().length) {
             DimensionPreference mode = DimensionPreference.values()[button.id - 20];
             mc.player.sendChatMessage("/ae2e pd mode " + mode.name().toLowerCase(Locale.ROOT));
         } else if (button.id >= 10 && button.id < 13) {
-            int role = COLOR_ROLES[button.id - 10];
-            colors[role] = (colors[role] + 1) % FloorDefinition.COLOR_ROLES;
+            colorEditorRole = COLOR_ROLES[button.id - 10];
             rebuildButtons();
         } else if (button.id == 13) {
             submitCount++;
@@ -178,6 +224,35 @@ public final class GuiPersonalDimensionConfig extends GuiContainer {
     public void drawScreen(int mouseX, int mouseY, float partialTicks) {
         drawDefaultBackground();
         super.drawScreen(mouseX, mouseY, partialTicks);
+        if (colorEditorRole >= 0) {
+            for (int dye = 0; dye < FloorDefinition.COLOR_ROLES; dye++) {
+                IBlockState state = Blocks.CONCRETE.getStateFromMeta(dye);
+                int color = state.getBlock().getMapColor(state, null, null).colorValue;
+                int x = guiLeft + 132 + dye % 4 * 20;
+                int y = guiTop + 66 + dye / 4 * 20;
+                drawRect(x + 1, y + 1, x + 17, y + 17, 0xff000000 | color);
+            }
+        } else if (tab == TAB_PRESET && mouseX >= guiLeft + 132 && mouseX < guiLeft + 232
+                && mouseY >= guiTop + 66 && mouseY < guiTop + 166) {
+            drawHoveringText(java.util.Arrays.asList(styleId,
+                    I18n.format("gui.ae2enhanced.personal_dimension.floor", styleId,
+                            ClientPersonalDimensionRules.floor().getRevision())), mouseX, mouseY);
+        }
+    }
+
+    @Override
+    public void handleMouseInput() throws IOException {
+        int scrollDirection = org.lwjgl.input.Mouse.getEventDWheel();
+        if (tab == TAB_PRESET && scrollDirection != 0) {
+            int mouseX = org.lwjgl.input.Mouse.getEventX() * this.width / this.mc.displayWidth;
+            int mouseY = this.height - org.lwjgl.input.Mouse.getEventY() * this.height / this.mc.displayHeight - 1;
+            if (mouseX >= guiLeft + 132 && mouseX < guiLeft + 232
+                    && mouseY >= guiTop + 66 && mouseY < guiTop + 166) {
+                previewCells = FloorPreviewMath.cellsAfterScroll(previewCells, scrollDirection);
+                return;
+            }
+        }
+        super.handleMouseInput();
     }
 
     @Override
@@ -220,9 +295,16 @@ public final class GuiPersonalDimensionConfig extends GuiContainer {
 
     private void drawPresetInfo() {
         PrivateDimensionInfo info = ClientPersonalDimensionRules.info();
+        PrivateDimensionTeamInfo teamInfo = ClientPersonalDimensionRules.teamInfo();
         FloorPreset preset = FloorStyleRegistry.resolve(definition(), layout);
+        String ownerName = info.scope == Scope.TEAM && !teamInfo.displayName.isEmpty()
+                ? teamInfo.displayName : info.displayName;
         fontRenderer.drawString(fontRenderer.trimStringToWidth(
-                I18n.format("gui.ae2enhanced.personal_dimension.owner", info.displayName), 120), 8, 54, 0x413f54, false);
+                I18n.format("gui.ae2enhanced.personal_dimension.owner", ownerName), 120), 8, 54, 0x413f54, false);
+        if (info.scope == Scope.TEAM) {
+            fontRenderer.drawString(I18n.format("gui.ae2enhanced.personal_dimension.team_members",
+                    teamInfo.memberCount), 8, 65, 0x696d88, false);
+        }
         fontRenderer.drawString(I18n.format("gui.ae2enhanced.personal_dimension.floor_y",
                 ServerConfig.current().personalDimension.floorY), 8, 76, 0x696d88, false);
         fontRenderer.drawString(I18n.format("gui.ae2enhanced.personal_dimension.entry_y",
@@ -230,6 +312,10 @@ public final class GuiPersonalDimensionConfig extends GuiContainer {
         fontRenderer.drawString(I18n.format("gui.ae2enhanced.personal_dimension.preset_size",
                 preset.width, preset.depth), 8, 98, 0x696d88, false);
         fontRenderer.drawString(I18n.format("gui.ae2enhanced.personal_dimension.floor.preview"), 132, 54, 0x413f54, false);
+        if (!teamInfo.layoutApplies) {
+            fontRenderer.drawSplitString(I18n.format("gui.ae2enhanced.personal_dimension.floor.layout_inapplicable"),
+                    132, 168, 100, 0x696d88);
+        }
         int pending = ClientPersonalDimensionRules.repaintPending();
         fontRenderer.drawSplitString(I18n.format(pending < 0 ? "gui.ae2enhanced.personal_dimension.floor.idle"
                 : "gui.ae2enhanced.personal_dimension.floor.pending", pending), 8, 198, 118, 0x878fa5);
@@ -259,15 +345,18 @@ public final class GuiPersonalDimensionConfig extends GuiContainer {
         int innerX = guiLeft + 133;
         int innerY = guiTop + 67;
         int innerSize = 98;
-        int cells = Math.max(1, Math.min(innerSize, Math.max(preset.width, preset.depth)));
-        for (int z = 0; z < cells; z++) {
-            for (int x = 0; x < cells; x++) {
-                int sourceX = Math.min(preset.width - 1, x * preset.width / cells);
-                int sourceZ = Math.min(preset.depth - 1, z * preset.depth / cells);
-                int x1 = innerX + x * innerSize / cells;
-                int y1 = innerY + z * innerSize / cells;
-                int x2 = innerX + (x + 1) * innerSize / cells;
-                int y2 = innerY + (z + 1) * innerSize / cells;
+        int step = FloorPreviewMath.sampleStep(preset.width, preset.depth, previewCells);
+        int cellsX = FloorPreviewMath.cellsOnAxis(preset.width, step);
+        int cellsZ = FloorPreviewMath.cellsOnAxis(preset.depth, step);
+        int cellDivisor = Math.max(cellsX, cellsZ);
+        for (int z = 0; z < cellsZ; z++) {
+            for (int x = 0; x < cellsX; x++) {
+                int sourceX = Math.min(preset.width - 1, x * step);
+                int sourceZ = Math.min(preset.depth - 1, z * step);
+                int x1 = innerX + x * innerSize / cellDivisor;
+                int y1 = innerY + z * innerSize / cellDivisor;
+                int x2 = innerX + (x + 1) * innerSize / cellDivisor;
+                int y2 = innerY + (z + 1) * innerSize / cellDivisor;
                 drawRect(x1, y1, Math.max(x1 + 1, x2), Math.max(y1 + 1, y2),
                         previewColor(preset.getState(sourceX, sourceZ)));
             }
@@ -403,9 +492,7 @@ public final class GuiPersonalDimensionConfig extends GuiContainer {
             // 浅色按钮纹理整体染成深海军蓝，深色文字在深底上直接不可读。
             GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
             mc.getTextureManager().bindTexture(TEXTURE);
-            int sourceV = selected ? v + 40 : hovered && enabled ? v + 20 : v;
-            if (u == 256 && v == 64) sourceV = selected ? hovered ? 124 : 104 : hovered ? 84 : 64;
-            if (!enabled) sourceV = v;
+            int sourceV = buttonSpriteV(u, v, selected, hovered, enabled);
             drawModalRectWithCustomSizedTexture(x, y, u, sourceV, width, height, TEX_W, TEX_H);
             GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
             int color = textColorForSprite(u, v, sourceV);

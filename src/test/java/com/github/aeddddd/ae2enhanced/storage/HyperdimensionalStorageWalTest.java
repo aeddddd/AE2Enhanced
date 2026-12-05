@@ -1,6 +1,7 @@
 package com.github.aeddddd.ae2enhanced.storage;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.File;
 import java.io.IOException;
@@ -324,6 +325,53 @@ public class HyperdimensionalStorageWalTest {
         Fixture f2 = new Fixture(tempDir, id);
         assertThat(f2.countOf(4)).isEqualTo(777L);
         f2.file.close();
+    }
+
+    @Test
+    public void singleLargeRecordGetsDedicatedWalFrameAndRoundTrips() {
+        UUID id = UUID.randomUUID();
+        ItemStack stack = largeNbtStack(17 * 1024 * 1024);
+        Fixture first = new Fixture(tempDir, id);
+        first.inject(stack, 1);
+        assertThat(first.file.isSectionFailed(StorageSection.ITEM)).isFalse();
+        first.tickAndFlushWal();
+        first.file.debugSimulateCrash();
+
+        Fixture reopened = new Fixture(tempDir, id);
+        IAEItemStack probe = Fixture.channel().createStack(stack);
+        IAEItemStack restored = reopened.adapter.extractItems(probe, Actionable.SIMULATE, null);
+        assertThat(restored).isNotNull();
+        assertThat(restored.getStackSize()).isEqualTo(1L);
+        assertThat(reopened.file.isSectionFailed(StorageSection.ITEM)).isFalse();
+    }
+
+    @Test
+    public void oversizedDescriptorIsRejectedBeforeMutation() {
+        Fixture fixture = new Fixture(tempDir, UUID.randomUUID());
+        ItemDescriptor descriptor = new ItemDescriptor(new ItemStack(Items.DYE, 1, 7)) {
+            @Override
+            public net.minecraft.nbt.NBTTagCompound getNbtRaw() {
+                return new net.minecraft.nbt.StreamingHugeTagCompound(StorageConstants.MAX_ENTRY_BYTES + 1);
+            }
+        };
+
+        assertThatThrownBy(() -> fixture.file.validateRecordSize(StorageSection.ITEM, descriptor))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(fixture.adapter.getTotalCount().toLongSaturated()).isZero();
+        assertThat(fixture.adapter.getStorageMap()).isEmpty();
+        assertThat(fixture.file.isSectionFailed(StorageSection.ITEM)).isFalse();
+    }
+
+    private static ItemStack largeNbtStack(int payloadBytes) {
+        ItemStack stack = new ItemStack(Items.DYE, 1, 7);
+        net.minecraft.nbt.NBTTagCompound tag = new net.minecraft.nbt.NBTTagCompound();
+        byte[] payload = new byte[payloadBytes];
+        for (int index = 0; index < payload.length; index++) {
+            payload[index] = (byte) (index * 31 + 17);
+        }
+        tag.setByteArray("payload", payload);
+        stack.setTagCompound(tag);
+        return stack;
     }
 
     private static final class Fixture {

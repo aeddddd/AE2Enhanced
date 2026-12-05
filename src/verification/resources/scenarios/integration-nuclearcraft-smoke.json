@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "id": "integration-nuclearcraft-smoke",
+  "module": "integration.nuclearcraft",
+  "tier": "T2",
+  "description": "I15 NuclearCraft load smoke only: verifies NuclearCraft Overhauled 2o.9.7 + NCO Legacy Lib classes, our legacy machine handler, and one NuclearCraft machine registration. It does not place or run a processor; the 2.19a shape stays a separate environment matrix item.",
+  "requires": {
+    "mods": [
+      "nuclearcraft",
+      "nclegacy",
+      "appliedenergistics2",
+      "ae2enhanced"
+    ],
+    "optional": []
+  },
+  "world": {
+    "base": "void",
+    "seed": 505015
+  },
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "setup": [],
+      "actions": [],
+      "asserts": [
+        {
+          "op": "assert_class",
+          "class": "com.github.aeddddd.ae2enhanced.centralinterface.handler.nuclearcraft.NuclearCraftLegacyMachineHandler"
+        },
+        {
+          "op": "assert_resource",
+          "path": "nc/tile/processor/TileEnergyProcessor.class"
+        },
+        {
+          "op": "assert_resource",
+          "path": "nclegacy/Global.class"
+        },
+        {
+          "op": "assert_registry",
+          "type": "block",
+          "id": "nuclearcraft:alloy_furnace"
+        }
+      ]
+    }
+  ],
+  "manual": [],
+  "perf": null,
+  "expect": [
+    {
+      "phase": "A1",
+      "op": "assert_class",
+      "actualContains": "handler.nuclearcraft.NuclearCraftLegacyMachineHandler"
+    },
+    {
+      "phase": "A1",
+      "op": "assert_resource",
+      "actualContains": "nc/tile/processor/TileEnergyProcessor.class"
+    },
+    {
+      "phase": "A1",
+      "op": "assert_registry",
+      "actualContains": "nuclearcraft:alloy_furnace"
+    }
+  ],
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/integration.nuclearcraft/integration-nuclearcraft-smoke",
+    "failClosed": true
+  }
+}

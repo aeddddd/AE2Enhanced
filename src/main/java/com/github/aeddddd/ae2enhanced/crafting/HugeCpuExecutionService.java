@@ -8,9 +8,11 @@ import appeng.api.networking.security.IActionSource;
 import appeng.api.storage.data.IAEItemStack;
 import appeng.api.storage.data.IItemList;
 import appeng.container.ContainerNull;
+import com.github.aeddddd.ae2enhanced.craftingapi.HugeCpuAmountCodec;
 import com.github.aeddddd.ae2enhanced.craftingapi.HugeCpuHost;
 import com.github.aeddddd.ae2enhanced.craftingapi.HugeCpuPlan;
 import com.github.aeddddd.ae2enhanced.storage.HugeCount;
+import com.github.aeddddd.ae2enhanced.storage.HugeProjection;
 import com.github.aeddddd.ae2enhanced.storage.HugeStackView;
 import com.github.aeddddd.ae2enhanced.storage.HugeStockSource;
 import com.github.aeddddd.ae2enhanced.storage.ResourceKey;
@@ -50,6 +52,17 @@ public final class HugeCpuExecutionService {
             return SubmitResult.rejected("没有可用的整单库存来源", Collections.emptyMap(), Collections.emptyMap(),
                     null);
         }
+        if (!plan.materializable() || !plan.missing().isEmpty()) {
+            Map<ResourceKey, HugeCount> missing = new TreeMap<>();
+            for (Map.Entry<IAEItemStack, BigInteger> entry : plan.missing().entrySet()) {
+                ResourceKey key = ResourceKey.from(entry.getKey());
+                if (key != null) {
+                    missing.merge(key, HugeCount.of(entry.getValue()), HugeCount::add);
+                }
+            }
+            return SubmitResult.rejected("计划不可提交：缺料或状态未闭合", missing,
+                    Collections.emptyMap(), null);
+        }
         Map<ResourceKey, HugeCount> requirements = new TreeMap<>();
         for (Map.Entry<IAEItemStack, BigInteger> entry : plan.initialExtractions().entrySet()) {
             ResourceKey key = ResourceKey.from(entry.getKey());
@@ -59,6 +72,12 @@ public final class HugeCpuExecutionService {
             }
             requirements.merge(key, HugeCount.of(entry.getValue()), HugeCount::add);
         }
+        try {
+            validatePersistence(plan, requirements);
+        } catch (IllegalArgumentException exception) {
+            return SubmitResult.rejected("Huge 作业无法持久化: " + exception.getMessage(),
+                    Collections.emptyMap(), Collections.emptyMap(), null);
+        }
         HugeCraftingStockPort.Transaction transaction = HugeCraftingStockPort.prefetch(requirements, sources, source);
         if (!transaction.committed()) {
             return SubmitResult.rejected("整单预提未提交", transaction.missing(), transaction.rollbackRejected(),
@@ -67,9 +86,48 @@ public final class HugeCpuExecutionService {
         try {
             return SubmitResult.started(HugeCpuJob.begin(plan, transaction.inventory()));
         } catch (IllegalArgumentException exception) {
-            Map<ResourceKey, HugeCount> refunded = refund(transaction.inventory(), sources, source);
-            return SubmitResult.rejected("Huge 作业无法建立: " + exception.getMessage(),
-                    Collections.emptyMap(), refunded, transaction.inventory());
+            try {
+                Map<ResourceKey, HugeCount> refunded = refund(transaction.inventory(), sources, source);
+                return SubmitResult.rejected("Huge 作业无法建立: " + exception.getMessage(),
+                        Collections.emptyMap(), refunded, transaction.inventory());
+            } catch (RuntimeException refundFailure) {
+                return SubmitResult.rejected("Huge 作业建立与退款均失败: " + refundFailure.getMessage(),
+                        Collections.emptyMap(), Collections.emptyMap(), transaction.inventory());
+            }
+        }
+    }
+
+    private static void validatePersistence(HugeCpuPlan plan, Map<ResourceKey, HugeCount> requirements) {
+        HugeCpuAmountCodec.validateForWrite(requirements);
+        Map<ResourceKey, HugeCount> emissions = new TreeMap<>();
+        for (Map.Entry<IAEItemStack, BigInteger> entry : plan.emissionObligations().entrySet()) {
+            ResourceKey key = ResourceKey.from(entry.getKey());
+            if (key == null) {
+                throw new IllegalArgumentException("发射义务缺少资源身份");
+            }
+            emissions.merge(key, HugeCount.of(entry.getValue()), HugeCount::add);
+        }
+        HugeCpuAmountCodec.validateForWrite(emissions);
+        HugeCpuAmountCodec.validateAmountForWrite(HugeProjection.fromStack(plan.rootOutput()));
+        Map<ResourceKey, HugeCount> outputs = new TreeMap<>();
+        for (HugeCpuPlan.Step step : plan.steps()) {
+            HugeCpuAmountCodec.validateAmountForWrite(HugeCount.of(step.count()));
+            for (IAEItemStack output : step.pattern().getCondensedOutputs()) {
+                if (output == null || output.getStackSize() <= 0L) {
+                    continue;
+                }
+                ResourceKey key = ResourceKey.from(output);
+                if (key == null) {
+                    throw new IllegalArgumentException("步骤产物缺少资源身份");
+                }
+                outputs.merge(key, HugeCount.of(step.count()).multiply(output.getStackSize()), HugeCount::add);
+            }
+        }
+        HugeCpuAmountCodec.validateForWrite(outputs);
+        java.util.Set<ResourceKey> inventoryKeys = new java.util.HashSet<>(requirements.keySet());
+        inventoryKeys.addAll(outputs.keySet());
+        if (inventoryKeys.size() > HugeCpuAmountCodec.MAX_ENTRIES) {
+            throw new IllegalArgumentException("整单库存键数超过 " + HugeCpuAmountCodec.MAX_ENTRIES);
         }
     }
 
@@ -89,26 +147,45 @@ public final class HugeCpuExecutionService {
                 break;
             }
             HugeCpuPlan.Step planned = job.step(step);
-            InventoryCrafting table = buildTable(planned, attempt);
-            if (table == null) {
-                job.rejectPush(attempt);
-                host.rejectHuge("样板槽位无法还原: " + planned.pattern());
+            boolean pushed = false;
+            try {
+                InventoryCrafting table = buildTable(planned, attempt);
+                if (table == null) {
+                    job.rejectPush(attempt);
+                    host.rejectHuge("样板槽位无法还原: " + planned.pattern());
+                    return true;
+                }
+                if (!host.canPush(planned.pattern())) {
+                    job.rejectPush(attempt);
+                    break;
+                }
+                double power = powerOf(table);
+                if (power > 0.0
+                        && (host.energy() == null
+                                || host.energy().extractAEPower(power, Actionable.MODULATE, PowerMultiplier.CONFIG)
+                                        < power - 0.01)) {
+                    job.rejectPush(attempt);
+                    break;
+                }
+                if (!host.push(planned.pattern(), table)) {
+                    job.rejectPush(attempt);
+                    break;
+                }
+                pushed = true;
+                job.acceptPush(attempt);
+                host.markCpuDirty();
+            } catch (RuntimeException failure) {
+                if (!pushed) {
+                    try {
+                        job.rejectPush(attempt);
+                    } catch (RuntimeException rollbackFailure) {
+                        failure.addSuppressed(rollbackFailure);
+                    }
+                }
+                host.rejectHuge("Huge 推送异常" + (pushed ? "，介质已接受，未重复回滚: " : "，已回滚本次输入: ")
+                        + failure);
                 return true;
             }
-            double power = powerOf(table);
-            if (power > 0.0
-                    && (host.energy() == null
-                            || host.energy().extractAEPower(power, Actionable.MODULATE, PowerMultiplier.CONFIG)
-                                    < power - 0.01)) {
-                job.rejectPush(attempt);
-                break;
-            }
-            if (!host.push(planned.pattern(), table)) {
-                job.rejectPush(attempt);
-                break;
-            }
-            job.acceptPush(attempt);
-            host.markCpuDirty();
         }
         return job.finished() && finish(host, job);
     }
@@ -123,7 +200,18 @@ public final class HugeCpuExecutionService {
             return input;
         }
         if (type == Actionable.SIMULATE) {
-            return null;
+            HugeCount amount = HugeProjection.fromStack(input);
+            HugeCount accepted = amount.min(job.pendingOutputAmount(input));
+            HugeCount left = amount.subtract(accepted);
+            if (left.isZero()) {
+                return null;
+            }
+            IAEItemStack leftover = input.copy();
+            leftover.setStackSize(left.toLongSaturated());
+            if (leftover instanceof HugeStackView) {
+                ((HugeStackView) leftover).ae2e$setHugeCount(left);
+            }
+            return leftover;
         }
         HugeCount rejected = job.recordInjected(input, source);
         if (rejected.isZero()) {
@@ -158,6 +246,9 @@ public final class HugeCpuExecutionService {
                             .multiply(BigInteger.valueOf(output.getStackSize())));
                     IAEItemStack copy = output.copy();
                     copy.setStackSize(total.toLongSaturated());
+                    if (copy instanceof HugeStackView) {
+                        ((HugeStackView) copy).ae2e$setHugeCount(total);
+                    }
                     list.add(copy);
                 }
             }
@@ -169,6 +260,9 @@ public final class HugeCpuExecutionService {
             IAEItemStack template = template(entry.getKey());
             IAEItemStack copy = template.copy();
             copy.setStackSize(entry.getValue().toLongSaturated());
+            if (copy instanceof HugeStackView) {
+                ((HugeStackView) copy).ae2e$setHugeCount(entry.getValue());
+            }
             list.add(copy);
         }
     }
@@ -187,19 +281,23 @@ public final class HugeCpuExecutionService {
         Map<ResourceKey, HugeCount> rejected = new TreeMap<>();
         for (Map.Entry<ResourceKey, HugeCount> entry : inventory.snapshot().entrySet()) {
             HugeCount remaining = entry.getValue();
-            IAEItemStack template = template(entry.getKey());
-            for (HugeStockSource target : targets) {
-                if (remaining.isZero()) {
-                    break;
+            try {
+                IAEItemStack template = template(entry.getKey());
+                for (HugeStockSource target : targets) {
+                    if (remaining.isZero()) {
+                        break;
+                    }
+                    remaining = target.injectStock(template, remaining, source);
                 }
-                remaining = target.injectStock(template, remaining, source);
-            }
-            HugeCount accepted = entry.getValue().subtract(remaining);
-            if (!accepted.isZero()) {
-                inventory.extractStock(template, accepted, Actionable.MODULATE, source);
+                HugeCount accepted = entry.getValue().subtract(remaining);
+                if (!accepted.isZero()) {
+                    inventory.extractStock(template, accepted, Actionable.MODULATE, source);
+                }
+            } catch (RuntimeException exception) {
+                // 当前项仍由 inventory 持有，保留并继续处理后续资源。
             }
             if (!remaining.isZero()) {
-                rejected.put(entry.getKey(), remaining);
+                rejected.merge(entry.getKey(), remaining, HugeCount::add);
             }
         }
         return Collections.unmodifiableMap(rejected);
@@ -221,7 +319,7 @@ public final class HugeCpuExecutionService {
         }
         int budget = Math.min(Math.max(1, host.operationBudget()), MAX_DELIVERY_CHUNKS_PER_TICK);
         while (!remaining.isZero() && budget-- > 0) {
-            HugeCount chunk = remaining.min(HugeCount.of(Long.MAX_VALUE));
+            HugeCount chunk = remaining.min(HugeCount.of(Integer.MAX_VALUE));
             HugeCount extracted = job.inventory().extractStock(root, chunk, Actionable.MODULATE,
                     host.actionSource());
             if (extracted.compareTo(chunk) < 0) {
@@ -240,15 +338,23 @@ public final class HugeCpuExecutionService {
                 host.markCpuDirty();
                 return false;
             }
+            if (acceptedLeft.signum() < 0 || acceptedLeft.compareTo(extracted.toBigInteger()) > 0) {
+                job.inventory().injectStock(root, extracted, host.actionSource());
+                host.rejectHuge("根产物余量超过本次交付: " + acceptedLeft + "/" + extracted);
+                return true;
+            }
             HugeCount leftover = HugeCount.of(acceptedLeft);
+            HugeCount accepted = extracted.subtract(leftover);
+            if (!accepted.isZero()) {
+                job.recordRootDelivered(accepted);
+                remaining = remaining.subtract(accepted);
+            }
             if (!leftover.isZero()) {
                 job.inventory().injectStock(root, leftover, host.actionSource());
                 host.markCpuDirty();
                 return false;
             }
-            job.recordRootDelivered(extracted);
             host.markCpuDirty();
-            remaining = remaining.subtract(extracted);
         }
         if (!remaining.isZero()) {
             return false;
@@ -258,7 +364,13 @@ public final class HugeCpuExecutionService {
         job.beginRootDelivery();
         try {
             for (Map.Entry<ResourceKey, HugeCount> entry : job.inventory().snapshot().entrySet()) {
-                host.retainHuge(template(entry.getKey()), entry.getValue().toBigInteger());
+                IAEItemStack template = template(entry.getKey());
+                host.retainHuge(template, entry.getValue().toBigInteger());
+                HugeCount removed = job.inventory().extractStock(template, entry.getValue(),
+                        Actionable.MODULATE, host.actionSource());
+                if (removed.compareTo(entry.getValue()) < 0) {
+                    throw new IllegalStateException("非根余量交付后库存扣除不完整: " + entry.getKey());
+                }
             }
         } finally {
             job.endRootDelivery();

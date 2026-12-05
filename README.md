@@ -2,7 +2,7 @@
 
 AE2Enhanced is a late-game addon for **AE2 Unofficial Extended Life (AE2-UEL)** that introduces multiple massive multiblock structures, a powerful central automation interface, and a series of utility items for the endgame.
 
-*Current version: 1.7.9.0*
+*Current version: 1.8.0.0-beta*
 
 [中文版本 (Chinese)](/README_zh.md)
 
@@ -200,7 +200,7 @@ Built-in diagnostics: `/ae2e perf` (TPS & node timing), `/ae2e diag check` (stor
 ## Requirements
 
 - **Minecraft**: 1.12.2
-- **Forge**: 14.23.5.2768+
+- **Forge**: 14.23.5.2847+
 
 **Hard Dependencies**
 - **AE2-UEL**: v0.56.7+

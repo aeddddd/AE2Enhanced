@@ -96,31 +96,49 @@ public class GuiDisplayWall extends GuiContainer {
             }
         }
 
-        // 右侧:图表类型
-        int btnY = drawStripLabel("gui.ae2enhanced.display_wall.chart", guiTop + 17);
-        for (ChartType type : ChartType.values()) {
-            drawStripButton(guiLeft + STRIP_X, btnY,
-                    I18n.format("gui.ae2enhanced.display_wall.chart." + type.name().toLowerCase()),
-                    tile.getChartType() == type, hitStrip(mouseX - guiLeft, mouseY - guiTop, btnY));
-            btnY += 13;
-        }
-        btnY += 2;
-        btnY = drawStripLabel("gui.ae2enhanced.display_wall.range", btnY);
-        for (TimeRange range : TimeRange.values()) {
-            drawStripButton(guiLeft + STRIP_X, btnY, range.getLabel(),
-                    tile.getTimeRange() == range, hitStrip(mouseX - guiLeft, mouseY - guiTop, btnY));
-            btnY += 13;
-        }
-        btnY += 2;
-        drawStripButton(guiLeft + STRIP_X, btnY,
-                "Y: " + I18n.format("gui.ae2enhanced.display_wall.ymode."
-                        + tile.getYMode().name().toLowerCase()),
-                false, hitStrip(mouseX - guiLeft, mouseY - guiTop, btnY));
+        // 右侧:图表类型 / 时间范围 / Y 模式；标签先画，按钮位置只由 DisplayWallStripLayout 计算一次
+        int relX = mouseX - guiLeft;
+        int relY = mouseY - guiTop;
+        int chartCount = ChartType.values().length;
+
+        fontRenderer.drawString(I18n.format("gui.ae2enhanced.display_wall.chart"),
+                guiLeft + STRIP_X, guiTop + DisplayWallStripLayout.TOP, C_TEXT);
+        fontRenderer.drawString(I18n.format("gui.ae2enhanced.display_wall.range"),
+                guiLeft + STRIP_X, guiTop + DisplayWallStripLayout.rangeLabelTopRel(chartCount), C_TEXT);
+
+        forEachStripButton((chart, range, top) -> {
+            if (chart != null) {
+                drawStripButton(guiLeft + STRIP_X, guiTop + top,
+                        I18n.format("gui.ae2enhanced.display_wall.chart." + chart.name().toLowerCase()),
+                        tile.getChartType() == chart, hitStrip(relX, relY, top));
+            } else if (range != null) {
+                drawStripButton(guiLeft + STRIP_X, guiTop + top, rangeLabel(range),
+                        tile.getTimeRange() == range, hitStrip(relX, relY, top));
+            } else {
+                drawStripButton(guiLeft + STRIP_X, guiTop + top,
+                        I18n.format("gui.ae2enhanced.display_wall.ymode.label",
+                                I18n.format("gui.ae2enhanced.display_wall.ymode."
+                                        + tile.getYMode().name().toLowerCase())),
+                        false, hitStrip(relX, relY, top));
+            }
+            return false;
+        });
     }
 
-    private int drawStripLabel(String key, int y) {
-        fontRenderer.drawString(I18n.format(key), guiLeft + STRIP_X, y, C_TEXT);
-        return y + 8;
+    /** 时间范围按钮文本;键名写成字面量,静态审查 R07 才能核对翻译是否存在. */
+    private String rangeLabel(TimeRange range) {
+        switch (range) {
+            case M5:
+                return I18n.format("gui.ae2enhanced.display_wall.range.m5");
+            case M30:
+                return I18n.format("gui.ae2enhanced.display_wall.range.m30");
+            case H2:
+                return I18n.format("gui.ae2enhanced.display_wall.range.h2");
+            case H24:
+                return I18n.format("gui.ae2enhanced.display_wall.range.h24");
+            default:
+                return range.name();
+        }
     }
 
     /** 凸起小格(色板/开关):1px 外框 + TL 亮 BR 暗斜面. */
@@ -169,31 +187,21 @@ public class GuiDisplayWall extends GuiContainer {
                 return;
             }
         }
-        int btnY = 25;
-        for (ChartType type : ChartType.values()) {
-            if (hitStrip(mouseX - guiLeft, mouseY - guiTop, btnY)) {
-                drawHoveringText(Collections.singletonList(I18n.format(
-                        "gui.ae2enhanced.display_wall.chart." + type.name().toLowerCase() + ".tip")),
-                        mouseX - guiLeft, mouseY - guiTop);
-                return;
+        int relX = mouseX - guiLeft;
+        int relY = mouseY - guiTop;
+        if (forEachStripButton((chart, range, top) -> {
+            if (!hitStrip(relX, relY, top)) {
+                return false;
             }
-            btnY += 13;
-        }
-        btnY += 10; // 范围 label
-        for (int i = 0; i < TimeRange.values().length; i++) {
-            if (hitStrip(mouseX - guiLeft, mouseY - guiTop, btnY)) {
-                drawHoveringText(Collections.singletonList(
-                        I18n.format("gui.ae2enhanced.display_wall.tip.range")),
-                        mouseX - guiLeft, mouseY - guiTop);
-                return;
-            }
-            btnY += 13;
-        }
-        btnY += 2;
-        if (hitStrip(mouseX - guiLeft, mouseY - guiTop, btnY)) {
-            drawHoveringText(Collections.singletonList(
-                    I18n.format("gui.ae2enhanced.display_wall.tip.ymode")),
-                    mouseX - guiLeft, mouseY - guiTop);
+            String tip = chart != null
+                    ? "gui.ae2enhanced.display_wall.chart." + chart.name().toLowerCase() + ".tip"
+                    : range != null
+                            ? "gui.ae2enhanced.display_wall.tip.range"
+                            : "gui.ae2enhanced.display_wall.tip.ymode";
+            drawHoveringText(Collections.singletonList(I18n.format(tip)), relX, relY);
+            return true;
+        })) {
+            return;
         }
     }
 
@@ -224,31 +232,23 @@ public class GuiDisplayWall extends GuiContainer {
             }
         }
         // 右侧选项条
-        int btnY = 25;
-        for (ChartType type : ChartType.values()) {
-            if (hitStrip(relX, relY, btnY)) {
-                AE2Enhanced.network.sendToServer(new PacketDisplayAction(
-                        tile.getPos(), PacketDisplayAction.ACTION_SET_CHART, type.ordinal()));
-                playClick();
-                return;
+        if (forEachStripButton((chart, range, top) -> {
+            if (!hitStrip(relX, relY, top)) {
+                return false;
             }
-            btnY += 13;
-        }
-        btnY += 10;
-        for (TimeRange range : TimeRange.values()) {
-            if (hitStrip(relX, relY, btnY)) {
+            if (chart != null) {
+                AE2Enhanced.network.sendToServer(new PacketDisplayAction(
+                        tile.getPos(), PacketDisplayAction.ACTION_SET_CHART, chart.ordinal()));
+            } else if (range != null) {
                 AE2Enhanced.network.sendToServer(new PacketDisplayAction(
                         tile.getPos(), PacketDisplayAction.ACTION_SET_RANGE, range.ordinal()));
-                playClick();
-                return;
+            } else {
+                AE2Enhanced.network.sendToServer(new PacketDisplayAction(
+                        tile.getPos(), PacketDisplayAction.ACTION_CYCLE_YMODE, 0));
             }
-            btnY += 13;
-        }
-        btnY += 2;
-        if (hitStrip(relX, relY, btnY)) {
-            AE2Enhanced.network.sendToServer(new PacketDisplayAction(
-                    tile.getPos(), PacketDisplayAction.ACTION_CYCLE_YMODE, 0));
             playClick();
+            return true;
+        })) {
             return;
         }
         super.mouseClicked(mouseX, mouseY, mouseButton);
@@ -276,6 +276,33 @@ public class GuiDisplayWall extends GuiContainer {
         drawDefaultBackground();
         super.drawScreen(mouseX, mouseY, partialTicks);
         renderHoveredToolTip(mouseX, mouseY);
+    }
+
+    /**
+     * 统一遍历右侧选项条：图表、时间范围、Y 模式按钮按同一布局顺序访问。
+     * {@code chart} 与 {@code range} 均为 null 时表示 Y 模式按钮。
+     *
+     * @return 动作已处理并应停止遍历时为 true
+     */
+    private boolean forEachStripButton(StripAction action) {
+        ChartType[] chartTypes = ChartType.values();
+        TimeRange[] ranges = TimeRange.values();
+        for (int i = 0; i < chartTypes.length; i++) {
+            if (action.visit(chartTypes[i], null, DisplayWallStripLayout.chartButtonTopRel(i))) {
+                return true;
+            }
+        }
+        for (int i = 0; i < ranges.length; i++) {
+            if (action.visit(null, ranges[i], DisplayWallStripLayout.rangeButtonTopRel(chartTypes.length, i))) {
+                return true;
+            }
+        }
+        return action.visit(null, null,
+                DisplayWallStripLayout.yModeTopRel(chartTypes.length, ranges.length));
+    }
+
+    private interface StripAction {
+        boolean visit(ChartType chart, TimeRange range, int top);
     }
 
     private void playClick() {

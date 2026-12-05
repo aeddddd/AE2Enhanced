@@ -11,6 +11,9 @@ import appeng.api.storage.data.IAEItemStack;
 import appeng.api.storage.data.IItemList;
 import appeng.me.cluster.implementations.CraftingCPUCluster;
 import com.github.aeddddd.ae2enhanced.storage.HugeCount;
+import com.github.aeddddd.ae2enhanced.storage.HugeProjection;
+import com.github.aeddddd.ae2enhanced.storage.HugeStock;
+import com.github.aeddddd.ae2enhanced.storage.HugeStockViews;
 import com.github.aeddddd.ae2enhanced.storage.ResourceKey;
 
 import java.util.*;
@@ -53,16 +56,30 @@ public final class CraftingResourceStatusService {
         long tick = CraftingCpuAdapter.of(cpu).world() == null ? 0L
                 : CraftingCpuAdapter.of(cpu).world().getTotalWorldTime();
         long revision = context.resources().revision();
+        Map<ResourceKey, HugeCount> pending = new HashMap<>();
+        IItemList<IAEItemStack> pendingList = channel.createList();
+        cpu.getListOfItem(pendingList, CraftingItemList.PENDING);
+        for (IAEItemStack stack : pendingList) {
+            ResourceKey key = ResourceKey.from(stack);
+            if (key != null) {
+                pending.merge(key, HugeCount.of(Math.max(0L, stack.getStackSize())), HugeCount::add);
+            }
+        }
+        HugeStock exact = HugeStockViews.snapshot(grid);
         List<CraftingResourceStatus> result = new ArrayList<>(ordered.size());
         for (Map.Entry<ResourceKey, IAEItemStack> entry : ordered.entrySet()) {
             ResourceKey key = entry.getKey();
             IAEItemStack template = entry.getValue();
-            result.add(new CraftingResourceStatus(key, count(available.findPrecise(template)),
+            HugeCount availableCount = exact.get(key);
+            if (availableCount == null) {
+                availableCount = HugeProjection.fromStack(available.findPrecise(template));
+            }
+            result.add(new CraftingResourceStatus(key, availableCount,
                     CreativeSourceService.isInfinite(grid, key),
                     count(cpu.getItemStack(template, CraftingItemList.STORAGE)),
                     count(cpu.getItemStack(template, CraftingItemList.ACTIVE)),
                     context.resources().planned(key),
-                    count(cpu.getItemStack(template, CraftingItemList.PENDING)), HugeCount.ZERO,
+                    pending.getOrDefault(key, HugeCount.ZERO), HugeCount.ZERO,
                     context.resources().reason(key, tick), revision));
         }
         return Collections.unmodifiableList(result);

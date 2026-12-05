@@ -88,6 +88,144 @@ public final class SelfTest {
                 "test-class-invalid", rules.get("R31"), true);
         verify(lines, checks, failure, projectRoot, index, "R31 valid",
                 "test-class-valid", rules.get("R31"), false);
+        verify(lines, checks, failure, projectRoot, index, "R35 invalid",
+                "packet-construction-invalid", rules.get("R35"), true);
+        verify(lines, checks, failure, projectRoot, index, "R35 valid",
+                "packet-construction-valid", rules.get("R35"), false);
+        verify(lines, checks, failure, projectRoot, index, "R36 invalid",
+                "packet-wire-invalid", rules.get("R36"), true);
+        verify(lines, checks, failure, projectRoot, index, "R36 valid",
+                "packet-wire-valid", rules.get("R36"), false);
+        verify(lines, checks, failure, projectRoot, index, "R37 invalid",
+                "config-lang-invalid", rules.get("R37"), true);
+        verify(lines, checks, failure, projectRoot, index, "R37 valid",
+                "config-lang-valid", rules.get("R37"), false);
+        verify(lines, checks, failure, projectRoot, index, "R38 invalid",
+                "config-write-invalid", rules.get("R38"), true);
+        verify(lines, checks, failure, projectRoot, index, "R38 valid",
+                "config-write-valid", rules.get("R38"), false);
+        verify(lines, checks, failure, projectRoot, index, "R39 invalid",
+                "unused-imports-invalid", rules.get("R39"), true);
+        verify(lines, checks, failure, projectRoot, index, "R39 valid",
+                "unused-imports-valid", rules.get("R39"), false);
+        verify(lines, checks, failure, projectRoot, index, "R01 invalid",
+                "version-invalid", rules.get("R01"), true);
+        verify(lines, checks, failure, projectRoot, index, "R01 valid",
+                "version-valid", rules.get("R01"), false);
+        verify(lines, checks, failure, projectRoot, index, "R02 invalid",
+                "dependency-ratchet-invalid", rules.get("R02"), true);
+        verify(lines, checks, failure, projectRoot, index, "R02 valid",
+                "dependency-ratchet-valid", rules.get("R02"), false);
+        verify(lines, checks, failure, projectRoot, index, "R03 invalid",
+                "dependency-cycle-invalid", rules.get("R03"), true);
+        verify(lines, checks, failure, projectRoot, index, "R03 valid",
+                "dependency-cycle-valid", rules.get("R03"), false);
+        verify(lines, checks, failure, projectRoot, index, "R04 invalid",
+                "forbidden-edge-invalid", rules.get("R04"), true);
+        verify(lines, checks, failure, projectRoot, index, "R04 valid",
+                "forbidden-edge-valid", rules.get("R04"), false);
+        verify(lines, checks, failure, projectRoot, index, "R05 invalid",
+                "protocol-catalog-invalid", rules.get("R05"), true);
+        verify(lines, checks, failure, projectRoot, index, "R05 valid",
+                "protocol-catalog-valid", rules.get("R05"), false);
+        verify(lines, checks, failure, projectRoot, index, "R06 invalid",
+                "gui-ids-invalid", rules.get("R06"), true);
+        verify(lines, checks, failure, projectRoot, index, "R06 valid",
+                "gui-ids-valid", rules.get("R06"), false);
+        verify(lines, checks, failure, projectRoot, index, "R07 invalid",
+                "lang-parity-invalid", rules.get("R07"), true);
+        verify(lines, checks, failure, projectRoot, index, "R07 valid",
+                "lang-parity-valid", rules.get("R07"), false);
+        verify(lines, checks, failure, projectRoot, index, "R08 invalid",
+                "guide-index-invalid", rules.get("R08"), true);
+        verify(lines, checks, failure, projectRoot, index, "R08 valid",
+                "guide-index-valid", rules.get("R08"), false);
+        verify(lines, checks, failure, projectRoot, index, "R09 invalid",
+                "page-limit-invalid", rules.get("R09"), true);
+        verify(lines, checks, failure, projectRoot, index, "R09 valid",
+                "page-limit-valid", rules.get("R09"), false);
+        verifyWarning(lines, checks, failure, projectRoot, index, "R10 invalid",
+                "mixin-config-invalid", rules.get("R10"));
+        verify(lines, checks, failure, projectRoot, index, "R10 valid",
+                "mixin-config-valid", rules.get("R10"), false);
+        verify(lines, checks, failure, projectRoot, index, "R11 invalid",
+                "mixin-contracts-invalid", rules.get("R11"), true);
+        verify(lines, checks, failure, projectRoot, index, "R11 valid",
+                "mixin-contracts-valid", rules.get("R11"), false);
+        verify(lines, checks, failure, projectRoot, index, "R13 invalid",
+                "guide-links-invalid", rules.get("R13"), true);
+        verify(lines, checks, failure, projectRoot, index, "R13 valid",
+                "guide-links-valid", rules.get("R13"), false);
+        verify(lines, checks, failure, projectRoot, index, "R16 invalid",
+                "fqn-invalid", rules.get("R16"), true);
+        verify(lines, checks, failure, projectRoot, index, "R16 valid",
+                "fqn-valid", rules.get("R16"), false);
+        verify(lines, checks, failure, projectRoot, index, "R17 invalid",
+                "registry-ratchet-invalid", rules.get("R17"), true);
+        verify(lines, checks, failure, projectRoot, index, "R17 valid",
+                "registry-ratchet-valid", rules.get("R17"), false);
+        verify(lines, checks, failure, projectRoot, index, "R17 missing expectations",
+                "registry-ratchet-missing-expectations", rules.get("R17"), true);
+        verify(lines, checks, failure, projectRoot, index, "R18 invalid",
+                "lang-format-invalid", rules.get("R18"), true);
+        verify(lines, checks, failure, projectRoot, index, "R18 valid",
+                "lang-format-valid", rules.get("R18"), false);
+        verify(lines, checks, failure, projectRoot, index, "R19 invalid",
+                "service-providers-invalid", rules.get("R19"), true);
+        verify(lines, checks, failure, projectRoot, index, "R19 valid",
+                "service-providers-valid", rules.get("R19"), false);
+        verify(lines, checks, failure, projectRoot, index, "R20 invalid",
+                "resource-references-invalid", rules.get("R20"), true);
+        verify(lines, checks, failure, projectRoot, index, "R20 valid",
+                "resource-references-valid", rules.get("R20"), false);
+        verify(lines, checks, failure, projectRoot, index, "R32 invalid",
+                "terminal-chrome-invalid", rules.get("R32"), true);
+        verify(lines, checks, failure, projectRoot, index, "R32 valid",
+                "terminal-chrome-valid", rules.get("R32"), false);
+        verify(lines, checks, failure, projectRoot, index, "R33 invalid",
+                "virtual-handler-invalid", rules.get("R33"), true);
+        verify(lines, checks, failure, projectRoot, index, "R33 valid",
+                "virtual-handler-valid", rules.get("R33"), false);
+        verify(lines, checks, failure, projectRoot, index, "R34 invalid",
+                "central-architecture-invalid", rules.get("R34"), true);
+        verify(lines, checks, failure, projectRoot, index, "R34 valid",
+                "central-architecture-valid", rules.get("R34"), false);
+        verify(lines, checks, failure, projectRoot, index, "R40 invalid",
+                "mixin-injection-contracts-invalid", rules.get("R40"), true);
+        verify(lines, checks, failure, projectRoot, index, "R40 valid",
+                "mixin-injection-contracts-valid", rules.get("R40"), false);
+        verify(lines, checks, failure, projectRoot, index, "R41 invalid",
+                "write-only-field-invalid", rules.get("R41"), true);
+        verify(lines, checks, failure, projectRoot, index, "R41 valid",
+                "write-only-field-valid", rules.get("R41"), false);
+        verify(lines, checks, failure, projectRoot, index, "R42 invalid",
+                "duplicate-method-body-invalid", rules.get("R42"), true);
+        verify(lines, checks, failure, projectRoot, index, "R42 valid",
+                "duplicate-method-body-valid", rules.get("R42"), false);
+        verify(lines, checks, failure, projectRoot, index, "R43 invalid",
+                "discarded-exact-invalid", rules.get("R43"), true);
+        verify(lines, checks, failure, projectRoot, index, "R43 valid",
+                "discarded-exact-valid", rules.get("R43"), false);
+        verify(lines, checks, failure, projectRoot, index, "R44 invalid",
+                "guisync-channel-invalid", rules.get("R44"), true);
+        verify(lines, checks, failure, projectRoot, index, "R44 valid",
+                "guisync-channel-valid", rules.get("R44"), false);
+        verify(lines, checks, failure, projectRoot, index, "R45 invalid",
+                "cache-limit-invalid", rules.get("R45"), true);
+        verify(lines, checks, failure, projectRoot, index, "R45 valid",
+                "cache-limit-valid", rules.get("R45"), false);
+        verify(lines, checks, failure, projectRoot, index, "R46 invalid",
+                "mutable-monitor-invalid", rules.get("R46"), true);
+        verify(lines, checks, failure, projectRoot, index, "R46 valid",
+                "mutable-monitor-valid", rules.get("R46"), false);
+        verify(lines, checks, failure, projectRoot, index, "R47 invalid",
+                "test-hygiene-invalid", rules.get("R47"), true);
+        verify(lines, checks, failure, projectRoot, index, "R47 valid",
+                "test-hygiene-valid", rules.get("R47"), false);
+        verify(lines, checks, failure, projectRoot, index, "R48 invalid",
+                "unused-public-constant-invalid", rules.get("R48"), true);
+        verify(lines, checks, failure, projectRoot, index, "R48 valid",
+                "unused-public-constant-valid", rules.get("R48"), false);
 
         checks[0]++;
         Context dependency = new Context(projectRoot, new File(fixtureRoot, "dependency-import"), index);
@@ -102,6 +240,33 @@ public final class SelfTest {
             }
         }
         return new Report(lines, checks[0], failure[0]);
+    }
+
+    /** R10 按设计只报 warning：invalid fixture 证明它能被检出，而不是要求 error。 */
+    private static void verifyWarning(List<String> lines, int[] checks, String[] failure, File projectRoot,
+                                      SourceIndex index, String label, String fixture, Rule rule) {
+        checks[0]++;
+        Context context = new Context(projectRoot, new File(fixtureRoot(projectRoot), fixture), index);
+        Result result;
+        try {
+            result = rule.run(context);
+        } catch (RuntimeException exception) {
+            String message = "staticReviewSelfTest " + label + ": rule threw " + exception;
+            lines.add("FAIL " + label + ": rule threw " + exception.getMessage());
+            if (failure[0] == null) {
+                failure[0] = message;
+            }
+            return;
+        }
+        if (!result.issues.isEmpty()) {
+            lines.add("PASS " + label);
+            return;
+        }
+        String message = "staticReviewSelfTest " + label + ": expected a warning, got none";
+        lines.add("FAIL " + label + ": expected a warning, got none");
+        if (failure[0] == null) {
+            failure[0] = message;
+        }
     }
 
     private static void verify(List<String> lines, int[] checks, String[] failure, File projectRoot,

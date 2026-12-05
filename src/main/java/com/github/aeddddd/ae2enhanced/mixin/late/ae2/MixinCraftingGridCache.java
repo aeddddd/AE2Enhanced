@@ -6,6 +6,7 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 
+import appeng.api.config.Actionable;
 import appeng.api.networking.IGrid;
 import appeng.api.networking.IGridHost;
 import appeng.api.networking.IGridNode;
@@ -23,6 +24,7 @@ import appeng.api.storage.data.IAEItemStack;
 import appeng.crafting.CraftingLink;
 import appeng.me.cache.CraftingGridCache;
 import appeng.me.cluster.implementations.CraftingCPUCluster;
+import com.github.aeddddd.ae2enhanced.craftingapi.HugeCpuHost;
 import com.github.aeddddd.ae2enhanced.gridcrafting.CraftingGridExecutionContext;
 import com.github.aeddddd.ae2enhanced.gridcrafting.CraftingGridService;
 import com.github.aeddddd.ae2enhanced.mixin.bridge.ICraftingGridCacheAccess;
@@ -158,6 +160,25 @@ public class MixinCraftingGridCache implements ICraftingGridCacheAccess {
                 ae2e$context, grid, cir.getReturnValue(), job, requestingMachine, target, src);
         if (result.handled) {
             cir.setReturnValue(result.link);
+        }
+    }
+
+    @Inject(method = "injectItems", at = @At("HEAD"), cancellable = true)
+    private void ae2enhanced$injectHugeFirst(IAEItemStack input, Actionable type, IActionSource src,
+            CallbackInfoReturnable<IAEItemStack> cir) {
+        IAEItemStack remaining = input;
+        for (CraftingCPUCluster cpu : this.craftingCPUClusters) {
+            HugeCpuHost huge = (HugeCpuHost) (Object) cpu;
+            if (huge.hasHugeJob()) {
+                remaining = huge.injectHuge(remaining, type);
+                if (remaining == null) {
+                    cir.setReturnValue(null);
+                    return;
+                }
+            }
+        }
+        if (remaining != input) {
+            cir.setReturnValue(remaining);
         }
     }
 

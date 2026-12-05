@@ -55,10 +55,13 @@ class AssemblyLegacyCompatibilityTest {
         tile.readFromNBT(CompatibilityFixtures.readNbt("assembly/legacy-v0.nbt"));
 
         assertThat(tile.isFormed()).isTrue();
-        assertThat(tile.getPatternPages()).isEqualTo(15);
-        assertThat(tile.getItemHandler().getSlots()).isEqualTo(1536);
+        // 容量 = 基础 510 槽 + 2 张扩容卡 × 256 槽；页数由槽位反推（末页不满）
+        assertThat(tile.getPatternSlotCount()).isEqualTo(1022);
+        assertThat(tile.getPatternPages()).isEqualTo(11);
+        // 样板区是索引，不再作为真实槽位进入 item handler
+        assertThat(tile.getItemHandler().getSlots()).isEqualTo(TileAssemblyController.UPGRADE_SLOTS);
         assertThat(tile.getItemHandler().getStackInSlot(3).getCount()).isEqualTo(2);
-        assertThat(tile.getItemHandler().getStackInSlot(6).getItem()).isEqualTo(Items.PAPER);
+        assertThat(tile.getItemHandler().legacyPattern(6).getItem()).isEqualTo(Items.PAPER);
 
         List<ItemStack> pending = list(tile, "pendingOutputs");
         assertThat(pending).hasSize(1);

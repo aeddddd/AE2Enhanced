@@ -1,6 +1,5 @@
 package com.github.aeddddd.ae2enhanced.recycler;
 
-import com.github.aeddddd.ae2enhanced.config.AE2EnhancedConfig;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;

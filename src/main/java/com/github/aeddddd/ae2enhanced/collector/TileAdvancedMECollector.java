@@ -71,9 +71,6 @@ public class TileAdvancedMECollector extends TileAENetworkBase
     private int rangeMaxZ = com.github.aeddddd.ae2enhanced.config.ServerConfig.current().collector.defaultRange;
     private boolean showBounds = false;
     private int tickCounter = 0;
-    private int clientFlags = 0;
-    private boolean lastPowered = false;
-    private boolean lastActive = false;
     private boolean collectionSuspended = false;
 
     // 性能统计(调试用)
@@ -218,7 +215,7 @@ public class TileAdvancedMECollector extends TileAENetworkBase
             getProxy().onReady();
         }
 
-        syncClientState();
+        syncClientState(isPowered(), isActive());
 
         // 每 tick 尝试把缓冲区物品注入网络
         if (isActive()) {
@@ -297,23 +294,6 @@ public class TileAdvancedMECollector extends TileAENetworkBase
             }
         }
         return changed;
-    }
-
-    private void syncClientState() {
-        boolean powered = isPowered();
-        boolean active = isActive();
-        if (powered != lastPowered || active != lastActive) {
-            lastPowered = powered;
-            lastActive = active;
-            int flags = 0;
-            if (powered) flags |= 1;
-            if (active) flags |= 2;
-            this.clientFlags = flags;
-            if (world != null) {
-                net.minecraft.block.state.IBlockState state = world.getBlockState(pos);
-                world.notifyBlockUpdate(pos, state, state, 2);
-            }
-        }
     }
 
     @MENetworkEventSubscribe

@@ -67,10 +67,10 @@ public class PlayerDimEntry {
     }
 
     /**
-     * 根据数据版本读取 NBT，便于未来扩展字段时做向后兼容。
+     * 从 NBT 读取条目。
      *
      * @param tag     NBT 数据
-     * @param version PersonalDimensionData 的版本号
+     * @param version 预留的存档迁移钩子，当前实现恒被忽略
      */
     public void readFromNBT(NBTTagCompound tag, int version) {
         // 缺键时保留构造默认值，避免落入 0（主世界 ID）/ (0,0,0) 虚空坐标等危险默认值

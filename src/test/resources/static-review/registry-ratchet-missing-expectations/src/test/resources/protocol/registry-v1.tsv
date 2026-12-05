@@ -1,0 +1,5 @@
+kind	registry_name	holder	condition
+block	ae2enhanced:example	BlockRegistry.EXAMPLE	always
+item	ae2enhanced:example_item	ItemRegistry.EXAMPLE_ITEM	always
+tile	ae2enhanced:example_tile	ExampleTile	always
+alias	ae2enhanced:old_name	item->ae2enhanced:new_name	always

@@ -6,6 +6,13 @@ import com.github.aeddddd.ae2enhanced.centralinterface.TargetBinding;
 import com.github.aeddddd.ae2enhanced.centralinterface.packet.PacketVirtualCraftingParticles;
 import com.github.aeddddd.ae2enhanced.chamber.packet.PacketChamberSync;
 import com.github.aeddddd.ae2enhanced.container.CraftingStatus;
+import com.github.aeddddd.ae2enhanced.crafting.BlockReason;
+import com.github.aeddddd.ae2enhanced.crafting.CraftingResourceStatus;
+import com.github.aeddddd.ae2enhanced.dimension.DimensionOwner;
+import com.github.aeddddd.ae2enhanced.dimension.DimensionPreference;
+import com.github.aeddddd.ae2enhanced.dimension.FloorDefinition;
+import com.github.aeddddd.ae2enhanced.dimension.PersonalDimFloorLayout;
+import com.github.aeddddd.ae2enhanced.dimension.PrivateDimensionInfo;
 import com.github.aeddddd.ae2enhanced.dimension.PersonalDimensionRules;
 import com.github.aeddddd.ae2enhanced.display.packet.PacketDisplayAction;
 import com.github.aeddddd.ae2enhanced.display.packet.PacketDisplayTick;
@@ -15,6 +22,7 @@ import com.github.aeddddd.ae2enhanced.specialcrafting.SpecialPlanInfo;
 import com.github.aeddddd.ae2enhanced.storage.HugeCount;
 import com.github.aeddddd.ae2enhanced.specialcrafting.packet.PacketSpecialPlanInfo;
 import com.github.aeddddd.ae2enhanced.storage.ItemDescriptor;
+import com.github.aeddddd.ae2enhanced.storage.ResourceKey;
 import com.github.aeddddd.ae2enhanced.terminal.packet.PacketMEMonitorableAction;
 import com.github.aeddddd.ae2enhanced.tile.packet.PacketCentralBindingOutline;
 import com.github.aeddddd.ae2enhanced.tile.packet.PacketChamberAction;
@@ -31,6 +39,7 @@ import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.BlockPos;
 import net.minecraftforge.fml.common.network.simpleimpl.IMessage;
 
+import java.math.BigInteger;
 import java.util.*;
 
 /** 每个 discriminator 唯一、固定且包含代表性非默认字段的线上样本。 */
@@ -80,16 +89,12 @@ final class PacketWireCases {
         picked.setStackSize(5_000_000_000L);
         picked.setCraftable(true);
         cases.put(20, new PacketPickerAction(picked));
-        cases.put(21, new PacketSmartPatternToggle(POS, 17));
         cases.put(22, new PacketSmartPatternScroll(POS, 23));
-        cases.put(23, new PacketSmartPatternEncode(POS));
         NBTTagCompound pattern = new NBTTagCompound();
         pattern.setString("targetBlockId", "minecraft:crafting_table");
         pattern.setLong("revision", 42L);
         cases.put(24, new PacketSmartPatternBind(POS, pattern, OTHER_POS, 7));
         cases.put(25, new PacketSmartPatternModify(POS, "lock", 11));
-        cases.put(26, new PacketSmartPatternReplace(POS,
-                stack(Items.DYE, 2, 4), stack(Items.REDSTONE, 3, 0)));
         cases.put(27, new PacketSmartPatternMiniGuiScroll(POS, 19));
         cases.put(28, new PacketOmniToolMode());
         cases.put(29, new PacketOmniToolSilkTouch());
@@ -137,12 +142,6 @@ final class PacketWireCases {
         cases.put(50, new PacketDisplayTick(POS,
                 new long[] { -1, 2, 300, 4_000_000_000L, 5, -6, 70, 800 }, 0xA5, true,
                 9_000_000_000L));
-        List<IAEItemStack> fillInputs = new ArrayList<>();
-        fillInputs.add(ae(Items.DYE, 2, 4));
-        fillInputs.add(null);
-        fillInputs.add(ae(Items.STICK, 3));
-        cases.put(51, new PacketSmartPatternFill(POS, fillInputs,
-                Collections.singletonList(ae(Items.DIAMOND, 1))));
         cases.put(52, new PacketOpenRingGui());
         NBTTagCompound ring = new NBTTagCompound();
         ring.setBoolean("flight", true);
@@ -165,8 +164,49 @@ final class PacketWireCases {
                 new TargetBinding(POS, -3, "minecraft:crafting_table"))));
         cases.put(60, new PacketOmniLayout(
                 "{\"version\":6,\"roots\":[{\"rootId\":\"root:repo\",\"bounds\":{\"x\":10,\"y\":20}}]}"));
+        cases.put(61, new PacketOmniPageRequestV2(0x1020304050607080L, 9L, 11L, "blue", (byte) 1,
+                (byte) 2, (byte) 1, (byte) 2, 90, 45,
+                Collections.singletonList(new ItemDescriptor(stack(Items.DYE, 1, 4)))));
+        cases.put(62, new PacketOmniPageResultV2(0x1020304050607080L, 9L, 11L, 137, 90, Arrays.asList(
+                new PacketOmniPageResultV2.Entry(130, ae(Items.DIAMOND, 1), 5_000_000_000L),
+                new PacketOmniPageResultV2.Entry(131, ae(Items.DYE, 2, 4), 7L))));
         cases.put(63, new PacketSmartPatternEdit(POS, 42L, "addRecipe"));
+        cases.put(64, new PacketGuideSync(42L, 5, 0, 1, new byte[] { 1, 2, 3, 4, 5 }));
+        cases.put(65, new PacketPrivateDimensionInfo(new PrivateDimensionInfo(DimensionOwner.Scope.TEAM,
+                "team-owner", "Team Base", DimensionPreference.TEAM, "default", 42L, true)));
+        FloorDefinition floor = new FloorDefinition();
+        floor.setStyle("default", new int[] { 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0 });
+        cases.put(66, new PacketPersonalDimensionFloorSync(floor, 3));
+        cases.put(67, new PacketPersonalDimensionFloorAction(floor, true));
+        PersonalDimFloorLayout layout = new PersonalDimFloorLayout();
+        layout.floorCount = 4;
+        layout.roadEnabled = true;
+        layout.roadChunks = 7;
+        cases.put(68, new PacketPersonalDimensionLayoutSync(layout));
+        PersonalDimFloorLayout actionLayout = new PersonalDimFloorLayout();
+        actionLayout.floorCount = 3;
+        actionLayout.roadEnabled = false;
+        actionLayout.roadChunks = 2;
+        cases.put(69, new PacketPersonalDimensionLayoutAction(actionLayout, true));
+        HugeCount huge = HugeCount.of(new BigInteger("123456789012345678901234567890"));
+        cases.put(70, new PacketCraftingResourceSync(11L, 7L, Arrays.asList(
+                new CraftingResourceStatus(ResourceKey.of(stack(Items.IRON_INGOT, 1, 0)), huge, false,
+                        HugeCount.of(8), HugeCount.of(9), huge, HugeCount.of(3), HugeCount.ZERO, null, 7L),
+                new CraftingResourceStatus(ResourceKey.of(stack(Items.GOLD_INGOT, 1, 0)),
+                        HugeCount.of(Long.MAX_VALUE), true, HugeCount.ZERO, HugeCount.of(1), HugeCount.of(1),
+                        HugeCount.ZERO, HugeCount.ZERO, new BlockReason(BlockReason.Code.PUSH_COOLDOWN,
+                                30L, 7L, 2, "medium", 5L), 7L))));
+        cases.put(71, new PacketTerminalHugeRequest(12, 34));
+        cases.put(73, new PacketAssemblyAction(POS, PacketAssemblyAction.SEARCH, 5, "blue"));
+        cases.put(74, new PacketAssemblyWindow(3, "gui.ae2enhanced.assembly.status.found\u00003"));
         cases.put(75, new PacketCraftRequestHuge(HugeCount.of(Long.MAX_VALUE).add(5L), true));
+        cases.put(76, new PacketHugeStockSnapshot(3, 9, true, Arrays.asList(
+                new PacketHugeStockSnapshot.Entry(stack(Items.IRON_INGOT, 1, 0),
+                        HugeCount.of(Long.MAX_VALUE).add(5L)),
+                new PacketHugeStockSnapshot.Entry(stack(Items.GOLD_INGOT, 1, 0), HugeCount.of(7L)),
+                new PacketHugeStockSnapshot.Entry(stack(Items.DYE, 1, 4), huge))));
+        cases.put(77, new PacketPrivateDimensionTeamInfo(
+                new com.github.aeddddd.ae2enhanced.dimension.PrivateDimensionTeamInfo("Team Ω", 7, true, false)));
         return Collections.unmodifiableMap(cases);
     }
 

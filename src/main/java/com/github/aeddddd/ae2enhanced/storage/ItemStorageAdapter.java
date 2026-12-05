@@ -9,7 +9,7 @@ import java.util.Map;
 
 /** 超维度物品存储适配器；终端查询与网络订阅由容器级 TerminalQueryService 持有。 */
 public class ItemStorageAdapter extends AbstractStorageAdapter<IAEItemStack, ItemDescriptor>
-        implements HugeStockSource {
+        implements HugeStockSource, HugeStockView {
 
     public ItemStorageAdapter(HyperdimensionalStorageFile file) {
         super(file);
@@ -34,9 +34,6 @@ public class ItemStorageAdapter extends AbstractStorageAdapter<IAEItemStack, Ite
         IAEItemStack result = ((IItemStorageChannel) channel).createStack(request.createItemStack());
         if (result == null) return null;
         result.setStackSize(amount.toLongSaturated());
-        if (result instanceof HugeStackView) {
-            ((HugeStackView) result).ae2e$setHugeCount(amount);
-        }
         return result;
     }
 
@@ -52,7 +49,69 @@ public class ItemStorageAdapter extends AbstractStorageAdapter<IAEItemStack, Ite
 
     public Map<ItemDescriptor, HugeCount> hugeStockSnapshot() {
         if (file != null) file.awaitLoaded();
-        return java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(storage));
+        Map<ItemDescriptor, HugeCount> snapshot = new java.util.LinkedHashMap<>();
+        // storage 的键是擦除后的 Map：未知条目会塞入 PreservedDescriptor，
+        // 直接按 ItemDescriptor 迭代会抛 ClassCastException，这里按 Object 过滤.
+        for (Map.Entry<Object, HugeCount> entry : rawEntries()) {
+            if (!(entry.getKey() instanceof ItemDescriptor)) {
+                continue;
+            }
+            snapshot.put((ItemDescriptor) entry.getKey(), entry.getValue());
+        }
+        return java.util.Collections.unmodifiableMap(snapshot);
+    }
+
+    @Override
+    public HugeStock snapshot() {
+        if (file != null) file.awaitLoaded();
+        HugeStock.Builder builder = HugeStock.builder();
+        for (Map.Entry<Object, HugeCount> entry : rawEntries()) {
+            if (!(entry.getKey() instanceof ItemDescriptor)) {
+                continue;
+            }
+            if (entry.getValue().isZero()) {
+                continue;
+            }
+            builder.add(ResourceKey.of(((ItemDescriptor) entry.getKey()).toItemStack()), entry.getValue());
+        }
+        return builder.build();
+    }
+
+    @SuppressWarnings("unchecked")
+    private java.util.Set<Map.Entry<Object, HugeCount>> rawEntries() {
+        // 保留条目（PreservedDescriptor）不可映射为物品，必须在读取前过滤.
+        return ((Map<Object, HugeCount>) (Map<?, ?>) storage).entrySet();
+    }
+
+    @Override
+    public HugeCount stock(ResourceKey key) {
+        if (key == null) {
+            return HugeCount.ZERO;
+        }
+        if (file != null) file.awaitLoaded();
+        if (isSectionSafeMode()) {
+            return HugeCount.ZERO;
+        }
+        return storage.getOrDefault(key.descriptor(), HugeCount.ZERO);
+    }
+
+    @Override
+    public HugeCount extract(ResourceKey key, HugeCount amount,
+            appeng.api.config.Actionable mode, appeng.api.networking.security.IActionSource source) {
+        IAEItemStack template = templateFor(key);
+        return template == null ? HugeCount.ZERO : extractStock(template, amount, mode, source);
+    }
+
+    @Override
+    public HugeCount inject(ResourceKey key, HugeCount amount,
+            appeng.api.networking.security.IActionSource source) {
+        IAEItemStack template = templateFor(key);
+        return template == null ? amount : injectStock(template, amount, source);
+    }
+
+    private IAEItemStack templateFor(ResourceKey key) {
+        return key == null ? null : HugeProjection.toStack(key, HugeCount.of(1L),
+                (IItemStorageChannel) channel, HugeProjection.Mode.SINGLE_OPERATION);
     }
 
     @Override

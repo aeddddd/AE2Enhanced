@@ -220,7 +220,6 @@ public class PartStockingBus extends PartUpgradeable implements IGridTickable {
                         if (!hasItemCap) continue;
                         consumed = this.itemHandler.handle(target, opposite, filter, targetAmount, remainingWork);
                         break;
-                    case UNKNOWN:
                     default:
                         continue;
                 }

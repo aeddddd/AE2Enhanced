@@ -124,6 +124,6 @@ public class AssemblyHubUpgradeRegistry {
         int idx = Math.min(count, def.values.length) - 1;
         if (idx < 0) return 20;
         long val = def.values[idx];
-        return (int) Math.max(val, 1);
+        return (int) Math.min(Math.max(val, 1L), (long) Integer.MAX_VALUE);
     }
 }

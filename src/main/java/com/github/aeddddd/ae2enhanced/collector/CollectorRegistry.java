@@ -99,8 +99,7 @@ public final class CollectorRegistry implements AutoCloseable {
     @Nullable
     public static TileAdvancedMECollector findBestCollector(EntityItem item) {
         if (item == null || item.world == null || item.world.isRemote) return null;
-        List<TileAdvancedMECollector> candidates = findCollectorsFor(item);
-        return candidates.isEmpty() ? null : candidates.get(0);
+        return findNearest(item.world, item.posX, item.posY, item.posZ);
     }
 
     /**
@@ -109,8 +108,7 @@ public final class CollectorRegistry implements AutoCloseable {
     @Nullable
     public static TileAdvancedMECollector findBestCollector(World world, BlockPos pos) {
         if (world == null || world.isRemote) return null;
-        List<TileAdvancedMECollector> candidates = findCollectorsFor(world, pos);
-        return candidates.isEmpty() ? null : candidates.get(0);
+        return findNearest(world, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
     }
 
     /**
@@ -119,8 +117,32 @@ public final class CollectorRegistry implements AutoCloseable {
     @Nullable
     public static TileAdvancedMECollector findBestCollector(World world, double x, double y, double z) {
         if (world == null || world.isRemote) return null;
-        List<TileAdvancedMECollector> candidates = findCollectorsFor(world, x, y, z);
-        return candidates.isEmpty() ? null : candidates.get(0);
+        return findNearest(world, x, y, z);
+    }
+
+    /** 单遍取最近收集器；保持 findCollectorsFor 的过滤条件，但省掉建表与全排序。 */
+    @Nullable
+    private static TileAdvancedMECollector findNearest(World world, double x, double y, double z) {
+        Set<TileAdvancedMECollector> all = collectors().get(world.provider.getDimension());
+        if (all == null || all.isEmpty()) return null;
+        Vec3d point = new Vec3d(x, y, z);
+        TileAdvancedMECollector best = null;
+        double bestDistance = Double.MAX_VALUE;
+        for (TileAdvancedMECollector collector : all) {
+            if (collector.isInvalid() || collector.getWorld() != world) continue;
+            if (!collector.isActive()) continue;
+            if (!collector.getCollectionArea().contains(point)) continue;
+            BlockPos pos = collector.getPos();
+            double dx = pos.getX() + 0.5 - x;
+            double dy = pos.getY() + 0.5 - y;
+            double dz = pos.getZ() + 0.5 - z;
+            double distance = dx * dx + dy * dy + dz * dz;
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                best = collector;
+            }
+        }
+        return best;
     }
 
     /**

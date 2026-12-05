@@ -48,9 +48,6 @@ public final class RuntimeIntegrationRegistry {
         }
     }
 
-    public static void postInit() {
-    }
-
     public static boolean isModLoaded(String modId) {
         return MOD_CAPABILITIES.computeIfAbsent(modId, Loader::isModLoaded);
     }

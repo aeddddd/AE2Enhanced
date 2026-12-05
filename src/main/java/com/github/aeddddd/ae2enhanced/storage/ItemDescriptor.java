@@ -158,6 +158,23 @@ public class ItemDescriptor implements Descriptor {
         return nbt.equals(other.nbt);
     }
 
+    /**
+     * 精确 {@link #equals} 未命中时的宽松匹配：同一物品与 meta，且 NBT 不冲突
+     * （任一侧没有 NBT 视为兼容，两侧都有 NBT 时必须相等）。
+     *
+     * <p>HEI/JEI 的过滤结果来自物品注册表，而终端网络里同一物品可能是带 NBT 的变体
+     * （或反过来）。只做精确描述符匹配会把整种物品丢掉，表现为“拼音搜得到、终端却为空”。</p>
+     */
+    public boolean matchesLoose(ItemDescriptor other) {
+        if (other == null || item != other.item || meta != other.meta) {
+            return false;
+        }
+        if (nbt == null || other.nbt == null) {
+            return true;
+        }
+        return nbt.equals(other.nbt);
+    }
+
     @Override
     public int hashCode() {
         return hash;

@@ -4,7 +4,6 @@ import appeng.api.storage.data.IAEItemStack;
 import appeng.util.item.AEItemStack;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import com.github.aeddddd.ae2enhanced.client.JEISearchKeyHandler;
-import com.github.aeddddd.ae2enhanced.config.AE2EnhancedConfig;
 import com.github.aeddddd.ae2enhanced.crafting.smartpattern.SmartRecipe;
 import com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper;
 import mezz.jei.api.IJeiRuntime;

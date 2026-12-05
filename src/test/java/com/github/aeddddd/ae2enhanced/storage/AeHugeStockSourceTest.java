@@ -45,7 +45,7 @@ class AeHugeStockSourceTest {
     }
 
     @Test
-    void aggregateHugeCarrierCoversMixedSources() {
+    void exactStockWinsOverAggregateCarrier() {
         IMEMonitor<IAEItemStack> inventory = mock(IMEMonitor.class);
         IAEItemStack template = AEItemStack.fromItemStack(new ItemStack(Items.IRON_INGOT));
         IItemList<IAEItemStack> list = mock(IItemList.class);
@@ -60,7 +60,24 @@ class AeHugeStockSourceTest {
 
         AeHugeStockSource source = new AeHugeStockSource(inventory,
                 Collections.singletonMap(ResourceKey.from(template), HugeCount.of(Long.MAX_VALUE)));
-        assertThat(source.stock(template)).isEqualTo(HugeCount.of(Long.MAX_VALUE).add(5L));
+        assertThat(source.stock(template)).isEqualTo(HugeCount.of(Long.MAX_VALUE));
+    }
+
+    @Test
+    void aggregateCarrierIsIgnoredWithoutExactStock() {
+        IMEMonitor<IAEItemStack> inventory = mock(IMEMonitor.class);
+        IAEItemStack template = AEItemStack.fromItemStack(new ItemStack(Items.IRON_INGOT));
+        IItemList<IAEItemStack> list = mock(IItemList.class);
+        IAEItemStack aggregate = mock(IAEItemStack.class,
+                org.mockito.Mockito.withSettings().extraInterfaces(HugeStackView.class));
+        when(aggregate.getStackSize()).thenReturn(HugeCount.AE2_VIEW_CAP);
+        when(((HugeStackView) aggregate).ae2e$hugeCount())
+                .thenReturn(HugeCount.of(Long.MAX_VALUE).add(5L));
+        when(list.findPrecise(template)).thenReturn(aggregate);
+        when(inventory.getStorageList()).thenReturn(list);
+
+        AeHugeStockSource source = new AeHugeStockSource(inventory, Collections.emptyMap());
+        assertThat(source.stock(template)).isEqualTo(HugeCount.of(HugeCount.AE2_VIEW_CAP));
     }
 
     @Test
@@ -78,7 +95,7 @@ class AeHugeStockSourceTest {
     }
 
     @Test
-    void ordinaryAeExtractionAndInjectionUseLongChunks() {
+    void ordinaryAeExtractionUsesLongChunksAndInjectionUsesIntChunks() {
         IMEMonitor<IAEItemStack> inventory = mock(IMEMonitor.class);
         when(inventory.extractItems(any(), eq(Actionable.MODULATE), any())).thenAnswer(invocation ->
                 ((IAEItemStack) invocation.getArgument(0)).copy());
@@ -88,12 +105,31 @@ class AeHugeStockSourceTest {
         HugeCount amount = HugeCount.of(Long.MAX_VALUE).add(5L);
 
         assertThat(source.extractStock(template, amount, Actionable.MODULATE, null)).isEqualTo(amount);
-        assertThat(source.injectStock(template, amount, null)).isEqualTo(HugeCount.ZERO);
         ArgumentCaptor<IAEItemStack> requests = ArgumentCaptor.forClass(IAEItemStack.class);
         verify(inventory, times(2)).extractItems(requests.capture(), eq(Actionable.MODULATE), any());
         assertThat(requests.getAllValues()).extracting(IAEItemStack::getStackSize)
                 .containsExactly(Long.MAX_VALUE, 5L);
-        verify(inventory, times(2)).injectItems(any(), eq(Actionable.MODULATE), any());
+
+        HugeCount injectAmount = HugeCount.of(Integer.MAX_VALUE).add(5L);
+        assertThat(source.injectStock(template, injectAmount, null)).isEqualTo(HugeCount.ZERO);
+        ArgumentCaptor<IAEItemStack> injections = ArgumentCaptor.forClass(IAEItemStack.class);
+        verify(inventory, times(2)).injectItems(injections.capture(), eq(Actionable.MODULATE), any());
+        assertThat(injections.getAllValues()).extracting(IAEItemStack::getStackSize)
+                .containsExactly((long) Integer.MAX_VALUE, 5L);
+    }
+
+    @Test
+    void overLongInjectionIsBoundedByChunkBudgetAndKeepsRemainder() {
+        IMEMonitor<IAEItemStack> inventory = mock(IMEMonitor.class);
+        when(inventory.injectItems(any(), eq(Actionable.MODULATE), any())).thenReturn(null);
+        IAEItemStack template = AEItemStack.fromItemStack(new ItemStack(Items.IRON_INGOT));
+        AeHugeStockSource source = new AeHugeStockSource(inventory, Collections.emptyMap());
+
+        HugeCount amount = HugeCount.of(Long.MAX_VALUE).add(5L);
+        HugeCount remainder = source.injectStock(template, amount, null);
+        assertThat(remainder).isLessThan(amount);
+        assertThat(remainder.isZero()).isFalse();
+        verify(inventory, times(4096)).injectItems(any(), eq(Actionable.MODULATE), any());
     }
 
     @Test

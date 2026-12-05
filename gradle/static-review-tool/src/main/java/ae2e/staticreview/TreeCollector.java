@@ -1,8 +1,15 @@
 package ae2e.staticreview;
 
 import com.sun.source.tree.AnnotationTree;
+import com.sun.source.tree.AssignmentTree;
+import com.sun.source.tree.BinaryTree;
+import com.sun.source.tree.BreakTree;
+import com.sun.source.tree.CatchTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
+import com.sun.source.tree.CompoundAssignmentTree;
+import com.sun.source.tree.ContinueTree;
+import com.sun.source.tree.ExpressionStatementTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.IfTree;
@@ -13,10 +20,15 @@ import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.ModifiersTree;
+import com.sun.source.tree.NewArrayTree;
 import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.ParenthesizedTree;
-import com.sun.source.tree.BinaryTree;
+import com.sun.source.tree.ReturnTree;
+import com.sun.source.tree.SynchronizedTree;
+import com.sun.source.tree.ThrowTree;
 import com.sun.source.tree.Tree;
+import com.sun.source.tree.TryTree;
+import com.sun.source.tree.UnaryTree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.util.SourcePositions;
 import com.sun.source.util.TreeScanner;
@@ -39,15 +51,32 @@ final class TreeCollector extends TreeScanner<Void, Void> {
 
     static final String PKG_PREFIX = Util.PKG_PREFIX;
     private static final Set<String> REGISTRY_OWNERS = Set.of("BlockRegistry", "ItemRegistry", "PartRegistry");
-    private static final Set<String> TEST_ANNOTATIONS = Set.of("Test", "ParameterizedTest", "RepeatedTest");
+    private static final Set<String> TEST_ANNOTATIONS = Set.of("Test", "ParameterizedTest", "RepeatedTest",
+            "TestFactory");
     private static final Set<String> INTERESTING_CALLS = Set.of(
-            "packet", "getMethod", "getDeclaredMethod", "getField", "getDeclaredField",
-            "format", "block", "item", "simple", "part", "tile", "super");
+            "packet", "put", "getMethod", "getDeclaredMethod", "getField", "getDeclaredField",
+            "format", "block", "item", "simple", "part", "tile", "super",
+            "stripFixed", "max", "scaleOutputsByCount");
+    private static final Set<String> EXACT_CALLS = Set.of(
+            "addExact", "subtractExact", "multiplyExact", "incrementExact", "decrementExact",
+            "negateExact", "toIntExact");
+    private static final Set<String> ASSERTION_CALLS = Set.of(
+            "assertTrue", "assertFalse", "assertEquals", "assertNotEquals", "assertSame", "assertNotSame",
+            "assertNull", "assertNotNull", "fail");
+    private static final Set<String> REMOVAL_CALLS = Set.of(
+            "remove", "removeIf", "clear", "poll", "pollFirst", "pollLast", "evict", "purge", "trim");
+    private static final Set<String> WRITE_SINKS = Set.of(
+            "FileOutputStream", "FileWriter", "PrintWriter", "PrintStream");
+    private static final Set<String> FILE_WRITE_CALLS = Set.of(
+            "write", "newOutputStream", "createFile", "createDirectories");
+    private static final Set<String> INJECTION_ANNOTATIONS = Set.of(
+            "Inject", "Redirect", "WrapOperation");
 
     private final FileFacts facts;
     private final CompilationUnitTree unit;
     private final SourcePositions positions;
     private final String[] lines;
+    private final String rawText;
     private final Deque<Tree> stack = new ArrayDeque<>();
     private final IdentityHashMap<Tree, Facts.ClassFact> classFacts = new IdentityHashMap<>();
     private final IdentityHashMap<Tree, Facts.MethodFact> methodFacts = new IdentityHashMap<>();
@@ -59,11 +88,21 @@ final class TreeCollector extends TreeScanner<Void, Void> {
         this.unit = unit;
         this.positions = positions;
         this.lines = Util.readLines(facts.file).toArray(new String[0]);
+        this.rawText = Util.readText(facts.file);
     }
 
     void collect() {
+        if (unit.getPackageName() != null) {
+            facts.packageName = unit.getPackageName().toString();
+        }
         scan(unit, null);
         facts.fqnCount = fqnLines.size();
+    }
+
+    @Override
+    public Void visitImport(ImportTree node, Void unused) {
+        // 导入名不是使用点；import 本身已由 onNode 记录。
+        return null;
     }
 
     @Override
@@ -83,13 +122,55 @@ final class TreeCollector extends TreeScanner<Void, Void> {
 
     private void onNode(Tree node, Tree parent) {
         if (node instanceof ImportTree importTree) {
-            facts.imports.add(importTree.getQualifiedIdentifier().toString());
+            String qualified = importTree.getQualifiedIdentifier().toString();
+            facts.imports.add(qualified);
+            facts.importFacts.add(new Facts.ImportFact(qualified, importTree.isStatic(), line(importTree)));
+        } else if (node instanceof AnnotationTree annotation) {
+            handleAnnotation(annotation);
+        } else if (node instanceof AssignmentTree assignment) {
+            handleAssignment(assignment);
+        } else if (node instanceof CompoundAssignmentTree compound) {
+            handleWrite(compound.getVariable());
+        } else if (node instanceof BinaryTree binary && binary.getKind() == Tree.Kind.CONDITIONAL_AND) {
+            handleAnd(binary);
+        } else if (node instanceof UnaryTree unary) {
+            if (unary.getKind() == Tree.Kind.PREFIX_INCREMENT || unary.getKind() == Tree.Kind.PREFIX_DECREMENT
+                    || unary.getKind() == Tree.Kind.POSTFIX_INCREMENT
+                    || unary.getKind() == Tree.Kind.POSTFIX_DECREMENT) {
+                handleWrite(unary.getExpression());
+            }
+        } else if (node instanceof TryTree tryTree) {
+            handleTry(tryTree);
+        } else if (node instanceof IfTree ifTree) {
+            handleIf(ifTree);
+        } else if (node instanceof IdentifierTree identifier) {
+            String name = identifier.getName().toString();
+            facts.usedIdentifiers.add(name);
+            if (!isWriteTarget(identifier, parent)) {
+                facts.readIdentifiers.add(name);
+                facts.references.add(new Facts.ReferenceFact(name, enclosingClassNames(), null, line(identifier)));
+            }
         } else if (node instanceof MemberSelectTree select) {
             handleSelect(select);
+            if (!isWriteTarget(select, parent)) {
+                String name = select.getIdentifier().toString();
+                facts.readMembers.add(name);
+                String qualifier = select.getExpression() instanceof IdentifierTree expression
+                        ? expression.getName().toString() : null;
+                facts.references.add(new Facts.ReferenceFact(name, enclosingClassNames(), qualifier,
+                        line(select)));
+            }
         } else if (node instanceof MethodInvocationTree call) {
-            handleCall(call);
+            handleCall(call, parent);
         } else if (node instanceof MemberReferenceTree reference) {
-            facts.memberRefs.add(reference.getName().toString());
+            String referenceName = reference.getName().toString();
+            facts.memberRefs.add(referenceName);
+            if (referenceName.equals("new") || referenceName.equals("<init>")) {
+                String type = chainText(reference.getQualifierExpression());
+                if (type != null) {
+                    facts.constructorRefs.add(new Facts.ConstructorRefFact(type, line(reference)));
+                }
+            }
         } else if (node instanceof NewClassTree newClass) {
             handleNewClass(newClass, parent);
         } else if (node instanceof MethodTree method) {
@@ -99,16 +180,274 @@ final class TreeCollector extends TreeScanner<Void, Void> {
         } else if (node instanceof VariableTree variable) {
             handleVariable(variable, parent);
         } else if (node instanceof LiteralTree literal && literal.getValue() instanceof String value) {
+            facts.stringLiterals.add(value);
             if (value.contains("src/main/java")) {
                 facts.srcMainLiteral = true;
             }
+            if (value.startsWith("config.")) {
+                facts.configLiterals.add(new Facts.LiteralFact(value, line(literal)));
+            }
         }
+    }
+
+    private void handleAnnotation(AnnotationTree annotation) {
+        String name = Util.lastSegment(annotation.getAnnotationType().toString());
+        List<String> values = new ArrayList<>();
+        new TreeScanner<Void, Void>() {
+            @Override
+            public Void visitLiteral(LiteralTree node, Void unused) {
+                if (node.getValue() instanceof String value) {
+                    values.add(value);
+                }
+                return null;
+            }
+        }.scan(annotation, null);
+        facts.annotations.add(new Facts.AnnotationFact(name, line(annotation), values));
+    }
+
+    private void handleAssignment(AssignmentTree assignment) {
+        ExpressionTree target = assignment.getVariable();
+        String text = chainText(target);
+        if (text == null) {
+            return;
+        }
+        ExpressionTree value = assignment.getExpression();
+        List<String> selects = new ArrayList<>();
+        List<Long> ints = new ArrayList<>();
+        collectExpressionFacts(value, selects, ints);
+        String rhs = normalize(value.toString());
+        Facts.AssignmentFact fact = new Facts.AssignmentFact(text, line(target), rhs, selects, ints,
+                monitor());
+        facts.assignments.add(fact);
+        Facts.MethodFact enclosing = enclosingMethod();
+        if (enclosing != null) {
+            enclosing.bodyAssignments.add(fact);
+        }
+    }
+
+    /** 自增/自减与复合赋值只记录写点，没有右值。 */
+    private void handleWrite(ExpressionTree target) {
+        String text = chainText(target);
+        if (text != null) {
+            markRead(target);
+            Facts.AssignmentFact fact = new Facts.AssignmentFact(text, line(target), "", List.of(), List.of(),
+                    monitor());
+            facts.assignments.add(fact);
+            Facts.MethodFact enclosing = enclosingMethod();
+            if (enclosing != null) {
+                enclosing.bodyAssignments.add(fact);
+            }
+        }
+    }
+
+    /** ++/--/+= 同时读取目标值；写入目标本身不计为读取。 */
+    private void markRead(ExpressionTree target) {
+        String name = Util.lastSegment(chainText(target));
+        if (target instanceof IdentifierTree) {
+            facts.readIdentifiers.add(name);
+            facts.references.add(new Facts.ReferenceFact(name, enclosingClassNames(), null, line(target)));
+        } else if (target instanceof MemberSelectTree select) {
+            facts.readMembers.add(name);
+            String qualifier = select.getExpression() instanceof IdentifierTree expression
+                    ? expression.getName().toString() : null;
+            facts.references.add(new Facts.ReferenceFact(name, enclosingClassNames(), qualifier, line(target)));
+        }
+    }
+
+    private void handleTry(TryTree tryTree) {
+        for (CatchTree catchTree : tryTree.getCatches()) {
+            if (catchTree.getBlock().getStatements().isEmpty()) {
+                facts.emptyCatches.add(new Facts.EmptyCatchFact(
+                        normalize(catchTree.getParameter().getType().toString()), line(catchTree)));
+            }
+        }
+    }
+
+    /** 只识别 {@code collection.size() >= CONST} 及其反向写法。 */
+    private void handleIf(IfTree ifTree) {
+        ExpressionTree condition = unwrap(ifTree.getCondition());
+        if (!(condition instanceof BinaryTree binary)) {
+            return;
+        }
+        Tree.Kind kind = binary.getKind();
+        if (kind != Tree.Kind.GREATER_THAN && kind != Tree.Kind.GREATER_THAN_EQUAL
+                && kind != Tree.Kind.LESS_THAN && kind != Tree.Kind.LESS_THAN_EQUAL) {
+            return;
+        }
+        SizeComparison comparison = sizeComparison(binary.getLeftOperand(), binary.getRightOperand(), kind);
+        if (comparison != null) {
+            Facts.MethodFact method = enclosingMethod();
+            facts.sizeGuards.add(new Facts.SizeGuardFact(comparison.collection, comparison.constant,
+                    line(ifTree), endLine(ifTree), containsRemoval(ifTree.getThenStatement()),
+                    containsExit(ifTree.getThenStatement()), methodName(),
+                    method == null ? "" : method.className));
+        }
+    }
+
+    private record SizeComparison(String collection, String constant) {
+    }
+
+    private static SizeComparison sizeComparison(ExpressionTree left, ExpressionTree right, Tree.Kind kind) {
+        ExpressionTree sizeSide = left;
+        ExpressionTree constantSide = right;
+        if (kind == Tree.Kind.LESS_THAN || kind == Tree.Kind.LESS_THAN_EQUAL) {
+            sizeSide = right;
+            constantSide = left;
+        }
+        String collection = sizeReceiver(unwrap(sizeSide));
+        if (collection == null || !(unwrap(constantSide) instanceof IdentifierTree constant)) {
+            return null;
+        }
+        return new SizeComparison(collection, constant.getName().toString());
+    }
+
+    private static String sizeReceiver(ExpressionTree expression) {
+        if (expression instanceof MethodInvocationTree call && invocationName(call).equals("size")) {
+            return invocationReceiver(call);
+        }
+        return null;
+    }
+
+    private static boolean containsRemoval(Tree tree) {
+        boolean[] found = {false};
+        new TreeScanner<Void, Void>() {
+            @Override
+            public Void visitMethodInvocation(MethodInvocationTree node, Void unused) {
+                if (REMOVAL_CALLS.contains(invocationName(node))) {
+                    found[0] = true;
+                }
+                return super.visitMethodInvocation(node, unused);
+            }
+        }.scan(tree, null);
+        return found[0];
+    }
+
+    private static boolean containsExit(Tree tree) {
+        boolean[] found = {false};
+        new TreeScanner<Void, Void>() {
+            @Override
+            public Void visitReturn(ReturnTree node, Void unused) {
+                found[0] = true;
+                return null;
+            }
+
+            @Override
+            public Void visitThrow(ThrowTree node, Void unused) {
+                found[0] = true;
+                return null;
+            }
+
+            @Override
+            public Void visitContinue(ContinueTree node, Void unused) {
+                found[0] = true;
+                return null;
+            }
+
+            @Override
+            public Void visitBreak(BreakTree node, Void unused) {
+                found[0] = true;
+                return null;
+            }
+        }.scan(tree, null);
+        return found[0];
+    }
+
+    private static ExpressionTree unwrap(ExpressionTree expression) {
+        ExpressionTree node = expression;
+        while (node instanceof ParenthesizedTree parenthesized) {
+            node = parenthesized.getExpression();
+        }
+        return node;
+    }
+
+    private static boolean isWriteTarget(Tree node, Tree parent) {
+        if (parent instanceof AssignmentTree assignment) {
+            return assignment.getVariable() == node;
+        }
+        if (parent instanceof CompoundAssignmentTree compound) {
+            return compound.getVariable() == node;
+        }
+        if (parent instanceof UnaryTree unary) {
+            return unary.getExpression() == node
+                    && (unary.getKind() == Tree.Kind.PREFIX_INCREMENT
+                    || unary.getKind() == Tree.Kind.PREFIX_DECREMENT
+                    || unary.getKind() == Tree.Kind.POSTFIX_INCREMENT
+                    || unary.getKind() == Tree.Kind.POSTFIX_DECREMENT);
+        }
+        return false;
+    }
+
+    private List<String> enclosingClassNames() {
+        List<String> names = new ArrayList<>();
+        for (Tree tree : stack) {
+            if (tree instanceof ClassTree classTree) {
+                Facts.ClassFact fact = classFacts.get(classTree);
+                if (fact != null) {
+                    names.add(fact.simpleName);
+                }
+            }
+        }
+        return names;
+    }
+
+    /** 最近的 synchronized 监视器；同步方法退化为 this / 类名，未同步返回 null。 */
+    private String monitor() {
+        for (Tree tree : stack) {
+            if (tree instanceof SynchronizedTree synchronizedTree) {
+                return normalize(synchronizedTree.getExpression().toString());
+            }
+        }
+        Facts.MethodFact method = enclosingMethod();
+        if (method != null && method.isSynchronized) {
+            return method.isStatic ? "class:" + method.className : "this";
+        }
+        return null;
+    }
+
+    private String methodName() {
+        Facts.MethodFact method = enclosingMethod();
+        return method == null ? "" : method.name;
+    }
+
+    private void handleAnd(BinaryTree binary) {
+        String left = chainText(binary.getLeftOperand());
+        if (left != null) {
+            facts.andFacts.add(new Facts.AndFact(left, normalize(binary.getRightOperand().toString()),
+                    line(binary)));
+        }
+    }
+
+    private static void collectExpressionFacts(ExpressionTree expression, List<String> selects,
+                                               List<Long> ints) {
+        new TreeScanner<Void, Void>() {
+            @Override
+            public Void visitMemberSelect(MemberSelectTree node, Void unused) {
+                String chain = chainText(node);
+                if (chain != null) {
+                    selects.add(chain);
+                }
+                return super.visitMemberSelect(node, unused);
+            }
+
+            @Override
+            public Void visitLiteral(LiteralTree node, Void unused) {
+                if (node.getValue() instanceof Integer integer) {
+                    ints.add(integer.longValue());
+                }
+                return null;
+            }
+        }.scan(expression, null);
+    }
+
+    private static String normalize(String text) {
+        return text.replaceAll("\\s+", "");
     }
 
     // -- selects ------------------------------------------------------------
 
     private void handleSelect(MemberSelectTree select) {
         String ident = select.getIdentifier().toString();
+        facts.memberSelectNames.add(ident);
         ExpressionTree expression = select.getExpression();
         if ((ident.equals("out") || ident.equals("err"))
                 && expression instanceof IdentifierTree identifier
@@ -140,16 +479,51 @@ final class TreeCollector extends TreeScanner<Void, Void> {
 
     // -- calls --------------------------------------------------------------
 
-    private void handleCall(MethodInvocationTree call) {
+    private void handleCall(MethodInvocationTree call, Tree parent) {
         String name = invocationName(call);
         String receiver = invocationReceiver(call);
         List<Facts.Arg> args = INTERESTING_CALLS.contains(name) ? buildCallArgs(call, name, receiver) : null;
-        Facts.Call fact = new Facts.Call(name, receiver, line(call), args);
+        Facts.Call fact = new Facts.Call(name, receiver, line(call), args, methodName());
         facts.calls.add(fact);
+        recordFileApiWrite(call, receiver, name);
+        if (EXACT_CALLS.contains(name) && "Math".equals(receiver)) {
+            String signature = normalize(call.toString());
+            if (parent instanceof ExpressionStatementTree) {
+                facts.discardedCalls.add(new Facts.DiscardedCallFact(name, receiver, line(call),
+                        arithmeticProtected(), methodName(), signature));
+            } else {
+                facts.exactUses.add(new Facts.ExactUseFact(signature, methodName(), line(call)));
+            }
+        }
+        if (ASSERTION_CALLS.contains(name) && parent instanceof ExpressionStatementTree) {
+            List<String> texts = new ArrayList<>();
+            for (ExpressionTree argument : call.getArguments()) {
+                texts.add(normalize(argument.toString()));
+            }
+            facts.assertions.add(new Facts.AssertionFact(name, line(call), texts));
+        }
         Facts.MethodFact enclosing = enclosingMethod();
         if (enclosing != null && enclosing.interesting) {
             enclosing.bodyCalls.add(fact);
         }
+    }
+
+    private boolean arithmeticProtected() {
+        for (Tree tree : stack) {
+            if (!(tree instanceof TryTree tryTree)) {
+                continue;
+            }
+            for (CatchTree catchTree : tryTree.getCatches()) {
+                String type = normalize(catchTree.getParameter().getType().toString());
+                if (type.equals("ArithmeticException") || type.endsWith(".ArithmeticException")
+                        || type.equals("RuntimeException") || type.endsWith(".RuntimeException")
+                        || type.equals("Exception") || type.endsWith(".Exception")
+                        || type.equals("Throwable") || type.endsWith(".Throwable")) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     static String invocationName(MethodInvocationTree call) {
@@ -259,12 +633,55 @@ final class TreeCollector extends TreeScanner<Void, Void> {
                 ? buildArguments(node.getArguments()) : null;
         facts.newClasses.add(new Facts.NewClassFact(typeText, Util.lastSegment(typeText), line(node),
                 hasBody, bodyMethods, superArg, enclosingGuiId(), args));
+        if (WRITE_SINKS.contains(Util.lastSegment(typeText))) {
+            String literal = writeLiteral(node.getArguments());
+            if (literal != null) {
+                facts.writePaths.add(new Facts.WritePathFact(literal, line(node)));
+            }
+        }
         if (typeText.equals("AssertionError")) {
             Facts.MethodFact enclosing = enclosingMethod();
             if (enclosing != null && enclosing.interesting) {
                 enclosing.assertionErrorNew = true;
             }
         }
+    }
+
+    private void recordFileApiWrite(MethodInvocationTree call, String receiver, String name) {
+        if (!"Files".equals(receiver) || !FILE_WRITE_CALLS.contains(name) || call.getArguments().isEmpty()) {
+            return;
+        }
+        ExpressionTree target = call.getArguments().get(0);
+        if (!(target instanceof MethodInvocationTree pathCall)) {
+            return;
+        }
+        String pathReceiver = invocationReceiver(pathCall);
+        String pathName = invocationName(pathCall);
+        if (!("Paths".equals(pathReceiver) || "Path".equals(pathReceiver))
+                || !(pathName.equals("get") || pathName.equals("of")) || pathCall.getArguments().isEmpty()) {
+            return;
+        }
+        ExpressionTree argument = pathCall.getArguments().get(0);
+        if (argument instanceof LiteralTree literal && literal.getValue() instanceof String value) {
+            facts.writePaths.add(new Facts.WritePathFact(value, line(call)));
+        }
+    }
+
+    private String writeLiteral(List<? extends ExpressionTree> arguments) {
+        for (ExpressionTree argument : arguments) {
+            if (argument instanceof LiteralTree literal && literal.getValue() instanceof String value) {
+                return value;
+            }
+            if (argument instanceof NewClassTree file && Util.lastSegment(file.getIdentifier().toString())
+                    .equals("File")) {
+                List<? extends ExpressionTree> fileArguments = file.getArguments();
+                if (!fileArguments.isEmpty() && fileArguments.get(0) instanceof LiteralTree literal
+                        && literal.getValue() instanceof String value) {
+                    return value;
+                }
+            }
+        }
+        return null;
     }
 
     private String enclosingGuiId() {
@@ -322,11 +739,18 @@ final class TreeCollector extends TreeScanner<Void, Void> {
     private void handleClass(ClassTree node, Tree parent) {
         Set<String> annotations = annotations(node.getModifiers());
         Set<Modifier> flags = node.getModifiers().getFlags();
+        String extendsText = node.getExtendsClause() == null ? ""
+                : node.getExtendsClause().toString();
+        int generic = extendsText.indexOf('<');
+        if (generic >= 0) {
+            extendsText = extendsText.substring(0, generic);
+        }
+        String superName = extendsText.isEmpty() ? "" : Util.lastSegment(extendsText);
         Facts.ClassFact fact = new Facts.ClassFact(node.getSimpleName().toString(), line(node),
                 node.getKind().name(), annotations,
                 flags.contains(Modifier.PUBLIC), flags.contains(Modifier.PRIVATE),
                 flags.contains(Modifier.PROTECTED), flags.contains(Modifier.ABSTRACT),
-                parent instanceof ClassTree);
+                parent instanceof ClassTree, superName);
         fact.tagValues.addAll(tagValues(node.getModifiers()));
         classFacts.put(node, fact);
         facts.classes.add(fact);
@@ -350,10 +774,92 @@ final class TreeCollector extends TreeScanner<Void, Void> {
                 method.getReturnType() != null, parameterNames,
                 owner == null ? "" : owner.simpleName, owner == null ? "CLASS" : owner.kind, interesting);
         fact.tagValues.addAll(tagValues(method.getModifiers()));
+        fact.isSynchronized = flags.contains(Modifier.SYNCHRONIZED);
+        if (method.getBody() != null) {
+            fact.normalizedBody = normalizeBody(method.getBody());
+        }
         methodFacts.put(method, fact);
         if (owner != null) {
             owner.methods.add(fact);
             owner.methodNames.add(name);
+        }
+        for (AnnotationTree annotation : method.getModifiers().getAnnotations()) {
+            String annotationName = Util.lastSegment(annotation.getAnnotationType().toString());
+            if (INJECTION_ANNOTATIONS.contains(annotationName)) {
+                facts.injections.add(injectionFact(annotation, annotationName, name));
+            }
+        }
+    }
+
+    private Facts.InjectionFact injectionFact(AnnotationTree annotation, String annotationName, String handler) {
+        List<String> targets = new ArrayList<>();
+        String atValue = null;
+        String atTarget = null;
+        int require = -1;
+        for (ExpressionTree argument : annotation.getArguments()) {
+            if (!(argument instanceof AssignmentTree assignment)) {
+                continue;
+            }
+            String member = assignment.getVariable().toString();
+            ExpressionTree value = assignment.getExpression();
+            if (member.equals("method")) {
+                collectStrings(value, targets);
+            } else if (member.equals("at")) {
+                AtFact at = readAt(value);
+                atValue = at.value;
+                atTarget = at.target;
+            } else if (member.equals("require") && value instanceof LiteralTree literal
+                    && literal.getValue() instanceof Integer integer) {
+                require = integer;
+            }
+        }
+        return new Facts.InjectionFact(annotationName, handler, line(annotation), targets,
+                atValue, atTarget, require);
+    }
+
+    private record AtFact(String value, String target) {
+    }
+
+    private static AtFact readAt(ExpressionTree expression) {
+        String value = null;
+        String target = null;
+        List<AnnotationTree> annotations = new ArrayList<>();
+        if (expression instanceof AnnotationTree annotation) {
+            annotations.add(annotation);
+        } else if (expression instanceof NewArrayTree array) {
+            for (ExpressionTree initializer : array.getInitializers()) {
+                if (initializer instanceof AnnotationTree annotation) {
+                    annotations.add(annotation);
+                }
+            }
+        }
+        for (AnnotationTree annotation : annotations) {
+            for (ExpressionTree argument : annotation.getArguments()) {
+                if (argument instanceof AssignmentTree assignment) {
+                    String member = assignment.getVariable().toString();
+                    ExpressionTree memberValue = assignment.getExpression();
+                    if (member.equals("value") && memberValue instanceof LiteralTree literal
+                            && literal.getValue() instanceof String text) {
+                        value = text;
+                    } else if (member.equals("target") && memberValue instanceof LiteralTree literal
+                            && literal.getValue() instanceof String text) {
+                        target = text;
+                    }
+                } else if (argument instanceof LiteralTree literal && literal.getValue() instanceof String text) {
+                    value = text;
+                }
+            }
+        }
+        return new AtFact(value, target);
+    }
+
+    private static void collectStrings(ExpressionTree expression, List<String> out) {
+        if (expression instanceof LiteralTree literal && literal.getValue() instanceof String text) {
+            out.add(text);
+        } else if (expression instanceof NewArrayTree array) {
+            for (ExpressionTree initializer : array.getInitializers()) {
+                collectStrings(initializer, out);
+            }
         }
     }
 
@@ -389,13 +895,105 @@ final class TreeCollector extends TreeScanner<Void, Void> {
         } else if (initializer != null) {
             initKind = Facts.InitKind.OTHER;
         }
+        GuiSyncRef guiSync = guiSyncRef(variable.getModifiers());
         facts.vars.add(new Facts.VarFact(variable.getName().toString(), line(variable),
                 annotations(variable.getModifiers()), flags.contains(Modifier.PUBLIC),
                 flags.contains(Modifier.PRIVATE), flags.contains(Modifier.PROTECTED),
                 flags.contains(Modifier.STATIC), flags.contains(Modifier.ABSTRACT),
                 parent instanceof ClassTree, owner == null ? "" : owner.simpleName,
                 owner == null ? "CLASS" : owner.kind, initKind, stringValue, intValue,
-                selectIdent, selectExprSimple, selectExprIsIdent));
+                selectIdent, selectExprSimple, selectExprIsIdent,
+                variable.getType() == null ? "" : variable.getType().toString(),
+                flags.contains(Modifier.FINAL), guiSync.value(), guiSync.constant()));
+    }
+
+    private record GuiSyncRef(Long value, String constant) {
+    }
+
+    private static GuiSyncRef guiSyncRef(ModifiersTree modifiers) {
+        for (AnnotationTree annotation : modifiers.getAnnotations()) {
+            if (!Util.lastSegment(annotation.getAnnotationType().toString()).equals("GuiSync")) {
+                continue;
+            }
+            for (ExpressionTree argument : annotation.getArguments()) {
+                ExpressionTree value = argument instanceof AssignmentTree assignment
+                        ? assignment.getExpression() : argument;
+                if (value instanceof LiteralTree literal && literal.getValue() instanceof Integer integer) {
+                    return new GuiSyncRef(integer.longValue(), null);
+                }
+                if (value instanceof IdentifierTree identifier) {
+                    return new GuiSyncRef(null, identifier.getName().toString());
+                }
+            }
+        }
+        return new GuiSyncRef(null, null);
+    }
+
+    private String normalizeBody(Tree body) {
+        long start = positions.getStartPosition(unit, body);
+        long end = positions.getEndPosition(unit, body);
+        if (start < 0 || end < 0 || end > rawText.length()) {
+            return "";
+        }
+        String text = rawText.substring((int) start, (int) end);
+        text = stripComments(text);
+        return text.replaceAll("\\s+", "");
+    }
+
+    /** 去掉注释但保留字符串/字符字面量里的 // 与 /*，避免把不同字面量归一成同一方法体。 */
+    private static String stripComments(String text) {
+        StringBuilder out = new StringBuilder(text.length());
+        boolean lineComment = false;
+        boolean blockComment = false;
+        boolean string = false;
+        boolean character = false;
+        boolean escape = false;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            char next = i + 1 < text.length() ? text.charAt(i + 1) : '\0';
+            if (lineComment) {
+                if (c == '\n') {
+                    lineComment = false;
+                    out.append(c);
+                }
+                continue;
+            }
+            if (blockComment) {
+                if (c == '*' && next == '/') {
+                    blockComment = false;
+                    i++;
+                }
+                continue;
+            }
+            if (string || character) {
+                out.append(c);
+                if (escape) {
+                    escape = false;
+                } else if (c == '\\') {
+                    escape = true;
+                } else if (string && c == '"') {
+                    string = false;
+                } else if (character && c == '\'') {
+                    character = false;
+                }
+                continue;
+            }
+            if (c == '/' && next == '/') {
+                lineComment = true;
+                i++;
+            } else if (c == '/' && next == '*') {
+                blockComment = true;
+                i++;
+            } else {
+                if (c == '"') {
+                    string = true;
+                } else if (c == '\'') {
+                    character = true;
+                }
+                out.append(c);
+            }
+        }
+        return out.toString();
     }
 
     private Facts.MethodFact enclosingMethod() {
@@ -411,6 +1009,14 @@ final class TreeCollector extends TreeScanner<Void, Void> {
 
     private int line(Tree tree) {
         long position = positions.getStartPosition(unit, tree);
+        if (position < 0) {
+            return 0;
+        }
+        return (int) unit.getLineMap().getLineNumber(position);
+    }
+
+    private int endLine(Tree tree) {
+        long position = positions.getEndPosition(unit, tree);
         if (position < 0) {
             return 0;
         }

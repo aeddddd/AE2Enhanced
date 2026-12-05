@@ -32,9 +32,43 @@ public final class RegistryRules {
     private record Row(String kind, String name, String holder, String condition) {
     }
 
+    private record Expectations(Map<String, Integer> counts, int total, int conditional,
+                                String aliasHolder, String aliasName) {
+    }
+
+    private static Expectations expectations(Context context) {
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        int total = -1;
+        int conditional = -1;
+        String aliasHolder = null;
+        String aliasName = null;
+        for (String line : Util.readLines(context.dataFile("src/test/resources/protocol/registry-v1.tsv"))) {
+            String countsPrefix = "# expected-counts=";
+            String totalPrefix = "# expected-total=";
+            String conditionalPrefix = "# expected-conditional=";
+            String aliasPrefix = "# required-alias=";
+            if (line.startsWith(countsPrefix)) {
+                for (String entry : line.substring(countsPrefix.length()).split(",")) {
+                    String[] pair = entry.trim().split(":");
+                    counts.put(pair[0], Integer.parseInt(pair[1]));
+                }
+            } else if (line.startsWith(totalPrefix)) {
+                total = Integer.parseInt(line.substring(totalPrefix.length()).trim());
+            } else if (line.startsWith(conditionalPrefix)) {
+                conditional = Integer.parseInt(line.substring(conditionalPrefix.length()).trim());
+            } else if (line.startsWith(aliasPrefix)) {
+                String value = line.substring(aliasPrefix.length()).trim();
+                int separator = value.indexOf('=');
+                aliasHolder = value.substring(0, separator);
+                aliasName = value.substring(separator + 1);
+            }
+        }
+        return new Expectations(counts, total, conditional, aliasHolder, aliasName);
+    }
+
     private static List<Row> rows(Context context) {
         List<Row> rows = new ArrayList<>();
-        File table = new File(context.projectRoot(), "src/test/resources/protocol/registry-v1.tsv");
+        File table = context.dataFile("src/test/resources/protocol/registry-v1.tsv");
         for (String line : Util.readLines(table)) {
             String text = line.trim();
             if (text.isEmpty() || text.startsWith("#") || text.startsWith("kind\t")) {
@@ -62,21 +96,22 @@ public final class RegistryRules {
             for (Row row : rows) {
                 counts.merge(row.kind, 1, Integer::sum);
             }
-            Map<String, Integer> expectedCounts = new LinkedHashMap<>();
-            expectedCounts.put("block", 32);
-            expectedCounts.put("item", 52);
-            expectedCounts.put("part", 4);
-            expectedCounts.put("tile", 20);
-            expectedCounts.put("alias", 7);
-            for (Map.Entry<String, Integer> entry : expectedCounts.entrySet()) {
+            Expectations expectations = expectations(context);
+            if (expectations.counts().isEmpty() || expectations.total() < 0 || expectations.conditional() < 0
+                    || expectations.aliasHolder() == null || expectations.aliasName() == null) {
+                issues.add(Issue.error("registry-v1.tsv 必须完整声明 expected-counts/expected-total/"
+                        + "expected-conditional/required-alias"));
+            }
+            for (Map.Entry<String, Integer> entry : expectations.counts().entrySet()) {
                 int actual = counts.getOrDefault(entry.getKey(), 0);
                 if (actual != entry.getValue()) {
                     issues.add(Issue.error("registry-v1.tsv " + entry.getKey() + " 数必须为 "
                             + entry.getValue() + "，实际 " + actual));
                 }
             }
-            if (rows.size() != 115) {
-                issues.add(Issue.error("registry-v1.tsv 必须为 115 行，实际 " + rows.size()));
+            if (rows.size() != expectations.total()) {
+                issues.add(Issue.error("registry-v1.tsv 必须为 " + expectations.total()
+                        + " 行，实际 " + rows.size()));
             }
             int conditional = 0;
             for (Row row : rows) {
@@ -84,8 +119,9 @@ public final class RegistryRules {
                     conditional++;
                 }
             }
-            if (conditional != 12) {
-                issues.add(Issue.error("registry-v1.tsv 条件注册必须为 12，实际 " + conditional));
+            if (conditional != expectations.conditional()) {
+                issues.add(Issue.error("registry-v1.tsv 条件注册必须为 " + expectations.conditional()
+                        + "，实际 " + conditional));
             }
 
             FileFacts definition = GuiRules.require(context,
@@ -241,19 +277,16 @@ public final class RegistryRules {
                     aliasRows.add(row);
                 }
             }
-            if (aliasRows.size() != 7) {
-                issues.add(Issue.error("registry-v1.tsv alias 数必须为 7，实际 " + aliasRows.size()));
-            }
             boolean alias = false;
             for (Row row : aliasRows) {
-                if (row.holder.equals("item->ae2enhanced:omni_wireless_terminal_ii")
-                        && row.name.equals("ae2enhanced:omni_wireless_terminal")) {
+                if (row.holder.equals(expectations.aliasHolder()) && row.name.equals(expectations.aliasName())) {
                     alias = true;
                     break;
                 }
             }
             if (!alias) {
-                issues.add(Issue.error("缺少 omni_wireless_terminal -> omni_wireless_terminal_ii 迁移别名"));
+                issues.add(Issue.error("缺少基线要求的迁移别名 " + expectations.aliasName()
+                        + " -> " + expectations.aliasHolder()));
             }
             return Result.of(rows.size() + " 条注册", issues);
         }

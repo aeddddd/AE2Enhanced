@@ -56,7 +56,7 @@ public final class LangRules {
         @Override
         public Result run(Context context) {
             List<Issue> issues = new ArrayList<>();
-            File langDir = new File(context.projectRoot(), LANG_DIR);
+            File langDir = context.dataFile(LANG_DIR);
             LangKeys en = parseKeys(new File(langDir, "en_us.lang"));
             LangKeys zh = parseKeys(new File(langDir, "zh_cn.lang"));
             for (String key : en.duplicates) {
@@ -140,7 +140,7 @@ public final class LangRules {
         @Override
         public Result run(Context context) {
             List<Issue> issues = new ArrayList<>();
-            File langDir = new File(context.projectRoot(), LANG_DIR);
+            File langDir = context.dataFile(LANG_DIR);
             Map<String, String> en = Util.readLang(new File(langDir, "en_us.lang"));
             Map<String, String> zh = Util.readLang(new File(langDir, "zh_cn.lang"));
             int shared = 0;

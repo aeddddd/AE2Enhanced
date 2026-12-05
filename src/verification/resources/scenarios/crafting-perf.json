@@ -1,0 +1,128 @@
+{
+  "schema": 1,
+  "id": "crafting-perf",
+  "module": "core.crafting",
+  "tier": "T5",
+  "description": "T5 crafting planner hot path on a real dedicated server: production IntegerCraftingPlanner solve over a fixed synthetic multi-level pattern graph, plus NetworkPatternIndex rebuild, in microseconds plus allocation. Budget is fail-closed; relative regression is handled by gradle/perf_compare.py.",
+  "requires": {
+    "mods": [
+      "ae2-uel",
+      "ae2enhanced"
+    ],
+    "optional": []
+  },
+  "world": {
+    "base": "void",
+    "seed": 133710,
+    "gamerules": {
+      "doDaylightCycle": false,
+      "doWeatherCycle": false,
+      "doMobSpawning": false,
+      "keepInventory": true
+    },
+    "time": 6000,
+    "weather": "clear"
+  },
+  "resources": [
+    {"from": "research/plansnapshot/plansnapshot-20260915-211027.json", "to": "fixtures/written_book.json"}
+  ],
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "systemProperties": {
+        "ae2e.perf.warmup": "0",
+        "ae2e.perf.samples": "7",
+        "ae2e.perf.iterations": "20",
+        "ae2e.perf.budgetP95Us": "50000",
+        "ae2e.perf.machineClass": "auto",
+        "ae2e.perf.profilingMode": "none",
+        "ae2e.perf.crafting.snapshot": "fixtures/written_book.json",
+        "ae2e.perf.crafting.snapshotSha256": "16fa2f507a673f0e7a31578a13d0408c627af49f7dff20d07922591ba5d53852",
+        "ae2e.perf.windowSeconds": "600",
+        "ae2e.scenario.watchdogSeconds": "900",
+        "ae2e.perf.timeoutSeconds": "900"
+      },
+      "setup": [],
+      "actions": [
+        {
+          "op": "run_verifier",
+          "id": "crafting-perf",
+          "mode": "measure"
+        }
+      ],
+      "asserts": [
+        {
+          "op": "await_condition",
+          "verifier": "crafting-perf",
+          "condition": "perf-complete",
+          "timeoutTicks": 20000
+        }
+      ],
+      "evidence": [
+        "log"
+      ]
+    }
+  ],
+  "expect": [
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "perf.crafting.plan.p95Us"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "perf.crafting.index.p95Us"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "perf.crafting.plan.p99Us"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "perf.crafting.index.p99Us"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "perf.crafting.allocBytes"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "perf.crafting.integrity"
+    }
+  ],
+  "manual": [],
+  "perf": {
+    "enabled": true,
+    "warmup": 0,
+    "samples": 7,
+    "iterations": 20,
+    "metrics": [
+      "p50Us",
+      "p95Us",
+      "p99Us",
+      "maxUs",
+      "allocBytes"
+    ],
+    "budget": {
+      "p95Us": 50000
+    },
+    "baseline": "src/verification/resources/perf-baselines/core.crafting/crafting-perf-<machineClass>.json"
+  },
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/core.crafting/crafting-perf",
+    "failClosed": true
+  }
+}

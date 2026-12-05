@@ -875,20 +875,29 @@ public class AE2EnhancedConfig {
         public int entryY = 65;
 
         @Config.Comment({
-            "Radius in chunks around the entry point for a floor repaint task.",
-            "Unloaded chunks resume when loaded instead of being force-loaded.",
-            "Range: 0 ~ 64, Default: 16"
-        })
-        @Config.RangeInt(min = 0, max = 64)
-        public int repaintRadiusChunks = 16;
-
-        @Config.Comment({
             "Maximum loaded chunks repainted per server tick and per dimension.",
+            "Repaint tasks cover every generated region; unloaded chunks resume when loaded.",
             "All world and lighting writes run on the server main thread.",
             "Range: 1 ~ 16, Default: 2"
         })
         @Config.RangeInt(min = 1, max = 16)
         public int repaintChunksPerTick = 2;
+
+        @Config.Comment("Allow FTB allies to enter team dimensions. Default: true")
+        public boolean allowAllyEnter = true;
+
+        @Config.Comment("Allow FTB allies to build and interact in team dimensions. Default: false")
+        public boolean allyCanBuild = false;
+
+        @Config.Comment("Allow FTB officers to manage team dimensions. Default: true")
+        public boolean officerCanManage = true;
+
+        @Config.Comment("Use explicitly granted FTB rank permission nodes. Default: true")
+        public boolean useFtbRanks = true;
+
+        @Config.Comment("Operator level that bypasses private dimension access checks. Range: 0 ~ 4, Default: 2")
+        @Config.RangeInt(min = 0, max = 4)
+        public int opOverrideLevel = 2;
     }
 
     public static class Render {

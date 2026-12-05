@@ -29,7 +29,7 @@ public final class HyperdimensionalStorageManager {
             NexusSession session;
             synchronized (SESSIONS) {
                 session = SESSIONS.get(key);
-                if (session != null && !quarantined && !session.file.isCloseBlocked()
+                if (session != null && !session.closing && !quarantined && !session.file.isCloseBlocked()
                         && !session.file.isClosed()) {
                     session.attachCount++;
                     return session;
@@ -61,14 +61,18 @@ public final class HyperdimensionalStorageManager {
             }
 
             NexusSession created = sessionFactory.create(key, world, nexusId);
+            boolean installed = false;
             synchronized (SESSIONS) {
                 session = SESSIONS.get(key);
                 if (session == null) {
                     SESSIONS.put(key, created);
                     created.attachCount = 1;
-                    AE2Enhanced.LOGGER.info("[AE2E] 创建超维度仓储会话: {}", nexusId);
-                    return created;
+                    installed = true;
                 }
+            }
+            if (installed) {
+                AE2Enhanced.LOGGER.info("[AE2E] 创建超维度仓储会话: {}", nexusId);
+                return created;
             }
             if (!closeSession(created, "concurrent-create-discard")) {
                 throw new IllegalStateException("并发创建的冗余仓储会话无法安全关闭: " + key);
@@ -96,14 +100,26 @@ public final class HyperdimensionalStorageManager {
 
     private HyperdimensionalStorageManager() {}
 
-    public static synchronized void release(NexusSession session) {
+    public static void release(NexusSession session) {
         if (session == null) return;
-        session.attachCount--;
-        if (session.attachCount < 0) {
-            session.attachCount = 0;
+        boolean underflow;
+        synchronized (SESSIONS) {
+            underflow = --session.attachCount < 0;
+            if (underflow) session.attachCount = 0;
+            if (session.attachCount == 0) session.lastDetachMs = System.currentTimeMillis();
+        }
+        if (underflow) {
             AE2Enhanced.LOGGER.warn("[AE2E] 会话 attach 计数异常: {}", session.key);
         }
-        if (session.attachCount == 0) session.lastDetachMs = System.currentTimeMillis();
+        boolean closeOnRelease;
+        synchronized (SESSIONS) {
+            closeOnRelease = session.attachCount == 0 && session.closeWhenReleased;
+        }
+        if (closeOnRelease && closeSession(session, "last-release")) {
+            synchronized (SESSIONS) {
+                if (SESSIONS.get(session.key) == session) SESSIONS.remove(session.key);
+            }
+        }
     }
 
     private static void scanIdleSessions() {
@@ -117,7 +133,9 @@ public final class HyperdimensionalStorageManager {
         synchronized (SESSIONS) {
             for (NexusSession session : SESSIONS.values()) {
                 if (session.attachCount == 0 && session.lastDetachMs != 0
-                        && now - session.lastDetachMs >= idleMs && !session.file.isClosed()) {
+                        && now - session.lastDetachMs >= idleMs && !session.file.isClosed()
+                        && !session.closing) {
+                    session.closing = true;
                     candidates.add(session);
                 }
             }
@@ -134,30 +152,67 @@ public final class HyperdimensionalStorageManager {
     }
 
     private static boolean closeSession(NexusSession session, String reason) {
-        CloseResult result = session.file.close();
-        if (!result.isSuccess()) {
-            try {
-                File worldDir = worldDirFromKey(session.key);
-                UUID nexusId = session.file.getNexusId();
-                StorageQuarantine.write(worldDir, nexusId, session.key, result, reason,
-                    session.file.testHooks());
-            } catch (IOException | RuntimeException e) {
-                AE2Enhanced.LOGGER.error("[AE2E] quarantine 写入失败，session 保留且 WAL/base 不删除: {}", session.key, e);
+        boolean waitForClose;
+        synchronized (SESSIONS) {
+            if (session.closeFinished) {
+                return session.closeSuccess;
             }
-            AE2Enhanced.LOGGER.error("[AE2E] 仓储会话关闭失败，保留 session: {} {}", session.key, result);
-            return false;
+            waitForClose = session.closeRunning;
+            if (!waitForClose) {
+                session.closing = true;
+                session.closeRunning = true;
+            }
         }
-        try {
-            session.optionalStorage.close();
-        } catch (Throwable t) {
-            AE2Enhanced.LOGGER.warn("[AE2E] 关闭可选存储失败: {}", session.key, t);
+        if (waitForClose) {
+            synchronized (session) {
+                while (session.closeRunning) {
+                    try {
+                        session.wait();
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        return false;
+                    }
+                }
+            }
+            return session.closeSuccess;
         }
+        boolean success = false;
         try {
-            StorageQuarantine.clear(worldDirFromKey(session.key), session.file.getNexusId());
-            return true;
-        } catch (IOException e) {
-            AE2Enhanced.LOGGER.error("[AE2E] quarantine 清除失败，保留已关闭 session 供下次重试: {}", session.key, e);
-            return false;
+            CloseResult result = session.file.close();
+            if (!result.isSuccess()) {
+                try {
+                    File worldDir = worldDirFromKey(session.key);
+                    UUID nexusId = session.file.getNexusId();
+                    StorageQuarantine.write(worldDir, nexusId, session.key, result, reason,
+                        session.file.testHooks());
+                } catch (IOException | RuntimeException e) {
+                    AE2Enhanced.LOGGER.error("[AE2E] quarantine 写入失败，session 保留且 WAL/base 不删除: {}", session.key, e);
+                }
+                AE2Enhanced.LOGGER.error("[AE2E] 仓储会话关闭失败，保留 session: {} {}", session.key, result);
+                return false;
+            }
+            try {
+                session.optionalStorage.close();
+            } catch (Throwable t) {
+                AE2Enhanced.LOGGER.warn("[AE2E] 关闭可选存储失败: {}", session.key, t);
+            }
+            try {
+                StorageQuarantine.clear(worldDirFromKey(session.key), session.file.getNexusId());
+                success = true;
+                return true;
+            } catch (IOException e) {
+                AE2Enhanced.LOGGER.error("[AE2E] quarantine 清除失败，保留已关闭 session 供下次重试: {}", session.key, e);
+                return false;
+            }
+        } finally {
+            synchronized (SESSIONS) {
+                synchronized (session) {
+                    session.closeSuccess = success;
+                    session.closeFinished = success;
+                    session.closeRunning = false;
+                    session.notifyAll();
+                }
+            }
         }
     }
 
@@ -168,7 +223,18 @@ public final class HyperdimensionalStorageManager {
             sessions = new ArrayList<>(SESSIONS.values());
         }
         for (NexusSession session : sessions) {
-            if (!closeSession(session, "close-all")) continue;
+            synchronized (SESSIONS) {
+                if (session.attachCount > 0) {
+                    session.closeWhenReleased = true;
+                    continue;
+                }
+            }
+            try {
+                if (!closeSession(session, "close-all")) continue;
+            } catch (Throwable throwable) {
+                AE2Enhanced.LOGGER.error("[AE2E] 仓储会话关闭异常，保留 session: {}", session.key, throwable);
+                continue;
+            }
             synchronized (SESSIONS) {
                 if (SESSIONS.get(session.key) == session) SESSIONS.remove(session.key);
             }
@@ -227,6 +293,11 @@ public final class HyperdimensionalStorageManager {
 
         private int attachCount;
         private long lastDetachMs;
+        private boolean closing;
+        private boolean closeRunning;
+        private boolean closeFinished;
+        private boolean closeSuccess;
+        private boolean closeWhenReleased;
 
         private NexusSession(String key, World world, UUID nexusId) {
             this(key, new HyperdimensionalStorageFile(world, nexusId));

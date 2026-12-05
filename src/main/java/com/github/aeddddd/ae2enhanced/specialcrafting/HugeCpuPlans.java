@@ -30,7 +30,16 @@ public final class HugeCpuPlans {
         for (Map.Entry<IAEItemStack, HugeCount> entry : plan.initialExtractionsHuge().entrySet()) {
             initialExtractions.put(entry.getKey(), entry.getValue().toBigInteger());
         }
-        return HugeCpuPlanBuilder.of(plan.rootDemand(), initialExtractions, steps);
+        Map<IAEItemStack, BigInteger> missing = new LinkedHashMap<>();
+        for (Map.Entry<IAEItemStack, HugeCount> entry : plan.missingHuge().entrySet()) {
+            missing.put(entry.getKey(), entry.getValue().toBigInteger());
+        }
+        Map<IAEItemStack, BigInteger> emissions = new LinkedHashMap<>();
+        for (Map.Entry<IAEItemStack, HugeCount> entry : plan.emissionObligationsHuge().entrySet()) {
+            emissions.put(entry.getKey(), entry.getValue().toBigInteger());
+        }
+        return HugeCpuPlanBuilder.of(plan.rootDemand(), initialExtractions, steps,
+                plan.materializable(), missing, emissions);
     }
 
     /** 单个执行记录的中性步视图；替代变体选择在此完成。 */

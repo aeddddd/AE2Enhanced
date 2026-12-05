@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "id": "integration-mekanism-smoke",
+  "module": "integration.mekanism",
+  "tier": "T2",
+  "description": "I25 Mekanism load smoke only: verifies Mekanism/Mekanism Energistics classes, our memory-card machine handler, and one Mekanism registration. It does not run a machine or assert gas channel behavior.",
+  "requires": {
+    "mods": [
+      "mekanism",
+      "mekeng",
+      "appliedenergistics2",
+      "ae2enhanced"
+    ],
+    "optional": []
+  },
+  "world": {
+    "base": "void",
+    "seed": 505025
+  },
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "setup": [],
+      "actions": [],
+      "asserts": [
+        {
+          "op": "assert_class",
+          "class": "com.github.aeddddd.ae2enhanced.item.memorycard.handler.mekanism.MekanismMachineHandler"
+        },
+        {
+          "op": "assert_class",
+          "class": "com.github.aeddddd.ae2enhanced.item.memorycard.handler.mekanism.MekanismReflectionHelper"
+        },
+        {
+          "op": "assert_resource",
+          "path": "mekanism/common/tile/TileEntityEnrichmentChamber.class"
+        },
+        {
+          "op": "assert_registry",
+          "type": "block",
+          "id": "mekanism:basicblock"
+        }
+      ]
+    }
+  ],
+  "manual": [],
+  "perf": null,
+  "expect": [
+    {
+      "phase": "A1",
+      "op": "assert_class",
+      "actualContains": "handler.mekanism.MekanismMachineHandler"
+    },
+    {
+      "phase": "A1",
+      "op": "assert_resource",
+      "actualContains": "mekanism/common/tile/TileEntityEnrichmentChamber.class"
+    },
+    {
+      "phase": "A1",
+      "op": "assert_registry",
+      "actualContains": "mekanism:basicblock"
+    }
+  ],
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/integration.mekanism/integration-mekanism-smoke",
+    "failClosed": true
+  }
+}

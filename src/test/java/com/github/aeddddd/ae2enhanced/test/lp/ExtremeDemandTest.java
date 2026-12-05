@@ -14,7 +14,6 @@ import appeng.api.storage.data.IAEItemStack;
 import appeng.util.item.AEItemStack;
 
 import com.github.aeddddd.ae2enhanced.specialcrafting.RecursiveCraftingHelper;
-import com.github.aeddddd.ae2enhanced.specialcrafting.SpecialPlanMarker;
 import com.github.aeddddd.ae2enhanced.test.support.PlanView;
 import com.github.aeddddd.ae2enhanced.test.support.ProcessingPatternBuilder;
 import com.github.aeddddd.ae2enhanced.test.support.SimulationEnv;
@@ -40,6 +39,16 @@ public class ExtremeDemandTest {
         return copy;
     }
 
+    private static Map<ICraftingPatternDetails, Long> times(PlanView plan) {
+        Map<ICraftingPatternDetails, Long> times = new java.util.HashMap<>();
+        for (com.github.aeddddd.ae2enhanced.specialcrafting.ResolvedPlan.ExecutionRecord execution
+                : ((com.github.aeddddd.ae2enhanced.specialcrafting.ImCraftingJob) plan.job())
+                .resolvedPlan().executions()) {
+            times.merge(execution.pattern(), execution.count().toLongSaturated(), Long::sum);
+        }
+        return times;
+    }
+
     /** E2/E5 共用:自增殖 dup 环(X⇄D 外支)需求 Long.MAX 的全额交付语义. */
     private static void assertSelfDupAstronomicalDemand(int dupOut, int dupIn, long seed) {
         SimulationEnv env = new SimulationEnv();
@@ -54,12 +63,12 @@ public class ExtremeDemandTest {
         PlanView plan = PlanView.of(env.runIm(mult(d, Long.MAX_VALUE)));
 
         // 全额交付:无根键记缺,非缺料计划
-        assertThat(plan.simulation()).as("全额交付非缺料计划: %s",
+        assertThat(plan.simulation()).as("中间产物超 long 时只能走 Huge: %s",
                 ((com.github.aeddddd.ae2enhanced.specialcrafting.ImCraftingJob) plan.job()).unresolvedReasonForTest())
-                .isFalse();
+                .isTrue();
         assertThat(plan.missingItems().get(RecursiveCraftingHelper.canon(d)))
                 .as("全额交付无根键记缺").isNull();
-        Map<ICraftingPatternDetails, Long> times = plan.patternTimes();
+        Map<ICraftingPatternDetails, Long> times = times(plan);
         assertThat(times.get(pDup)).as("中间材料库存精确抵扣净增次数")
                 .isEqualTo(Long.MAX_VALUE - seed);
         assertThat(times.get(pD)).isEqualTo(Long.MAX_VALUE);
@@ -112,10 +121,10 @@ public class ExtremeDemandTest {
         PlanView plan = PlanView.of(env.runIm(mult(e, Long.MAX_VALUE)));
 
         // 全额交付:无根键记缺,非缺料计划
-        assertThat(plan.simulation()).as("全额交付非缺料计划").isFalse();
+        assertThat(plan.simulation()).as("中间产物超 long 时只能走 Huge").isTrue();
         assertThat(plan.missingItems().get(RecursiveCraftingHelper.canon(e)))
                 .as("全额交付无根键记缺").isNull();
-        Map<ICraftingPatternDetails, Long> times = plan.patternTimes();
+        Map<ICraftingPatternDetails, Long> times = times(plan);
         // 5e17~9e18 量级下 double ULP=64~1024,求解器内部数值路径差异(重分解/
         // 终抛)会产生 ±数个 ULP 的等价顶点——断言容差取 4096(≫ULP,≪量级)
         org.assertj.core.data.Offset<Long> ulp = org.assertj.core.data.Offset.offset(16384L);
@@ -150,10 +159,11 @@ public class ExtremeDemandTest {
         // 2.3e18 量级下 double ULP=256,容差取 4096(≫ULP,≪量级)
         org.assertj.core.data.Offset<Long> ulp = org.assertj.core.data.Offset.offset(4096L);
         long fullTimes = 2305843009213693952L; // Long.MAX ÷ 4 批量
-        assertThat(plan.patternTimes().get(pB)).isCloseTo(fullTimes, ulp);
+        assertThat(times(plan).get(pB)).isCloseTo(fullTimes, ulp);
         assertThat(plan.simulation()).as("原料不足须报缺料").isTrue();
         // 原料赤字上报(= 全量消耗 − 库存 1000);根键全额交付无记缺
-        assertThat(plan.missingItems().get(RecursiveCraftingHelper.canon(a)))
+        assertThat(((com.github.aeddddd.ae2enhanced.specialcrafting.ImCraftingJob) plan.job())
+                .resolvedPlan().missing().get(RecursiveCraftingHelper.canon(a)))
                 .isCloseTo(2305843009213692952L, ulp);
         assertThat(plan.missingItems().get(RecursiveCraftingHelper.canon(c)))
                 .as("根键全额交付无记缺").isNull();
@@ -180,13 +190,14 @@ public class ExtremeDemandTest {
         PlanView plan = PlanView.of(env.runIm(mult(c, Long.MAX_VALUE)));
 
         // 全额交付:无根键记缺,非缺料计划
-        assertThat(plan.simulation()).as("全额交付非缺料计划").isFalse();
-        assertThat(SpecialPlanMarker.isSpecial(plan.job())).as("LP 全程规划标记特殊").isTrue();
+        assertThat(plan.simulation()).as("中间产物超 long 时只能走 Huge").isTrue();
+        assertThat(((com.github.aeddddd.ae2enhanced.specialcrafting.ImCraftingJob) plan.job()).isHugeSubmission())
+                .as("Huge 提交可路由到 Computation Core").isTrue();
         assertThat(plan.missingItems().get(RecursiveCraftingHelper.canon(c)))
                 .as("全额交付无根键记缺").isNull();
         // θ 环按全量需求规划:c 侧流量 ≈ Long.MAX/2(4.6e18 量级 ULP=512,容差 16384)
         org.assertj.core.data.Offset<Long> ulp = org.assertj.core.data.Offset.offset(16384L);
-        Map<ICraftingPatternDetails, Long> times = plan.patternTimes();
+        Map<ICraftingPatternDetails, Long> times = times(plan);
         assertThat(times.get(pX)).isCloseTo(4611686018427387904L, ulp);
         assertThat(times.get(pY)).isCloseTo(4611686018427387904L, ulp);
         assertThat(times.get(pC)).isCloseTo(4611686018427387904L, ulp);

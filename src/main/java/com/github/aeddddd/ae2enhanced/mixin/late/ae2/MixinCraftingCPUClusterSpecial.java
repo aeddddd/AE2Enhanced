@@ -22,7 +22,6 @@ import com.github.aeddddd.ae2enhanced.crafting.access.IComputationCoreAccess;
 import com.github.aeddddd.ae2enhanced.mixin.bridge.ISpecialClusterMarkAccess;
 import com.github.aeddddd.ae2enhanced.mixin.bridge.ISpecialCpuAccess;
 import com.github.aeddddd.ae2enhanced.mixin.late.accessor.ITaskProgressAccessor;
-import com.github.aeddddd.ae2enhanced.specialcrafting.SelfRefOutputGate;
 import com.github.aeddddd.ae2enhanced.tile.TileComputationCore;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;

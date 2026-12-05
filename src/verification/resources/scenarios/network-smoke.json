@@ -1,0 +1,95 @@
+{
+  "schema": 1,
+  "id": "network-smoke",
+  "module": "core.network",
+  "tier": "T2",
+  "description": "C05 network semantics on a real dedicated server: PacketCatalog exactly matches frozen protocol-v1.tsv (id/side/class/next), all packet and handler classes instantiate, and every discriminator round-trips byte-completely using packet-wire-v1.tsv plus deterministic samples for appended packets. No connection or client is started.",
+  "requires": {
+    "mods": [
+      "ae2-uel",
+      "ae2enhanced"
+    ],
+    "optional": []
+  },
+  "world": {
+    "base": "void",
+    "seed": 133710,
+    "gamerules": {
+      "doDaylightCycle": false,
+      "doWeatherCycle": false,
+      "doMobSpawning": false,
+      "keepInventory": true
+    },
+    "time": 6000,
+    "weather": "clear"
+  },
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "setup": [],
+      "actions": [
+        {
+          "op": "run_verifier",
+          "id": "network-protocol"
+        }
+      ],
+      "asserts": [
+        {
+          "op": "await_condition",
+          "verifier": "network-protocol",
+          "condition": "complete",
+          "timeoutTicks": 200
+        }
+      ],
+      "evidence": [
+        "log"
+      ]
+    }
+  ],
+  "expect": [
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "network.golden"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "network.constructors"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "network.handlers"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "network.roundtrip"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "network.supplemental"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "network.complete"
+    }
+  ],
+  "manual": [],
+  "perf": null,
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/core.network/network-smoke",
+    "failClosed": true
+  }
+}

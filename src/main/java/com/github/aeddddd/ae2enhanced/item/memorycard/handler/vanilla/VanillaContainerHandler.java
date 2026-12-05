@@ -1,7 +1,6 @@
 package com.github.aeddddd.ae2enhanced.item.memorycard.handler.vanilla;
 
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
-import com.github.aeddddd.ae2enhanced.config.AE2EnhancedConfig;
 import com.github.aeddddd.ae2enhanced.item.memorycard.api.IMemoryCardHandler;
 import com.github.aeddddd.ae2enhanced.item.memorycard.api.PasteResult;
 import com.github.aeddddd.ae2enhanced.item.memorycard.core.MemoryCardUpgradeHelper;

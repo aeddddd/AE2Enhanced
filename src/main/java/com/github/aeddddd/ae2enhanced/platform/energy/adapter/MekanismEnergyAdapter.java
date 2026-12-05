@@ -23,7 +23,6 @@ public class MekanismEnergyAdapter implements IEnergyAdapter {
     // RFIntegration: fromRF(double) / toRF(double) — 用于 Joules↔RF 换算
     private static Class<?> rfIntegrationClass;
     private static Method fromRFMethod;
-    private static Method toRFMethod;
 
     // IEnergyWrapper: getEnergy() / setEnergy(double) / getMaxEnergy() / acceptEnergy(EnumFacing, double, boolean)
     private static Class<?> energyWrapperClass;
@@ -46,7 +45,6 @@ public class MekanismEnergyAdapter implements IEnergyAdapter {
         try {
             rfIntegrationClass = Class.forName("mekanism.common.integration.redstoneflux.RFIntegration");
             fromRFMethod = rfIntegrationClass.getMethod("fromRF", double.class);
-            toRFMethod = rfIntegrationClass.getMethod("toRF", double.class);
 
             energyWrapperClass = Class.forName("mekanism.common.base.IEnergyWrapper");
             getEnergyMethod = energyWrapperClass.getMethod("getEnergy");

@@ -11,7 +11,7 @@ import com.github.aeddddd.ae2enhanced.container.ContainerOmniTerm;
 import com.github.aeddddd.ae2enhanced.item.ItemRegistry;
 import com.github.aeddddd.ae2enhanced.item.fakeitem.EssentiaFakeItemChecks;
 import com.github.aeddddd.ae2enhanced.network.packet.PacketPickerAction;
-import com.github.aeddddd.ae2enhanced.terminal.UnifiedResourceTerminalBridge;
+import com.github.aeddddd.ae2enhanced.terminal.client.UnifiedResourceTerminalBridge;
 import com.github.aeddddd.ae2enhanced.terminal.packet.PacketMEMonitorableAction;
 import com.github.aeddddd.ae2enhanced.util.compat.Ae2fcCompat;
 import net.minecraft.client.gui.GuiScreen;

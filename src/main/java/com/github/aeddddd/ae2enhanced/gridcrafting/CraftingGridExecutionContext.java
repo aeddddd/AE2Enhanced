@@ -15,6 +15,7 @@ public final class CraftingGridExecutionContext {
             new IdentityHashMap<>();
     private int assemblyHubCount;
     private volatile Object patternIndex;
+    private volatile long revision;
     private volatile Map<IAEItemStack, List<ICraftingPatternDetails>> craftableSnapshot;
     private volatile Set<IAEItemStack> emitterSnapshot;
 
@@ -45,6 +46,15 @@ public final class CraftingGridExecutionContext {
 
     public void patternIndex(Object value) {
         patternIndex = value;
+    }
+
+    /** 增量快照版本；变更时用于拒绝缓存并发构建的旧索引。 */
+    public long revision() {
+        return revision;
+    }
+
+    public void bumpRevision() {
+        revision++;
     }
 
     public Map<IAEItemStack, List<ICraftingPatternDetails>> craftableSnapshot() {

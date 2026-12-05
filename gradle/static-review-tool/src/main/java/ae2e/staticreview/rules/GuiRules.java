@@ -53,7 +53,7 @@ public final class GuiRules {
         public Result run(Context context) {
             List<Issue> issues = new ArrayList<>();
             Map<String, Integer> expected = new LinkedHashMap<>();
-            File baseline = new File(context.projectRoot(), "src/test/resources/architecture/gui-ids-v1.tsv");
+            File baseline = context.dataFile("src/test/resources/architecture/gui-ids-v1.tsv");
             for (String line : Util.readLines(baseline)) {
                 String text = line.trim();
                 if (!text.isEmpty() && !text.startsWith("#") && !text.startsWith("name\t")) {

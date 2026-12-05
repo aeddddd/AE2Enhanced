@@ -53,7 +53,6 @@ public final class Ae2ModernArt {
     public static final ResourceLocation PATTERN = loc("pattern.png");
     public static final ResourceLocation PATTERN_ACCESS = loc("patternaccessterminal.png");
     public static final ResourceLocation EXTRA_PANELS = loc("extra_panels.png");
-    public static final ResourceLocation VERTICAL_BUTTONS_BG = loc("vertical_buttons_bg.png");
     /** 数量弹窗底（176x107）。 */
     public static final ResourceLocation CRAFT_AMT = loc("craft_amt.png");
     /** 输入框底（128x128；0/12/24 三档 12px 高条带 = 普通/禁用/聚焦）。 */
@@ -101,8 +100,6 @@ public final class Ae2ModernArt {
     public static final int OUTLINE = 0xFF413F54;
     /** 高光。 */
     public static final int HIGHLIGHT = 0xFFF2F2F2;
-    /** 悬停面色（button_highlighted.png 主体）。 */
-    public static final int HOVER = 0xFF9CD3FF;
 
     private Ae2ModernArt() {
     }
@@ -354,6 +351,7 @@ public final class Ae2ModernArt {
         } else {
             icon = hovered ? Icon.TOOLBAR_BUTTON_BACKGROUND_HOVER : Icon.TOOLBAR_BUTTON_BACKGROUND;
         }
+        // 18×20 原尺寸：底部 2px 是正常按钮面 + 1px 深描边，裁掉会把边框切平。
         blit(STATES, 256, 256, icon.x(), icon.y(), icon.width(), icon.height(), x, y, 0.0F);
     }
 
@@ -450,5 +448,4 @@ public final class Ae2ModernArt {
     }
 
 
-    /** AE2 19.x 页签（22x22：普通 / 选中 / 聚焦）。 */
     }

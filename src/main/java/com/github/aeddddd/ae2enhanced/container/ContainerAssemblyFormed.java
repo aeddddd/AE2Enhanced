@@ -13,6 +13,7 @@ import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.SlotItemHandler;
 
 import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 
 /**
  * 装配枢纽统一容器：升级 6 槽 + 9×6 样板窗口 + 玩家背包.
@@ -36,6 +37,8 @@ public class ContainerAssemblyFormed extends Container {
     private final TileAssemblyController tile;
     private final PatternWindowHandler window;
     private int baseRow;
+    private int[] filter;
+    private long filterRevision = Long.MIN_VALUE;
 
     public ContainerAssemblyFormed(IInventory playerInv, TileAssemblyController tile) {
         this.tile = tile;
@@ -98,6 +101,19 @@ public class ContainerAssemblyFormed extends Container {
                     }
                     return super.canTakeStack(playerIn);
                 }
+
+                @Override
+                public void putStack(ItemStack stack) {
+                    if (slotIndex == ItemUpgradeCard.META_CAPACITY) {
+                        int next = stack.isEmpty() ? 0 : stack.getCount();
+                        int current = handler.getStackInSlot(slotIndex).getCount();
+                        // 数字键交换/整叠替换不会经过 extractItem，必须在这里拦.
+                        if (next < current && !tile.canReduceCapacity(next)) {
+                            return;
+                        }
+                    }
+                    super.putStack(stack);
+                }
             });
         }
 
@@ -127,7 +143,7 @@ public class ContainerAssemblyFormed extends Container {
 
                 @Override
                 public boolean isEnabled() {
-                    return baseRow + absoluteRowOffset < tile.getUnlockedPatternRows();
+                    return window.hasSlot(absoluteRowOffset);
                 }
             });
         }
@@ -159,12 +175,29 @@ public class ContainerAssemblyFormed extends Container {
     }
 
     public int maxBaseRow() {
+        if (filter != null) {
+            int rows = (filter.length + PatternWindowHandler.COLUMNS - 1) / PatternWindowHandler.COLUMNS;
+            return Math.max(0, rows - PatternWindowHandler.ROWS);
+        }
         int rows = Math.min(tile.getPatternRowCount(), tile.getUnlockedPatternRows());
         return Math.max(0, rows - PatternWindowHandler.ROWS);
     }
 
-    public void scrollRows(int delta) {
-        setBaseRow(baseRow + delta);
+    /** 搜索过滤：null 表示显示全部；设置后窗口按命中索引映射. */
+    public void setFilter(@Nullable int[] filter) {
+        this.filter = filter;
+        this.filterRevision = tile.getPatternRevision();
+        this.window.setMapping(filter);
+        setBaseRow(0);
+    }
+
+    @Override
+    public void detectAndSendChanges() {
+        if (filter != null && filterRevision != tile.getPatternRevision()) {
+            // 样板增删/补位后旧索引失效，直接清除过滤避免错位.
+            setFilter(null);
+        }
+        super.detectAndSendChanges();
     }
 
     @Override
@@ -215,8 +248,8 @@ public class ContainerAssemblyFormed extends Container {
             }
         } else {
             if (index == ItemUpgradeCard.META_CAPACITY) {
-                int newCount = Math.max(0, slot.getStack().getCount() - 1);
-                if (!tile.canReduceCapacity(newCount)) {
+                // Shift 点击会把整叠移出，按“移除全部”校验，避免高位样板被隐藏.
+                if (!tile.canReduceCapacity(0)) {
                     return ItemStack.EMPTY;
                 }
             }

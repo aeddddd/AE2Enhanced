@@ -46,6 +46,12 @@ jobs:
           ./gradlew --version 2>&1 | tee build.log
           ./gradlew build --console=plain --stacktrace 2>&1 | tee -a build.log
 
+      - name: Validate test architecture
+        run: |
+          python3 gradle/validate_test_modules.py
+          python3 gradle/validate_scenario_registry.py
+          python3 gradle/perf_compare.py --self-test
+
       - name: Annotate failure
         if: failure()
         run: python3 gradle/ci_annotate.py

@@ -80,6 +80,11 @@ public class GuiStockingBusAmount extends GuiScreen {
 
     @Override
     protected void mouseClicked(int mouseX, int mouseY, int mouseButton) throws IOException {
+        if (mouseButton == 1 && inField(this.amountField, mouseX, mouseY)) {
+            this.amountField.setText("");
+            this.amountField.setFocused(true);
+            return;
+        }
         this.amountField.mouseClicked(mouseX, mouseY, mouseButton);
         super.mouseClicked(mouseX, mouseY, mouseButton);
     }
@@ -123,5 +128,10 @@ public class GuiStockingBusAmount extends GuiScreen {
     private static long parseAmount(String text) {
         long amount = AmountParser.parseLong(text, 0L);
         return amount < 0 ? 0 : amount;
+    }
+
+    private static boolean inField(net.minecraft.client.gui.GuiTextField field, int mouseX, int mouseY) {
+        return mouseX >= field.x && mouseX < field.x + field.width
+                && mouseY >= field.y && mouseY < field.y + field.height;
     }
 }

@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "id": "integration-enderio-smoke",
+  "module": "integration.enderio",
+  "tier": "T2",
+  "description": "I13 Ender IO load smoke only: verifies Ender IO/EnderCore classes, our central-interface and memory-card Ender IO handlers, and one Ender IO machine registration. It does not place or run a machine.",
+  "requires": {
+    "mods": [
+      "enderio",
+      "endercore",
+      "appliedenergistics2",
+      "ae2enhanced"
+    ],
+    "optional": []
+  },
+  "world": {
+    "base": "void",
+    "seed": 505013
+  },
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "setup": [],
+      "actions": [],
+      "asserts": [
+        {
+          "op": "assert_class",
+          "class": "com.github.aeddddd.ae2enhanced.centralinterface.handler.enderio.EnderIOMachineHandler"
+        },
+        {
+          "op": "assert_class",
+          "class": "com.github.aeddddd.ae2enhanced.item.memorycard.handler.enderio.EnderIOMachineHandler"
+        },
+        {
+          "op": "assert_resource",
+          "path": "crazypants/enderio/machines/machine/alloy/BlockAlloySmelter.class"
+        },
+        {
+          "op": "assert_registry",
+          "type": "block",
+          "id": "enderio:block_alloy_smelter"
+        }
+      ]
+    }
+  ],
+  "manual": [],
+  "perf": null,
+  "expect": [
+    {
+      "phase": "A1",
+      "op": "assert_class",
+      "actualContains": "centralinterface.handler.enderio.EnderIOMachineHandler"
+    },
+    {
+      "phase": "A1",
+      "op": "assert_resource",
+      "actualContains": "crazypants/enderio/machines/machine/alloy/BlockAlloySmelter.class"
+    },
+    {
+      "phase": "A1",
+      "op": "assert_registry",
+      "actualContains": "enderio:block_alloy_smelter"
+    }
+  ],
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/integration.enderio/integration-enderio-smoke",
+    "failClosed": true
+  }
+}

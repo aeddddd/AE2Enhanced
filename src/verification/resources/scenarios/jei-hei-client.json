@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "id": "jei-hei-client",
+  "module": "integration.jei-hei",
+  "tier": "T3",
+  "description": "T3 client HEI/JEI smoke: assert the JEI runtime exists on the real client and recipe categories are registered. Drag/IME remain T4.",
+  "requires": {
+    "mods": ["jei", "ae2-uel", "ae2enhanced"],
+    "optional": []
+  },
+  "world": {"base": "void", "seed": 133710},
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {"mode": "new"},
+      "setup": [],
+      "actions": [{"op": "run_verifier", "id": "jei-hei-client", "mode": "client"}],
+      "asserts": [],
+      "evidence": ["log"]
+    }
+  ],
+  "expect": [
+    {"phase": "A1", "op": "run_verifier", "messageContains": "client.jei.loaded"},
+    {"phase": "A1", "op": "run_verifier", "messageContains": "client.jei.runtime"},
+    {"phase": "A1", "op": "run_verifier", "messageContains": "client.jei.recipes"}
+  ],
+  "manual": [],
+  "perf": null,
+  "result": {"formats": ["json", "junit-xml"], "directory": "build/reports/scenarios/client/jei-hei-client", "failClosed": true}
+}

@@ -95,6 +95,34 @@ class SmartPatternRepositoryTest {
     }
 
     @Test
+    void cacheEvictsLeastRecentlyUsedAndReloadsEvictedEntry() {
+        AtomicInteger loads = new AtomicInteger();
+        SmartPatternRepository limited = new SmartPatternRepository(new SmartPatternStorageFile.Adapter() {
+            @Override
+            public SmartPatternStorageFile.Stored load(UUID id) {
+                loads.incrementAndGet();
+                return new SmartPatternStorageFile.Stored(data(id, 1), 1L);
+            }
+
+            @Override
+            public boolean save(UUID id, SmartPatternStorageFile.Stored stored) {
+                return true;
+            }
+        });
+        UUID first = new UUID(0L, 1L);
+        limited.get(first);
+        for (int i = 1; i <= SmartPatternRepository.CACHE_LIMIT; i++) {
+            limited.get(new UUID(0L, i + 1L));
+        }
+
+        assertThat(limited.cacheSizeForTest()).isEqualTo(SmartPatternRepository.CACHE_LIMIT);
+        int loadsBeforeReload = loads.get();
+        limited.get(first);
+        assertThat(loads.get()).isEqualTo(loadsBeforeReload + 1);
+        limited.close();
+    }
+
+    @Test
     void realV1FileMigratesOnceAndStaleEmbeddedDataCannotOverwrite() {
         CompatibilityFixtures.copy(FIXTURE,
                 tempDir.resolve("ae2enhanced/storage/smartpattern_" + ID + ".dat"));

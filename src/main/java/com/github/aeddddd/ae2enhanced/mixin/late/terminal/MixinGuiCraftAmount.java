@@ -40,10 +40,14 @@ public class MixinGuiCraftAmount {
             try {
                 String out = this.amountToCraft.getText();
                 HugeCount exact = QuantityFormatter.parseExact(out);
-                if (exact != null && !exact.isZero()
-                        && (exact.exceedsLong() || exact.toLongSaturated() > (1L << 53))) {
-                    AE2Enhanced.network.sendToServer(new PacketCraftRequestHuge(
-                            exact, net.minecraft.client.gui.GuiScreen.isShiftKeyDown()));
+                if (exact != null && !exact.isZero()) {
+                    boolean shift = net.minecraft.client.gui.GuiScreen.isShiftKeyDown();
+                    if (exact.exceedsLong() || exact.toLongSaturated() > (1L << 53)) {
+                        AE2Enhanced.network.sendToServer(new PacketCraftRequestHuge(exact, shift));
+                    } else {
+                        AE2Enhanced.network.sendToServer(new PacketCraftRequestLong(
+                                exact.toLongSaturated(), shift));
+                    }
                     ci.cancel();
                     return;
                 }
@@ -59,11 +63,43 @@ public class MixinGuiCraftAmount {
     }
 
     /**
+     * E2b：AE2 原生 updateScreen 用 MathExpressionParser 校验，无法识别 k/m/g 后缀，
+     * 会把 Next 按钮置灰；这里在 TAIL 用统一的 AmountParser/HugeCount 重新启用。
+     */
+    @Inject(method = "drawFG", at = @At("TAIL"), require = 0)
+    private void ae2enhanced$updateNextEnabled(int offsetX, int offsetY, int mouseX, int mouseY, CallbackInfo ci) {
+        if (this.next == null || this.amountToCraft == null) {
+            return;
+        }
+        String text = this.amountToCraft.getText();
+        boolean valid;
+        try {
+            HugeCount exact = QuantityFormatter.parseExact(text);
+            if (exact != null) {
+                valid = !exact.isZero();
+            } else {
+                double parsed = AmountParser.parse(text);
+                valid = !Double.isNaN(parsed) && parsed > 0.0D;
+            }
+        } catch (Throwable throwable) {
+            valid = false;
+        }
+        this.next.enabled = valid;
+    }
+
+    /**
      * E2b：让加减按钮支持 long 数量,避免超过 int 范围后溢出.
      */
     @Inject(method = "addQty", at = @At("HEAD"), cancellable = true)
     private void ae2enhanced$onAddQty(int i, CallbackInfo ci) {
         try {
+            // 打开界面时原生会把数量全选；此时 +1/+10/... 应替换为 1/10/...，
+            // 而不是在已选内容上再加一次（1 被当成基数得到 2/11/...）。
+            if (i > 0 && ae2enhanced$isAmountFullySelected()) {
+                this.amountToCraft.setText(Integer.toString(i));
+                ci.cancel();
+                return;
+            }
             String out = this.amountToCraft.getText();
             HugeCount exact = QuantityFormatter.parseExact(out);
             if (exact != null) {
@@ -89,5 +125,18 @@ public class MixinGuiCraftAmount {
         } catch (NumberFormatException e) {
             // empty catch block, matching original style
         }
+    }
+
+    @org.spongepowered.asm.mixin.Unique
+    private boolean ae2enhanced$isAmountFullySelected() {
+        String text = this.amountToCraft.getText();
+        if (text == null || text.isEmpty()) {
+            return false;
+        }
+        int cursor = this.amountToCraft.getCursorPosition();
+        int selection = this.amountToCraft.getSelectionEnd();
+        int start = Math.min(cursor, selection);
+        int end = Math.max(cursor, selection);
+        return start == 0 && end == text.length();
     }
 }

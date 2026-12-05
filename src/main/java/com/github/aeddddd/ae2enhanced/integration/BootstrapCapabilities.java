@@ -6,7 +6,6 @@ public final class BootstrapCapabilities {
     public static final String AE2FC_MAIN = "com/glodblock/github/FluidCraft.class";
     public static final String AE2FC_DUALITY = "com/glodblock/github/interfaces/FCDualityInterface.class";
     public static final String AE2FC_TILE = "com/glodblock/github/common/tile/TileDualInterface.class";
-    public static final String GAS_CHANNEL = "com/mekeng/github/common/me/storage/IGasStorageChannel.class";
     public static final String THAUMIC_CHANNEL = "thaumicenergistics/api/storage/IEssentiaStorageChannel.class";
     public static final String MEK_CEU_V10 = "mekanism/api/fluid/IExtendedFluidTank.class";
     public static final String MMCE_PATTERN_PROVIDER = "github/kasuminova/mmce/common/tile/MEPatternProvider.class";

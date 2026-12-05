@@ -1,6 +1,7 @@
 package com.github.aeddddd.ae2enhanced.crafting;
 
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
+import com.github.aeddddd.ae2enhanced.config.ServerConfig;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 import net.minecraftforge.fml.common.FMLCommonHandler;
@@ -8,12 +9,17 @@ import net.minecraftforge.fml.common.FMLCommonHandler;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.io.*;
+import java.nio.channels.FileChannel;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.zip.CRC32;
 import java.util.zip.DeflaterOutputStream;
 import java.util.zip.InflaterInputStream;
 
@@ -27,6 +33,10 @@ public final class AssemblyPatternStorageFile {
 
     private static final int MAGIC = 0x41453245;
     private static final int VERSION = 1;
+    private static final int WAL_VERSION = 2;
+    private static final int WAL_CRC_FLAG = 1 << 31;
+    private static final int WAL_LENGTH_MASK = Integer.MAX_VALUE;
+    private static final Set<UUID> READ_ONLY_STORES = Collections.synchronizedSet(new HashSet<>());
     private static final int MAX_RECORDS = 1_000_000;
     private static final int MAX_SLOTS = 10_000_000;
     private static final int MAX_RECORD_BYTES = 16 * 1024 * 1024;
@@ -121,9 +131,13 @@ public final class AssemblyPatternStorageFile {
             if (index == null) {
                 index = new AssemblyPatternIndex(0);
             }
-            replayWal(wal, index);
+            replayWal(wal, index, storeId);
         }
         return index;
+    }
+
+    public static boolean isReadOnly(@Nonnull UUID storeId) {
+        return READ_ONLY_STORES.contains(storeId);
     }
 
     public static void appendAdd(@Nullable World world, @Nonnull UUID storeId,
@@ -131,16 +145,40 @@ public final class AssemblyPatternStorageFile {
         append(world, storeId, OP_ADD, slot, record);
     }
 
+    public static void appendAdd(@Nullable World world, @Nonnull UUID storeId,
+                                 int slot, @Nonnull AssemblyPatternRecord record, AssemblyPatternIndex index) {
+        append(world, storeId, OP_ADD, slot, record);
+        checkpointIfNeeded(world, storeId, index);
+    }
+
     public static void appendRemove(@Nullable World world, @Nonnull UUID storeId, int slot) {
         append(world, storeId, OP_REMOVE, slot, null);
     }
 
+    public static void appendRemove(@Nullable World world, @Nonnull UUID storeId, int slot,
+                                    AssemblyPatternIndex index) {
+        append(world, storeId, OP_REMOVE, slot, null);
+        checkpointIfNeeded(world, storeId, index);
+    }
+
+    private static void checkpointIfNeeded(@Nullable World world, @Nonnull UUID storeId,
+                                           AssemblyPatternIndex index) {
+        File wal = walFor(world, storeId);
+        if (wal.isFile() && wal.length() > ServerConfig.current().storage.walCheckpointThresholdBytes) {
+            save(world, storeId, index);
+        }
+    }
+
     private static void append(@Nullable World world, @Nonnull UUID storeId,
                                byte op, int slot, @Nullable AssemblyPatternRecord record) {
+        if (isReadOnly(storeId)) {
+            throw new IllegalStateException("Assembly pattern store is read-only: " + storeId);
+        }
         try {
             ByteArrayOutputStream payloadBytes = new ByteArrayOutputStream(256);
             DataOutputStream payload = new DataOutputStream(payloadBytes);
-            payload.writeInt(VERSION);
+            payload.writeInt(WAL_VERSION);
+            payload.writeInt(1);
             payload.writeByte(op);
             payload.writeInt(slot);
             if (op == OP_ADD && record != null) {
@@ -148,11 +186,15 @@ public final class AssemblyPatternStorageFile {
             }
             payload.flush();
             byte[] frame = payloadBytes.toByteArray();
+            CRC32 crc = new CRC32();
+            crc.update(frame);
 
             File wal = walFor(world, storeId);
             try (DataOutputStream out = new DataOutputStream(new FileOutputStream(wal, true))) {
-                out.writeInt(frame.length);
+                out.writeInt(frame.length | WAL_CRC_FLAG);
+                out.writeInt((int) crc.getValue());
                 out.write(frame);
+                out.flush();
             }
         } catch (IOException e) {
             AE2Enhanced.LOGGER.error("[AE2E] Failed to append assembly WAL for {}: {}",
@@ -162,6 +204,10 @@ public final class AssemblyPatternStorageFile {
 
     public static boolean save(@Nullable World world, @Nonnull UUID storeId,
                                @Nonnull AssemblyPatternIndex index) {
+        if (isReadOnly(storeId)) {
+            AE2Enhanced.LOGGER.error("[AE2E] 只读装配样板库拒绝 checkpoint: {}", storeId);
+            return false;
+        }
         File file = fileFor(world, storeId);
         File tmp = new File(file.getAbsolutePath() + ".tmp");
         try {
@@ -187,17 +233,20 @@ public final class AssemblyPatternStorageFile {
                     out.writeInt(id);
                     writeRecord(out, record);
                 }
-                int used = index.occupied();
+                int used = 0;
+                for (int slot = 0; slot < index.capacity(); slot++) {
+                    if (index.recordIdAt(slot) >= 0) {
+                        used++;
+                    }
+                }
                 out.writeInt(used);
-                int written = 0;
-                for (int slot = 0; slot < index.capacity() && written < used; slot++) {
+                for (int slot = 0; slot < index.capacity(); slot++) {
                     int recordId = index.recordIdAt(slot);
                     if (recordId < 0) {
                         continue;
                     }
                     out.writeInt(slot);
                     out.writeInt(recordId);
-                    written++;
                 }
             }
             try {
@@ -215,54 +264,103 @@ public final class AssemblyPatternStorageFile {
         }
     }
 
-    public static boolean delete(@Nullable World world, @Nonnull UUID storeId) {
-        File file = fileFor(world, storeId);
-        boolean ok = true;
-        if (file.exists() && !file.delete()) {
-            AE2Enhanced.LOGGER.warn("[AE2E] Failed to delete assembly pattern store {}", file);
-            ok = false;
-        }
-        deleteWal(walFor(world, storeId));
-        return ok;
-    }
-
-    private static void replayWal(File wal, AssemblyPatternIndex index) {
+    private static void replayWal(File wal, AssemblyPatternIndex index, UUID storeId) {
+        long validLength = 0L;
         try (DataInputStream in = new DataInputStream(new FileInputStream(wal))) {
             while (true) {
-                int length;
+                int header;
                 try {
-                    length = in.readInt();
+                    header = in.readInt();
                 } catch (EOFException end) {
-                    return;
-                }
-                if (length <= 0 || length > MAX_WAL_FRAME) {
-                    AE2Enhanced.LOGGER.warn("[AE2E] Corrupt assembly WAL frame length {}; stopping replay", length);
-                    return;
-                }
-                byte[] frame = new byte[length];
-                in.readFully(frame);
-                DataInputStream entry = new DataInputStream(new ByteArrayInputStream(frame));
-                int version = entry.readInt();
-                if (version != VERSION) {
-                    AE2Enhanced.LOGGER.warn("[AE2E] Unsupported assembly WAL version {}; stopping replay", version);
-                    return;
-                }
-                byte op = entry.readByte();
-                int slot = entry.readInt();
-                if (op == OP_ADD) {
-                    AssemblyPatternRecord record = readRecord(entry);
-                    if (slot < 0) continue;
-                    if (slot >= index.capacity()) {
-                        index.setCapacity(slot + 1);
+                    long remaining = wal.length() - validLength;
+                    if (remaining > 0) {
+                        truncateWalTail(wal, validLength);
                     }
-                    index.add(slot, record);
-                } else if (op == OP_REMOVE) {
-                    index.remove(slot);
+                    return;
+                }
+                boolean hasCrc = (header & WAL_CRC_FLAG) != 0;
+                int length = header & WAL_LENGTH_MASK;
+                if (length <= 0 || length > MAX_WAL_FRAME) {
+                    markReadOnly(storeId, "非法 WAL 帧长度 " + length);
+                    return;
+                }
+                int expectedCrc = 0;
+                byte[] frame = new byte[length];
+                try {
+                    if (hasCrc) {
+                        expectedCrc = in.readInt();
+                    }
+                    in.readFully(frame);
+                } catch (EOFException incomplete) {
+                    truncateWalTail(wal, validLength);
+                    return;
+                }
+                if (hasCrc) {
+                    CRC32 crc = new CRC32();
+                    crc.update(frame);
+                    if ((int) crc.getValue() != expectedCrc) {
+                        markReadOnly(storeId, "WAL CRC32 不匹配");
+                        return;
+                    }
+                }
+                try {
+                    DataInputStream entry = new DataInputStream(new ByteArrayInputStream(frame));
+                    int version = entry.readInt();
+                    if (version != VERSION && version != WAL_VERSION) {
+                        markReadOnly(storeId, "不支持的 WAL 版本 " + version);
+                        return;
+                    }
+                    if (version == WAL_VERSION && entry.readInt() != 1) {
+                        markReadOnly(storeId, "WAL 批量计数与帧内容不符");
+                        return;
+                    }
+                    byte op = entry.readByte();
+                    int slot = entry.readInt();
+                    if (op == OP_ADD) {
+                        AssemblyPatternRecord record = readRecord(entry);
+                        if (slot < 0) {
+                            markReadOnly(storeId, "WAL 槽位为负");
+                            return;
+                        }
+                        if (slot >= index.capacity()) {
+                            index.setCapacity(slot + 1);
+                        }
+                        index.add(slot, record);
+                    } else if (op == OP_REMOVE) {
+                        index.remove(slot);
+                    } else {
+                        markReadOnly(storeId, "未知 WAL 操作 " + op);
+                        return;
+                    }
+                    if (entry.available() != 0) {
+                        markReadOnly(storeId, "WAL 帧存在尾随字节");
+                        return;
+                    }
+                    validLength = wal.length() - in.available();
+                } catch (IOException | RuntimeException malformed) {
+                    markReadOnly(storeId, "WAL 帧解析失败: " + malformed);
+                    return;
                 }
             }
         } catch (IOException e) {
-            AE2Enhanced.LOGGER.warn("[AE2E] Failed to replay assembly WAL {}: {}",
-                    wal.getAbsolutePath(), e.toString());
+            markReadOnly(storeId, "WAL 读取失败: " + e);
+        }
+    }
+
+    private static void markReadOnly(UUID storeId, String reason) {
+        READ_ONLY_STORES.add(storeId);
+        AE2Enhanced.LOGGER.error("[AE2E] Assembly store {} 已进入只读安全模式: {}", storeId, reason);
+    }
+
+    private static void truncateWalTail(File wal, long validLength) {
+        try (FileChannel channel = new FileOutputStream(wal, true).getChannel()) {
+            if (channel.size() > validLength) {
+                channel.truncate(validLength);
+                channel.force(true);
+                AE2Enhanced.LOGGER.warn("[AE2E] 已截断装配 WAL 未确认尾部 @{}: {}", validLength, wal);
+            }
+        } catch (IOException e) {
+            AE2Enhanced.LOGGER.error("[AE2E] 无法截断装配 WAL 尾部: {}", wal, e);
         }
     }
 

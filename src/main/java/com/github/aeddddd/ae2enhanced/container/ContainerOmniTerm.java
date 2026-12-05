@@ -113,6 +113,7 @@ public class ContainerOmniTerm extends ContainerMEMonitorable
     // === 合成置顶：active crafting 同步 ===
     private List<CraftingStatus> activeCraftingCache = Collections.emptyList();
     private List<CraftingStatus> previousActiveCrafting = Collections.emptyList();
+    private static final int MAX_COMPLETED_CRAFTING = 64;
     private List<IAEItemStack> completedCraftingCache = new ArrayList<>();
     private int craftingUpdateCooldown = 0;
     private List<CraftingStatus> clientActiveCrafting = Collections.emptyList();
@@ -1668,6 +1669,9 @@ public class ContainerOmniTerm extends ContainerMEMonitorable
                     }
                 }
                 if (!alreadyExists) {
+                    while (this.completedCraftingCache.size() >= MAX_COMPLETED_CRAFTING) {
+                        this.completedCraftingCache.remove(0);
+                    }
                     this.completedCraftingCache.add(prev.output.copy());
                 }
             }

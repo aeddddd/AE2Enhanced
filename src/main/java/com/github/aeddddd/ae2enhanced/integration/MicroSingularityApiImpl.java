@@ -1,6 +1,5 @@
 package com.github.aeddddd.ae2enhanced.integration;
 
-import com.github.aeddddd.ae2enhanced.crafting.BlackHoleCraftingHelper;
 import com.github.aeddddd.ae2enhanced.crafting.BlackHoleRecipe;
 
 import com.github.aeddddd.ae2enhanced.api.CountedStackView;

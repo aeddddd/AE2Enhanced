@@ -3,6 +3,8 @@ package com.github.aeddddd.ae2enhanced.network.packet;
 import appeng.api.storage.data.IAEItemStack;
 import appeng.util.item.AEItemStack;
 import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
+import io.netty.handler.codec.DecoderException;
 import net.minecraftforge.fml.common.network.ByteBufUtils;
 import net.minecraftforge.fml.common.network.simpleimpl.IMessage;
 import net.minecraftforge.fml.common.network.simpleimpl.IMessageHandler;
@@ -19,6 +21,9 @@ import java.util.List;
  * 使用 per-session ID 压缩物品标识。
  */
 public class PacketOmniPageResult implements IMessage {
+
+    /** 与分页请求上限一致：服务端每页最多返回 {@link PacketOmniPageRequest#MAX_LIMIT} 条。 */
+    public static final int MAX_ENTRIES = PacketOmniPageRequest.MAX_LIMIT;
 
     public static class Entry {
         public int id;              // per-session ID（用于压缩）
@@ -47,40 +52,71 @@ public class PacketOmniPageResult implements IMessage {
 
     @Override
     public void fromBytes(ByteBuf buf) {
+        this.entries = Collections.emptyList();
         this.totalCount = buf.readInt();
         this.offset = buf.readInt();
         int count = buf.readUnsignedShort();
-        if (count > 0) {
-            this.entries = new ArrayList<>(count);
+        if (count > MAX_ENTRIES) {
+            throw new DecoderException("OmniPageResult entry count exceeds limit: " + count);
+        }
+        if (count == 0) return;
+        List<Entry> decoded = new ArrayList<>(count);
+        try {
             for (int i = 0; i < count; i++) {
                 int id = ByteBufUtils.readVarInt(buf, 4);
-                IAEItemStack stack = null;
-                try {
-                    stack = AEItemStack.fromPacket(buf);
-                } catch (Exception ex) {
-                    com.github.aeddddd.ae2enhanced.AE2Enhanced.LOGGER.error("[AE2E] Failed to read stack from OmniPageResult", ex);
-                }
+                IAEItemStack stack = AEItemStack.fromPacket(buf);
                 long cnt = buf.readLong();
-                this.entries.add(new Entry(id, stack, cnt));
+                decoded.add(new Entry(id, stack, cnt));
             }
-        } else {
+        } catch (RuntimeException ex) {
             this.entries = Collections.emptyList();
+            throw new DecoderException("Malformed OmniPageResult entry", ex);
         }
+        this.entries = decoded;
     }
 
     @Override
     public void toBytes(ByteBuf buf) {
+        int size = Math.min(this.entries.size(), MAX_ENTRIES);
+        if (this.entries.size() > MAX_ENTRIES) {
+            com.github.aeddddd.ae2enhanced.AE2Enhanced.LOGGER.warn(
+                    "[AE2E] OmniPageResult entry count {} exceeds {}, truncating",
+                    this.entries.size(), MAX_ENTRIES);
+        }
+        // 先逐条编码，任何一条失败都在写入包头之前终止，避免半包错位。
+        byte[][] encodedStacks = new byte[size][];
+        for (int i = 0; i < size; i++) {
+            Entry entry = this.entries.get(i);
+            if (entry == null || entry.stack == null) {
+                throw new IllegalStateException("OmniPageResult entry " + i + " has no stack");
+            }
+            encodedStacks[i] = encodeStack(entry.stack);
+            if (encodedStacks[i] == null) {
+                throw new IllegalStateException("OmniPageResult entry " + i + " cannot be encoded");
+            }
+        }
         buf.writeInt(this.totalCount);
         buf.writeInt(this.offset);
-        buf.writeShort(this.entries.size());
-        for (Entry e : this.entries) {
+        buf.writeShort(size);
+        for (int i = 0; i < size; i++) {
+            Entry e = this.entries.get(i);
             ByteBufUtils.writeVarInt(buf, e.id, 4);
-            try {
-                e.stack.writeToPacket(buf);
-            } catch (Exception ex) {
-                com.github.aeddddd.ae2enhanced.AE2Enhanced.LOGGER.error("[AE2E] Failed to write stack to OmniPageResult", ex);
-            }
+            buf.writeBytes(encodedStacks[i]);
             buf.writeLong(e.count);
+        }
+    }
+
+    private static byte[] encodeStack(IAEItemStack stack) {
+        ByteBuf buffer = Unpooled.buffer();
+        try {
+            stack.writeToPacket(buffer);
+            byte[] bytes = new byte[buffer.readableBytes()];
+            buffer.readBytes(bytes);
+            return bytes;
+        } catch (Exception | LinkageError ex) {
+            return null;
+        } finally {
+            buffer.release();
         }
     }
 

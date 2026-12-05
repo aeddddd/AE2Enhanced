@@ -9,9 +9,10 @@ import java.util.Set;
 
 /**
  * NuclearCraft Mixin 配置插件.
- * 按 NC 大版本分流: NC:O 2o.x 重制版的 produceProducts() 是 IProcessor 的 default 方法, 走接口
- * Mixin MixinIProcessor; NC 2.19a 的定义在具体处理器基类中, 走 MixinTileItemProcessor 等类 Mixin.
- * 重制版依据独有的 AbstractProcessorElement.class 判别.
+ * 按 NC 大版本分流: NC:O 2o.x 重制版的 produceProducts() 是 IProcessor 的 default 方法, 由
+ * MixinNCOEnergyProcessor(目标 TileEnergyProcessor) 与 MixinNCONuclearFurnace(目标
+ * TileNuclearFurnace)两个类 Mixin 添加类级重写; NC 2.19a 的定义在具体处理器基类中,
+ * 走 MixinTileItemProcessor 等类 Mixin. 重制版依据独有的 AbstractProcessorElement.class 判别.
  */
 public class NuclearCraftMixinPlugin implements IMixinConfigPlugin {
 

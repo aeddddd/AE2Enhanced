@@ -1,0 +1,7 @@
+# next=3
+# expected-count=2
+# max-discriminator=2
+# holes=1
+id	direction	class	schema
+0	C2S	PacketOne	empty
+2	S2C	PacketTwo	empty

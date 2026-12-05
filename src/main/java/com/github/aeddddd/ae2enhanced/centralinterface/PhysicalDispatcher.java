@@ -335,12 +335,17 @@ public class PhysicalDispatcher {
             }
             try {
                 IActionSource source = NetworkAccess.machineSource(owner.host);
-                List<ItemStack> products = safeCollectProducts(handler, world, target.pos,
+                List<ItemStack> products = record.recoveryProductsSecured()
+                        ? new ArrayList<>() : safeCollectProducts(handler, world, target.pos,
                         record.expectedOutputs, record.inputs, source, session);
                 if (products == null) continue;
                 List<ItemStack> reverted = safeRevertMaterials(handler, world, target.pos, source, session);
                 if (reverted == null) {
-                    // 回退异常时不能把 inflight 记录移入 outbox 后删除，否则输入物料无去向。
+                    if (!record.recoveryProductsSecured()) {
+                        owner.recoveryOutbox.append(record.id, products, java.util.Collections.emptyList());
+                        record.markRecoveryProductsSecured();
+                        owner.host.saveChanges();
+                    }
                     continue;
                 }
                 products.addAll(reverted);
@@ -349,7 +354,7 @@ public class PhysicalDispatcher {
                         ? java.util.Collections.emptyList() : owner.injectItemsToNetwork(grid, world, products);
                 List<FluidStack> fluidOverflow = fluids.isEmpty()
                         ? java.util.Collections.emptyList() : safeInjectFluids(grid, fluids);
-                owner.recoveryOutbox.put(record.id, itemOverflow, fluidOverflow);
+                owner.recoveryOutbox.append(record.id, itemOverflow, fluidOverflow);
                 owner.inflightSessions.remove(record.id);
                 owner.host.saveChanges();
                 didWork = true;

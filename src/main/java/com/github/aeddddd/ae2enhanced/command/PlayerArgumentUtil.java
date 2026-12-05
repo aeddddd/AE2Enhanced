@@ -11,20 +11,12 @@ import javax.annotation.Nullable;
 import java.util.UUID;
 
 /**
- * 命令参数解析工具：统一处理玩家名、UUID、@p、@s。
+ * 命令参数解析工具：解析在线玩家名或 UUID 字符串。
  */
 public final class PlayerArgumentUtil {
 
     private PlayerArgumentUtil() {}
 
-    /**
-     * 解析参数为在线玩家实体。
-     *
-     * @param server 服务端实例
-     * @param sender 命令发送者
-     * @param arg    参数
-     * @return 在线玩家，若不存在返回 null
-     */
     /**
      * 解析参数为 UUID。支持玩家名（在线）和 UUID 字符串。
      *

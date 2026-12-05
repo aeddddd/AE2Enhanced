@@ -1,0 +1,2 @@
+profile	config	mixin	targetClass	targetMethod+desc	injectionType	at	handler	required	order
+server	mixins.ae2enhanced.test.json	demo.mixin.MixinGhost	demo/T	run()V	INJECT	HEAD	h	required	1

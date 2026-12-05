@@ -22,8 +22,6 @@ public final class BotaniaManaHelper {
     private static final String TILE_SPECIAL_FLOWER = "vazkii.botania.common.block.tile.TileSpecialFlower";
     private static final String SUB_TILE_GENERATING = "vazkii.botania.api.subtile.SubTileGenerating";
     private static final String BLOCK_MANA_VOID = "vazkii.botania.common.block.mana.BlockManaVoid";
-    private static final String BOTANIA_STATE_PROPS = "vazkii.botania.api.state.BotaniaStateProps";
-    private static final String POOL_VARIANT_ENUM = "vazkii.botania.api.state.enums.PoolVariant";
 
     private static Class<?> imanaReceiverClass;
     private static Class<?> tileSpecialFlowerClass;
@@ -34,11 +32,6 @@ public final class BotaniaManaHelper {
     private static Method receiveManaMethod;
 
     private static Field subTileField;
-    private static Field poolVariantPropertyField;
-
-    private static Class<?> poolVariantClass;
-    private static Object poolVariantCreative;
-    private static Object poolVariantFabulous;
 
     private static boolean initialized = false;
     private static boolean available = false;
@@ -100,12 +93,6 @@ public final class BotaniaManaHelper {
             subTileField = tileSpecialFlowerClass.getDeclaredField("subTile");
             subTileField.setAccessible(true);
 
-            Class<?> botaniaStatePropsClass = Class.forName(BOTANIA_STATE_PROPS);
-            poolVariantPropertyField = botaniaStatePropsClass.getField("POOL_VARIANT");
-            poolVariantClass = Class.forName(POOL_VARIANT_ENUM);
-            poolVariantCreative = Enum.valueOf((Class<Enum>) poolVariantClass, "CREATIVE");
-            poolVariantFabulous = Enum.valueOf((Class<Enum>) poolVariantClass, "FABULOUS");
-
             available = true;
         } catch (Throwable t) {
             imanaReceiverClass = null;
@@ -115,10 +102,6 @@ public final class BotaniaManaHelper {
             isFullMethod = null;
             receiveManaMethod = null;
             subTileField = null;
-            poolVariantPropertyField = null;
-            poolVariantClass = null;
-            poolVariantCreative = null;
-            poolVariantFabulous = null;
             available = false;
             com.github.aeddddd.ae2enhanced.AE2Enhanced.LOGGER.error(
                     "[AE2E] BotaniaManaHelper initialization failed: {}", t.toString(), t);

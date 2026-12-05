@@ -203,8 +203,8 @@ public class VirtualBatchEngine {
             }
 
             if (!VirtualCostExtractor.simulateExtract(storage, netCosts, source, itemSource)) {
-                logFail(world, target, "simulateExtract failed for parallel=" + actualParallel
-                        + ", netCosts=[" + describeCosts(netCosts) + "]");
+                logFailCosts(world, target, "simulateExtract failed for parallel=" + actualParallel,
+                        "netCosts", netCosts);
                 return 0;
             }
 
@@ -216,7 +216,7 @@ public class VirtualBatchEngine {
 
             extracted = VirtualCostExtractor.extractAll(storage, netCosts, source, itemSource);
             if (extracted == null) {
-                logFail(world, target, "extractAll failed, netCosts=[" + describeCosts(netCosts) + "]");
+                logFailCosts(world, target, "extractAll failed", "netCosts", netCosts);
                 return 0;
             }
 
@@ -374,16 +374,18 @@ public class VirtualBatchEngine {
                 // 物品：从 CPU 内部缓存核算（任务已预留整单材料）；
                 // CPU 已预提取 1 份到 table，缓存只需支撑 parallel - 1 份
                 available = VirtualCostExtractor.queryAvailable(storage, cost, source, itemSource);
-                supported = (available / perCopySize) + 1;
+                supported = available / perCopySize;
+                if (supported < Long.MAX_VALUE) supported++;
             } else {
                 // 非物品资源 CPU 不会预提取，网络需提供完整 parallel 份
                 available = VirtualCostExtractor.queryAvailable(storage, cost, source, null);
                 supported = available / perCopySize;
             }
             if (supported <= 0) {
-                logFail(world, target, "computeActualParallel returned 0: resource " + describeCost(cost)
-                        + " perCopy=" + perCopySize + " available=" + available
-                        + " | costs=" + describeCosts(mergedCosts));
+                if (Observations.isEnabled("virtualbatch")) {
+                    logFailCosts(world, target, "computeActualParallel returned 0: resource " + describeCost(cost)
+                            + " perCopy=" + perCopySize + " available=" + available, "costs", mergedCosts);
+                }
                 return null;
             }
             if (supported >= Long.MAX_VALUE) supported = Long.MAX_VALUE;
@@ -560,6 +562,18 @@ public class VirtualBatchEngine {
         if (!world.isRemote) {
             Observations.log("info", "virtualbatch", "[AE2E-VirtBatch] fail at {}: {}", target.pos, reason);
         }
+    }
+
+    /**
+     * 记录带资源清单的虚拟合成失败原因。
+     * 诊断开关关闭时提前返回，避免为必然被丢弃的日志拼接资源描述。
+     */
+    private void logFailCosts(World world, TargetBinding target, String reason,
+                              String costsLabel, List<IAEStack> costs) {
+        if (world.isRemote || !Observations.isEnabled("virtualbatch")) {
+            return;
+        }
+        logFail(world, target, reason + " | " + costsLabel + "=[" + describeCosts(costs) + "]");
     }
 
     private void addParticleTarget(BlockPos pos, int particleType) {

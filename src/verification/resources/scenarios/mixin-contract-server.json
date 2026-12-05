@@ -1,0 +1,60 @@
+{
+  "schema": 1,
+  "id": "mixin-contract-server",
+  "module": "core.mixin",
+  "tier": "T2",
+  "description": "Server-side transformed-bytecode Mixin contracts on the real obfuscated server: ASM shape, injection order, and four behavior probes.",
+  "requires": {
+    "mods": [
+      "mixinbooter",
+      "appliedenergistics2",
+      "ae2enhanced"
+    ],
+    "optional": []
+  },
+  "mixinContract": {
+    "table": "src/verification/resources/mixin-contracts.tsv",
+    "profile": "server",
+    "behaviorProbes": true
+  },
+  "world": {
+    "base": "void",
+    "seed": 133710
+  },
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "systemProperties": {
+        "mixin.audit": true,
+        "mixin.debug.countInjections": true,
+        "mixin.debug.export": true
+      },
+      "setup": [],
+      "actions": [],
+      "asserts": [
+        {
+          "op": "mixin_contract_scan"
+        }
+      ],
+      "evidence": [
+        "log",
+        "mixin-contract-report",
+        "mixin-contract-results"
+      ]
+    }
+  ],
+  "manual": [],
+  "perf": null,
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/core.mixin/mixin-contract-server",
+    "failClosed": true
+  }
+}

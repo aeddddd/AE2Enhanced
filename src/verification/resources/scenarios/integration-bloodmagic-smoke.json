@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "id": "integration-bloodmagic-smoke",
+  "module": "integration.bloodmagic",
+  "tier": "T2",
+  "description": "I21 Blood Magic load smoke only: verifies Blood Magic/Guide-API classes, our alchemy table, soul forge and altar handler, and one Blood Magic registration. It does not run a ritual or sacrifice.",
+  "requires": {
+    "mods": [
+      "bloodmagic",
+      "guideapi",
+      "appliedenergistics2",
+      "ae2enhanced"
+    ],
+    "optional": []
+  },
+  "world": {
+    "base": "void",
+    "seed": 505021
+  },
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "setup": [],
+      "actions": [],
+      "asserts": [
+        {
+          "op": "assert_class",
+          "class": "com.github.aeddddd.ae2enhanced.centralinterface.handler.bloodmagic.BloodMagicHandler"
+        },
+        {
+          "op": "assert_class",
+          "class": "com.github.aeddddd.ae2enhanced.centralinterface.handler.bloodmagic.BloodMagicReflectionHelper"
+        },
+        {
+          "op": "assert_resource",
+          "path": "WayofTime/bloodmagic/tile/TileAltar.class"
+        },
+        {
+          "op": "assert_registry",
+          "type": "block",
+          "id": "bloodmagic:altar"
+        }
+      ]
+    }
+  ],
+  "manual": [],
+  "perf": null,
+  "expect": [
+    {
+      "phase": "A1",
+      "op": "assert_class",
+      "actualContains": "handler.bloodmagic.BloodMagicHandler"
+    },
+    {
+      "phase": "A1",
+      "op": "assert_resource",
+      "actualContains": "WayofTime/bloodmagic/tile/TileAltar.class"
+    },
+    {
+      "phase": "A1",
+      "op": "assert_registry",
+      "actualContains": "bloodmagic:altar"
+    }
+  ],
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/integration.bloodmagic/integration-bloodmagic-smoke",
+    "failClosed": true
+  }
+}

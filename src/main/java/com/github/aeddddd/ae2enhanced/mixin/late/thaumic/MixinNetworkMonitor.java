@@ -15,6 +15,7 @@ import com.github.aeddddd.ae2enhanced.item.reflection.EssentiaBusHelper;
 import com.github.aeddddd.ae2enhanced.storage.access.mixin.INetworkMonitorAccessor;
 import net.minecraft.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -43,6 +44,7 @@ public class MixinNetworkMonitor {
     @Shadow
     private IStorageChannel myChannel;
 
+    @Unique
     private boolean ae2enhanced$isItemChannel() {
         return this.myChannel == AEApi.instance().storage().getStorageChannel(
                 appeng.api.storage.channels.IItemStorageChannel.class);
@@ -162,6 +164,7 @@ public class MixinNetworkMonitor {
         }
     }
 
+    @Unique
     private void ae2enhanced$notifyListeners(Iterable<IAEItemStack> diff, IActionSource source) {
         ((INetworkMonitorAccessor)(Object)this).ae2e$notifyListenersOfChange(diff, source);
     }

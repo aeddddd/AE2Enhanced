@@ -35,7 +35,7 @@ public final class BuildRules {
         @Override
         public Result run(Context context) {
             List<Issue> issues = new ArrayList<>();
-            Map<String, String> properties = Util.readProperties(new File(context.projectRoot(), "gradle.properties"));
+            Map<String, String> properties = Util.readProperties(context.dataFile("gradle.properties"));
             String modVersion = properties.get("mod_version");
             if (modVersion == null || modVersion.isEmpty()) {
                 issues.add(Issue.error("gradle.properties 缺少 mod_version"));
@@ -54,7 +54,7 @@ public final class BuildRules {
             } else if (modVersion != null && !modVersion.isEmpty() && !version.equals(modVersion)) {
                 issues.add(Issue.error("AE2Enhanced.VERSION=" + version + " 与 mod_version=" + modVersion + " 不一致"));
             }
-            String buildText = Util.readText(new File(context.projectRoot(), "build.gradle"));
+            String buildText = Util.readText(context.dataFile("build.gradle"));
             if (!VERSION_LINE.matcher(buildText).find()) {
                 issues.add(Issue.error("build.gradle 未使用 version = project.mod_version"));
             }

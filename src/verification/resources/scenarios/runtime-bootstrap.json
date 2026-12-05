@@ -1,0 +1,106 @@
+{
+  "schema": 1,
+  "id": "runtime-bootstrap",
+  "module": "core.runtime-config",
+  "tier": "T2",
+  "description": "C08 runtime bootstrap semantics on a real dedicated server: injected build version, PacketCatalog invariants, Forge registry and ContentDefinition ownership, smart pattern repository CAS, and the frozen BootConfig snapshot.",
+  "requires": {
+    "mods": [
+      "ae2-uel",
+      "ae2enhanced",
+      "mixinbooter"
+    ],
+    "optional": []
+  },
+  "world": {
+    "base": "void",
+    "seed": 133710,
+    "gamerules": {
+      "doDaylightCycle": false,
+      "doWeatherCycle": false,
+      "doMobSpawning": false,
+      "keepInventory": true
+    },
+    "time": 6000,
+    "weather": "clear"
+  },
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "setup": [],
+      "actions": [
+        {
+          "op": "run_verifier",
+          "id": "runtime-bootstrap"
+        }
+      ],
+      "asserts": [
+        {
+          "op": "await_condition",
+          "verifier": "runtime-bootstrap",
+          "condition": "complete",
+          "timeoutTicks": 200
+        }
+      ],
+      "evidence": [
+        "log"
+      ]
+    }
+  ],
+  "expect": [
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "runtime.version"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "runtime.packet-catalog"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "runtime.registry.blocks"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "runtime.registry.items"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "runtime.content.ownership"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "runtime.smart-pattern"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "runtime.boot-config"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "runtime.complete"
+    }
+  ],
+  "manual": [],
+  "perf": null,
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/core.runtime-config/runtime-bootstrap",
+    "failClosed": true
+  }
+}

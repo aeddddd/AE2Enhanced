@@ -27,10 +27,28 @@ public interface HugeCpuHost {
      */
     boolean push(ICraftingPatternDetails details, InventoryCrafting table);
 
+    default boolean canPush(ICraftingPatternDetails details) {
+        return true;
+    }
+
+    default boolean hasHugeJob() {
+        return false;
+    }
+
+    default IAEItemStack injectHuge(IAEItemStack input, appeng.api.config.Actionable type) {
+        return input;
+    }
+
+    /** 返回 true 仅表示集群不再持有未交付或未另行持久化的库存；隔离数据必须返回 false。 */
+    default boolean drainHugeRecovery(appeng.api.storage.IMEMonitor<IAEItemStack> network, IActionSource source,
+            java.util.function.Predicate<net.minecraft.item.ItemStack> drop) {
+        return true;
+    }
+
     void markCpuDirty();
 
     /**
-     * 交付一块根产物（单块不超过 long）；返回链接与网络都不接受的余量。
+     * 交付一块根产物（单块不超过 Integer.MAX_VALUE，避免下游 int 截断）；返回链接与网络都不接受的余量。
      * 实现方不得在部分交付时完成 CPU 收尾。
      */
     @Nonnull

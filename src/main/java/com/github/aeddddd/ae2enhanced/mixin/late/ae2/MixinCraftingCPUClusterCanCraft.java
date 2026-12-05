@@ -27,7 +27,6 @@ public abstract class MixinCraftingCPUClusterCanCraft {
     private boolean ae2enhanced$cacheCanCraftFailure(CraftingCPUCluster self, ICraftingPatternDetails details,
             IAEItemStack[] condensedInputs, Operation<Boolean> original) {
         return CanCraftCacheService.canCraft(CraftingCpuAdapter.of(this), details,
-                () -> original.call(self, details, condensedInputs),
                 () -> original.call(self, details, condensedInputs));
     }
 

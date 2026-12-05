@@ -219,7 +219,12 @@ public class PlannerBenchmarkTest {
     public void benchmark() throws Exception {
         String path = System.getProperty("ae2e.planreplay");
         File file = path != null ? new File(path) : SnapshotGraph.latestSnapshot();
-        org.junit.jupiter.api.Assumptions.assumeTrue(file != null && file.isFile());
+        org.junit.jupiter.api.Assertions.assertTrue(file != null && file.isFile(),
+                "缺少计划快照（当前路径: "
+                        + (file == null ? "无 -Dae2e.planreplay 且 research/plansnapshot/ 下无 plansnapshot-*.json"
+                                : file.getPath())
+                        + "）；请设置 -Dae2e.planreplay=research/plansnapshot/plansnapshot-20260915-211027.json，"
+                        + "再运行 ./gradlew test --tests '*PlannerBenchmarkTest*' -PtestIncludeTags=benchmark");
         PlanSnapshot snapshot = PlanSnapshot.load(file);
         com.github.aeddddd.ae2enhanced.diag.DiagSwitch.setOverride(
                 com.github.aeddddd.ae2enhanced.diag.DiagSwitch.SPECIAL_CRAFTING, false);

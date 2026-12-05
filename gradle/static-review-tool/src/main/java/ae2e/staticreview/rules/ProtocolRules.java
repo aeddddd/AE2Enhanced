@@ -35,12 +35,26 @@ public final class ProtocolRules {
         @Override
         public Result run(Context context) {
             List<Issue> issues = new ArrayList<>();
-            File baselineFile = new File(context.projectRoot(), "src/test/resources/protocol/protocol-v1.tsv");
+            File baselineFile = context.dataFile("src/test/resources/protocol/protocol-v1.tsv");
             Map<Integer, String[]> expected = new LinkedHashMap<>();
             int nextId = -1;
+            int expectedCount = -1;
+            int maxDiscriminator = -1;
+            Set<Integer> holes = new TreeSet<>();
             for (String line : Util.readLines(baselineFile)) {
                 if (line.startsWith("# next=")) {
                     nextId = Integer.parseInt(line.substring(7).trim());
+                } else if (line.startsWith("# expected-count=")) {
+                    expectedCount = Integer.parseInt(line.substring(17).trim());
+                } else if (line.startsWith("# max-discriminator=")) {
+                    maxDiscriminator = Integer.parseInt(line.substring(20).trim());
+                } else if (line.startsWith("# holes=")) {
+                    String value = line.substring(8).trim();
+                    if (!value.isEmpty()) {
+                        for (String id : value.split(",")) {
+                            holes.add(Integer.parseInt(id.trim()));
+                        }
+                    }
                 } else if (!line.trim().isEmpty() && !line.startsWith("#") && !line.startsWith("id\t")) {
                     String[] columns = line.split("\t");
                     if (columns.length != 4) {
@@ -96,26 +110,27 @@ public final class ProtocolRules {
                 issues.add(Issue.error("PacketCatalog.NEXT_DISCRIMINATOR=" + catalogNext
                         + " 与 protocol-v1.tsv next=" + nextId + " 不一致"));
             }
-            if (nextId != 76) {
-                issues.add(Issue.error("protocol-v1.tsv next 必须保持 76，实际 " + nextId));
+            if (expectedCount < 0 || maxDiscriminator < 0) {
+                issues.add(Issue.error("protocol-v1.tsv 必须声明 expected-count 与 max-discriminator"));
             }
-            if (expected.size() != 72) {
-                issues.add(Issue.error("protocol-v1.tsv 有效条目必须为 72，实际 " + expected.size()));
+            if (expected.size() != expectedCount) {
+                issues.add(Issue.error("protocol-v1.tsv 有效条目必须为 " + expectedCount
+                        + "，实际 " + expected.size()));
             }
-            Set<Integer> holes = Set.of(12, 13, 14, 47);
             for (int id : holes) {
                 if (actual.containsKey(id)) {
                     issues.add(Issue.error("协议空号不得复用: " + id));
                 }
             }
             Set<Integer> coverage = new java.util.HashSet<>();
-            for (int id = 0; id <= 75; id++) {
+            for (int id = 0; id <= maxDiscriminator; id++) {
                 if (!holes.contains(id)) {
                     coverage.add(id);
                 }
             }
             if (!coverage.equals(expected.keySet())) {
-                issues.add(Issue.error("协议 ID 必须覆盖 0..75 且仅保留 12/13/14/47 空洞"));
+                issues.add(Issue.error("协议 ID 必须覆盖 0.." + maxDiscriminator
+                        + " 且仅保留基线声明的空洞 " + holes));
             }
             return Result.of(actual.size() + " 个有效 discriminator，next=" + catalogNext, issues);
         }

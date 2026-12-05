@@ -1,0 +1,34 @@
+module_id	mod_ids	jar_globs	source_dirs	status	notes
+C01	appliedenergistics2,ae2enhanced,mixinbooter	ae2-uel-*.jar;!mixinbooter-*.jar;AE2Enhanced-<version>.jar	libs/;build/libs/	present	AE2Enhanced 取非 -dev 和非 -ServerSmoke
+C02	appliedenergistics2,ae2enhanced	同上	libs/;build/libs/	present	无额外 mod
+C03	appliedenergistics2,ae2enhanced	同上	libs/;build/libs/	present	无额外 mod
+C05	appliedenergistics2,ae2enhanced	同上	libs/;build/libs/	present	无额外 mod
+C08	appliedenergistics2,ae2enhanced,mixinbooter	同上	libs/;build/libs/	present	无额外 mod
+C09	appliedenergistics2,ae2enhanced,mixinbooter	同上	libs/;build/libs/	present	无额外 mod
+I01	jei	HadEnoughItems_1.12.2-*.jar	libs-unused/;Gradle cache	present	HEI jar 在 libs-unused；JEI API 由 Gradle 依赖提供
+I02	crafttweaker	CraftTweaker2-*.jar;CraftTweaker2-API-*.jar;ZenScript-*.jar	build/verification/mmce/;Gradle cache	staged	需要先准备 CT 运行时；guideVerification 使用同一套
+I03	projecte	ProjectE-*.jar	libs/	present	PE1.4.1
+I04	ftblib,ftbutilities	FTBLib-*.jar;FTBUtilities-*.jar	libs-unused/	present	需要真实 FTB Universe
+I05	ae2fc	ae2fc-*.jar	libs/	present	流体终端
+I20	avaritia	Avaritia-1.12.2-*.jar	libs-unused/	present	1.12.2 3.3.0.33（CurseMaven）；Gradle cache 的 re-avaritia 是 1.21 NeoForge，不能用于 1.12.2；CodeChickenLib 由 I11 行提供
+I06	nae2	nae2-*.jar	libs/;Gradle cache	missing-jar	NAE2 jar 缺席；T2 只验证我方 wire tag 与回退门
+I23	astralsorcery	astralsorcery-*.jar	libs-unused/	present	光通道由 Astral Sorcery 提供；TII provider 在 integration/terminal/tii/starlight
+I07	storagedrawers,chameleon	StorageDrawers-*.jar;Chameleon-*.jar	libs/	present	Storage Drawers 5.5.0；Chameleon 4.1.2 为硬依赖
+I08	fluxnetworks	FluxNetworks-*.jar	libs-unused/	present	Flux Networks 4.1.1.34
+I09	botania,baubles	Botania*.jar;Baubles-*.jar	libs/	present	Botania r1.10-364.4；Baubles 1.5.2 为硬依赖
+I10	modularmachinery	ModularMachinery-CE-*.jar	libs/;build/verification/mmce/	present	2.2.2 与 2.3.2+ 需两套 mod 目录
+I11	thermalexpansion,thermalfoundation,cofhcore,redstoneflux,cofhworld,codechickenlib	ThermalExpansion-*.jar;ThermalFoundation-*.jar;CoFHCore-*.jar;RedstoneFlux-*.jar;CoFHWorld-*.jar;CodeChickenLib-*.jar	libs/;libs-unused/	present	TE 5.5.7.1；CodeChickenLib 3.2.3.358 亦为 Avaritia 硬依赖
+I12	techreborn,reborncore	TechReborn-*.jar;RebornCore-*.jar	libs/	present	TechReborn 2.27.3.1084
+I13	enderio,endercore	EnderIO-*.jar;EnderCore-*.jar	libs/	present	EnderIO 5.3.72
+I14	draconicevolution,brandonscore	Draconic-Evolution-*.jar;BrandonsCore-*.jar	libs/;libs-unused/	present	DE 2.3.28.354；BrandonsCore 2.4.20.162（CF 3408276）
+I15	nuclearcraft,nclegacy	nuclearcraft-1.12.2-2o.9.7.jar;NCOLegacyLib-*.jar	libs/;libs-unused/	present	固定 Overhauled 2o.9.7 + NCO Legacy Lib；2.19a 保留在 libs-unused
+I16	actuallyadditions	ActuallyAdditions-*.jar	libs/	present	r152
+I17	bewitchment,patchouli	bewitchment-*.jar;Patchouli-*.jar	libs-unused/	present	0.0.22.64；Patchouli 1.0-23.6 为硬依赖
+I18	thaumcraft,thaumicenergistics	Thaumcraft-*.jar;thaumic-energistics-*.jar	libs/	present	反射隔离
+I19	astralsorcery	astralsorcery-*.jar	libs-unused/	present	1.10.27；Baubles 1.5.2 由 I09 行提供
+I21	bloodmagic,guideapi	BloodMagic-*.jar;Guide-API-*.jar	libs/;libs-unused/	present	2.4.3-105；Guide-API 2.1.8-63 为硬依赖
+I22	extendedcrafting,cucumber	extendedcrafting-*.jar;Cucumber-*.jar	libs/;libs-unused/	present	Nomifactory 1.7.0.6；Cucumber 1.1.3 为硬依赖
+I24	industrialforegoing,teslacorelib,forgelin	industrialforegoing-*.jar;tesla-core-lib-*.jar;Forgelin-*.jar	libs/;libs-unused/	present	1.12.13-237；TeslaCoreLib 1.0.18 与 ForgeLin 1.8.4 为硬依赖
+I25	mekanism,mekeng	Mekanism-1.12.2-*.jar;MekanismEnergistics-*.jar	libs/	present	9.8.3.390 + Mekanism Energistics 0.1.5；CE 10.0.3.550 单独矩阵
+I26	terminal_interaction_integration,tii	terminal_interaction_integration-*.jar	libs/	present	TII 1.0；Botania+Baubles 由 I09 行提供；Starlight 非 TII 硬依赖，未加入
+I27	rftools,mcjtylib,cells	libs-unused/rftools-*.jar;libs-unused/mcjtylib-*.jar;libs/cells-*.jar	libs/;libs-unused/	partial	其余 ae2stuff/extrautils2/lazyae2/quantumthings 需补

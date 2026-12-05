@@ -20,6 +20,8 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 import java.util.zip.CRC32;
@@ -48,8 +50,8 @@ import java.util.zip.CRC32;
  *
  * <p>快照一致性靠修订号：快照期间的新变更使 mutationRev 超过 snapshotRev，分区保持脏
  * 下轮重拍；WAL 只在该分区收敛（checkpointRev==mutationRev）后截断，且回放按 rev 过滤
- * 已固化记录，因此快照无需阻塞写入。持续写入导致乐观快照多轮不收敛时，退化为有界停顿
- * 快照：mutationLock 内只做内存级条目拷贝，磁盘写在锁外进行（不停顶主线程）。</p>
+ * 已固化记录，因此常规快照无需阻塞写入。持续写入导致有限轮乐观快照不收敛时，最后一轮
+ * 在 mutationLock 内完成快照与原子替换，以有界停顿换取收敛保证。</p>
  *
  * <p><b>WAL 故障策略</b>：瞬时 IO 故障（磁盘抖动、杀软锁文件等）指数退避重试且
  * <b>不</b>触发安全模式——数据保留在 pending，checkpoint 仍可经 base 落盘；只有永久性
@@ -65,7 +67,7 @@ import java.util.zip.CRC32;
  * Entries:
  *   DescriptorLength  int32 (1..MAX_ENTRY_BYTES)
  *   DescriptorBytes   byte[DescriptorLength]
- *   CountSign         byte
+ *   CountSign         byte                  // 兼容格式保留；HugeCount 编码自带符号，读取时跳过
  *   CountMagLength    int32
  *   CountMagnitude    byte[CountMagLength]   // BigInteger 兼容编码（HugeCount.toByteArray）
  * </pre>
@@ -83,11 +85,11 @@ public class HyperdimensionalStorageFile {
     public static final int CURRENT_VERSION = 2;
     private static final int WAL_VERSION = 1;
     private static final byte[] MAGIC = "AE2E".getBytes(StandardCharsets.US_ASCII);
-    /** WAL 单帧上限，超过视为损坏 */
-    private static final int MAX_WAL_FRAME_BYTES = 16 * 1024 * 1024;
+    /** 单条合法描述符可独占一帧；批记录另按较小目标切片。 */
+    private static final int MAX_WAL_FRAME_BYTES = StorageConstants.MAX_ENTRY_BYTES + 1024 * 1024;
     /** WAL 瞬时写失败的退避上限（指数退避从 1s 起，封顶 60s）；瞬时故障不进安全模式 */
     private static final long MAX_WAL_BACKOFF_MS = 60_000L;
-    /** WAL 强制 checkpoint 时乐观快照的最大轮数，仍不收敛则锁定变异做有界停顿快照 */
+    /** 持续写入下先尝试有限轮乐观快照，最后锁定变异完成有界停顿快照。 */
     private static final int MAX_OPTIMISTIC_ROUNDS = 3;
 
     /** 永久性 WAL 错误（数据本身无法落盘，重试无意义）：立即置分区安全模式 */
@@ -116,6 +118,7 @@ public class HyperdimensionalStorageFile {
     private final ScheduledFuture<?> flushTask;
     private volatile boolean closed = false;
     private final Object closeStateLock = new Object();
+    private final ReentrantReadWriteLock mutationLifecycleLock = new ReentrantReadWriteLock();
     private final Object ioScheduleLock = new Object();
     private final List<IoCompletion> pendingCompletions = new ArrayList<>();
     private volatile boolean closeBlocked = false;
@@ -131,10 +134,12 @@ public class HyperdimensionalStorageFile {
     private final Set<StorageSection> failedSections = ConcurrentHashMap.newKeySet();
     /** 加载锁：attach 读取 base+WAL 时与后台 checkpoint 写互斥 */
     private final Object loadLock = new Object();
-    /** 主线程 tick 快速判空用：pending 中的记录总数（近似，允许偶尔多空转） */
-    private volatile int pendingTotal = 0;
+    /** 主线程 tick 快速判空用：跨分区 pending 记录总数。 */
+    private final AtomicInteger pendingTotal = new AtomicInteger();
     private volatile long lastMutationNanos = Long.MIN_VALUE;
     private volatile boolean closeLogged = false;
+    private volatile long ioFailureSequence;
+    private long observedIoFailureSequence;
 
     // ---- 异步首加载 ----
 
@@ -423,16 +428,44 @@ public class HyperdimensionalStorageFile {
         }
     }
 
+    /** base 条目与 WAL 记录共用同一条目编码：描述符 + HugeCount。 */
+    private static final class EntryRecord {
+        final Object descriptor;
+        final HugeCount count;
+
+        EntryRecord(Object descriptor, HugeCount count) {
+            this.descriptor = descriptor;
+            this.count = count;
+        }
+    }
+
+    private EntryRecord readEntryRecord(SectionIO section, DataInputStream in) throws IOException {
+        return new EntryRecord(readDescriptorEntry(section, in), readCount(in));
+    }
+
     /** 首加载等待必须在分区锁之前完成；回调内完成 Map、索引、总数与 WAL 的同一提交。 */
     public <R> R mutateAtomically(StorageSection section, Supplier<R> mutation) {
         awaitLoaded();
-        SectionIO io = sectionFor(section);
-        if (io == null || !io.available()) return mutation.get();
-        io.mutationLock.lock();
+        mutationLifecycleLock.readLock().lock();
         try {
-            return mutation.get();
+            SectionIO io = sectionFor(section);
+            if (io == null || !io.available()) {
+                if (closed || closeBlocked) {
+                    throw new IllegalStateException("仓储会话已关闭或正在关闭，拒绝变更: " + section);
+                }
+                return mutation.get();
+            }
+            io.mutationLock.lock();
+            try {
+                if (closed || closeBlocked || failedSections.contains(section)) {
+                    throw new IllegalStateException("仓储分区不可写，拒绝变更: " + section);
+                }
+                return mutation.get();
+            } finally {
+                io.mutationLock.unlock();
+            }
         } finally {
-            io.mutationLock.unlock();
+            mutationLifecycleLock.readLock().unlock();
         }
     }
 
@@ -504,10 +537,9 @@ public class HyperdimensionalStorageFile {
             int read = 0;
             try {
                 for (; read < entryCount; read++) {
-                    Object descriptor = readDescriptorEntry(section, in);
-                    HugeCount count = readCount(in);
-                    if (descriptor != null) {
-                        target.put(descriptor, count);
+                    EntryRecord entry = readEntryRecord(section, in);
+                    if (entry.descriptor != null) {
+                        target.put(entry.descriptor, entry.count);
                     }
                 }
                 return checkpointRev;
@@ -602,19 +634,18 @@ public class HyperdimensionalStorageFile {
                 throw new IOException("WAL 记录数为负");
             }
             for (int i = 0; i < recordCount; i++) {
-                Object descriptor = readDescriptorEntry(section, in);
-                HugeCount count = readCount(in);
+                EntryRecord entry = readEntryRecord(section, in);
                 long rev = in.readLong();
-                if (descriptor == null) {
+                if (entry.descriptor == null) {
                     continue;
                 }
                 if (rev <= baseRev) {
                     continue; // 已固入 base 的历史记录
                 }
-                if (count.isZero()) {
-                    target.remove(descriptor);
+                if (entry.count.isZero()) {
+                    target.remove(entry.descriptor);
                 } else {
-                    target.put(descriptor, count);
+                    target.put(entry.descriptor, entry.count);
                 }
                 maxRev = Math.max(maxRev, rev);
             }
@@ -639,7 +670,12 @@ public class HyperdimensionalStorageFile {
      * 避免"部分加载的 Map"在后续保存时覆写未能完整解析的文件导致永久数据丢失。
      */
     private void markSectionFailed(StorageSection section) {
-        failedSections.add(section);
+        mutationLifecycleLock.writeLock().lock();
+        try {
+            failedSections.add(section);
+        } finally {
+            mutationLifecycleLock.writeLock().unlock();
+        }
     }
 
     private long readAndValidateHeader(DataInputStream in, SectionIO section) throws IOException {
@@ -649,8 +685,8 @@ public class HyperdimensionalStorageFile {
             throw new IOException("Invalid magic for " + section.section);
         }
         int version = in.readInt();
-        if (version > CURRENT_VERSION) {
-            throw new IOException("Version " + version + " > current " + CURRENT_VERSION + " for " + section.section);
+        if (version != 1 && version != CURRENT_VERSION) {
+            throw new IOException("Unsupported base version: " + version + " for " + section.section);
         }
         if (version >= CURRENT_VERSION) {
             return in.readLong(); // checkpointRev
@@ -659,22 +695,53 @@ public class HyperdimensionalStorageFile {
         return 0L;
     }
 
+    public void validateRecordSize(StorageSection section, Object descriptor) {
+        SectionIO io = sectionFor(section);
+        final long descriptorBytes;
+        try {
+            CountingOutputStream counter = new CountingOutputStream();
+            DataOutputStream out = new DataOutputStream(counter);
+            io.writeDescriptor(out, descriptor);
+            out.flush();
+            descriptorBytes = counter.size;
+        } catch (IOException | RuntimeException exception) {
+            throw new IllegalArgumentException("仓储描述符无法编码: " + section, exception);
+        }
+        if (descriptorBytes > StorageConstants.MAX_ENTRY_BYTES
+                || descriptorBytes + 34 > MAX_WAL_FRAME_BYTES) {
+            throw new IllegalArgumentException("仓储描述符超过持久化上限: " + descriptorBytes + " (" + section + ")");
+        }
+    }
+
+    private static final class CountingOutputStream extends OutputStream {
+        private long size;
+
+        @Override
+        public void write(int value) {
+            size++;
+        }
+
+        @Override
+        public void write(byte[] bytes, int offset, int length) {
+            size += length;
+        }
+    }
+
     public void recordChangeLocked(StorageSection section, Object descriptor, HugeCount newCount) {
         SectionIO io = sectionFor(section);
         if (io == null || !io.available()) return;
         if (!io.mutationLock.isHeldByCurrentThread()) {
             throw new IllegalStateException("WAL 绝对值必须与 Map mutation 持有同一分区锁");
         }
-        if (closed || closeBlocked) {
+        if (closed || closeBlocked || failedSections.contains(section)) {
             if (!closeLogged) {
                 closeLogged = true;
-                AE2Enhanced.LOGGER.warn("[AE2E] nexus {} 关闭中或已隔离，拒绝新的变更记录", nexusId);
+                AE2Enhanced.LOGGER.warn("[AE2E] nexus {} 关闭中、已隔离或分区不可写，拒绝新的变更记录", nexusId);
             }
-            return;
+            throw new IllegalStateException("仓储分区不可写，变更必须向上失败: " + section);
         }
-        if (failedSections.contains(section)) return;
         long rev = ++io.mutationRev;
-        if (!io.pending.containsKey(descriptor)) pendingTotal++;
+        if (!io.pending.containsKey(descriptor)) pendingTotal.incrementAndGet();
         io.pending.put(descriptor, new WalVal(newCount, rev));
         io.lastMutationNanos = System.nanoTime();
         lastMutationNanos = System.nanoTime();
@@ -695,7 +762,7 @@ public class HyperdimensionalStorageFile {
 
     /** 主线程 tick 只标记待冲刷；执行中或已排队时不会重复 submit。 */
     public void onServerTick() {
-        if (closed || closeBlocked || pendingTotal == 0) return;
+        if (closed || closeBlocked || pendingTotal.get() == 0) return;
         requestIoFlush(false, null);
     }
 
@@ -765,7 +832,12 @@ public class HyperdimensionalStorageFile {
         try {
             if (runLoad) performLoad();
             if (runFlush && loadFinished) {
-                writeWalBatches(drainAllPending(force), report);
+                long walStart = System.nanoTime();
+                try {
+                    writeWalBatches(drainAllPending(force), report);
+                } finally {
+                    report.walNanos = System.nanoTime() - walStart;
+                }
                 checkpointIfNeeded(force, report);
             }
         } catch (Throwable t) {
@@ -774,6 +846,9 @@ public class HyperdimensionalStorageFile {
             report.truncationFailed = true;
             AE2Enhanced.LOGGER.error("[AE2E] 合并 IO 周期失败: {}", nexusId, t);
         } finally {
+            if (report.walFailed || report.checkpointFailed || report.truncationFailed) {
+                ioFailureSequence++;
+            }
             for (IoCompletion completion : completions) {
                 if (completion.closeStreams) {
                     closeWalStreams(report);
@@ -820,7 +895,7 @@ public class HyperdimensionalStorageFile {
                     vals.add(e.getValue());
                 }
                 io.pending.clear();
-                pendingTotal -= keys.size();
+                pendingTotal.addAndGet(-keys.size());
             } finally {
                 io.mutationLock.unlock();
             }
@@ -845,7 +920,7 @@ public class HyperdimensionalStorageFile {
                 for (byte[] payload : serializeWalBatch(io, batch.keys, batch.vals)) {
                     writeWalFrame(io, payload);
                 }
-                forceWal(io); // 整批写完统一 force 一次，减少机械盘 fsync 次数
+                forceWal(io, report); // 整批写完统一 force 一次，减少机械盘 fsync 次数
                 io.walFailures = 0;
                 io.nextRetryNanos = 0L;
             } catch (PermanentWalException e) {
@@ -853,6 +928,7 @@ public class HyperdimensionalStorageFile {
                 rollbackWalTail(io, batch.walSizeBefore);
                 AE2Enhanced.LOGGER.error("[AE2E] WAL 永久性写入失败，分区进入安全模式: {} ({})",
                     io.section, nexusId, e);
+                requeueBatch(io, batch.keys, batch.vals);
                 markSectionFailed(io.section);
             } catch (IOException | RuntimeException e) {
                 if (report != null) report.walFailed = true;
@@ -875,7 +951,7 @@ public class HyperdimensionalStorageFile {
             for (int i = 0; i < keys.size(); i++) {
                 WalVal existing = io.pending.get(keys.get(i));
                 if (existing == null || existing.rev < vals.get(i).rev) {
-                    if (existing == null) pendingTotal++;
+                    if (existing == null) pendingTotal.incrementAndGet();
                     io.pending.put(keys.get(i), vals.get(i));
                 }
             }
@@ -891,7 +967,7 @@ public class HyperdimensionalStorageFile {
      * <ul>
      *   <li>分区空闲超过 checkpointIdleSeconds 且有脏 → 正常轮（单轮乐观快照，不收敛则下轮）</li>
      *   <li>WAL 体积超过 walCheckpointThresholdBytes → 强制轮（多轮乐观快照，
-     *       超过 {@value MAX_OPTIMISTIC_ROUNDS} 轮仍不收敛则持有 mutationLock 做有界停顿快照）</li>
+     *       超过 3 轮仍不收敛则持有 mutationLock 做有界停顿快照）</li>
      * </ul>
      * 每个收敛的分区独立截断其 WAL（记录 rev 均 &lt;= checkpointRev，回放会被跳过）。
      */
@@ -909,7 +985,12 @@ public class HyperdimensionalStorageFile {
             boolean overThreshold = io.walFile.exists()
                 && io.walFile.length() >= com.github.aeddddd.ae2enhanced.config.ServerConfig.current().storage.walCheckpointThresholdBytes;
             if (!forceClose && !idleEnough && !overThreshold) continue;
-            checkpointSection(io, forceClose || (overThreshold && !idleEnough));
+            long checkpointStart = System.nanoTime();
+            try {
+                checkpointSection(io, forceClose || (overThreshold && !idleEnough));
+            } finally {
+                if (report != null) report.checkpointNanos += System.nanoTime() - checkpointStart;
+            }
             if (forceClose && io.checkpointRev != io.mutationRev && report != null) {
                 report.checkpointFailed = true;
             }
@@ -918,13 +999,18 @@ public class HyperdimensionalStorageFile {
             if (io.available() && !failedSections.contains(io.section)
                     && io.checkpointRev == io.mutationRev
                     && io.walFile.exists() && io.walFile.length() > 0) {
-                if (!truncateWal(io) && report != null) report.truncationFailed = true;
+                long truncationStart = System.nanoTime();
+                try {
+                    if (!truncateWal(io) && report != null) report.truncationFailed = true;
+                } finally {
+                    if (report != null) report.truncationNanos += System.nanoTime() - truncationStart;
+                }
             }
         }
     }
 
     private void checkpointSection(SectionIO io, boolean busyForced) {
-        for (int round = 1; ; round++) {
+        for (int round = 1; round <= MAX_OPTIMISTIC_ROUNDS; round++) {
             long snapshotRev;
             List<Map.Entry<Object, HugeCount>> frozen;
             io.mutationLock.lock();
@@ -944,6 +1030,20 @@ public class HyperdimensionalStorageFile {
             if (io.mutationRev == snapshotRev) return;
             if (!busyForced) return;
         }
+        io.mutationLock.lock();
+        try {
+            long snapshotRev = io.mutationRev;
+            Map<Object, HugeCount> src = io.dataRef;
+            List<Map.Entry<Object, HugeCount>> frozen = new ArrayList<>(src == null ? 0 : src.size());
+            if (src != null) {
+                for (Map.Entry<Object, HugeCount> entry : src.entrySet()) {
+                    frozen.add(new java.util.AbstractMap.SimpleImmutableEntry<>(entry));
+                }
+            }
+            writeBaseSnapshot(io, snapshotRev, frozen);
+        } finally {
+            io.mutationLock.unlock();
+        }
     }
 
     /**
@@ -959,11 +1059,7 @@ public class HyperdimensionalStorageFile {
             out.writeInt(0); // recordCount 占位，切片时回填
             int frameRecords = 0;
             for (int i = 0; i < keys.size(); i++) {
-                ByteArrayOutputStream descBaos = new ByteArrayOutputStream();
-                DataOutputStream descOut = new DataOutputStream(descBaos);
-                io.writeDescriptor(descOut, keys.get(i));
-                descOut.flush();
-                byte[] descBytes = descBaos.toByteArray();
+                byte[] descBytes = encodeDescriptor(io, keys.get(i));
 
                 if (baos.size() + descBytes.length + 32 > WAL_BATCH_TARGET_BYTES && frameRecords > 0) {
                     frames.add(finishWalFrame(baos, frameRecords));
@@ -973,9 +1069,7 @@ public class HyperdimensionalStorageFile {
                     out.writeInt(0);
                     frameRecords = 0;
                 }
-                out.writeInt(descBytes.length);
-                out.write(descBytes);
-                writeCount(out, vals.get(i).count);
+                writeEntryRecord(out, descBytes, vals.get(i).count);
                 out.writeLong(vals.get(i).rev);
                 frameRecords++;
             }
@@ -1019,10 +1113,15 @@ public class HyperdimensionalStorageFile {
     }
 
     /** 批次末尾统一 flush + force(false)，保证本批帧落盘。 */
-    private void forceWal(SectionIO io) throws IOException {
+    private void forceWal(SectionIO io, IoCycleReport report) throws IOException {
         if (io.walOut == null) return;
-        io.walOut.flush();
-        io.walFileOut.getChannel().force(false);
+        long forceStart = System.nanoTime();
+        try {
+            io.walOut.flush();
+            io.walFileOut.getChannel().force(false);
+        } finally {
+            if (report != null) report.walForceNanos += System.nanoTime() - forceStart;
+        }
     }
 
     private void rollbackWalTail(SectionIO io, long validLength) {
@@ -1141,12 +1240,22 @@ public class HyperdimensionalStorageFile {
         }
     }
 
-    /** 立即冲刷并等待本轮完成；等待有界，不在调用线程执行文件 IO。 */
-    public void flushNowForTest() {
-        if (closed && pendingTotal == 0) return;
+    /** 立即冲刷并等待本轮完成；等待有界，不在调用线程执行文件 IO。超时、关闭或提交失败返回 null。 */
+    public synchronized IoCycleTimings flushNowForTest() {
+        if (closed && pendingTotal.get() == 0) return null;
         IoCompletion completion = new IoCompletion(false);
         requestIoFlush(true, completion);
-        awaitIo(completion, closeTimeoutMs);
+        if (!awaitIo(completion, closeTimeoutMs) || completion.report == null) {
+            return null;
+        }
+        IoCycleReport report = completion.report;
+        long failureSequence = ioFailureSequence;
+        boolean failed = failureSequence != observedIoFailureSequence
+                || report.walFailed || report.checkpointFailed || report.truncationFailed;
+        observedIoFailureSequence = failureSequence;
+        return new IoCycleTimings(report.walNanos, report.walForceNanos,
+                report.checkpointNanos, report.truncationNanos, failed,
+                report.walFailed, report.checkpointFailed, report.truncationFailed);
     }
 
     private boolean awaitIo(IoCompletion completion, long timeoutMs) {
@@ -1165,16 +1274,23 @@ public class HyperdimensionalStorageFile {
         out.writeInt(entryCount);
     }
 
-    private void writeEntry(DataOutputStream out, SectionIO io, Object descriptor, HugeCount count) throws IOException {
+    private static byte[] encodeDescriptor(SectionIO io, Object descriptor) throws IOException {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         DataOutputStream descOut = new DataOutputStream(baos);
         io.writeDescriptor(descOut, descriptor);
         descOut.flush();
-        byte[] descBytes = baos.toByteArray();
+        return baos.toByteArray();
+    }
 
+    /** base 与 WAL 共用：[descLen][descBytes][countSign][countMagLen][countMag]。 */
+    private void writeEntryRecord(DataOutputStream out, byte[] descBytes, HugeCount count) throws IOException {
         out.writeInt(descBytes.length);
         out.write(descBytes);
         writeCount(out, count);
+    }
+
+    private void writeEntry(DataOutputStream out, SectionIO io, Object descriptor, HugeCount count) throws IOException {
+        writeEntryRecord(out, encodeDescriptor(io, descriptor), count);
     }
 
     private void writeCount(DataOutputStream out, HugeCount count) throws IOException {
@@ -1285,7 +1401,12 @@ public class HyperdimensionalStorageFile {
     /** 关闭成功才释放 session；失败或超时保留现场，可由 Manager 再次调用恢复。 */
     public CloseResult close() {
         if (closed && lastCloseResult != null) return lastCloseResult;
-        closeBlocked = true;
+        mutationLifecycleLock.writeLock().lock();
+        try {
+            closeBlocked = true;
+        } finally {
+            mutationLifecycleLock.writeLock().unlock();
+        }
         if (flushTask != null) flushTask.cancel(false);
         beginLoad();
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(closeTimeoutMs);
@@ -1370,10 +1491,38 @@ public class HyperdimensionalStorageFile {
         return testHooks;
     }
 
+    /** 单次合并 IO 周期的分区累计耗时；walForceNanos 是 walNanos 的子集。 */
+    public static final class IoCycleTimings {
+        public final long walNanos;
+        public final long walForceNanos;
+        public final long checkpointNanos;
+        public final long truncationNanos;
+        public final boolean failed;
+        public final boolean walFailed;
+        public final boolean checkpointFailed;
+        public final boolean truncationFailed;
+
+        private IoCycleTimings(long walNanos, long walForceNanos, long checkpointNanos, long truncationNanos,
+                               boolean failed, boolean walFailed, boolean checkpointFailed, boolean truncationFailed) {
+            this.walNanos = walNanos;
+            this.walForceNanos = walForceNanos;
+            this.checkpointNanos = checkpointNanos;
+            this.truncationNanos = truncationNanos;
+            this.failed = failed;
+            this.walFailed = walFailed;
+            this.checkpointFailed = checkpointFailed;
+            this.truncationFailed = truncationFailed;
+        }
+    }
+
     private static final class IoCycleReport {
         boolean walFailed;
         boolean checkpointFailed;
         boolean truncationFailed;
+        long walNanos;
+        long walForceNanos;
+        long checkpointNanos;
+        long truncationNanos;
     }
 
     public boolean isClosed() {

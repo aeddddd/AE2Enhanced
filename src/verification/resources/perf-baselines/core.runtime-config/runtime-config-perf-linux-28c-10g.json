@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "scenario": "runtime-config-perf",
+  "module": "core.runtime-config",
+  "machineClass": "linux-28c-10g",
+  "samples": 7,
+  "build": "1.7.9.0",
+  "metrics": {
+    "p50Ms": 0.000364,
+    "p95Ms": 0.006142000000000001,
+    "p99Ms": 0.025428,
+    "allocBytes": 2528.0
+  },
+  "generatedAt": "2026-12-02T02:40:18.896585+00:00"
+}

@@ -25,7 +25,6 @@ import com.github.aeddddd.ae2enhanced.storage.ResourceKey;
  * {@code Σa[i,j]·x[j] + d[i] + u[i] ≥ D[i]}。辅助行只包含结构列，不生成缺料。</p>
  */
 public final class IntegerModel {
-    public static final String MODEL_VERSION = "IM-L1";
     public final List<ResourceKey> resources;
     public final List<IAEItemStack> keys;
     public final List<Variable> variables;

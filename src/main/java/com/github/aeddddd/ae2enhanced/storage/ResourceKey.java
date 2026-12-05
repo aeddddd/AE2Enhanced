@@ -14,8 +14,8 @@ public final class ResourceKey implements Comparable<ResourceKey> {
     private ResourceKey(ItemDescriptor descriptor) {
         this.descriptor = descriptor;
         ResourceLocation id = descriptor.getItem().getRegistryName();
-        this.canonical = String.valueOf(id) + '@' + descriptor.getMeta()
-                + (descriptor.getNbtRaw() == null ? "" : '#' + descriptor.getNbtRaw().toString());
+        this.canonical = String.valueOf(id) + '@' + descriptor.getMeta() + '#'
+                + NbtCanonicalizer.canonical(descriptor.getNbtRaw());
     }
 
     public static ResourceKey of(ItemStack stack) {
@@ -55,6 +55,10 @@ public final class ResourceKey implements Comparable<ResourceKey> {
         return descriptor.toItemStack();
     }
 
+    public ItemDescriptor descriptor() {
+        return descriptor;
+    }
+
     public String canonicalForTest() {
         return canonical;
     }
@@ -66,12 +70,12 @@ public final class ResourceKey implements Comparable<ResourceKey> {
 
     @Override
     public boolean equals(Object other) {
-        return other instanceof ResourceKey && descriptor.equals(((ResourceKey) other).descriptor);
+        return other instanceof ResourceKey && canonical.equals(((ResourceKey) other).canonical);
     }
 
     @Override
     public int hashCode() {
-        return descriptor.hashCode();
+        return canonical.hashCode();
     }
 
     @Override

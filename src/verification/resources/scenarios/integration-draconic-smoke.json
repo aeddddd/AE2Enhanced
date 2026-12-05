@@ -1,0 +1,80 @@
+{
+  "schema": 1,
+  "id": "integration-draconic-smoke",
+  "module": "integration.draconicevolution",
+  "tier": "T2",
+  "description": "I14 Draconic Evolution load smoke only: verifies Draconic Evolution/BrandonsCore classes, our fusion crafting handler, and one Draconic Evolution registration. It does not place or run a fusion crafting core.",
+  "requires": {
+    "mods": [
+      "draconicevolution",
+      "brandonscore",
+      "cofhcore",
+      "redstoneflux",
+      "codechickenlib",
+      "appliedenergistics2",
+      "ae2enhanced"
+    ],
+    "optional": []
+  },
+  "world": {
+    "base": "void",
+    "seed": 505014
+  },
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "setup": [],
+      "actions": [],
+      "asserts": [
+        {
+          "op": "assert_class",
+          "class": "com.github.aeddddd.ae2enhanced.centralinterface.handler.draconicevolution.DraconicEvolutionHandler"
+        },
+        {
+          "op": "assert_resource",
+          "path": "com/brandon3055/draconicevolution/blocks/machines/FusionCraftingCore.class"
+        },
+        {
+          "op": "assert_resource",
+          "path": "com/brandon3055/brandonscore/lib/datamanager/ManagedBool.class"
+        },
+        {
+          "op": "assert_registry",
+          "type": "block",
+          "id": "draconicevolution:fusion_crafting_core"
+        }
+      ]
+    }
+  ],
+  "manual": [],
+  "perf": null,
+  "expect": [
+    {
+      "phase": "A1",
+      "op": "assert_class",
+      "actualContains": "handler.draconicevolution.DraconicEvolutionHandler"
+    },
+    {
+      "phase": "A1",
+      "op": "assert_resource",
+      "actualContains": "com/brandon3055/draconicevolution/blocks/machines/FusionCraftingCore.class"
+    },
+    {
+      "phase": "A1",
+      "op": "assert_registry",
+      "actualContains": "draconicevolution:fusion_crafting_core"
+    }
+  ],
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/integration.draconicevolution/integration-draconic-smoke",
+    "failClosed": true
+  }
+}

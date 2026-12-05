@@ -181,6 +181,33 @@ class PhysicalDispatcherTransactionTest {
     }
 
     @Test
+    void revertFailurePersistsCollectedProductsBeforeRetry() {
+        TargetSession session = this.owner.getOrCreateSession(this.target);
+        session.beginPush(new ArrayList<>());
+        session.commitPush(new IAEItemStack[0], Collections.emptyList(), Collections.emptyList(), 1L);
+        java.util.UUID id = session.getSessionId();
+        this.owner.deferPhysicalSession(session);
+        when(this.handler.collectProducts(any(), eq(TARGET_POS), any(), anyList(), any(), any()))
+                .thenReturn(new ArrayList<>(Collections.singletonList(new ItemStack(Items.DIAMOND, 10))));
+        when(this.handler.revertMaterials(any(), eq(TARGET_POS), any(), any()))
+                .thenThrow(new IllegalStateException("revert failed"))
+                .thenReturn(Collections.singletonList(new ItemStack(Blocks.STONE, 1)));
+
+        assertThat(this.dispatcher.recoverPending(this.grid, this.world)).isFalse();
+        assertThat(this.owner.inflightSessions).containsKey(id);
+        assertThat(this.owner.recoveryOutbox.get(id).items)
+                .extracting(ItemStack::getCount).containsExactly(10);
+        PhysicalSessionRecord record = this.owner.inflightSessions.get(id);
+        assertThat(PhysicalSessionRecord.readFromNBT(record.writeToNBT()).recoveryProductsSecured()).isTrue();
+
+        assertThat(this.dispatcher.recoverPending(this.grid, this.world)).isTrue();
+        assertThat(this.owner.inflightSessions).doesNotContainKey(id);
+        assertThat(this.owner.recoveryOutbox.get(id).items)
+                .extracting(ItemStack::getCount).containsExactly(10);
+        verify(this.handler, times(1)).collectProducts(any(), eq(TARGET_POS), any(), anyList(), any(), any());
+    }
+
+    @Test
     void failedOrUnloadedRecoveryKeepsCommittedRecord() {
         TargetSession session = this.owner.getOrCreateSession(this.target);
         session.beginPush(new ArrayList<>());

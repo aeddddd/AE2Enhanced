@@ -1,0 +1,90 @@
+{
+  "schema": 1,
+  "id": "tii-resources-smoke",
+  "module": "integration.tii-resources",
+  "tier": "T2",
+  "description": "I26 Terminal Interaction Integration resource-provider load smoke only: verifies TII/Botania classes, our Mana and Energy providers, and one Botania registration. Starlight is not a hard dependency of TII; the Starlight provider is only registered when Astral Sorcery is loaded, so it is not asserted here. It does not exercise the client terminal.",
+  "requires": {
+    "mods": [
+      "terminal_interaction_integration",
+      "botania",
+      "baubles",
+      "appliedenergistics2",
+      "ae2enhanced"
+    ],
+    "optional": []
+  },
+  "world": {
+    "base": "void",
+    "seed": 505026
+  },
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "setup": [],
+      "actions": [],
+      "asserts": [
+        {
+          "op": "assert_class",
+          "class": "com.github.aeddddd.ae2enhanced.integration.terminal.TiiResourceRegistration"
+        },
+        {
+          "op": "assert_class",
+          "class": "com.github.aeddddd.ae2enhanced.integration.terminal.tii.TiiCompat"
+        },
+        {
+          "op": "assert_class",
+          "class": "com.github.aeddddd.ae2enhanced.integration.terminal.tii.mana.ManaResourceProvider"
+        },
+        {
+          "op": "assert_class",
+          "class": "com.github.aeddddd.ae2enhanced.integration.terminal.tii.energy.EnergyResourceProvider"
+        },
+        {
+          "op": "assert_resource",
+          "path": "nyonio/terminal_interaction_integration/api/TerminalInteractionRegistry.class"
+        },
+        {
+          "op": "assert_resource",
+          "path": "vazkii/botania/common/item/ItemLexicon.class"
+        },
+        {
+          "op": "assert_registry",
+          "type": "item",
+          "id": "botania:lexicon"
+        }
+      ]
+    }
+  ],
+  "manual": [],
+  "perf": null,
+  "expect": [
+    {
+      "phase": "A1",
+      "op": "assert_class",
+      "actualContains": "integration.terminal.TiiResourceRegistration"
+    },
+    {
+      "phase": "A1",
+      "op": "assert_resource",
+      "actualContains": "nyonio/terminal_interaction_integration/api/TerminalInteractionRegistry.class"
+    },
+    {
+      "phase": "A1",
+      "op": "assert_registry",
+      "actualContains": "botania:lexicon"
+    }
+  ],
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/integration.tii-resources/tii-resources-smoke",
+    "failClosed": true
+  }
+}

@@ -27,7 +27,7 @@ public final class RequestContext {
         if (!(player.openContainer instanceof ContainerSmartPatternInterface)) return null;
         ContainerSmartPatternInterface container = (ContainerSmartPatternInterface) player.openContainer;
         if (container.getTile() != tile || !container.canInteractWith(player)) return null;
-        return hasPermission(player, pos) ? (TileSmartPatternInterface) tile : null;
+        return hasPermission(player, pos, tile) ? (TileSmartPatternInterface) tile : null;
     }
 
     public static TileDisplayPanel displayTile(EntityPlayer player, BlockPos pos) {
@@ -37,7 +37,7 @@ public final class RequestContext {
         if (!(player.openContainer instanceof ContainerDisplayWall)) return null;
         ContainerDisplayWall container = (ContainerDisplayWall) player.openContainer;
         if (container.getTile() != tile || !container.canInteractWith(player)) return null;
-        return (TileDisplayPanel) tile;
+        return hasPermission(player, pos, tile) ? (TileDisplayPanel) tile : null;
     }
 
     public static TileAdvancedMECollector collectorTile(EntityPlayer player, BlockPos pos, int dimension) {
@@ -47,7 +47,7 @@ public final class RequestContext {
         }
         TileEntity tile = player.world.getTileEntity(pos);
         if (!(tile instanceof TileAdvancedMECollector) || tile.getWorld() != player.world) return null;
-        return hasPermission(player, pos) ? (TileAdvancedMECollector) tile : null;
+        return hasPermission(player, pos, tile) ? (TileAdvancedMECollector) tile : null;
     }
 
     public static ContainerOmniTerm omniTerminal(EntityPlayer player, long containerSessionId) {
@@ -76,7 +76,15 @@ public final class RequestContext {
 
     private static boolean hasPermission(EntityPlayer player, BlockPos pos) {
         if (!Platform.hasPermissions(player.world, pos, player)) return false;
-        TileEntity tile = player.world.getTileEntity(pos);
+        return hasNetworkBuildPermission(player, pos, player.world.getTileEntity(pos));
+    }
+
+    private static boolean hasPermission(EntityPlayer player, BlockPos pos, TileEntity tile) {
+        if (!Platform.hasPermissions(player.world, pos, player)) return false;
+        return hasNetworkBuildPermission(player, pos, tile);
+    }
+
+    private static boolean hasNetworkBuildPermission(EntityPlayer player, BlockPos pos, TileEntity tile) {
         appeng.api.networking.IGridNode node = null;
         try {
             if (tile instanceof appeng.api.networking.security.IActionHost) {

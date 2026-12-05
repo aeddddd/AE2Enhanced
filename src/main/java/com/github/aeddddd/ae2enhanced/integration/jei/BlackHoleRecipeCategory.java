@@ -12,7 +12,6 @@ import mezz.jei.api.recipe.IRecipeCategory;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.item.ItemStack;
-import net.minecraft.util.ResourceLocation;
 
 import javax.annotation.Nullable;
 import java.util.List;
@@ -23,7 +22,6 @@ import java.util.List;
 public class BlackHoleRecipeCategory implements IRecipeCategory<BlackHoleRecipeWrapper> {
 
     public static final String UID = AE2Enhanced.MOD_ID + ".blackhole";
-    public static final ResourceLocation BG = new ResourceLocation(AE2Enhanced.MOD_ID, "textures/gui/jei_blackhole.png");
 
     private final IDrawable background;
     private final IDrawable icon;

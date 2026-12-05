@@ -1,0 +1,82 @@
+{
+  "schema": 1,
+  "id": "integration-industrialforegoing-smoke",
+  "module": "integration.industrialforegoing",
+  "tier": "T2",
+  "description": "I24 Industrial Foregoing load smoke only: verifies Industrial Foregoing/TeslaCoreLib/ForgeLin classes, our memory-card machine handler, and one Industrial Foregoing registration. It does not place or run a machine and does not exercise the client GUI.",
+  "requires": {
+    "mods": [
+      "industrialforegoing",
+      "teslacorelib",
+      "forgelin",
+      "appliedenergistics2",
+      "ae2enhanced"
+    ],
+    "optional": []
+  },
+  "world": {
+    "base": "void",
+    "seed": 505024
+  },
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "systemProperties": {
+        "sun.net.client.defaultConnectTimeout": "3000",
+        "sun.net.client.defaultReadTimeout": "3000"
+      },
+      "setup": [],
+      "actions": [],
+      "asserts": [
+        {
+          "op": "assert_class",
+          "class": "com.github.aeddddd.ae2enhanced.item.memorycard.handler.industrialforegoing.IndustrialForegoingMachineHandler"
+        },
+        {
+          "op": "assert_resource",
+          "path": "com/buuz135/industrial/proxy/block/BlockConveyor.class"
+        },
+        {
+          "op": "assert_resource",
+          "path": "net/ndrei/teslacorelib/TeslaCoreLib.class"
+        },
+        {
+          "op": "assert_registry",
+          "type": "block",
+          "id": "industrialforegoing:conveyor"
+        }
+      ]
+    }
+  ],
+  "manual": [],
+  "perf": null,
+  "expect": [
+    {
+      "phase": "A1",
+      "op": "assert_class",
+      "actualContains": "handler.industrialforegoing.IndustrialForegoingMachineHandler"
+    },
+    {
+      "phase": "A1",
+      "op": "assert_resource",
+      "actualContains": "com/buuz135/industrial/proxy/block/BlockConveyor.class"
+    },
+    {
+      "phase": "A1",
+      "op": "assert_registry",
+      "actualContains": "industrialforegoing:conveyor"
+    }
+  ],
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/integration.industrialforegoing/integration-industrialforegoing-smoke",
+    "failClosed": true
+  }
+}

@@ -142,7 +142,14 @@ public final class TerminalQueryService implements IMEMonitorHandlerReceiver<IAE
         ensureSnapshot();
         List<IAEItemStack> sorted = sorted(query);
         List<IAEItemStack> matched = search(sorted, query);
-        List<IAEItemStack> filtered = applyFilters(matched, query.viewCellFilter, query.clientFilter);
+        Set<ItemDescriptor> clientFilter = normalizeClientFilter(query.clientFilter);
+        List<IAEItemStack> filtered;
+        if (clientFilter != null && query.searchMode == 0 && !query.search.isEmpty()) {
+            // HEI/PinIn 结果只是客户端候选，服务端名称/tooltip 命中必须与它取并集。
+            filtered = unionWithClientFilter(sorted, matched, query, clientFilter);
+        } else {
+            filtered = applyFilters(matched, query.viewCellFilter, clientFilter);
+        }
         int total = filtered.size();
         int start = Math.min(query.offset, total);
         int end = Math.min(query.offset + query.limit, total);
@@ -225,9 +232,6 @@ public final class TerminalQueryService implements IMEMonitorHandlerReceiver<IAE
 
     private List<IAEItemStack> search(List<IAEItemStack> sorted, Query query) {
         if (query.search.isEmpty()) return sorted;
-        if (query.searchMode == 0 && query.clientFilter != null && !query.clientFilter.isEmpty()) {
-            return sorted;
-        }
         QueryKey key = QueryKey.forSearch(query);
         List<IAEItemStack> result = searchCache.get(key);
         if (result != null) return result;
@@ -260,32 +264,18 @@ public final class TerminalQueryService implements IMEMonitorHandlerReceiver<IAE
 
     private Set<ItemDescriptor> nameCandidates(String needle) {
         Set<ItemDescriptor> result = null;
+        Set<ItemDescriptor> negated = null;
         for (String term : needle.split(" ")) {
             if (term.isEmpty()) continue;
-            Set<ItemDescriptor> matches = new HashSet<>();
-            Set<ItemDescriptor> exact = nameIndex.get(term);
-            if (exact != null) {
-                matches.addAll(exact);
-            }
-            for (Map.Entry<String, Set<ItemDescriptor>> entry : nameIndex.entrySet()) {
-                if (entry.getKey().contains(term)) {
-                    matches.addAll(entry.getValue());
+            if (isNegatedTerm(term)) {
+                Set<ItemDescriptor> excluded = matchNameTerm(term.substring(1));
+                if (negated == null) {
+                    negated = new HashSet<>();
                 }
+                negated.addAll(excluded);
+                continue;
             }
-            // 拼音匹配无法建倒排索引，但同一快照内同一个搜索词只全表扫描一次。
-            // 不能只在“原文无命中”时回退，否则会丢掉与原文命中并存的“仅拼音命中”结果。
-            Set<ItemDescriptor> pinyin = pinyinCache.get(term);
-            if (pinyin == null) {
-                pinyin = new HashSet<>();
-                for (ItemDescriptor descriptor : allDescriptors) {
-                    if (com.github.aeddddd.ae2enhanced.util.PinyinSearch.contains(
-                            descriptor.getDisplayName(), term)) {
-                        pinyin.add(descriptor);
-                    }
-                }
-                pinyinCache.put(term, pinyin);
-            }
-            matches.addAll(pinyin);
+            Set<ItemDescriptor> matches = matchNameTerm(term);
             if (matches.isEmpty()) return Collections.emptySet();
             if (result == null) {
                 result = matches;
@@ -294,7 +284,58 @@ public final class TerminalQueryService implements IMEMonitorHandlerReceiver<IAE
             }
             if (result.isEmpty()) return Collections.emptySet();
         }
-        return result == null ? Collections.emptySet() : result;
+        if (result == null) {
+            // 只有否定词（如 "-dirt"）时从全量候选里减去排除集。
+            if (negated == null) return Collections.emptySet();
+            result = new HashSet<>(allDescriptors);
+        }
+        if (negated != null) result.removeAll(negated);
+        return result;
+    }
+
+    /** {@code -foo}/{@code !foo} 否定词；单个 {@code -}/{@code !} 仍按普通搜索字符处理。 */
+    private static boolean isNegatedTerm(String term) {
+        return term.length() > 1 && (term.charAt(0) == '-' || term.charAt(0) == '!');
+    }
+
+    private Set<ItemDescriptor> matchNameTerm(String term) {
+        Set<ItemDescriptor> matches = new HashSet<>();
+        Set<ItemDescriptor> exact = nameIndex.get(term);
+        if (exact != null) {
+            matches.addAll(exact);
+        }
+        for (Map.Entry<String, Set<ItemDescriptor>> entry : nameIndex.entrySet()) {
+            if (entry.getKey().contains(term)) {
+                matches.addAll(entry.getValue());
+            }
+        }
+        // 拼音匹配无法建倒排索引，但同一快照内同一个搜索词只全表扫描一次。
+        // 不能只在“原文无命中”时回退，否则会丢掉与原文命中并存的“仅拼音命中”结果。
+        Set<ItemDescriptor> pinyin = pinyinCache.get(term);
+        if (pinyin == null) {
+            pinyin = new HashSet<>();
+            for (ItemDescriptor descriptor : allDescriptors) {
+                if (com.github.aeddddd.ae2enhanced.util.PinyinSearch.contains(
+                        descriptor.getDisplayName(), term)) {
+                    pinyin.add(descriptor);
+                }
+            }
+            pinyinCache.put(term, pinyin);
+        }
+        matches.addAll(pinyin);
+        return matches;
+    }
+
+    private Set<ItemDescriptor> negatedDescriptors(String needle) {
+        Set<ItemDescriptor> negated = null;
+        for (String term : needle.split(" ")) {
+            if (!isNegatedTerm(term)) continue;
+            if (negated == null) {
+                negated = new HashSet<>();
+            }
+            negated.addAll(matchNameTerm(term.substring(1)));
+        }
+        return negated;
     }
 
     private List<IAEItemStack> sorted(Query query) {
@@ -306,7 +347,15 @@ public final class TerminalQueryService implements IMEMonitorHandlerReceiver<IAE
             if (original == null || !original.isMeaningful()) continue;
             // viewMode 是 AE2 ViewItems 的序号：0=ALL、1=STORED、2=CRAFTABLE。
             // ALL 必须保留"数量 0 但可合成"的栈，否则客户端画不出原生的 Craft 标记。
-            if (query.viewMode == 2 && !original.isCraftable()) continue;
+            if (query.viewMode == 2) {
+                if (!original.isCraftable()) continue;
+                // 与 AE2 原生 ItemRepo 一致：CRAFTABLE 只画 Craft 标记，数量归零但保留 craftable；
+                // ALL 使用真实聚合数量，二者由 viewMode 分开缓存。
+                IAEItemStack craftable = original.copy();
+                craftable.setStackSize(0L);
+                result.add(craftable);
+                continue;
+            }
             if (query.viewMode == 1 && original.getStackSize() <= 0L) continue;
             result.add(original.copy());
         }
@@ -315,22 +364,115 @@ public final class TerminalQueryService implements IMEMonitorHandlerReceiver<IAE
         return result;
     }
 
+    /**
+     * 空集合不是“过滤掉一切”：HEI/PinIn 对单字符经常返回空，客户端应回退成 null；
+     * 服务端也做一次防御，避免任何空集合把整页清空。
+     */
+    private static Set<ItemDescriptor> normalizeClientFilter(Set<ItemDescriptor> clientFilter) {
+        return clientFilter == null || clientFilter.isEmpty() ? null : clientFilter;
+    }
+
+    /**
+     * 名称搜索 + HEI clientFilter 的并集：服务端名称/tooltip 命中的物品即使不在 HEI
+     * 结果里也必须显示；否定词（{@code -foo}/{@code !foo}）仍排除两端结果。
+     */
+    private List<IAEItemStack> unionWithClientFilter(List<IAEItemStack> sorted,
+            List<IAEItemStack> nameMatched, Query query, Set<ItemDescriptor> clientFilter) {
+        Set<ItemDescriptor> nameMatchedDescriptors = new HashSet<>(nameMatched.size());
+        for (IAEItemStack stack : nameMatched) {
+            nameMatchedDescriptors.add(descriptorOf(stack));
+        }
+        Set<ItemDescriptor> negated = negatedDescriptors(query.search.toLowerCase(Locale.ROOT));
+        Map<ItemMetaKey, List<ItemDescriptor>> clientVariants = indexByItemMeta(clientFilter);
+        List<IAEItemStack> result = new ArrayList<>(sorted.size());
+        for (IAEItemStack stack : sorted) {
+            if (stack == null) continue;
+            if (query.viewCellFilter != null && !query.viewCellFilter.isListed(stack)) continue;
+            ItemDescriptor descriptor = descriptorOf(stack);
+            if (negated != null && negated.contains(descriptor)) continue;
+            if (!nameMatchedDescriptors.contains(descriptor) && !clientFilter.contains(descriptor)
+                    && !matchesLooseVariant(clientVariants, descriptor)) {
+                continue;
+            }
+            result.add(stack);
+        }
+        return result;
+    }
+
     private List<IAEItemStack> applyFilters(List<IAEItemStack> source,
             IPartitionList<IAEItemStack> viewCellFilter, Set<ItemDescriptor> clientFilter) {
-        // 空集合不是“过滤掉一切”：HEI/PinIn 对单字符经常返回空，客户端应回退成 null；
-        // 服务端也做一次防御，避免任何空集合把整页清空。
-        if (clientFilter != null && clientFilter.isEmpty()) {
-            clientFilter = null;
-        }
         if (viewCellFilter == null && clientFilter == null) return source;
+        // HEI 结果来自物品注册表，网络里的同一物品可能带不同 NBT 变体；先按精确描述符匹配，
+        // 未命中再按 item+meta 回退，避免一种物品因变体不一致被整类丢掉（例如拼音搜索钢锭为空）。
+        Map<ItemMetaKey, List<ItemDescriptor>> clientVariants = indexByItemMeta(clientFilter);
         List<IAEItemStack> result = new ArrayList<>(source.size());
         for (IAEItemStack stack : source) {
             if (stack == null) continue;
             if (viewCellFilter != null && !viewCellFilter.isListed(stack)) continue;
-            if (clientFilter != null && !clientFilter.contains(descriptorOf(stack))) continue;
+            if (clientFilter != null) {
+                ItemDescriptor descriptor = descriptorOf(stack);
+                if (!clientFilter.contains(descriptor) && !matchesLooseVariant(clientVariants, descriptor)) {
+                    continue;
+                }
+            }
             result.add(stack);
         }
         return result;
+    }
+
+    private static Map<ItemMetaKey, List<ItemDescriptor>> indexByItemMeta(Set<ItemDescriptor> filter) {
+        if (filter == null) return null;
+        Map<ItemMetaKey, List<ItemDescriptor>> index = new HashMap<>();
+        for (ItemDescriptor descriptor : filter) {
+            ItemMetaKey key = new ItemMetaKey(descriptor.getItem(), descriptor.getMeta());
+            List<ItemDescriptor> variants = index.get(key);
+            if (variants == null) {
+                variants = new ArrayList<>(1);
+                index.put(key, variants);
+            }
+            variants.add(descriptor);
+        }
+        return index;
+    }
+
+    private static boolean matchesLooseVariant(Map<ItemMetaKey, List<ItemDescriptor>> index,
+            ItemDescriptor candidate) {
+        if (index == null) {
+            return false;
+        }
+        List<ItemDescriptor> variants = index.get(new ItemMetaKey(candidate.getItem(), candidate.getMeta()));
+        if (variants == null) {
+            return false;
+        }
+        for (int i = 0; i < variants.size(); i++) {
+            if (variants.get(i).matchesLoose(candidate)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** clientFilter 的宽松匹配索引键：只按物品与 meta 分组，NBT 在命中后单独判断。 */
+    private static final class ItemMetaKey {
+        private final net.minecraft.item.Item item;
+        private final int meta;
+
+        private ItemMetaKey(net.minecraft.item.Item item, int meta) {
+            this.item = item;
+            this.meta = meta;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            if (!(other instanceof ItemMetaKey)) return false;
+            ItemMetaKey key = (ItemMetaKey) other;
+            return item == key.item && meta == key.meta;
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * System.identityHashCode(item) + meta;
+        }
     }
 
     private void ensureSnapshot() {

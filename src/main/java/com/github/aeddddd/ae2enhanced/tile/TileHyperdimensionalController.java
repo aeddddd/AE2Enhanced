@@ -9,8 +9,9 @@ import appeng.api.util.AECableType;
 import appeng.api.util.AEPartLocation;
 import appeng.me.helpers.AENetworkProxy;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
-import com.github.aeddddd.ae2enhanced.config.AE2EnhancedConfig;
 import com.github.aeddddd.ae2enhanced.observation.Observations;
+import appeng.api.networking.IGrid;
+import appeng.me.GridAccessException;
 import com.github.aeddddd.ae2enhanced.storage.access.mixin.INetworkMonitorAccessor;
 import com.github.aeddddd.ae2enhanced.storage.*;
 import com.github.aeddddd.ae2enhanced.storage.channel.ChannelRegistrationManager;
@@ -42,8 +43,8 @@ public class TileHyperdimensionalController extends TileAENetworkBase implements
     private UUID nexusId;
     /** 服务器级常驻会话（文件+adapter+索引），attach/detach 时镜像到下方字段 */
     private com.github.aeddddd.ae2enhanced.storage.HyperdimensionalStorageManager.NexusSession session;
-    private HyperdimensionalStorageFile storageFile;
     private ItemStorageAdapter itemAdapter;
+    private IGrid hugeStockGrid;
     private FluidStorageAdapter fluidAdapter;
     private IStorageAdapter energyAdapter;
     private IStorageAdapter manaAdapter;
@@ -312,7 +313,6 @@ public class TileHyperdimensionalController extends TileAENetworkBase implements
     /** 把会话镜像到本 tile 字段并绑定独立订阅（attach）。 */
     private void attachSession() {
         if (sessionAttachments != null) sessionAttachments.close();
-        this.storageFile = session.getFile();
         this.itemAdapter = session.getItemAdapter();
         this.itemMonitor = session.getItemMonitor();
         this.fluidAdapter = session.getFluidAdapter();
@@ -350,7 +350,6 @@ public class TileHyperdimensionalController extends TileAENetworkBase implements
             if (sessionAttachments != null) sessionAttachments.close();
         } finally {
             sessionAttachments = null;
-            storageFile = null;
             itemAdapter = null;
             fluidAdapter = null;
             energyAdapter = null;
@@ -589,8 +588,7 @@ public class TileHyperdimensionalController extends TileAENetworkBase implements
     @Override
     public void update() {
         if (world == null) return;
-        if (world.isRemote) {
-            // Client-side: energy flow particles converging toward the multiblock center
+        if (world.isRemote) {            // Client-side: energy flow particles converging toward the multiblock center
             if (formed && networkActive && world.rand.nextInt(6) == 0) {
                 EnumFacing facing = EnumFacing.NORTH;
                 if (TileBlockStates.is(world.getBlockState(pos), TileBlockStates.HYPERDIMENSIONAL_CONTROLLER)) {
@@ -617,6 +615,8 @@ public class TileHyperdimensionalController extends TileAENetworkBase implements
             }
             return;
         }
+
+        syncHugeStockRegistration();
 
         // 性能埋点：采样率 1/20,总开关 /ae2e debug perf off
         Observations.Timer perfTimer = null;
@@ -782,11 +782,45 @@ public class TileHyperdimensionalController extends TileAENetworkBase implements
     }
 
     private void closeStorage() {
+        unregisterHugeStock();
         if (session != null) {
             detachSession();
             com.github.aeddddd.ae2enhanced.storage.HyperdimensionalStorageManager.release(session);
             session = null;
         }
+    }
+
+    private void syncHugeStockRegistration() {
+        if (world == null || world.isRemote) {
+            return;
+        }
+        IGrid grid;
+        try {
+            grid = proxy == null ? null : proxy.getGrid();
+        } catch (GridAccessException exception) {
+            grid = null;
+        }
+        if (grid == hugeStockGrid) {
+            return;
+        }
+        unregisterHugeStock();
+        hugeStockGrid = grid;
+        if (grid != null && itemAdapter != null) {
+            HugeStockViews.register(grid, itemAdapter);
+        }
+    }
+
+    private void unregisterHugeStock() {
+        if (hugeStockGrid != null && itemAdapter != null) {
+            HugeStockViews.unregister(hugeStockGrid, itemAdapter);
+        }
+        hugeStockGrid = null;
+    }
+
+    @Override
+    public void invalidate() {
+        unregisterHugeStock();
+        super.invalidate();
     }
 
     @Override

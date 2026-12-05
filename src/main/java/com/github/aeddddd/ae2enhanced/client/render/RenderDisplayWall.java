@@ -17,6 +17,7 @@ import net.minecraft.util.EnumFacing;
 import org.lwjgl.opengl.GL11;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 
@@ -43,6 +44,11 @@ public class RenderDisplayWall extends TileEntitySpecialRenderer<TileDisplayPane
     private static final double Z_GRID = 0.008;
     private static final double Z_DATA = 0.012;
     private static final double Z_TEXT = 0.016;
+
+    /** 堆叠图累计高度缓冲，按帧复用。 */
+    private long[] stackPrev = new long[0];
+    /** 当前帧可见槽位，按帧复用。 */
+    private final List<Integer> activeScratch = new ArrayList<>();
 
     @Override
     public boolean isGlobalRenderer(TileDisplayPanel te) {
@@ -460,8 +466,13 @@ public class RenderDisplayWall extends TileEntitySpecialRenderer<TileDisplayPane
     private void drawStacked(TileDisplayPanel te, List<Integer> active, int tier, int samples,
                              float gx, float gy, float gw, float gh, float dx, float scroll,
                              float yMax, boolean log) {
-        // prev[i] 按"距最新的采样数 i"索引累计高度
-        long[] prev = new long[samples];
+        // prev[i] 按"距最新的采样数 i"索引累计高度；按帧复用并清零
+        if (stackPrev.length < samples) {
+            stackPrev = new long[samples];
+        } else {
+            Arrays.fill(stackPrev, 0, samples, 0L);
+        }
+        long[] prev = stackPrev;
         for (int slot : active) {
             TrendBuffer buf = te.getBuffer(slot);
             int n = Math.min(buf.getSize(tier), samples);
@@ -542,13 +553,13 @@ public class RenderDisplayWall extends TileEntitySpecialRenderer<TileDisplayPane
     // ==================== 工具 ====================
 
     private List<Integer> activeSlots(TileDisplayPanel te) {
-        List<Integer> out = new ArrayList<>();
+        activeScratch.clear();
         for (int i = 0; i < TileDisplayPanel.MAX_TRACKED; i++) {
             if (!te.getConfigInv().getStackInSlot(i).isEmpty() && te.isSlotVisible(i)) {
-                out.add(i);
+                activeScratch.add(i);
             }
         }
-        return out;
+        return activeScratch;
     }
 
     /** nice-number 步进:1/2/5 × 10^n */

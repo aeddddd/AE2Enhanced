@@ -147,6 +147,121 @@ class TerminalQueryServiceTest {
     }
 
     @Test
+    void craftableViewZeroesQuantityButKeepsCraftableWhileAllKeepsAggregateQuantity() {
+        IItemList<IAEItemStack> aggregate = channel.createList();
+        aggregate.add(stack(Items.DIAMOND, 7, true));
+        TerminalQueryService service = new TerminalQueryService(monitor(aggregate));
+
+        // AE2 原生 CRAFTABLE 视图 copy + setStackSize(0)，数量归零但保留 craftable；
+        // ALL 仍返回真实聚合数量（7）。
+        TerminalQueryService.PageResult craftable = service.query(query("", (byte) 2, null));
+        assertThat(craftable.totalCount).isEqualTo(1);
+        assertThat(craftable.items.get(0).getStackSize()).isZero();
+        assertThat(craftable.items.get(0).isCraftable()).isTrue();
+
+        TerminalQueryService.PageResult all = service.query(query("", (byte) 0, null));
+        assertThat(all.items.get(0).getStackSize()).isEqualTo(7L);
+        service.close();
+    }
+
+    @Test
+    void clientFilterIsUnionedWithServerNameMatches() {
+        IItemList<IAEItemStack> aggregate = channel.createList();
+        aggregate.add(stack(Items.GOLD_INGOT, 5, false));
+        aggregate.add(stack(Items.APPLE, 2, false));
+        TerminalQueryService service = new TerminalQueryService(monitor(aggregate));
+
+        // HEI 只返回苹果；服务端名称命中金锭。两者取并集，不能被客户端过滤器把名称命中隐藏。
+        TerminalQueryService.PageResult result =
+                service.query(query("gold", (byte) 0, descriptors(Items.APPLE)));
+
+        assertThat(result.totalCount).isEqualTo(2);
+        assertThat(result.items).extracting(s -> s.getDefinition().getItem())
+                .containsExactlyInAnyOrder(Items.APPLE, Items.GOLD_INGOT);
+        service.close();
+    }
+
+    @Test
+    void clientFilterStillAddsItemsWhoseNameDoesNotMatch() {
+        IItemList<IAEItemStack> aggregate = channel.createList();
+        aggregate.add(stack(Items.GOLD_INGOT, 5, false));
+        aggregate.add(stack(Items.APPLE, 2, false));
+        TerminalQueryService service = new TerminalQueryService(monitor(aggregate));
+
+        // 名称无命中时 HEI 结果必须照常显示；并集不能退化成“只用服务端名称”。
+        TerminalQueryService.PageResult result =
+                service.query(query("zzz", (byte) 0, descriptors(Items.APPLE)));
+
+        assertThat(result.totalCount).isEqualTo(1);
+        assertThat(result.items.get(0).getDefinition().getItem()).isEqualTo(Items.APPLE);
+        service.close();
+    }
+
+    @Test
+    void clientFilterUnionDoesNotPolluteTheSearchCache() {
+        IItemList<IAEItemStack> aggregate = channel.createList();
+        aggregate.add(stack(Items.GOLD_INGOT, 5, false));
+        aggregate.add(stack(Items.APPLE, 2, false));
+        TerminalQueryService service = new TerminalQueryService(monitor(aggregate));
+
+        assertThat(service.query(query("gold", (byte) 0, descriptors(Items.APPLE))).totalCount)
+                .isEqualTo(2);
+        // 同一搜索词不带过滤器时缓存不得残留并集中的 HEI 条目。
+        assertThat(service.query(query("gold", (byte) 0, null)).items)
+                .extracting(s -> s.getDefinition().getItem()).containsExactly(Items.GOLD_INGOT);
+        // 换了过滤器也不能复用上一次的并集结果。
+        assertThat(service.query(query("gold", (byte) 0, descriptors(Items.DIAMOND))).items)
+                .extracting(s -> s.getDefinition().getItem()).containsExactly(Items.GOLD_INGOT);
+        service.close();
+    }
+
+    @Test
+    void negatedTermsExcludeMatchesBeforePositiveTerms() {
+        IItemList<IAEItemStack> aggregate = channel.createList();
+        aggregate.add(stack(Items.GOLD_INGOT, 5, false));
+        aggregate.add(stack(Items.DIAMOND, 1, false));
+        aggregate.add(stack(Items.APPLE, 2, false));
+        TerminalQueryService service = new TerminalQueryService(monitor(aggregate));
+
+        assertThat(service.query(query("-diamond", (byte) 0, null)).items)
+                .extracting(s -> s.getDefinition().getItem())
+                .containsExactlyInAnyOrder(Items.GOLD_INGOT, Items.APPLE);
+        assertThat(service.query(query("!diamond", (byte) 0, null)).items)
+                .extracting(s -> s.getDefinition().getItem())
+                .containsExactlyInAnyOrder(Items.GOLD_INGOT, Items.APPLE);
+        service.close();
+    }
+
+    @Test
+    void positiveAndNegatedTermsCombine() {
+        IItemList<IAEItemStack> aggregate = channel.createList();
+        aggregate.add(stack(Items.GOLD_INGOT, 5, false));
+        aggregate.add(stack(Items.GOLD_NUGGET, 9, false));
+        aggregate.add(stack(Items.DIAMOND, 1, false));
+        TerminalQueryService service = new TerminalQueryService(monitor(aggregate));
+
+        // 正词仍是 AND：gold 命中金锭与金粒；否定词从结果中排除金锭。
+        assertThat(service.query(query("gold", (byte) 0, null)).totalCount).isEqualTo(2);
+        assertThat(service.query(query("gold -ingot", (byte) 0, null)).items)
+                .extracting(s -> s.getDefinition().getItem()).containsExactly(Items.GOLD_NUGGET);
+        assertThat(service.query(query("gold -ingot -nugget", (byte) 0, null)).totalCount).isZero();
+        service.close();
+    }
+
+    @Test
+    void negatedTermsAlsoExcludeClientFilterHitsFromTheUnion() {
+        IItemList<IAEItemStack> aggregate = channel.createList();
+        aggregate.add(stack(Items.GOLD_INGOT, 5, false));
+        aggregate.add(stack(Items.GOLD_NUGGET, 9, false));
+        TerminalQueryService service = new TerminalQueryService(monitor(aggregate));
+
+        // HEI 返回金锭；否定词 -ingot 必须把它从“名称命中 ∪ HEI 命中”的并集里排除。
+        assertThat(service.query(query("gold -ingot", (byte) 0, descriptors(Items.GOLD_INGOT))).items)
+                .extracting(s -> s.getDefinition().getItem()).containsExactly(Items.GOLD_NUGGET);
+        service.close();
+    }
+
+    @Test
     void storedViewDropsZeroCountEntriesWhileAllKeepsThem() {
         IItemList<IAEItemStack> aggregate = channel.createList();
         aggregate.add(stack(Items.APPLE, 0, true));

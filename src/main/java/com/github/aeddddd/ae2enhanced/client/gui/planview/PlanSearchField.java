@@ -1,7 +1,7 @@
 package com.github.aeddddd.ae2enhanced.client.gui.planview;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiTextField;
+import com.github.aeddddd.ae2enhanced.client.gui.widget.Ae2TextField;
 import org.lwjgl.input.Keyboard;
 
 /**
@@ -13,20 +13,17 @@ import org.lwjgl.input.Keyboard;
 public final class PlanSearchField {
 
     private static final int MAX_LENGTH = 64;
-    private static final int HEIGHT = 12;
 
-    private final GuiTextField field;
+    private final Ae2TextField field;
 
     public PlanSearchField(int id, int x, int y, int width) {
-        this.field = new GuiTextField(id, Minecraft.getMinecraft().fontRenderer, x, y, width, HEIGHT);
+        this.field = new Ae2TextField(id, Minecraft.getMinecraft().fontRenderer, x, y, width);
         this.field.setMaxStringLength(MAX_LENGTH);
     }
 
     /** 屏幕尺寸变化后复用同一实例，保留已输入文本. */
     public void relocate(int x, int y, int width) {
-        this.field.x = x;
-        this.field.y = y;
-        this.field.width = width;
+        this.field.setBounds(x, y, width);
     }
 
     public String text() {

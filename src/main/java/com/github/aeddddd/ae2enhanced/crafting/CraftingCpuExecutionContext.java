@@ -36,8 +36,6 @@ public final class CraftingCpuExecutionContext
     private TileEntity computationCore;
     private boolean dirtyMarkedThisTick;
     private final CraftingResourceTracker resourceTracker = new CraftingResourceTracker();
-    private final com.github.aeddddd.ae2enhanced.craftingapi.SeedSpace seedSpace =
-            new com.github.aeddddd.ae2enhanced.craftingapi.SeedSpace();
     public CraftingResourceTracker resources() {
         return resourceTracker;
     }
@@ -230,11 +228,6 @@ public final class CraftingCpuExecutionContext
 
     public void lastStuckWarning(long value) {
         lastStuckWarning = value;
-    }
-
-
-    public com.github.aeddddd.ae2enhanced.craftingapi.SeedSpace seedSpaceForTest() {
-        return this.seedSpace;
     }
 
     public boolean dirtyMarkedThisTick() {

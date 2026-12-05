@@ -5,12 +5,9 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.inventory.Container;
 import net.minecraft.inventory.IInventory;
 import net.minecraft.inventory.Slot;
+import net.minecraftforge.items.SlotItemHandler;
 import net.minecraft.item.ItemStack;
-import net.minecraftforge.items.CapabilityItemHandler;
-import net.minecraftforge.items.IItemHandler;
-import net.minecraftforge.items.IItemHandlerModifiable;
 
-import javax.annotation.Nonnull;
 
 public class ContainerAssemblyPattern extends Container {
 
@@ -27,28 +24,35 @@ public class ContainerAssemblyPattern extends Container {
     public ContainerAssemblyPattern(IInventory playerInv, TileAssemblyController tile, int page, int patternPages) {
         this.tile = tile;
         this.page = page;
-        IItemHandler handler = tile.getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, null);
+        int capacity = tile.getPatternSlotCount();
+        int pageIndex = Math.max(0, page) * TileAssemblyController.PATTERN_SLOTS_PER_PAGE;
+        int size = Math.max(0, Math.min(TileAssemblyController.PATTERN_SLOTS_PER_PAGE,
+                Math.min(patternPages * TileAssemblyController.PATTERN_SLOTS_PER_PAGE, capacity) - pageIndex));
 
-        int startSlot = TileAssemblyController.UPGRADE_SLOTS
-            + page * TileAssemblyController.PATTERN_SLOTS_PER_PAGE;
-        int expectedTotalSlots = TileAssemblyController.UPGRADE_SLOTS
-            + patternPages * TileAssemblyController.PATTERN_SLOTS_PER_PAGE;
-        int endSlot = Math.min(startSlot + TileAssemblyController.PATTERN_SLOTS_PER_PAGE,
-            expectedTotalSlots);
+        this.patternSlotCount = size;
 
-        this.patternSlotCount = endSlot - startSlot;
-
-        // 使用 PatternInventory 代理 IItemHandler,让原版 Slot 正常工作
-        PatternInventory patternInv = new PatternInventory(handler, startSlot, this.patternSlotCount);
-        for (int i = 0; i < this.patternSlotCount; i++) {
+        // 样板区是索引：页面窗口只挂当前页的虚拟槽位，服务端直接读写索引，客户端只缓存本页
+        PatternWindowHandler window = new PatternWindowHandler(tile, size);
+        window.setBaseSlot(pageIndex);
+        for (int i = 0; i < size; i++) {
             int row = i / 17;
             int col = i % 17;
-            this.addSlotToContainer(new Slot(patternInv, i,
+            this.addSlotToContainer(new SlotItemHandler(window, i,
                 PATTERN_X + col * 18, PATTERN_Y + row * 18) {
                 @Override
                 public boolean isItemValid(ItemStack stack) {
                     // 仅允许 crafting=1 的合成样板
                     return !stack.isEmpty() && TileAssemblyController.isValidPattern(stack);
+                }
+
+                @Override
+                public int getSlotStackLimit() {
+                    return 1;
+                }
+
+                @Override
+                public int getItemStackLimit(ItemStack stack) {
+                    return 1;
                 }
             });
         }
@@ -111,142 +115,4 @@ public class ContainerAssemblyPattern extends Container {
         return itemstack;
     }
 
-    /**
-     * 将 IItemHandler 的指定槽位区间代理为 IInventory,供原版 Slot 使用.
-     * 避免使用 null inventory 导致 Slot 默认方法(decrStackSize 等)NPE.
-     * setInventorySlotContents 使用 setStackInSlot 实现替换语义,避免 insertItem 的合并副作用.
-     */
-    private static class PatternInventory implements IInventory {
-
-        @Override
-        @Nonnull
-        public String getName() {
-            return "pattern_inventory";
-        }
-
-        @Override
-        public boolean hasCustomName() {
-            return false;
-        }
-
-        @Override
-        @Nonnull
-        public net.minecraft.util.text.ITextComponent getDisplayName() {
-            return new net.minecraft.util.text.TextComponentString(getName());
-        }
-        private final IItemHandler handler;
-        private final int startSlot;
-        private final int size;
-
-        PatternInventory(IItemHandler handler, int startSlot, int size) {
-            this.handler = handler;
-            this.startSlot = startSlot;
-            this.size = size;
-        }
-
-        private int toHandlerIndex(int index) {
-            return startSlot + index;
-        }
-
-        @Override
-        public int getSizeInventory() {
-            return size;
-        }
-
-        @Override
-        public boolean isEmpty() {
-            for (int i = 0; i < size; i++) {
-                if (!getStackInSlot(i).isEmpty()) return false;
-            }
-            return true;
-        }
-
-        @Override
-        @Nonnull
-        public ItemStack getStackInSlot(int index) {
-            if (index < 0 || index >= size) return ItemStack.EMPTY;
-            return handler.getStackInSlot(toHandlerIndex(index));
-        }
-
-        @Override
-        @Nonnull
-        public ItemStack decrStackSize(int index, int count) {
-            if (index < 0 || index >= size) return ItemStack.EMPTY;
-            return handler.extractItem(toHandlerIndex(index), count, false);
-        }
-
-        @Override
-        @Nonnull
-        public ItemStack removeStackFromSlot(int index) {
-            if (index < 0 || index >= size) return ItemStack.EMPTY;
-            return handler.extractItem(toHandlerIndex(index), Integer.MAX_VALUE, false);
-        }
-
-        @Override
-        public void setInventorySlotContents(int index, @Nonnull ItemStack stack) {
-            if (index < 0 || index >= size) return;
-            // 防御性校验：防止任何绕过 Slot.isItemValid 的路径导致非法物品静默丢失
-            if (!stack.isEmpty() && !isItemValidForSlot(index, stack)) return;
-            int handlerIndex = toHandlerIndex(index);
-            if (handler instanceof IItemHandlerModifiable) {
-                ((IItemHandlerModifiable) handler).setStackInSlot(handlerIndex,
-                    stack.isEmpty() ? ItemStack.EMPTY : stack.copy());
-            } else {
-                handler.extractItem(handlerIndex, Integer.MAX_VALUE, false);
-                if (!stack.isEmpty()) {
-                    handler.insertItem(handlerIndex, stack.copy(), false);
-                }
-            }
-        }
-
-        @Override
-        public int getInventoryStackLimit() {
-            return 1;
-        }
-
-        @Override
-        public void markDirty() {
-            // ItemStackHandler 内部已有 onContentsChanged 机制,此处无需额外操作
-        }
-
-        @Override
-        public boolean isUsableByPlayer(@Nonnull EntityPlayer player) {
-            return true;
-        }
-
-        @Override
-        public void openInventory(@Nonnull EntityPlayer player) {
-        }
-
-        @Override
-        public void closeInventory(@Nonnull EntityPlayer player) {
-        }
-
-        @Override
-        public boolean isItemValidForSlot(int index, @Nonnull ItemStack stack) {
-            if (index < 0 || index >= size) return false;
-            return handler.isItemValid(toHandlerIndex(index), stack);
-        }
-
-        @Override
-        public int getField(int id) {
-            return 0;
-        }
-
-        @Override
-        public void setField(int id, int value) {
-        }
-
-        @Override
-        public int getFieldCount() {
-            return 0;
-        }
-
-        @Override
-        public void clear() {
-            for (int i = 0; i < size; i++) {
-                setInventorySlotContents(i, ItemStack.EMPTY);
-            }
-        }
-    }
 }

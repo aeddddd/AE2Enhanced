@@ -2,6 +2,8 @@ package com.github.aeddddd.ae2enhanced.dimension;
 
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraftforge.event.entity.player.AttackEntityEvent;
+import net.minecraftforge.event.entity.player.FillBucketEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.event.world.BlockEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -28,6 +30,13 @@ public final class PrivateDimensionProtection {
     }
 
     @SubscribeEvent
+    public static void onFillBucket(FillBucketEvent event) {
+        if (!canBuild(event.getEntityPlayer(), event.getWorld().provider.getDimension())) {
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent
     public static void onRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
         if (!canInteract(event.getEntityPlayer(), event.getWorld().provider.getDimension())) {
             event.setCanceled(true);
@@ -44,6 +53,14 @@ public final class PrivateDimensionProtection {
     @SubscribeEvent
     public static void onEntityInteract(PlayerInteractEvent.EntityInteract event) {
         if (!canInteract(event.getEntityPlayer(), event.getWorld().provider.getDimension())) {
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onAttackEntity(AttackEntityEvent event) {
+        EntityPlayer player = event.getEntityPlayer();
+        if (player != null && !canInteract(player, player.world.provider.getDimension())) {
             event.setCanceled(true);
         }
     }

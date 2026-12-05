@@ -6,6 +6,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraftforge.fml.common.Loader;
 
 import java.util.List;
+import java.util.function.Predicate;
 
 /**
  * 在玩家身上定位第一枚生效的旧指环或含指环模块的 ME 工具.
@@ -71,6 +72,59 @@ public final class RingLocator {
      * 把玩家 Baubles 槽位中的非空物品加入 out.
      * 反射成员复用本类静态缓存；Baubles 缺席或拿不到 handler 时不写入任何物品.
      */
+    public static ItemStack findBaubleStack(EntityPlayer player, Predicate<ItemStack> predicate) {
+        if (!resolveBaubles()) {
+            return ItemStack.EMPTY;
+        }
+        try {
+            Object handler = GET_BAUBLES_HANDLER.invoke(null, player);
+            if (handler == null) return ItemStack.EMPTY;
+            int slots = (int) GET_SLOTS.invoke(handler);
+            for (int i = 0; i < slots; i++) {
+                ItemStack stack = (ItemStack) GET_STACK_IN_SLOT.invoke(handler, i);
+                if (!stack.isEmpty() && predicate.test(stack)) {
+                    return stack;
+                }
+            }
+        } catch (Exception e) {
+            AE2Enhanced.LOGGER.error("[AE2E] Failed to search Baubles", e);
+        }
+        return ItemStack.EMPTY;
+    }
+
+    public static ItemStack findBaubleStackInSlot(EntityPlayer player, int slot) {
+        if (!resolveBaubles()) {
+            return ItemStack.EMPTY;
+        }
+        try {
+            Object handler = GET_BAUBLES_HANDLER.invoke(null, player);
+            if (handler == null) return ItemStack.EMPTY;
+            return (ItemStack) GET_STACK_IN_SLOT.invoke(handler, slot);
+        } catch (Exception e) {
+            AE2Enhanced.LOGGER.error("[AE2E] Failed to read Baubles slot {}", slot, e);
+            return ItemStack.EMPTY;
+        }
+    }
+
+    public static int findBaubleSlot(EntityPlayer player, ItemStack target) {
+        if (!resolveBaubles()) {
+            return -1;
+        }
+        try {
+            Object handler = GET_BAUBLES_HANDLER.invoke(null, player);
+            if (handler == null) return -1;
+            int slots = (int) GET_SLOTS.invoke(handler);
+            for (int i = 0; i < slots; i++) {
+                if (GET_STACK_IN_SLOT.invoke(handler, i) == target) {
+                    return i;
+                }
+            }
+        } catch (Exception e) {
+            AE2Enhanced.LOGGER.error("[AE2E] Failed to find Baubles slot", e);
+        }
+        return -1;
+    }
+
     static void collectBaubleStacks(EntityPlayer player, List<ItemStack> out) {
         if (!resolveBaubles()) {
             return;

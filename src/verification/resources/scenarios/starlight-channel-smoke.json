@@ -1,0 +1,82 @@
+{
+  "schema": 1,
+  "id": "starlight-channel-smoke",
+  "module": "integration.starlight",
+  "tier": "T2",
+  "description": "I23 dedicated-server starlight channel: AE2 resolves the exact registered StarlightStorageChannel, AEStarlightStack round-trips through the channel NBT codec, and the TII registration path exposes the starlight provider and packet type. Astral Sorcery is required because both registrations are gated on it; the client terminal is not exercised.",
+  "requires": {
+    "mods": [
+      "terminal_interaction_integration",
+      "astralsorcery",
+      "baubles",
+      "ae2-uel",
+      "ae2enhanced"
+    ],
+    "optional": []
+  },
+  "world": {
+    "base": "void",
+    "seed": 133710
+  },
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "setup": [],
+      "actions": [
+        {
+          "op": "run_verifier",
+          "id": "starlight-channel-smoke"
+        }
+      ],
+      "asserts": [
+        {
+          "op": "await_condition",
+          "verifier": "starlight-channel-smoke",
+          "condition": "complete",
+          "timeoutTicks": 100
+        }
+      ]
+    }
+  ],
+  "manual": [],
+  "perf": null,
+  "expect": [
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "starlight.mods"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "starlight.channel.registry"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "starlight.channel.nbt"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "starlight.tii.provider"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "starlight.tii.packet"
+    }
+  ],
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/integration.starlight/starlight-channel-smoke",
+    "failClosed": true
+  }
+}

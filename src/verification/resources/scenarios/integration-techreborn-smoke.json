@@ -1,0 +1,73 @@
+{
+  "schema": 1,
+  "id": "integration-techreborn-smoke",
+  "module": "integration.techreborn",
+  "tier": "T2",
+  "description": "I12 Tech Reborn load smoke only: verifies Tech Reborn classes, our machine handler class and the alloy smelter registration. It does not place or run a machine.",
+  "requires": {
+    "mods": [
+      "techreborn",
+      "reborncore",
+      "appliedenergistics2",
+      "ae2enhanced"
+    ],
+    "optional": []
+  },
+  "world": {
+    "base": "void",
+    "seed": 505012
+  },
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "setup": [],
+      "actions": [],
+      "asserts": [
+        {
+          "op": "assert_class",
+          "class": "com.github.aeddddd.ae2enhanced.centralinterface.handler.techreborn.TechRebornMachineHandler"
+        },
+        {
+          "op": "assert_resource",
+          "path": "techreborn/Core.class"
+        },
+        {
+          "op": "assert_registry",
+          "type": "block",
+          "id": "techreborn:alloy_smelter"
+        }
+      ]
+    }
+  ],
+  "manual": [],
+  "perf": null,
+  "expect": [
+    {
+      "phase": "A1",
+      "op": "assert_class",
+      "actualContains": "handler.techreborn.TechRebornMachineHandler"
+    },
+    {
+      "phase": "A1",
+      "op": "assert_resource",
+      "actualContains": "techreborn/Core.class"
+    },
+    {
+      "phase": "A1",
+      "op": "assert_registry",
+      "actualContains": "techreborn:alloy_smelter"
+    }
+  ],
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/integration.techreborn/integration-techreborn-smoke",
+    "failClosed": true
+  }
+}

@@ -1,7 +1,6 @@
 package com.github.aeddddd.ae2enhanced.client.gui;
 
 import appeng.api.storage.data.IAEItemStack;
-import com.github.aeddddd.ae2enhanced.network.packet.PacketTerminalHugeResult;
 import com.github.aeddddd.ae2enhanced.storage.HugeCount;
 import com.github.aeddddd.ae2enhanced.storage.HugeStackView;
 import com.github.aeddddd.ae2enhanced.storage.ItemDescriptor;
@@ -10,7 +9,6 @@ import net.minecraft.nbt.NBTTagCompound;
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 
 /**
@@ -23,7 +21,6 @@ public final class HugeStackLabels {
 
     private static final int MAX_CACHED_DESCRIPTORS = 4096;
     private static final Map<ItemDescriptor, HugeCount> LABELS = new HashMap<>();
-    private static final Map<ItemDescriptor, HugeCount> SESSION = new HashMap<>();
     // AEItemStack.getDefinition() 返回共享定义对象，按引用复用描述符（含 NBT 拷贝），
     // 避免每帧 × 每个可见物品重复构造 ItemDescriptor。
     private static final Map<ItemStack, ItemDescriptor> DESCRIPTORS =
@@ -33,7 +30,6 @@ public final class HugeStackLabels {
                     return size() > MAX_CACHED_DESCRIPTORS;
                 }
             };
-    private static int sessionWindow = Integer.MIN_VALUE;
 
     private HugeStackLabels() {
     }
@@ -65,36 +61,24 @@ public final class HugeStackLabels {
         }
     }
 
-    /** 服务端按窗口会话下发的精确值；窗口变化时清空。 */
-    public static void acceptSession(int windowId, List<PacketTerminalHugeResult.Entry> entries) {
-        if (windowId != sessionWindow) {
-            SESSION.clear();
-            sessionWindow = windowId;
-        }
-        for (PacketTerminalHugeResult.Entry entry : entries) {
-            ItemStack definition = entry.stack().getDefinition();
-            if (definition != null && !definition.isEmpty()) {
-                SESSION.put(descriptorOf(definition), entry.count());
-            }
-        }
-    }
-
     public static boolean hasSession() {
-        return !SESSION.isEmpty();
+        return HugeStockClientCache.hasData();
     }
 
     public static void clearSession() {
-        SESSION.clear();
-        sessionWindow = Integer.MIN_VALUE;
+        HugeStockClientCache.clear();
     }
 
     public static HugeCount lookup(ItemStack stack) {
         if (stack == null || stack.isEmpty()) {
             return null;
         }
+        HugeCount snapshot = HugeStockClientCache.lookup(stack);
+        if (snapshot != null) {
+            return snapshot;
+        }
         ItemDescriptor key = descriptorOf(stack);
-        HugeCount count = LABELS.get(key);
-        return count != null ? count : SESSION.get(key);
+        return LABELS.get(key);
     }
 
     private static ItemDescriptor descriptorOf(ItemStack definition) {

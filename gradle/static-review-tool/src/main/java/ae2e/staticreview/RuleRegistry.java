@@ -5,9 +5,11 @@ import ae2e.staticreview.rules.BuildRules;
 import ae2e.staticreview.rules.ContractRules;
 import ae2e.staticreview.rules.DeadCodeRules;
 import ae2e.staticreview.rules.DependencyRules;
+import ae2e.staticreview.rules.EngineeringRules;
 import ae2e.staticreview.rules.EntrypointRules;
 import ae2e.staticreview.rules.GuiRules;
 import ae2e.staticreview.rules.GuideRules;
+import ae2e.staticreview.rules.HardeningRules;
 import ae2e.staticreview.rules.LangRules;
 import ae2e.staticreview.rules.MixinRules;
 import ae2e.staticreview.rules.ProtocolRules;
@@ -42,6 +44,8 @@ public final class RuleRegistry {
         result.addAll(DeadCodeRules.rules());
         result.addAll(TestRules.rules());
         result.addAll(ArchitectureRules.rules());
+        result.addAll(EngineeringRules.rules());
+        result.addAll(HardeningRules.rules());
         result.sort(Comparator.comparingInt(rule -> Integer.parseInt(rule.id.substring(1))));
         return result;
     }

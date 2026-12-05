@@ -45,7 +45,7 @@ public class GuiSingularityChamber extends GuiContainer {
     private static final int TRACK_W = 13, TRACK_H = 4;
     private static final int JOB_X = 8, JOB_Y = 94;            // 任务图标
     private static final int OUT_X = 8, OUT_Y = 120;           // 输出缓冲
-    private static final int INV_Y = 152, HOTBAR_Y = 210;      // 玩家背包
+    private static final int INV_Y = 152;      // 玩家背包
     // 红石按钮：底版纹理 x175-197 y114-143,中心 (186,128)
     private static final int REDSTONE_CX = 186, REDSTONE_CY = 128;
     private static final int REDSTONE_W = 20, REDSTONE_H = 21; // 点击/悬停判定区域

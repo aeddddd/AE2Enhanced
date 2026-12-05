@@ -1,12 +1,7 @@
 package com.github.aeddddd.ae2enhanced.crafting.access;
 
-/**
- * CraftingCPUCluster 与 TileComputationCore 的关联接口.
- * 由 MixinCraftingCPUCluster 实现, 替代原先对 mixin 注入字段的反射写入.
- */
-public interface IComputationCoreAccess {
+import com.github.aeddddd.ae2enhanced.craftingapi.ComputationCoreAccess;
 
-    void ae2enhanced$setComputationCore(Object core);
-
-    Object ae2enhanced$getComputationCore();
+/** 旧织入点的兼容名；中性 SPI 位于 craftingapi。 */
+public interface IComputationCoreAccess extends ComputationCoreAccess {
 }

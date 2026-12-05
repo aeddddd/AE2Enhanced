@@ -1,13 +1,25 @@
 package com.github.aeddddd.ae2enhanced.terminal;
 
 import appeng.api.storage.data.IAEItemStack;
+import com.github.aeddddd.ae2enhanced.terminal.client.EnergyTerminalHandler;
+import com.github.aeddddd.ae2enhanced.terminal.client.IResourceTerminalHandler;
+import com.github.aeddddd.ae2enhanced.terminal.client.ManaTerminalHandler;
+import com.github.aeddddd.ae2enhanced.terminal.client.StarlightTerminalHandler;
+import net.minecraft.item.ItemStack;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
 /**
  * 资源终端处理器注册表.
+ *
+ * <p>入口只被客户端点击/tooltip 桥调用，专用服不会加载；服务端动作处理见
+ * {@link ResourceTerminalActions} 与 {@link UnifiedResourceTerminalServer}.</p>
  */
+@SideOnly(Side.CLIENT)
 public final class ResourceTerminalHandlerRegistry {
 
     private static final List<IResourceTerminalHandler> HANDLERS = new ArrayList<>();
@@ -54,7 +66,7 @@ public final class ResourceTerminalHandlerRegistry {
     /**
      * 查找能处理该手持物品的处理器（数据包物品或容器）.
      */
-    public static IResourceTerminalHandler findForHeldItem(net.minecraft.item.ItemStack held) {
+    public static IResourceTerminalHandler findForHeldItem(ItemStack held) {
         if (held == null || held.isEmpty()) return null;
         for (IResourceTerminalHandler handler : HANDLERS) {
             if (handler.isPacketItem(held) || handler.isContainer(held)) {

@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "id": "integration-astral-smoke",
+  "module": "integration.astralsorcery",
+  "tier": "T2",
+  "description": "I19 Astral Sorcery load smoke only: verifies Astral Sorcery/Baubles classes, our altar remote handler, and one Astral Sorcery registration. It does not build an altar multiblock or run starlight crafting.",
+  "requires": {
+    "mods": [
+      "astralsorcery",
+      "baubles",
+      "appliedenergistics2",
+      "ae2enhanced"
+    ],
+    "optional": []
+  },
+  "world": {
+    "base": "void",
+    "seed": 505019
+  },
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "setup": [],
+      "actions": [],
+      "asserts": [
+        {
+          "op": "assert_class",
+          "class": "com.github.aeddddd.ae2enhanced.centralinterface.handler.astralsorcery.AstralSorceryHandler"
+        },
+        {
+          "op": "assert_resource",
+          "path": "hellfirepvp/astralsorcery/common/tile/TileAltar.class"
+        },
+        {
+          "op": "assert_resource",
+          "path": "hellfirepvp/astralsorcery/common/block/network/BlockAltar.class"
+        },
+        {
+          "op": "assert_registry",
+          "type": "block",
+          "id": "astralsorcery:blockaltar"
+        }
+      ]
+    }
+  ],
+  "manual": [],
+  "perf": null,
+  "expect": [
+    {
+      "phase": "A1",
+      "op": "assert_class",
+      "actualContains": "handler.astralsorcery.AstralSorceryHandler"
+    },
+    {
+      "phase": "A1",
+      "op": "assert_resource",
+      "actualContains": "hellfirepvp/astralsorcery/common/tile/TileAltar.class"
+    },
+    {
+      "phase": "A1",
+      "op": "assert_registry",
+      "actualContains": "astralsorcery:blockaltar"
+    }
+  ],
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/integration.astralsorcery/integration-astral-smoke",
+    "failClosed": true
+  }
+}

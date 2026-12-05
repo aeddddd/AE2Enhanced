@@ -8,7 +8,6 @@ import com.github.aeddddd.ae2enhanced.integration.botaniaapplie.BotaniaApplieCom
 import com.github.aeddddd.ae2enhanced.integration.fluxapplied.FluxAppliedCompat;
 import com.github.aeddddd.ae2enhanced.integration.projecte.ProjectEHelper;
 import com.github.aeddddd.ae2enhanced.storage.EmcStorage;
-import com.github.aeddddd.ae2enhanced.storage.EmcStoragePort;
 import com.github.aeddddd.ae2enhanced.storage.ExternalStorageChannels;
 import net.minecraft.item.ItemStack;
 
@@ -75,13 +74,14 @@ public final class StorageIntegration {
         }
     }
 
-    public static EmcStoragePort.Registration serverStarting() {
+    /** 为当前服务器生命周期创建 EMC 适配器；禁用或缺少 ProjectE 时返回 null，不触碰端口代次。 */
+    public static EmcStorage createEmcStorage() {
         BootConfig boot = BootConfig.current();
         if (!boot.channelEnabled("emc") || !boot.integrationEnabled("projecte")
                 || !RuntimeIntegrationRegistry.isModLoaded("projecte")) {
             return null;
         }
-        return EmcStoragePort.register(new EmcStorage() {
+        return new EmcStorage() {
             @Override
             public void subtractEmc(Object provider, long value) {
                 ProjectEHelper.subtractEmc(provider, value);
@@ -126,6 +126,6 @@ public final class StorageIntegration {
             public void sync(Object provider, net.minecraft.entity.player.EntityPlayerMP player) {
                 ProjectEHelper.sync(provider, player);
             }
-        });
+        };
     }
 }

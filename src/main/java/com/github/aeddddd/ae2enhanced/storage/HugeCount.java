@@ -154,6 +154,54 @@ public final class HugeCount implements Comparable<HugeCount> {
         return other == null || compareTo(other) <= 0 ? this : other;
     }
 
+    /** 非负计数的饱和加法：上溢封顶 {@link Long#MAX_VALUE}，下溢钳到 0。 */
+    public static long saturatingAdd(long current, long delta) {
+        long base = Math.max(0L, current);
+        long result = base + delta;
+        if (delta > 0L && result < base) {
+            return Long.MAX_VALUE;
+        }
+        if (delta < 0L && result > base) {
+            return 0L;
+        }
+        return Math.max(0L, result);
+    }
+
+    /** 非负计数的饱和减法：结果不小于 0。 */
+    public static long saturatingSubtract(long current, long amount) {
+        if (amount < 0L) {
+            return saturatingAdd(current, amount == Long.MIN_VALUE ? Long.MAX_VALUE : -amount);
+        }
+        long base = Math.max(0L, current);
+        return base <= amount ? 0L : base - amount;
+    }
+
+    /** 精确载体的有符号增量；载体为 null 时保持 null。 */
+    public static HugeCount applyDelta(HugeCount current, long delta) {
+        if (current == null || delta == 0L) {
+            return current;
+        }
+        BigInteger value = BigInteger.valueOf(delta);
+        if (value.signum() > 0) {
+            return current.add(HugeCount.of(value));
+        }
+        HugeCount amount = HugeCount.of(value.negate());
+        return current.compareTo(amount) <= 0 ? ZERO : current.subtract(amount);
+    }
+
+    /** 精确载体的有符号扣减；结果为负时钳到 0。 */
+    public static HugeCount applySubtract(HugeCount current, long amount) {
+        if (current == null || amount == 0L) {
+            return current;
+        }
+        BigInteger value = BigInteger.valueOf(amount);
+        if (value.signum() < 0) {
+            return current.add(HugeCount.of(value.negate()));
+        }
+        HugeCount sub = HugeCount.of(value);
+        return current.compareTo(sub) <= 0 ? ZERO : current.subtract(sub);
+    }
+
     /**
      * 向 AE2 网络聚合视图上报的数量上限（{@code Long.MAX_VALUE / 2}）.
      *

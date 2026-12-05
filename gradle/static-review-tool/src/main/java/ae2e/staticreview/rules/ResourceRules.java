@@ -32,15 +32,14 @@ public final class ResourceRules {
         @Override
         public Result run(Context context) {
             List<Issue> issues = new ArrayList<>();
-            File servicesDir = new File(context.projectRoot(), "src/main/resources/META-INF/services");
+            File servicesDir = context.dataFile("src/main/resources/META-INF/services");
             int services = 0;
             int providers = 0;
             if (servicesDir.isDirectory()) {
                 for (File file : Util.listFiles(servicesDir)) {
                     services++;
                     String serviceName = file.getName();
-                    File serviceSource = new File(context.projectRoot(),
-                            "src/main/java/" + serviceName.replace('.', '/') + ".java");
+                    File serviceSource = context.dataFile("src/main/java/" + serviceName.replace('.', '/') + ".java");
                     if (!serviceSource.isFile()) {
                         issues.add(Issue.error("服务接口无源码: " + serviceName));
                     }
@@ -50,8 +49,7 @@ public final class ResourceRules {
                             continue;
                         }
                         providers++;
-                        File providerSource = new File(context.projectRoot(),
-                                "src/main/java/" + text.replace('.', '/') + ".java");
+                        File providerSource = context.dataFile("src/main/java/" + text.replace('.', '/') + ".java");
                         if (!providerSource.isFile()) {
                             issues.add(Issue.error("ServiceLoader provider 无源码: " + text));
                         }
@@ -70,7 +68,7 @@ public final class ResourceRules {
         @Override
         public Result run(Context context) {
             List<Issue> issues = new ArrayList<>();
-            File assets = new File(context.projectRoot(), "src/main/resources/assets/ae2enhanced");
+            File assets = context.dataFile("src/main/resources/assets/ae2enhanced");
             File models = new File(assets, "models");
             File textures = new File(assets, "textures");
             int modelCount = 0;
@@ -126,7 +124,7 @@ public final class ResourceRules {
                 walkBlockstate(context, models, file, data, issues);
             }
             Set<String> registryNames = new LinkedHashSet<>();
-            File registryTable = new File(context.projectRoot(), "src/test/resources/protocol/registry-v1.tsv");
+            File registryTable = context.dataFile("src/test/resources/protocol/registry-v1.tsv");
             for (String line : Util.readLines(registryTable)) {
                 String text = line.trim();
                 if (text.isEmpty() || text.startsWith("#") || text.startsWith("kind\t")) {

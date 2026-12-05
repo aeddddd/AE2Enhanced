@@ -17,7 +17,6 @@ import java.util.List;
 /** 1×5 合成状态概览；原版 Crafting Status 仍只由右上角锤子打开。 */
 public final class CraftingManagementPanel extends ModulePanel {
     public static final String MODULE_ID = SplicedTermModules.CRAFTING_MANAGEMENT_ID;
-    private static final int ROW_HEIGHT = 18;
     private static final int ROWS = 5;
     private final ContainerSplicedTerm container;
     private int scrollOffset;
@@ -163,7 +162,7 @@ public final class CraftingManagementPanel extends ModulePanel {
     @Override
     public void renderBackgroundContent(int mouseX, int mouseY, float partialTicks, float zLevel) {
         if (!visible) return;
-        FixedTerminalChrome.drawUpgradeColumn(x, y, ROWS, zLevel);
+        FixedTerminalChrome.drawUpgradeColumnWithScrollbar(x, y, ROWS, zLevel);
         FixedTerminalChrome.drawSideScrollbar(ExtraPanelMetrics.columnScrollbarX(x), y,
                 scrollbarTrackHeight(), scrollOffset, maxScroll(), zLevel);
         List<CraftingStatus> jobs = container.getClientActiveCrafting();

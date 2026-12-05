@@ -270,4 +270,15 @@ public class AssemblyHubUpgradeRegistryTest {
         // 超出 values 长度：钳制索引到最后一个元素（同样被钳为 1）
         assertThat(AssemblyHubUpgradeRegistry.getSpeedValue(glowstone, 99)).isEqualTo(1);
     }
+
+    /** getSpeedValue：超过 int 范围的值钳制到 Integer.MAX_VALUE，不溢出为负数。 */
+    @Test
+    public void testGetSpeedValueUpperClamp() {
+        ItemStack glowstone = new ItemStack(Items.GLOWSTONE_DUST);
+        AssemblyHubUpgradeRegistry.register(speedDef(glowstone, 4, Long.MAX_VALUE,
+                (long) Integer.MAX_VALUE + 1L));
+
+        assertThat(AssemblyHubUpgradeRegistry.getSpeedValue(glowstone, 1)).isEqualTo(Integer.MAX_VALUE);
+        assertThat(AssemblyHubUpgradeRegistry.getSpeedValue(glowstone, 2)).isEqualTo(Integer.MAX_VALUE);
+    }
 }

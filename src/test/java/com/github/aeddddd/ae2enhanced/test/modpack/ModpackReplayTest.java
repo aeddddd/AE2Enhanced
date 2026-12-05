@@ -19,6 +19,7 @@ import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
 import appeng.api.storage.data.IAEItemStack;
 import appeng.crafting.CraftingJob;
@@ -50,8 +51,11 @@ public class ModpackReplayTest {
                     manifestFixture.manifest.directory, manifestFixture.manifest.source,
                     manifestFixture.manifest.sourceVersion, manifestFixture.manifest.snapshotFile.getName());
         } else {
-            Assumptions.assumeTrue(ModpackFixture.available(),
-                    "无整合包快照(research/harvest/ 缺 harvest-*.json),跳过");
+            org.junit.jupiter.api.Assertions.assertTrue(ModpackFixture.available(),
+                    "缺少整合包快照: research/harvest/ 下无 harvest-*.json；标准入口请运行 "
+                            + "./gradlew modpackReplayTest -Pfixture=<manifest目录>；"
+                            + "或把开发实例采集的 harvest-*.json 放入 research/harvest/ 后运行 "
+                            + "./gradlew test --tests '*ModpackReplayTest*' -PtestIncludeTags=replay");
             loaded = ModpackFixture.loadLatest();
         }
         File snapshot = manifestFixture == null ? ModpackFixture.latestSnapshot() : manifestFixture.manifest.snapshotFile;
@@ -157,8 +161,9 @@ public class ModpackReplayTest {
                 "普查完成: 共 %d 键, 可合成 %d, 缺料 %d, 回落 %d, 超时 %d, 异常 %d; 总耗时 %d ms, 最慢 %d ms (%s)",
                 keys.size(), ok, missing, fallback, timeout, error, totalMs, worstMs, worstKey);
         System.out.println("[MODPACK] " + summary);
-        File report = new File(ModpackFixture.SNAPSHOT_DIR,
+        File report = new File("build/reports/modpack",
                 "census-" + new SimpleDateFormat("yyyyMMdd-HHmmss").format(new Date()) + ".txt");
+        report.getParentFile().mkdirs();
         try (PrintWriter w = new PrintWriter(new java.io.OutputStreamWriter(
                 new java.io.FileOutputStream(report), StandardCharsets.UTF_8))) {
             w.println(summary);
@@ -258,9 +263,8 @@ public class ModpackReplayTest {
      */
     @Test
     @Tag("census")
+    @EnabledIfEnvironmentVariable(named = "AE2E_CENSUS", matches = "1")
     public void testNetworkCensus() throws Exception {
-        Assumptions.assumeTrue("1".equals(System.getenv("AE2E_CENSUS")),
-                "普查默认跳过(AE2E_CENSUS=1 开启)");
         census();
     }
 

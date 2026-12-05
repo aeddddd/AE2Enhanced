@@ -1,5 +1,8 @@
 # AE2Enhanced protocol v1; ids are append-only and holes must never be reused.
-# next=76
+# next=78
+# expected-count=69
+# max-discriminator=77
+# holes=12,13,14,21,23,26,47,51,72
 id	direction	class	schema
 0	C2S	PacketRequestAssembly	pos:long(blockpos)
 1	C2S	PacketPatternPage	pos:long(blockpos),targetPage:byte
@@ -19,12 +22,12 @@ id	direction	class	schema
 18	C2S	PacketOpenOmniTerminal	empty
 19	C2S	PacketToggleMagnet	empty
 20	C2S	PacketPickerAction	definition:itemstack,stackSize:long,craftable:boolean
-21	C2S	PacketSmartPatternToggle	pos:long(blockpos),recipeIndex:int
+# retired	21	C2S	PacketSmartPatternToggle	pos:long(blockpos),recipeIndex:int
 22	C2S	PacketSmartPatternScroll	pos:long(blockpos),scrollOffset:int
-23	C2S	PacketSmartPatternEncode	pos:long(blockpos)
+# retired	23	C2S	PacketSmartPatternEncode	pos:long(blockpos)
 24	C2S	PacketSmartPatternBind	pos:long(blockpos),data:compound,boundPos:long(blockpos),boundDim:int
 25	C2S	PacketSmartPatternModify	pos:long(blockpos),action:utf8,recipeIndex:int
-26	C2S	PacketSmartPatternReplace	pos:long(blockpos),from:itemstack,to:itemstack
+# retired	26	C2S	PacketSmartPatternReplace	pos:long(blockpos),from:itemstack,to:itemstack
 27	C2S	PacketSmartPatternMiniGuiScroll	pos:long(blockpos),scrollOffset:int
 28	C2S	PacketOmniToolMode	empty
 29	C2S	PacketOmniToolSilkTouch	empty
@@ -48,7 +51,7 @@ id	direction	class	schema
 48	S2C	PacketSpecialPlanInfo	output:itemstack,entries:[{key:itemstack,kind:byte,rounds:long,perRoundProduce:long,perRoundConsume:long,totalCrafts:long,initialExtract:long}],callCounts:[{key:itemstack,count:long}],unresolvedUnits:int
 49	C2S	PacketDisplayAction	pos:long(blockpos),action:byte,arg:byte
 50	S2C	PacketDisplayTick	pos:long(blockpos),values:[long;8],validMask:byte,powered:boolean,sampleTotal:long
-51	C2S	PacketSmartPatternFill	pos:long(blockpos),inputs:compound(list),outputs:compound(list)
+# retired	51	C2S	PacketSmartPatternFill	pos:long(blockpos),inputs:compound(list),outputs:compound(list)
 52	C2S	PacketOpenRingGui	empty
 53	C2S	PacketRingConfig	config:compound
 54	C2S	PacketRingManualHeal	empty
@@ -63,14 +66,16 @@ id	direction	class	schema
 63	C2S	PacketSmartPatternEdit	pos:long(blockpos),expectedRevision:long,action:utf8,payload:compound
 64	S2C	PacketGuideSync	revision:long,totalSize:int,chunkIndex:ushort,chunkCount:ushort,payloadLength:ushort,payload:bytes[payloadLength]
 65	S2C	PacketPrivateDimensionInfo	scope:ubyte,preference:ubyte,canManage:boolean,floorRevision:long,ownerId:utf8,displayName:utf8,floorStyleId:utf8
-# reserved holes: 12,13,14,47
+# reserved holes: 12,13,14,47; retired: 21,23,26,51,72
 66	S2C	PacketPersonalDimensionFloorSync	floorStyleId:utf8,colorScheme:[ubyte;16],repaintPending:int
 67	C2S	PacketPersonalDimensionFloorAction	floorStyleId:utf8,colorScheme:[ubyte;16],repaint:boolean
 68	S2C	PacketPersonalDimensionLayoutSync	floorCount:ubyte,roadEnabled:boolean,roadChunks:ubyte
 69	C2S	PacketPersonalDimensionLayoutAction	floorCount:ubyte,roadEnabled:boolean,roadChunks:ubyte,repaint:boolean
 70	S2C	PacketCraftingResourceSync	containerSession:long,revision:long,count:ushort,entries:[{length:varint5,item:itemstack,available:huge,infinite:boolean,cpuStored:huge,active:huge,planned:huge,pendingDispatch:huge,missing:huge,blockReason?:{code:ubyte,sinceTick:long,revision:long,tasks:varint5,mediumId:utf8,remainingTicks:long}};count]
 71	C2S	PacketTerminalHugeRequest	windowId:int,requestId:int
-72	S2C	PacketTerminalHugeResult	windowId:int,requestId:int,count:ushort,entries:[{length:varint5,payload:bytes[length]};count]
+# retired	72	S2C	PacketTerminalHugeResult	windowId:int,requestId:int,count:ushort,entries:[{length:varint5,payload:bytes[length]};count]
 73	C2S	PacketAssemblyAction	pos:long(blockpos),action:byte,value:int,query:utf8
 74	S2C	PacketAssemblyWindow	baseRow:int,status:utf8
 75	C2S	PacketCraftRequestHuge	count:[byte;ushort],heldShift:boolean
+76	S2C	PacketHugeStockSnapshot	windowId:int,snapshotId:int,truncated:boolean,count:ushort,entries:[{length:varint5,definition:itemstack,count:[byte;ushort]};count]
+77	S2C	PacketPrivateDimensionTeamInfo	displayName:utf8,memberCount:ubyte,teamAvailable:boolean,layoutApplies:boolean

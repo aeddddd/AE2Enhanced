@@ -25,9 +25,8 @@ public class MixinEntityDataManager {
 
     @Inject(method = "set", at = @At("HEAD"), cancellable = true)
     private void ae2e$onSet(DataParameter<?> key, Object value, CallbackInfo ci) {
-        // 第一个参数类型必须与目标方法一致（DataParameter，而不是 Object）：写宽了会
-        // InvalidInjectionException "Invalid descriptor … Expected (Lnet/minecraft/network/datasync/
-        // DataParameter;Ljava/lang/Object;…)" —— 历史 bug 让这个反治疗拦截一直没生效。
+        // 第一个参数类型必须与目标方法一致(DataParameter,而不是 Object),写宽了注入直接失败;
+        // 历史 bug 曾让这个反治疗拦截一直没生效。
         DataParameter<Float> healthParam = VanillaReflectionHelper.getHealthParameter();
         if (healthParam == null || key != healthParam) return;
 

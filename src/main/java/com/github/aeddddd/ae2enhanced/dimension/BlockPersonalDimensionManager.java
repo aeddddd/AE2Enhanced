@@ -6,10 +6,13 @@ import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.EnumHand;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
+
+import javax.annotation.Nullable;
 
 /** 按使用者当前维度上下文打开管理界面的维度终端。 */
 public final class BlockPersonalDimensionManager extends Block {
@@ -21,6 +24,17 @@ public final class BlockPersonalDimensionManager extends Block {
         setResistance(10.0F);
         setHarvestLevel("pickaxe", 1);
         setCreativeTab(AE2Enhanced.CREATIVE_TAB);
+    }
+
+    @Override
+    public boolean hasTileEntity(IBlockState state) {
+        return true;
+    }
+
+    @Nullable
+    @Override
+    public TileEntity createTileEntity(World world, IBlockState state) {
+        return new TilePersonalDimensionManager();
     }
 
     @Override

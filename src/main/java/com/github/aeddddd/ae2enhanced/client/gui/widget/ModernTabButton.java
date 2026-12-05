@@ -83,6 +83,8 @@ public class ModernTabButton extends GuiTabButton {
                         ? (this.hovered ? Ae2ModernArt.Icon.HORIZONTAL_TAB_FOCUS : Ae2ModernArt.Icon.HORIZONTAL_TAB_SELECTED)
                         : (this.hovered ? Ae2ModernArt.Icon.HORIZONTAL_TAB_FOCUS : Ae2ModernArt.Icon.HORIZONTAL_TAB);
             } else {
+                // AE2 的 box tab 两种状态都按原尺寸绘制（focus 为 22×22，会比 20×20 按钮
+                // 多出右下 2px 投影）；用九宫格按钮底会把这段投影拉成 4px 深色带。
                 background = this.selected || this.hovered
                         ? Ae2ModernArt.Icon.TAB_BUTTON_BACKGROUND_FOCUS
                         : Ae2ModernArt.Icon.TAB_BUTTON_BACKGROUND;

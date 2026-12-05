@@ -1,0 +1,137 @@
+{
+  "schema": 1,
+  "id": "crafttweaker-guide",
+  "module": "integration.crafttweaker-guide",
+  "tier": "T2",
+  "description": "Real CraftTweaker 4.1.20.718 script execution before serverStarted: stages ae2e_wp6.zs and an external guide Markdown into the server working directory, then asserts the explicit black hole id, chamber recipe input groups/alternatives/amount, external and inline guide pages, zh_cn translation, 2 MiB guide snapshot budget and protocol discriminator consistency.",
+  "worldIdPolicy": "same",
+  "requires": {
+    "mods": [
+      "crafttweaker",
+      "appliedenergistics2",
+      "ae2enhanced"
+    ],
+    "optional": []
+  },
+  "resources": [
+    {
+      "from": "src/verification/resources/ae2e_wp6.zs",
+      "to": "scripts/ae2e_wp6.zs"
+    },
+    {
+      "from": "src/verification/resources/ae2e_wp6_external.md",
+      "to": "config/ae2enhanced/guides/mymod/external.md"
+    }
+  ],
+  "world": {
+    "base": "void",
+    "seed": 133710,
+    "gamerules": {
+      "doDaylightCycle": false,
+      "doWeatherCycle": false,
+      "doMobSpawning": false,
+      "keepInventory": true
+    },
+    "time": 6000,
+    "weather": "clear"
+  },
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "actions": [
+        {
+          "op": "run_verifier",
+          "id": "crafttweaker-guide",
+          "mode": "verify"
+        }
+      ],
+      "asserts": [
+        {
+          "op": "await_condition",
+          "verifier": "crafttweaker-guide",
+          "condition": "guide-ready",
+          "timeoutTicks": 6000
+        },
+        {
+          "op": "await_condition",
+          "verifier": "crafttweaker-guide",
+          "condition": "complete",
+          "timeoutTicks": 6000
+        }
+      ],
+      "evidence": [
+        "log"
+      ]
+    }
+  ],
+  "expect": [
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "crafttweaker.black-hole",
+      "actualContains": "id=ae2e:wp6_black_hole"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "crafttweaker.chamber-groups",
+      "actualContains": "groups=2"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "crafttweaker.chamber-alternatives",
+      "actualContains": "alternatives=2"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "crafttweaker.chamber-count",
+      "actualContains": "count=2"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "crafttweaker.external-page",
+      "actualContains": "External Guide Body"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "crafttweaker.inline-page",
+      "actualContains": "Inline Guide Body"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "crafttweaker.inline-translation",
+      "actualContains": "中文正文"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "crafttweaker.snapshot-size",
+      "actualContains": "limit=2097152"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "crafttweaker.protocol",
+      "actualContains": "next=77 maxId=76 descriptors=73 guideSync=64"
+    }
+  ],
+  "manual": [],
+  "perf": null,
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/integration.crafttweaker-guide/crafttweaker-guide",
+    "failClosed": true
+  }
+}

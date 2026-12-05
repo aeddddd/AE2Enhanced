@@ -19,9 +19,9 @@ import net.minecraftforge.fml.relauncher.Side;
 
 import java.util.*;
 
-/** 协议 v1 的唯一注册目录。ID 只追加，12-14 与 47 永久保留。 */
+/** 协议 v1 的唯一注册目录。ID 只追加，12-14、21、23、26、47、51、72 永久保留。 */
 public final class PacketCatalog {
-    public static final int NEXT_DISCRIMINATOR = 76;
+    public static final int NEXT_DISCRIMINATOR = 78;
 
     private static final List<PacketDescriptor> DESCRIPTORS = createDescriptors();
 
@@ -57,12 +57,9 @@ public final class PacketCatalog {
         result.add(packet(18, Side.SERVER, PacketOpenOmniTerminal.class, PacketOpenOmniTerminal.Handler.class));
         result.add(packet(19, Side.SERVER, PacketToggleMagnet.class, PacketToggleMagnet.Handler.class));
         result.add(packet(20, Side.SERVER, PacketPickerAction.class, PacketPickerAction.Handler.class));
-        result.add(packet(21, Side.SERVER, PacketSmartPatternToggle.class, PacketSmartPatternToggle.Handler.class));
         result.add(packet(22, Side.SERVER, PacketSmartPatternScroll.class, PacketSmartPatternScroll.Handler.class));
-        result.add(packet(23, Side.SERVER, PacketSmartPatternEncode.class, PacketSmartPatternEncode.Handler.class));
         result.add(packet(24, Side.SERVER, PacketSmartPatternBind.class, PacketSmartPatternBind.Handler.class));
         result.add(packet(25, Side.SERVER, PacketSmartPatternModify.class, PacketSmartPatternModify.Handler.class));
-        result.add(packet(26, Side.SERVER, PacketSmartPatternReplace.class, PacketSmartPatternReplace.Handler.class));
         result.add(packet(27, Side.SERVER, PacketSmartPatternMiniGuiScroll.class,
                 PacketSmartPatternMiniGuiScroll.Handler.class));
         result.add(packet(28, Side.SERVER, PacketOmniToolMode.class, PacketOmniToolModeHandler.class));
@@ -91,7 +88,6 @@ public final class PacketCatalog {
         result.add(packet(48, Side.CLIENT, PacketSpecialPlanInfo.class, PacketSpecialPlanInfo.Handler.class));
         result.add(packet(49, Side.SERVER, PacketDisplayAction.class, PacketDisplayActionHandler.class));
         result.add(packet(50, Side.CLIENT, PacketDisplayTick.class, PacketDisplayTick.Handler.class));
-        result.add(packet(51, Side.SERVER, PacketSmartPatternFill.class, PacketSmartPatternFill.Handler.class));
         result.add(packet(52, Side.SERVER, PacketOpenRingGui.class, PacketOpenRingGui.Handler.class));
         result.add(packet(53, Side.SERVER, PacketRingConfig.class, PacketRingConfig.Handler.class));
         result.add(packet(54, Side.SERVER, PacketRingManualHeal.class, PacketRingManualHeal.Handler.class));
@@ -118,14 +114,16 @@ public final class PacketCatalog {
                 PacketCraftingResourceSync.Handler.class));
         result.add(packet(71, Side.SERVER, PacketTerminalHugeRequest.class,
                 PacketTerminalHugeRequest.Handler.class));
-        result.add(packet(72, Side.CLIENT, PacketTerminalHugeResult.class,
-                PacketTerminalHugeResult.Handler.class));
         result.add(packet(73, Side.SERVER, PacketAssemblyAction.class,
                 PacketAssemblyAction.Handler.class));
         result.add(packet(74, Side.CLIENT, PacketAssemblyWindow.class,
                 PacketAssemblyWindow.Handler.class));
         result.add(packet(75, Side.SERVER, PacketCraftRequestHuge.class,
                 PacketCraftRequestHuge.Handler.class));
+        result.add(packet(76, Side.CLIENT, PacketHugeStockSnapshot.class,
+                PacketHugeStockSnapshot.Handler.class));
+        result.add(packet(77, Side.CLIENT, PacketPrivateDimensionTeamInfo.class,
+                PacketPrivateDimensionTeamInfo.Handler.class));
 
         Set<Integer> ids = new HashSet<Integer>();
         for (PacketDescriptor descriptor : result) {
@@ -133,8 +131,8 @@ public final class PacketCatalog {
                 throw new ExceptionInInitializerError("duplicate packet discriminator " + descriptor.discriminator());
             }
         }
-        if (result.size() != 72) {
-            throw new ExceptionInInitializerError("protocol requires 71 descriptors, got " + result.size());
+        if (result.size() != 69) {
+            throw new ExceptionInInitializerError("protocol requires 69 descriptors, got " + result.size());
         }
         return Collections.unmodifiableList(result);
     }

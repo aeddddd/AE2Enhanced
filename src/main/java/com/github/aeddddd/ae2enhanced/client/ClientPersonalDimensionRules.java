@@ -1,6 +1,10 @@
 package com.github.aeddddd.ae2enhanced.client;
 
+import com.github.aeddddd.ae2enhanced.dimension.FloorDefinition;
+import com.github.aeddddd.ae2enhanced.dimension.PersonalDimFloorLayout;
 import com.github.aeddddd.ae2enhanced.dimension.PersonalDimensionRules;
+import com.github.aeddddd.ae2enhanced.dimension.PrivateDimensionInfo;
+import com.github.aeddddd.ae2enhanced.dimension.PrivateDimensionTeamInfo;
 
 /**
  * 客户端缓存的个人维度规则。
@@ -12,13 +16,15 @@ import com.github.aeddddd.ae2enhanced.dimension.PersonalDimensionRules;
 public final class ClientPersonalDimensionRules {
 
     private static PersonalDimensionRules cachedRules;
-    private static com.github.aeddddd.ae2enhanced.dimension.PrivateDimensionInfo cachedInfo =
-            com.github.aeddddd.ae2enhanced.dimension.PrivateDimensionInfo.empty();
-    private static com.github.aeddddd.ae2enhanced.dimension.FloorDefinition cachedFloor =
-            new com.github.aeddddd.ae2enhanced.dimension.FloorDefinition();
+    private static PrivateDimensionInfo cachedInfo =
+            PrivateDimensionInfo.empty();
+    private static FloorDefinition cachedFloor =
+            new FloorDefinition();
     private static int repaintPending = -1;
-    private static com.github.aeddddd.ae2enhanced.dimension.PersonalDimFloorLayout cachedLayout =
-            new com.github.aeddddd.ae2enhanced.dimension.PersonalDimFloorLayout();
+    private static PrivateDimensionTeamInfo cachedTeamInfo =
+            PrivateDimensionTeamInfo.empty();
+    private static PersonalDimFloorLayout cachedLayout =
+            new PersonalDimFloorLayout();
 
     private ClientPersonalDimensionRules() {}
 
@@ -36,15 +42,24 @@ public final class ClientPersonalDimensionRules {
         cachedRules = rules != null ? rules.copy() : new PersonalDimensionRules();
     }
 
-    public static com.github.aeddddd.ae2enhanced.dimension.PrivateDimensionInfo info() {
+    public static void reset() {
+        update(null);
+        cachedInfo = PrivateDimensionInfo.empty();
+        cachedFloor = new FloorDefinition();
+        repaintPending = -1;
+        cachedTeamInfo = PrivateDimensionTeamInfo.empty();
+        cachedLayout = new PersonalDimFloorLayout();
+    }
+
+    public static PrivateDimensionInfo info() {
         return cachedInfo;
     }
 
-    public static void updateInfo(com.github.aeddddd.ae2enhanced.dimension.PrivateDimensionInfo info) {
-        cachedInfo = info != null ? info : com.github.aeddddd.ae2enhanced.dimension.PrivateDimensionInfo.empty();
+    public static void updateInfo(PrivateDimensionInfo info) {
+        cachedInfo = info != null ? info : PrivateDimensionInfo.empty();
     }
 
-    public static com.github.aeddddd.ae2enhanced.dimension.FloorDefinition floor() {
+    public static FloorDefinition floor() {
         return cachedFloor.copy();
     }
 
@@ -52,17 +67,25 @@ public final class ClientPersonalDimensionRules {
         return repaintPending;
     }
 
-    public static com.github.aeddddd.ae2enhanced.dimension.PersonalDimFloorLayout layout() {
+    public static PrivateDimensionTeamInfo teamInfo() {
+        return cachedTeamInfo;
+    }
+
+    public static void updateTeamInfo(PrivateDimensionTeamInfo info) {
+        cachedTeamInfo = info != null ? info : PrivateDimensionTeamInfo.empty();
+    }
+
+    public static PersonalDimFloorLayout layout() {
         return cachedLayout.copy();
     }
 
-    public static void updateLayout(com.github.aeddddd.ae2enhanced.dimension.PersonalDimFloorLayout layout) {
-        cachedLayout = layout == null ? new com.github.aeddddd.ae2enhanced.dimension.PersonalDimFloorLayout()
+    public static void updateLayout(PersonalDimFloorLayout layout) {
+        cachedLayout = layout == null ? new PersonalDimFloorLayout()
                 : layout.copy();
     }
 
-    public static void updateFloor(com.github.aeddddd.ae2enhanced.dimension.FloorDefinition floor, int pending) {
-        cachedFloor = floor != null ? floor.copy() : new com.github.aeddddd.ae2enhanced.dimension.FloorDefinition();
+    public static void updateFloor(FloorDefinition floor, int pending) {
+        cachedFloor = floor != null ? floor.copy() : new FloorDefinition();
         repaintPending = pending;
     }
 }

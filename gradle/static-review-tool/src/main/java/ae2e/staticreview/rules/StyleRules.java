@@ -38,7 +38,7 @@ public final class StyleRules {
                 }
             }
             Map<String, Integer> baseline = new LinkedHashMap<>();
-            File baselineFile = new File(context.projectRoot(), "src/test/resources/architecture/fqn-baseline.tsv");
+            File baselineFile = context.dataFile("src/test/resources/architecture/fqn-baseline.tsv");
             if (baselineFile.isFile()) {
                 for (String line : Util.readLines(baselineFile)) {
                     String text = line.trim();

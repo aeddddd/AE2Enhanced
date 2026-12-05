@@ -10,6 +10,8 @@ public final class Ae2TextField extends GuiTextField {
     private boolean enabled = true;
     private final FontRenderer font;
     private String placeholder = "";
+    private boolean drawBackground = true;
+    private int textInsetX = 4;
 
     public Ae2TextField(int id, FontRenderer font, int x, int y, int width) {
         super(id, font, x, y, width, Ae2Theme.FIELD_HEIGHT);
@@ -20,6 +22,15 @@ public final class Ae2TextField extends GuiTextField {
 
     public void setPlaceholder(String placeholder) {
         this.placeholder = placeholder == null ? "" : placeholder;
+    }
+
+    /**
+     * 使用背景已烘焙进父 GUI 贴图的输入框：不重复画主题底板，并把文本起点右移给图标留位.
+     */
+    public Ae2TextField hideBackground(int insetX) {
+        this.drawBackground = false;
+        this.textInsetX = Math.max(0, insetX);
+        return this;
     }
 
     public boolean isMouseIn(int mouseX, int mouseY) {
@@ -46,12 +57,35 @@ public final class Ae2TextField extends GuiTextField {
     }
 
     @Override
+    public boolean mouseClicked(int mouseX, int mouseY, int mouseButton) {
+        if (mouseButton == 1 && isMouseIn(mouseX, mouseY)) {
+            setText("");
+            setFocused(true);
+            return true;
+        }
+        return super.mouseClicked(mouseX, mouseY, mouseButton);
+    }
+
+    @Override
     public void drawTextBox() {
-        Ae2ModernArt.drawTextField(this.x, this.y, this.width, this.height,
-                this.isFocused(), this.enabled, 0.0F);
-        super.drawTextBox();
+        int paintX = this.x;
+        int paintY = this.y;
+        if (drawBackground) {
+            Ae2ModernArt.drawTextField(paintX, paintY, this.width, this.height,
+                    this.isFocused(), this.enabled, 0.0F);
+        }
+        // GuiTextField 在 enableBackgroundDrawing=false 时把文本画在 x/y 原点，正好压在
+        // 主题边框左上角。这里临时把绘制原点内移，只影响文本/光标，不影响命中区。
+        this.x = paintX + textInsetX;
+        this.y = paintY + Math.max(1, (this.height - 8) / 2);
+        try {
+            super.drawTextBox();
+        } finally {
+            this.x = paintX;
+            this.y = paintY;
+        }
         if (!this.isFocused() && this.getText().isEmpty() && !this.placeholder.isEmpty()) {
-            this.font.drawString(this.placeholder, this.x + 4, this.y + 3, Ae2Theme.MUTED);
+            this.font.drawString(this.placeholder, paintX + textInsetX, paintY + 3, Ae2Theme.MUTED);
         }
     }
 }

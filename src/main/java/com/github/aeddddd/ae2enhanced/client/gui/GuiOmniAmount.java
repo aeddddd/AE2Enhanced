@@ -74,7 +74,7 @@ public class GuiOmniAmount extends GuiScreen
         this.buttonList.add(this.confirmBtn);
 
         this.amountField = new Ae2TextField(0, this.fontRenderer, cx + 48, cy + 55, 66);
-        this.amountField.setMaxStringLength(9);
+        this.amountField.setMaxStringLength(10);
         this.amountField.setCanLoseFocus(false);
         this.amountField.setFocused(true);
         this.amountField.setText(String.valueOf(this.initialAmount));
@@ -178,8 +178,8 @@ public class GuiOmniAmount extends GuiScreen
         if (current < 1) current = 1;
         long result = current + delta;
         if (result < 1) result = 1;
-        if (result > 999999999) result = 999999999;
-        this.amountField.setText(String.valueOf((int) result));
+        if (result > Integer.MAX_VALUE) result = Integer.MAX_VALUE;
+        this.amountField.setText(Long.toString(result));
     }
 
     private void confirm() {
@@ -189,7 +189,7 @@ public class GuiOmniAmount extends GuiScreen
             return;
         }
         if (amount < 1) amount = 1;
-        if (amount > 999999999) amount = 999999999;
+        if (amount > Integer.MAX_VALUE) amount = Integer.MAX_VALUE;
 
         AE2Enhanced.network.sendToServer(new PacketSetSlotAmount(this.invType, this.slotIndex, (int) amount));
         this.mc.displayGuiScreen(this.parent);

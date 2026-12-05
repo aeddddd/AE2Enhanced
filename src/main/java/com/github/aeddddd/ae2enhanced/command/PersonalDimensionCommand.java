@@ -5,10 +5,12 @@ import com.github.aeddddd.ae2enhanced.dimension.DimensionPreference;
 import com.github.aeddddd.ae2enhanced.dimension.PersonalDimensionData;
 import com.github.aeddddd.ae2enhanced.dimension.PersonalDimensionManager;
 import com.github.aeddddd.ae2enhanced.dimension.PlayerDimEntry;
+import com.github.aeddddd.ae2enhanced.dimension.PrivateDimensionPermissions;
 import com.github.aeddddd.ae2enhanced.dimension.TeamDimEntry;
 import com.github.aeddddd.ae2enhanced.dimension.team.TeamDimensionAccess;
 import com.github.aeddddd.ae2enhanced.dimension.team.TeamInfo;
 import net.minecraft.command.ICommandSender;
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.math.BlockPos;
@@ -18,7 +20,6 @@ import net.minecraft.world.WorldServer;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
@@ -30,7 +31,7 @@ final class PersonalDimensionCommand implements CommandAdapter {
     private static final String[] MODES = {"auto", "team", "personal"};
 
     private static void usage(ICommandSender sender) {
-        CommandSupport.usage(sender, "Usage: /ae2e pd <list|info|delete|tp|enter|mode>");
+        CommandSupport.usage(sender, "Usage: /ae2e pd <list|info|delete|tp|enter|mode|floor>");
     }
 
     private static void list(MinecraftServer server, ICommandSender sender) {
@@ -132,7 +133,7 @@ final class PersonalDimensionCommand implements CommandAdapter {
             Optional<TeamInfo> team = TeamDimensionAccess.currentTeam(player.getUniqueID());
             PersonalDimensionData data = PersonalDimensionData.get(server.getWorld(0));
             if (team.isPresent() && (TeamDimensionAccess.canManage(team.get().getTeamId(), player.getUniqueID())
-                    || com.github.aeddddd.ae2enhanced.dimension.PrivateDimensionPermissions.canManageOther(player))) {
+                    || PrivateDimensionPermissions.canManageOther(player))) {
                 PersonalDimensionManager.onTeamDeleted(team.get().getTeamId());
                 sender.sendMessage(new TextComponentString(TextFormatting.GREEN + "[AE2E] Team dimension quarantined; world files retained."));
             } else {
@@ -154,7 +155,7 @@ final class PersonalDimensionCommand implements CommandAdapter {
                 return;
             }
             boolean self = sender instanceof EntityPlayerMP && ((EntityPlayerMP) sender).getUniqueID().equals(target);
-            if (!self && !sender.canUseCommand(2, com.github.aeddddd.ae2enhanced.dimension.PrivateDimensionPermissions.ADMIN)) {
+            if (!self && !canDeleteOther(sender)) {
                 sender.sendMessage(CommandSupport.msg(TextFormatting.RED, "chat.ae2enhanced.command.no_permission"));
                 return;
             }
@@ -165,6 +166,13 @@ final class PersonalDimensionCommand implements CommandAdapter {
         } else {
             sender.sendMessage(new TextComponentString(TextFormatting.YELLOW + "[AE2E] No personal dimension to delete."));
         }
+    }
+
+    static boolean canDeleteOther(ICommandSender sender) {
+        if (sender instanceof EntityPlayer) {
+            return PrivateDimensionPermissions.canManageOther((EntityPlayer) sender);
+        }
+        return sender.canUseCommand(2, PrivateDimensionPermissions.ADMIN);
     }
 
     private static void teleport(MinecraftServer server, ICommandSender sender, String[] args) {

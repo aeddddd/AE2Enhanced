@@ -28,6 +28,8 @@ public final class ExtraPanelMetrics {
     public static final int SLOT_ORIGIN_Y = 6;
     /** 单列升级条的原生宽度。 */
     public static final int COLUMN_WIDTH = 23;
+    /** 单列升级条去掉右侧 2px 白色高光/深色描边后的本体宽度。 */
+    public static final int COLUMN_BODY_WIDTH = 21;
     /** 右侧细滚动条宽度（small_scroller.png）。 */
     public static final int SCROLLBAR_WIDTH = 7;
     /** 滚动条滑块高度（small_scroller.png 源高）。 */
@@ -36,6 +38,8 @@ public final class ExtraPanelMetrics {
     public static final int COLUMN_TOTAL_WIDTH = COLUMN_WIDTH + SCROLLBAR_WIDTH;
     /** 3×3 附件的固定尺寸（extra_panels.png 的 69,62,59,66）。 */
     public static final int GRID_WIDTH = 59;
+    /** 3×3 附件去掉右侧 2px 白色高光/深色描边后的本体宽度。 */
+    public static final int GRID_BODY_WIDTH = 57;
     /** 存储栏在 66px 槽格面板上方多出一条 10px 动作栏（两个 8px 按钮）。 */
     public static final int ACTION_BAR_HEIGHT = 10;
     /** 额外存储栏高度 = 动作栏 10 + 3×3 槽格 66。 */
@@ -53,14 +57,14 @@ public final class ExtraPanelMetrics {
         return SLOT_SIZE * Math.max(1, rows) + 12;
     }
 
-    /** 1×N 列的滚动条轨道左边缘。 */
+    /** 1×N 列的滚动条轨道左边缘（在本体与右侧 2px 描边之间）。 */
     public static int columnScrollbarX(int panelX) {
-        return panelX + COLUMN_WIDTH;
+        return panelX + COLUMN_BODY_WIDTH;
     }
 
-    /** 3×3 附件的滚动条轨道左边缘。 */
+    /** 3×3 附件的滚动条轨道左边缘（在本体与右侧 2px 描边之间）。 */
     public static int gridScrollbarX(int panelX) {
-        return panelX + GRID_WIDTH;
+        return panelX + GRID_BODY_WIDTH;
     }
 
     public static int scrollbarThumbHeight(int trackHeight) {
@@ -93,6 +97,14 @@ public final class ExtraPanelMetrics {
         double ratio = (thumbTop - trackY) / (double) travel;
         int scroll = (int) Math.round(ratio * maxScroll);
         return Math.max(0, Math.min(maxScroll, scroll));
+    }
+
+    /**
+     * 列表滑动块左缘：固定终端的主面滑槽永远在窗口右缘（19.x 195px 窗口即 175）。
+     * 手柄 12px，左侧留 8px 与 5px 原生滑轨中心对齐；面板窄于手柄时收回到内容左缘。
+     */
+    public static int scrollbarLeftAtRightEdge(int contentLeft, int panelRight) {
+        return Math.max(contentLeft, panelRight - 20);
     }
 
     public static boolean inScrollbar(double mouseX, double mouseY,

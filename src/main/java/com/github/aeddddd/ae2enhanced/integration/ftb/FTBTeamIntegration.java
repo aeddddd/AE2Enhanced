@@ -6,6 +6,7 @@ import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import com.github.aeddddd.ae2enhanced.dimension.PersonalDimensionManager;
 import com.github.aeddddd.ae2enhanced.dimension.team.TeamDimensionAccess;
 import com.github.aeddddd.ae2enhanced.dimension.team.TeamInfo;
+import com.github.aeddddd.ae2enhanced.dimension.team.TeamRank;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
@@ -30,11 +31,16 @@ public final class FTBTeamIntegration {
     private static void registerRankDefaults() {
         com.feed_the_beast.ftblib.lib.config.ConfigBoolean allow = new com.feed_the_beast.ftblib.lib.config.ConfigBoolean(true);
         com.feed_the_beast.ftblib.lib.config.ConfigBoolean deny = new com.feed_the_beast.ftblib.lib.config.ConfigBoolean(false);
-        for (String node : new String[]{"ae2e", "ae2enhanced", "ae2enhanced.ae2e",
-                "ae2enhanced.personal_dimension.enter", "ae2enhanced.personal_dimension.build",
-                "ae2enhanced.personal_dimension.interact"}) {
+        for (String node : new String[]{"ae2e", "ae2enhanced", "ae2enhanced.ae2e"}) {
             com.feed_the_beast.ftblib.lib.config.RankConfigAPI.getHandler().registerRankConfig(
                     new com.feed_the_beast.ftblib.lib.config.RankConfigValueInfo(node, allow, allow));
+        }
+        for (String node : new String[]{"ae2enhanced.personal_dimension.enter",
+                "ae2enhanced.personal_dimension.build", "ae2enhanced.personal_dimension.interact"}) {
+            com.feed_the_beast.ftblib.lib.config.RankConfigAPI.getHandler().registerRankConfig(
+                    new com.feed_the_beast.ftblib.lib.config.RankConfigValueInfo(node,
+                            com.feed_the_beast.ftblib.lib.config.ConfigNull.INSTANCE,
+                            com.feed_the_beast.ftblib.lib.config.ConfigNull.INSTANCE));
         }
         for (String node : new String[]{"ae2enhanced.admin", "ae2enhanced.personal_dimension.manage",
                 "ae2enhanced.personal_dimension.bypass"}) {
@@ -87,6 +93,42 @@ public final class FTBTeamIntegration {
         }
 
         @Override
+        public int memberCount(String teamId) {
+            ForgeTeam team = team(teamId);
+            return team == null ? 0 : team.getMembers().size();
+        }
+
+        @Override
+        public TeamRank rankOf(String teamId, UUID playerId) {
+            ForgeTeam team = team(teamId);
+            ForgePlayer player = player(playerId);
+            if (team == null || player == null) {
+                return TeamRank.NONE;
+            }
+            if (team.isOwner(player)) {
+                return TeamRank.OWNER;
+            }
+            if (team.isModerator(player)) {
+                return TeamRank.OFFICER;
+            }
+            if (team.isMember(player)) {
+                return TeamRank.MEMBER;
+            }
+            return team.isAlly(player) ? TeamRank.ALLY : TeamRank.NONE;
+        }
+
+        @Override
+        public boolean grants(UUID playerId, String node) {
+            ForgePlayer player = player(playerId);
+            if (player == null || player.getNullablePlayer() == null) {
+                return false;
+            }
+            com.feed_the_beast.ftblib.lib.config.ConfigValue value =
+                    com.feed_the_beast.ftblib.lib.config.RankConfigAPI.get(player.getNullablePlayer(), node);
+            return value != null && !value.isNull() && value.getBoolean();
+        }
+
+        @Override
         public boolean isBindingReady(String teamId) {
             ForgeTeam team = team(teamId);
             return team != null && team.getData().get(DATA_ID) != null;
@@ -100,6 +142,21 @@ public final class FTBTeamIntegration {
             }
             BindingData data = team.getData().get(DATA_ID);
             return data != null && bindingId.equals(data.bindingId);
+        }
+
+        @Override
+        public void rebind(String teamId, String bindingId) {
+            ForgeTeam team = team(teamId);
+            if (team == null) {
+                throw new IllegalStateException("Unknown or non-player FTB team " + teamId);
+            }
+            BindingData data = team.getData().get(DATA_ID);
+            if (data == null) {
+                data = new BindingData(team);
+                team.getData().add(data);
+            }
+            data.bindingId = bindingId;
+            team.markDirty();
         }
 
         @Override

@@ -127,8 +127,27 @@ public final class AssemblyPatternIndex {
     }
 
     /**
-     * 移除槽位并返回物化样板；空槽返回 {@link ItemStack#EMPTY}.
+     * 删除后把末尾记录搬到空槽，保持槽位连续；稀疏索引或空操作返回 false.
+     *
+     * <p>调用前提：删除前槽位连续（0..n-1）。删掉一个后仍然占用 0..n-1 中除空洞外的位置，
+     * 因此末尾记录在 {@code occupied}（删除后的数量）处.</p>
      */
+    public boolean fillGap(int slot) {
+        int last = occupied;
+        if (slot < 0 || slot >= last || last >= slotCapacity) {
+            return false;
+        }
+        int lastId = slotToRecord[last];
+        if (lastId == NO_RECORD) {
+            return false;
+        }
+        slotToRecord[slot] = lastId;
+        slotToRecord[last] = NO_RECORD;
+        revision++;
+        return true;
+    }
+
+
     @Nonnull
     public ItemStack remove(int slot) {
         if (slot < 0 || slot >= slotCapacity) {
@@ -176,16 +195,17 @@ public final class AssemblyPatternIndex {
     @Nonnull
     public List<AssemblyPatternRecord> uniqueRecords() {
         List<AssemblyPatternRecord> result = new ArrayList<>();
+        forEachUnique(result::add);
+        return result;
+    }
+
+    public void forEachUnique(@Nonnull Consumer<AssemblyPatternRecord> consumer) {
         for (int i = 0; i < records.size(); i++) {
             AssemblyPatternRecord record = records.get(i);
-            if (record == null) {
-                continue;
-            }
-            if (keyTable.find(record.keyHigh(), record.keyLow()) == i) {
-                result.add(record);
+            if (record != null && keyTable.find(record.keyHigh(), record.keyLow()) == i) {
+                consumer.accept(record);
             }
         }
-        return result;
     }
 
     /**

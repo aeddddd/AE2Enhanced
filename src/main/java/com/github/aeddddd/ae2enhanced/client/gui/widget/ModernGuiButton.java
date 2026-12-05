@@ -27,6 +27,13 @@ public class ModernGuiButton extends GuiButton {
         return this;
     }
 
+    private boolean iconOnly;
+
+    public ModernGuiButton setIconOnly(boolean iconOnly) {
+        this.iconOnly = iconOnly;
+        return this;
+    }
+
     public ModernGuiButton setIcon(Ae2ModernArt.Icon icon) {
         this.icon = icon;
         return this;
@@ -51,7 +58,7 @@ public class ModernGuiButton extends GuiButton {
         if (toolbarStyle && this.width <= 20 && this.height <= 20) {
             Ae2ModernArt.drawToolbarButton(this.x - 1, this.y + (this.hovered ? 1 : 0),
                     this.hovered || this.selected, this.enabled);
-        } else {
+        } else if (!iconOnly) {
             Ae2ModernArt.drawButton(this.x, this.y, this.width, this.height,
                     (this.hovered || this.selected) && this.enabled, this.enabled, 0.0F);
         }

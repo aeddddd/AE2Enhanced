@@ -86,6 +86,17 @@ public final class SpecialPlanInfo {
         return 0;
     }
 
+    /** 计划涉及的**不同样板种类数**（服务端计算，用于计划统计面板）。 */
+    public static int patternTypeCount(appeng.crafting.CraftingJob job) {
+        if (job == null) {
+            return -1;
+        }
+        Map<appeng.api.networking.crafting.ICraftingPatternDetails, Long> patternTimes = new LinkedHashMap<>();
+        Map<IAEItemStack, Long> usedItems = new LinkedHashMap<>();
+        collectFromTree(job.getTree(), patternTimes, usedItems);
+        return patternTimes.size();
+    }
+
     /**
      * 从合成树恢复显示信息(纯函数,服务端调用).
      * <p>1.12.2 无独立计划对象,树即计划:patternTimes 遍历树收集,usedItems 取

@@ -7,7 +7,6 @@
 package com.github.aeddddd.ae2enhanced.client.gui.dock;
 
 import com.github.aeddddd.ae2enhanced.client.gui.dock.workspace.DockLayoutPersistence;
-import com.github.aeddddd.ae2enhanced.client.gui.dock.workspace.LayoutPresetBank;
 import com.github.aeddddd.ae2enhanced.dock.model.*;
 import com.github.aeddddd.ae2enhanced.dock.workspace.DockLayoutCodec;
 import com.github.aeddddd.ae2enhanced.dock.workspace.DockLayoutDto;
@@ -118,7 +117,6 @@ public final class DockManager {
 
     private DockWorkspace gestureStartWorkspace;
     private DockWorkspace gestureCanonicalWorkspace;
-    private DockWorkspace gestureCanonicalViewport;
     private boolean gestureStructural;
     private DockWorkspace pendingFocusWorkspace;
 
@@ -1100,7 +1098,6 @@ public final class DockManager {
         }
         if (gestureCanonicalWorkspace == null) {
             gestureCanonicalWorkspace = workspace();
-            gestureCanonicalViewport = viewportWorkspace;
             gestureStructural = false;
         }
         ensureProjection();
@@ -1249,7 +1246,6 @@ public final class DockManager {
         dragHoverBounds = null;
         gestureStartWorkspace = null;
         gestureCanonicalWorkspace = null;
-        gestureCanonicalViewport = null;
         gestureStructural = false;
         pendingFocusWorkspace = null;
         resizeStartBounds = null;

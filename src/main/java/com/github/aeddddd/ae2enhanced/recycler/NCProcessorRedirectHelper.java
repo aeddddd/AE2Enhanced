@@ -43,7 +43,7 @@ public final class NCProcessorRedirectHelper {
     private static Field ohItemOutputSlots;         // ProcessorContainerInfo#itemOutputSlots
     private static Method ohGetInventoryStacks;     // ITileInventory#getInventoryStacks
 
-    /** 重制版入口：由 MixinIProcessor（接口 mixin）在 produceProducts 末尾调用。 */
+    /** 重制版入口：由 MixinNCOEnergyProcessor / MixinNCONuclearFurnace 在 produceProducts 末尾调用。 */
     public static void redirectOverhauled(Object processor) {
         if (!initOverhauled()) {
             return;

@@ -25,9 +25,7 @@ public class EssentiaDescriptorCodec implements DescriptorCodec<EssentiaDescript
 
     @Override
     public EssentiaDescriptor read(DataInput in) throws IOException {
-        int len = in.readInt();
-        byte[] bytes = new byte[len];
-        in.readFully(bytes);
+        byte[] bytes = DescriptorBytes.readIdentifier(in);
         String aspectTag = new String(bytes, "UTF-8");
         if (aspectTag.isEmpty()) {
             return null;

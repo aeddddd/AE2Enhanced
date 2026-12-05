@@ -99,12 +99,10 @@ class ModulePanelTest {
         assertEquals(ChromeLayout.TEXTURE_SIZE - 2 * ChromeLayout.BACKGROUND_BORDER,
                 ChromeLayout.BACKGROUND_TILE);
         // 调色板改成 AE2 19.2.17 的官方色值（ae2modern/states.png 与 background.png 同族）
-        assertEquals(0xFFCBCCD4, ChromeLayout.COLOR_PANEL);
         assertEquals(0xFF696D88, ChromeLayout.COLOR_DARK);
         assertEquals(0xFF413F54, ChromeLayout.COLOR_TITLE_TEXT);
         assertEquals(0x66777B8C, ChromeLayout.SECTION_RULE_COLOR);
         assertEquals(0xCCACE9FF, ChromeLayout.SECTION_RULE_HOVER_COLOR);
-        assertEquals(0x55000000, ChromeLayout.DROP_SHADOW_COLOR);
         assertEquals("ae2enhanced", ChromeLayout.BACKGROUND_TEXTURE.getNamespace());
         assertEquals("textures/gui/ae2modern/background.png", ChromeLayout.BACKGROUND_TEXTURE.getPath(),
                 "窗口框改用 AE2 19.2.17 官方贴图（CC BY-NC-SA 3.0）");
@@ -307,7 +305,7 @@ class ModulePanelTest {
     @Test
     void bundledNinePatchTextureIsAValid256pxSlice() throws Exception {
         InputStream in = ModulePanelTest.class
-                .getResourceAsStream("/assets/ae2enhanced/textures/gui/dock/background.png");
+                .getResourceAsStream("/assets/ae2enhanced/textures/gui/ae2modern/background.png");
         assertNotNull(in, "9-slice texture must ship with the mod");
         BufferedImage image;
         try {

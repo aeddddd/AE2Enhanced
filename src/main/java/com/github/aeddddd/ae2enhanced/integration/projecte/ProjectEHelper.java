@@ -46,9 +46,6 @@ public final class ProjectEHelper {
     private static Method setEmcMethod;
     private static Method syncMethod;
 
-    private static Class<?> playerKnowledgeChangeEventClass;
-    private static Class<?> emcRemapEventClass;
-
     private static Method nbtWhitelistShouldDupeMethod;
     private static final String NBT_KNOWLEDGE_CAP = "projecte:knowledge";
     private static java.util.Set<Object> nbtWhitelistStacks;
@@ -88,9 +85,6 @@ public final class ProjectEHelper {
             getEmcMethod = knowledgeProviderClass.getMethod("getEmc");
             setEmcMethod = knowledgeProviderClass.getMethod("setEmc", long.class);
             syncMethod = knowledgeProviderClass.getMethod("sync", net.minecraft.entity.player.EntityPlayerMP.class);
-
-            playerKnowledgeChangeEventClass = Class.forName("moze_intel.projecte.api.event.PlayerKnowledgeChangeEvent");
-            emcRemapEventClass = Class.forName("moze_intel.projecte.api.event.EMCRemapEvent");
 
             Class<?> whitelist = Class.forName("moze_intel.projecte.utils.NBTWhitelist");
             nbtWhitelistShouldDupeMethod = whitelist.getMethod("shouldDupeWithNBT", ItemStack.class);

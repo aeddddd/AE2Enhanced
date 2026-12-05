@@ -20,6 +20,8 @@ public abstract class MixinAEItemStack implements HugeStackView {
     /** add 执行前的裸 long 数量；只在自身没有精确载体时用于判断 long 加法是否溢出。 */
     @Unique
     private long ae2e$addBaseLong;
+    @Unique
+    private HugeCount ae2e$addBaseHuge;
 
     @Override
     public HugeCount ae2e$hugeCount() {
@@ -45,6 +47,7 @@ public abstract class MixinAEItemStack implements HugeStackView {
         this.ae2e$addBaseLong = this.ae2e$hugeCount == null
                 ? ((AEItemStack) (Object) this).getStackSize()
                 : 0L;
+        this.ae2e$addBaseHuge = this.ae2e$hugeCount;
     }
 
     @Inject(method = "add", at = @At("RETURN"))
@@ -54,11 +57,21 @@ public abstract class MixinAEItemStack implements HugeStackView {
         if (other == null) {
             return;
         }
-        HugeCount base = this.ae2e$hugeCount;
+        HugeCount base = this.ae2e$addBaseHuge;
+        this.ae2e$addBaseHuge = null;
         HugeCount addition = other instanceof HugeStackView
                 ? ((HugeStackView) other).ae2e$hugeCount()
                 : null;
-        if (base == null && addition == null) {
+        if (base != null) {
+            if (addition != null) {
+                this.ae2e$hugeCount = base.add(addition);
+            } else {
+                long delta = other.getStackSize();
+                this.ae2e$hugeCount = delta < 0L ? HugeCount.applyDelta(base, delta) : base.add(delta);
+            }
+            return;
+        }
+        if (addition == null) {
             long additionLong = other.getStackSize();
             // 负增量/负基数走 AE2 原生 long 语义（diff、扣减式 add 会传负数），不能转 HugeCount。
             if (baseLong < 0L || additionLong < 0L) {
@@ -72,8 +85,8 @@ public abstract class MixinAEItemStack implements HugeStackView {
             this.ae2e$hugeCount = HugeCount.of(baseLong).add(additionLong);
             return;
         }
-        if (base != null) {
-            this.ae2e$hugeCount = addition != null ? base.add(addition) : base.add(other.getStackSize());
+        if (baseLong < 0L) {
+            this.ae2e$hugeCount = null;
         } else {
             this.ae2e$hugeCount = addition.add(baseLong);
         }

@@ -22,7 +22,6 @@ public final class GasReflectionHelper {
 
     public static final boolean AVAILABLE;
 
-    public static final Class<?> GAS_HANDLER_CLASS;
     public static final Class<?> GAS_STACK_CLASS;
     public static final Class<?> GAS_CLASS;
     public static final java.lang.reflect.Constructor<?> GAS_STACK_CONSTRUCTOR;
@@ -78,7 +77,6 @@ public final class GasReflectionHelper {
         }
 
         AVAILABLE = available;
-        GAS_HANDLER_CLASS = gasHandlerClass;
         GAS_STACK_CLASS = gasStackClass;
         GAS_CLASS = gasClass;
         GAS_STACK_CONSTRUCTOR = gasStackConstructor;

@@ -172,7 +172,7 @@ public abstract class MixinDualityInterface {
         // 配置恢复可能通过 updateSetting 取消任务，链接必须延后到 readFromNBT RETURN 恢复
     }
 
-    @Inject(method = "readFromNBT", at = @At("RETURN"), require = 0)
+    @Inject(method = "readFromNBT", at = @At("RETURN"))
     private void ae2e$restoreCraftingLinksAfterConfig(net.minecraft.nbt.NBTTagCompound data, CallbackInfo ci) {
         this.craftingTracker.readFromNBT(data);
     }

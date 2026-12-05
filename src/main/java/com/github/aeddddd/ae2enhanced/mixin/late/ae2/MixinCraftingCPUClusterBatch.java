@@ -31,8 +31,7 @@ public abstract class MixinCraftingCPUClusterBatch {
     }
 
     @Redirect(method = "executeCrafting", at = @At(value = "INVOKE",
-            target = "Lappeng/me/cache/CraftingGridCache;getMediums(Lappeng/api/networking/crafting/ICraftingPatternDetails;)Ljava/util/List;"),
-            require = 0)
+            target = "Lappeng/me/cache/CraftingGridCache;getMediums(Lappeng/api/networking/crafting/ICraftingPatternDetails;)Ljava/util/List;"))
     private List<ICraftingMedium> ae2enhanced$memoizeNativeGetMediums(CraftingGridCache cache,
             ICraftingPatternDetails details) {
         List<ICraftingMedium> mediums = ((ICraftingGridCacheAccess) cache).ae2enhanced$getMediumsMemo(details);

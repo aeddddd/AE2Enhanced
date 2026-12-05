@@ -1,0 +1,120 @@
+{
+  "schema": 1,
+  "id": "central-perf",
+  "module": "core.central",
+  "tier": "T5",
+  "description": "T5 central machine-view scan on a real dedicated server: HandlerRegistry dispatch lookup and slot catalog build/role filtering/product peek per bound machine, in microseconds plus allocation. Budget is fail-closed; relative regression is handled by gradle/perf_compare.py.",
+  "requires": {
+    "mods": [
+      "ae2-uel",
+      "ae2enhanced"
+    ],
+    "optional": []
+  },
+  "world": {
+    "base": "void",
+    "seed": 133710,
+    "gamerules": {
+      "doDaylightCycle": false,
+      "doWeatherCycle": false,
+      "doMobSpawning": false,
+      "keepInventory": true
+    },
+    "time": 6000,
+    "weather": "clear"
+  },
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "systemProperties": {
+        "ae2e.perf.warmup": "50",
+        "ae2e.perf.samples": "7",
+        "ae2e.perf.iterations": "20",
+        "ae2e.perf.budgetP95Us": "50000",
+        "ae2e.perf.machineClass": "auto",
+        "ae2e.perf.timeoutSeconds": "240"
+      },
+      "setup": [],
+      "actions": [
+        {
+          "op": "run_verifier",
+          "id": "central-perf",
+          "mode": "measure"
+        }
+      ],
+      "asserts": [
+        {
+          "op": "await_condition",
+          "verifier": "central-perf",
+          "condition": "perf-complete",
+          "timeoutTicks": 6000
+        }
+      ],
+      "evidence": [
+        "log"
+      ]
+    }
+  ],
+  "expect": [
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "perf.central.dispatch.p95Us"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "perf.central.scan.p95Us"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "perf.central.dispatch.p99Us"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "perf.central.scan.p99Us"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "perf.central.allocBytes"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "perf.central.integrity"
+    }
+  ],
+  "manual": [],
+  "perf": {
+    "enabled": true,
+    "warmup": 50,
+    "samples": 7,
+    "iterations": 20,
+    "metrics": [
+      "p50Us",
+      "p95Us",
+      "p99Us",
+      "maxUs",
+      "allocBytes"
+    ],
+    "budget": {
+      "p95Us": 50000
+    },
+    "baseline": "src/verification/resources/perf-baselines/core.central/central-perf-<machineClass>.json"
+  },
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/core.central/central-perf",
+    "failClosed": true
+  }
+}

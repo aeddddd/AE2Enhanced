@@ -25,12 +25,43 @@ public final class Ae2fcFluidPatternHelper {
     /** getOriginInputs() 方法缓存（public 方法，首次调用时解析） */
     private static Method getOriginInputsMethod;
     private static boolean methodResolved = false;
+    /** isNecessary() 方法缓存 */
+    private static Method isNecessaryMethod;
+    private static boolean necessaryResolved = false;
 
     private Ae2fcFluidPatternHelper() {
     }
 
     /**
-     * 判断样板是否为 ae2fc 的流体替换合成样板（FluidCraftingPatternDetails）.
+     * 是否真正需要流体替换：类名匹配且 ae2fc 的 {@code isNecessary()} 为 true.
+     *
+     * <p>ae2fc 的流体样板终端会给所有该类样板返回 {@code FluidCraftingPatternDetails},
+     * 但只有当某个槽位真的替换成 FLUID_DROP 时 {@code isNecessary()} 才为 true；
+     * 其余样板本质上是普通合成样板，不应走流体分支.</p>
+     */
+    public static boolean isNecessaryFluidPattern(ICraftingPatternDetails details) {
+        if (!isFluidCraftPattern(details)) {
+            return false;
+        }
+        try {
+            if (!necessaryResolved) {
+                isNecessaryMethod = details.getClass().getMethod("isNecessary");
+                necessaryResolved = true;
+            }
+            if (isNecessaryMethod == null) {
+                return false;
+            }
+            return Boolean.TRUE.equals(isNecessaryMethod.invoke(details));
+        } catch (Exception e) {
+            AE2Enhanced.LOGGER.warn("[AE2E] Failed to invoke ae2fc isNecessary, treat as normal pattern", e);
+            necessaryResolved = true;
+            isNecessaryMethod = null;
+            return false;
+        }
+    }
+
+    /**
+     * 判断 ae2fc 的流体替换合成样板（FluidCraftingPatternDetails）.
      * 仅按类名字符串识别，ae2fc 未安装时恒返回 false.
      */
     public static boolean isFluidCraftPattern(ICraftingPatternDetails details) {

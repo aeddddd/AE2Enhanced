@@ -10,6 +10,7 @@ import com.github.aeddddd.ae2enhanced.dock.model.ContentOffset;
 import com.github.aeddddd.ae2enhanced.dock.model.DockAxis;
 import com.github.aeddddd.ae2enhanced.dock.model.DockRect;
 import com.github.aeddddd.ae2enhanced.dock.model.DockSize;
+import com.github.aeddddd.ae2enhanced.dock.model.NodeIds;
 
 import java.util.*;
 
@@ -56,34 +57,14 @@ public final class DockLayoutDto {
             Map<String, DockSize> restoreSizes,
             Map<String, ContentOffset> contentOffsets) {
         this.version = version;
-        this.roots = roots == null ? null : copyOfList(roots);
-        this.policies = policies == null ? null : copyOfMap(policies);
-        this.restoreSizes = restoreSizes == null ? Collections.<String, DockSize>emptyMap() : copyOfMap(restoreSizes);
+        this.roots = roots == null ? null : NodeIds.copyOfList(roots);
+        this.policies = policies == null ? null : NodeIds.copyOfMap(policies);
+        this.restoreSizes = restoreSizes == null
+                ? Collections.<String, DockSize>emptyMap()
+                : NodeIds.copyOfMap(restoreSizes);
         this.contentOffsets = contentOffsets == null
                 ? Collections.<String, ContentOffset>emptyMap()
-                : copyOfMap(contentOffsets);
-    }
-
-    /** Java 8 等价实现：{@code List.copyOf}，返回拒绝 null 元素的不可变副本。 */
-    private static <T> List<T> copyOfList(List<T> source) {
-        List<T> copy = new ArrayList<T>(source.size());
-        for (T element : source) {
-            // JDK 的 List.copyOf 对 null 元素抛出无消息的 NullPointerException
-            copy.add(Objects.requireNonNull(element));
-        }
-        return Collections.unmodifiableList(copy);
-    }
-
-    /** Java 8 等价实现：{@code Map.copyOf}，保持插入顺序并拒绝 null 键与 null 值。 */
-    private static <K, V> Map<K, V> copyOfMap(Map<K, V> source) {
-        Map<K, V> copy = new LinkedHashMap<K, V>(Math.max(1, source.size()));
-        for (Map.Entry<K, V> entry : source.entrySet()) {
-            // JDK 的 Map.copyOf 对 null 键/值抛出无消息的 NullPointerException
-            K key = Objects.requireNonNull(entry.getKey());
-            V value = Objects.requireNonNull(entry.getValue());
-            copy.put(key, value);
-        }
-        return Collections.unmodifiableMap(copy);
+                : NodeIds.copyOfMap(contentOffsets);
     }
 
     public int version() {

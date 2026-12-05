@@ -4,6 +4,7 @@ import com.github.aeddddd.ae2enhanced.block.*;
 import com.github.aeddddd.ae2enhanced.collector.BlockAdvancedMECollector;
 import com.github.aeddddd.ae2enhanced.collector.TileAdvancedMECollector;
 import com.github.aeddddd.ae2enhanced.dimension.ItemPersonalDimension;
+import com.github.aeddddd.ae2enhanced.dimension.TilePersonalDimensionManager;
 import com.github.aeddddd.ae2enhanced.item.*;
 import com.github.aeddddd.ae2enhanced.omnitool.ItemAdvancedMEOmniTool;
 import com.github.aeddddd.ae2enhanced.omnitool.ItemMEPlacementTool;
@@ -116,7 +117,8 @@ public final class ContentDefinition {
             tile("me_network_recycler", TileMENetworkRecycler.class),
             tile("display_panel", TileDisplayPanel.class),
             tile("singularity_chamber", TileSingularityChamber.class),
-            tile("emc_interface", TileEMCInterface.class, Condition.EMC_INTERFACE, () -> BlockRegistry.EMC_INTERFACE)
+            tile("emc_interface", TileEMCInterface.class, Condition.EMC_INTERFACE, () -> BlockRegistry.EMC_INTERFACE),
+            tile("personal_dimension_manager", TilePersonalDimensionManager.class)
     ));
 
     private ContentDefinition() {

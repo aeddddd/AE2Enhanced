@@ -46,7 +46,6 @@ public class EnderCrafterHandler implements IRemoteHandler, IVirtualBatchCraftin
     private static Class<?> CLASS_TILE_ENDER_CRAFTER;
     private static Class<?> CLASS_ABSTRACT_EXTENDED_TABLE;
     private static Method METHOD_GET_PROGRESS;
-    private static Method METHOD_GET_PROGRESS_REQUIRED;
     private static Method METHOD_GET_ALTERNATOR_POSITIONS;
     private static Method METHOD_GET_RESULT;
     private static Method METHOD_SET_RESULT;
@@ -65,7 +64,6 @@ public class EnderCrafterHandler implements IRemoteHandler, IVirtualBatchCraftin
             CLASS_ABSTRACT_EXTENDED_TABLE = Class.forName("com.blakebr0.extendedcrafting.tile.AbstractExtendedTable");
 
             METHOD_GET_PROGRESS = CLASS_TILE_ENDER_CRAFTER.getMethod("getProgress");
-            METHOD_GET_PROGRESS_REQUIRED = CLASS_TILE_ENDER_CRAFTER.getMethod("getProgressRequired");
             METHOD_GET_ALTERNATOR_POSITIONS = CLASS_TILE_ENDER_CRAFTER.getMethod("getAlternatorPositions");
 
             METHOD_GET_RESULT = CLASS_ABSTRACT_EXTENDED_TABLE.getMethod("getResult");

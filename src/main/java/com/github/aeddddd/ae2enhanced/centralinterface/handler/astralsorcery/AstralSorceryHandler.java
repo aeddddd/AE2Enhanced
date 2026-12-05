@@ -72,7 +72,6 @@ public class AstralSorceryHandler implements IRemoteHandler, IVirtualBatchCrafti
     private static Method METHOD_FIND_MATCHING_RECIPE;
     private static Method METHOD_MATCH_CRAFTING;
     private static Method METHOD_GET_RECIPE_INGREDIENT;
-    private static Method METHOD_CRAFTING_TICK_TIME;
     private static Method METHOD_GET_PASSIVE_STARLIGHT;
     private static Field FIELD_CRAFTING_TASK;
     private static Field FIELD_RECIPES_MAP;
@@ -109,7 +108,6 @@ public class AstralSorceryHandler implements IRemoteHandler, IVirtualBatchCrafti
                     Class.forName("hellfirepvp.astralsorcery.common.crafting.helper.ShapeMap"), CLASS_TILE_ALTAR);
             METHOD_GET_NATIVE_RECIPE = CLASS_ABSTRACT_ALTAR_RECIPE.getMethod("getNativeRecipe");
             METHOD_FULFILLES_STARLIGHT = CLASS_ABSTRACT_ALTAR_RECIPE.getMethod("fulfillesStarlightRequirement", CLASS_TILE_ALTAR);
-            METHOD_CRAFTING_TICK_TIME = CLASS_ABSTRACT_ALTAR_RECIPE.getMethod("craftingTickTime");
             METHOD_GET_PASSIVE_STARLIGHT = CLASS_ABSTRACT_ALTAR_RECIPE.getMethod("getPassiveStarlightRequired");
 
             METHOD_FIND_MATCHING_RECIPE = CLASS_ALTAR_RECIPE_REGISTRY.getMethod("findMatchingRecipe", CLASS_TILE_ALTAR, boolean.class);

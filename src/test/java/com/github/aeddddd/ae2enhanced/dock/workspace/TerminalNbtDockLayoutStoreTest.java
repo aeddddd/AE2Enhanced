@@ -48,11 +48,13 @@ class TerminalNbtDockLayoutStoreTest {
                         .forEach(path -> {
                             try {
                                 Files.deleteIfExists(path);
-                            } catch (IOException ignored) {
+                            } catch (IOException e) {
+                                System.err.println("删除布局测试临时文件失败: " + path + ": " + e);
                             }
                         });
             }
-        } catch (IOException ignored) {
+        } catch (IOException e) {
+            System.err.println("清理布局测试临时目录失败: " + tempDir + ": " + e);
         }
     }
 

@@ -62,7 +62,6 @@ public class ActuallyAdditionsHandler extends AbstractMachineHandler {
 
     // 反射缓存（首次使用时惰性初始化，失败即抛）
     private static Class<?> CLASS_EMPOWERER;
-    private static Class<?> CLASS_DISPLAY_STAND;
     private static Method METHOD_GET_NEARBY_STANDS;
     private static boolean reflectionReady = false;
 
@@ -96,7 +95,6 @@ public class ActuallyAdditionsHandler extends AbstractMachineHandler {
             throw new RuntimeException("[AE2E] ActuallyAdditions reflection init failed");
         }
         CLASS_EMPOWERER = empowerer;
-        CLASS_DISPLAY_STAND = displayStand;
         METHOD_GET_NEARBY_STANDS = getNearbyStands;
         reflectionReady = true;
     }

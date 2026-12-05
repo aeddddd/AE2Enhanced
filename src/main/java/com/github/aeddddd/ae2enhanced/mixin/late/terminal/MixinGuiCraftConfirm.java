@@ -3,18 +3,23 @@ package com.github.aeddddd.ae2enhanced.mixin.late.terminal;
 import appeng.api.storage.data.IAEItemStack;
 import appeng.api.storage.data.IItemList;
 import appeng.client.gui.implementations.GuiCraftConfirm;
+import appeng.container.implementations.ContainerCraftConfirm;
 import appeng.core.localization.GuiText;
 import appeng.util.ReadableNumberConverter;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import com.github.aeddddd.ae2enhanced.client.gui.GuiButtonListHelper;
 import com.github.aeddddd.ae2enhanced.client.gui.planview.IPlanViewHost;
 import com.github.aeddddd.ae2enhanced.client.gui.planview.PlanSearchField;
+import com.github.aeddddd.ae2enhanced.client.gui.planview.PlanStatsAccess;
 import com.github.aeddddd.ae2enhanced.client.gui.planview.PlanViewHelper;
 import com.github.aeddddd.ae2enhanced.client.specialcrafting.SpecialPlanClientCache;
+import com.github.aeddddd.ae2enhanced.client.specialcrafting.SpecialPlanTooltip;
 import com.github.aeddddd.ae2enhanced.specialcrafting.SpecialPlanInfo;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
+import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.gui.inventory.GuiContainer;
@@ -25,8 +30,12 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 
 import java.util.Collections;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.List;
 
 /**
@@ -57,6 +66,15 @@ public abstract class MixinGuiCraftConfirm implements IPlanViewHost {
     @Shadow
     private int tooltip;
 
+    @Shadow
+    private ContainerCraftConfirm ccc;
+
+    @Shadow
+    private GuiButton start;
+
+    @Shadow
+    private GuiButton selectCPU;
+
     @Unique
     private GuiButton ae2enhanced$sortButton;
 
@@ -70,7 +88,23 @@ public abstract class MixinGuiCraftConfirm implements IPlanViewHost {
     @Unique
     private IAEItemStack ae2enhanced$cellStack;
 
+    @Unique
+    private long ae2enhanced$planStartNanos;
+    @Unique
+    private boolean ae2enhanced$planTimed;
+    @Unique
+    private long ae2enhanced$planElapsedNanos = -1L;
+
     // ==================== 列表重建(排序 + 搜索过滤) ====================
+
+    @Inject(method = "postUpdate", at = @At("HEAD"))
+    private void ae2enhanced$capturePlanTime(List<IAEItemStack> list, byte ref, CallbackInfo ci) {
+        if (!this.ae2enhanced$planTimed && this.ae2enhanced$planStartNanos > 0L) {
+            this.ae2enhanced$planTimed = true;
+            this.ae2enhanced$planElapsedNanos =
+                    Math.max(0L, System.nanoTime() - this.ae2enhanced$planStartNanos);
+        }
+    }
 
     @Inject(method = "postUpdate", at = @At("TAIL"))
     private void ae2enhanced$onPostUpdate(List<IAEItemStack> list, byte ref, CallbackInfo ci) {
@@ -95,6 +129,9 @@ public abstract class MixinGuiCraftConfirm implements IPlanViewHost {
         // 以未初始化状态留在屏幕上, 并在下一帧渲染时崩溃.
         try {
             GuiContainer self = (GuiContainer) (Object) this;
+            this.ae2enhanced$planStartNanos = System.nanoTime();
+            this.ae2enhanced$planTimed = false;
+            this.ae2enhanced$planElapsedNanos = -1L;
             int guiLeft = self.getGuiLeft();
             int guiTop = self.getGuiTop();
             // 底部按钮行空位(Cancel 与 Start 之间)
@@ -111,6 +148,25 @@ public abstract class MixinGuiCraftConfirm implements IPlanViewHost {
         } catch (Throwable t) {
             AE2Enhanced.LOGGER.warn("[AE2E] 计划视图控件初始化失败, 已跳过", t);
         }
+    }
+
+    @WrapOperation(method = "func_73863_a", at = @At(value = "INVOKE",
+            target = "Lappeng/client/gui/implementations/GuiCraftConfirm;isSimulation()Z"))
+    private boolean ae2enhanced$allowHugeDraw(GuiCraftConfirm self, Operation<Boolean> original) {
+        return ((PlanStatsAccess) this.ccc).ae2e$hugeSubmissionValue() ? false : original.call(self);
+    }
+
+    @Inject(method = "func_73866_w_", at = @At("TAIL"), order = 1100)
+    private void ae2enhanced$enableHugeControls(CallbackInfo ci) {
+        ae2enhanced$updateHugeControls();
+    }
+
+    @Unique
+    private void ae2enhanced$updateHugeControls() {
+        boolean huge = ((PlanStatsAccess) this.ccc).ae2e$hugeSubmissionValue();
+        boolean simulation = this.ccc.isSimulation();
+        this.start.enabled = !this.ccc.hasNoCPU() && (huge || !simulation);
+        this.selectCPU.enabled = huge || !simulation;
     }
 
     @Inject(method = "func_146284_a", at = @At("HEAD"))
@@ -234,11 +290,139 @@ public abstract class MixinGuiCraftConfirm implements IPlanViewHost {
         return original.call(fr, ae2enhanced$rewriteText(text));
     }
 
+    private static final Pattern AE2E_BYTES = Pattern.compile("(\\d[\\d,]*)(\\s*(?:字节|bytes))");
+
+    @Unique
+    private static String ae2enhanced$abbreviateBytes(String text) {
+        Matcher matcher = AE2E_BYTES.matcher(text);
+        StringBuffer out = new StringBuffer();
+        while (matcher.find()) {
+            try {
+                long value = Long.parseLong(matcher.group(1).replace(",", ""));
+                matcher.appendReplacement(out, Matcher.quoteReplacement(
+                        ReadableNumberConverter.INSTANCE.toWideReadableForm(value) + matcher.group(2)));
+            } catch (NumberFormatException ignored) {
+                matcher.appendReplacement(out, Matcher.quoteReplacement(matcher.group(0)));
+            }
+        }
+        matcher.appendTail(out);
+        return out.toString();
+    }
+
+
+    /**
+     * 计划窗口左侧（放不下时右侧）统计面板：字节、耗时、目标、库存/合成/缺料、合成项。
+     * 不挤占 238px 主窗口，也不再把统计塞进标题导致遮挡。
+     */
+    @Inject(method = "drawFG", at = @At("TAIL"))
+    private void ae2enhanced$drawPlanStats(int offsetX, int offsetY, int mouseX, int mouseY,
+            CallbackInfo ci) {
+        try {
+            GuiContainer self = (GuiContainer) (Object) this;
+            FontRenderer font = Minecraft.getMinecraft().fontRenderer;
+            if (font == null || this.ccc == null) {
+                return;
+            }
+            int panelWidth = 88;
+            int panelHeight = 96;
+            // drawFG 运行在“已 translate(guiLeft, guiTop)”的矩阵里：绘制坐标必须是窗口局部坐标，
+            // offsetX/offsetY 只用于判断屏幕空间够不够。之前把屏幕坐标直接画进去，等于又加了一次 guiLeft。
+            int originX = offsetX;
+            int localLeft = -panelWidth - 6;
+            if (originX + localLeft < 2) {
+                localLeft = 238 + 6;
+            }
+            int screenLeft = originX + localLeft;
+            if (screenLeft < 2 || screenLeft + panelWidth > self.width - 2) {
+                return;
+            }
+            int left = localLeft;
+            int top = 4;
+            // 与 1.12 计划窗口一致的右下投影 + 内凹 bevel（不是贴纸式 1px 黑边）。
+            Gui.drawRect(left + panelWidth, top + 2,
+                    left + panelWidth + 2, top + panelHeight + 2, 0x66000000);
+            Gui.drawRect(left + 2, top + panelHeight,
+                    left + panelWidth + 2, top + panelHeight + 2, 0x66000000);
+            Gui.drawRect(left, top, left + panelWidth, top + panelHeight, 0xFFC6C6C6);
+            Gui.drawRect(left, top, left + panelWidth, top + 1, 0xFF000000);
+            Gui.drawRect(left, top + panelHeight - 1,
+                    left + panelWidth, top + panelHeight, 0xFF000000);
+            Gui.drawRect(left, top, left + 1, top + panelHeight, 0xFF000000);
+            Gui.drawRect(left + panelWidth - 1, top,
+                    left + panelWidth, top + panelHeight, 0xFF000000);
+            Gui.drawRect(left + 1, top + 1,
+                    left + panelWidth - 1, top + 2, 0xFFFFFFFF);
+            Gui.drawRect(left + 1, top + 1,
+                    left + 2, top + panelHeight - 1, 0xFFFFFFFF);
+            Gui.drawRect(left + 1, top + panelHeight - 2,
+                    left + panelWidth - 1, top + panelHeight - 1, 0xFF555555);
+            Gui.drawRect(left + panelWidth - 2, top + 1,
+                    left + panelWidth - 1, top + panelHeight - 1, 0xFF555555);
+            font.drawString(I18n.format("gui.ae2enhanced.plan.stats.title"),
+                    left + 6, top + 5, 0xFF404040, false);
+            Gui.drawRect(left + 4, top + 15,
+                    left + panelWidth - 4, top + 16, 0xFF8B8B8B);
+            int y = top + 19;
+            font.drawString(I18n.format("gui.ae2enhanced.plan.stats.bytes",
+                    PlanViewHelper.formatBytes(this.ccc.getUsedBytes())), left + 5, y, 0xFF404040, false);
+            y += 10;
+            String time = this.ae2enhanced$planElapsedNanos >= 0L
+                    ? ae2enhanced$formatPlanTime() : "-";
+            font.drawString(I18n.format("gui.ae2enhanced.plan.stats.time", time),
+                    left + 5, y, 0xFF404040, false);
+            y += 10;
+            font.drawString(I18n.format("gui.ae2enhanced.plan.stats.stored",
+                    PlanViewHelper.formatCount(PlanViewHelper.totalCount(this.storage))), left + 5, y, 0xFF404040, false);
+            y += 10;
+            font.drawString(I18n.format("gui.ae2enhanced.plan.stats.crafting",
+                    PlanViewHelper.formatCount(PlanViewHelper.totalCount(this.pending))), left + 5, y, 0xFF404040, false);
+            y += 10;
+            font.drawString(I18n.format("gui.ae2enhanced.plan.stats.missing",
+                    PlanViewHelper.formatCount(PlanViewHelper.totalCount(this.missing))), left + 5, y, 0xFF404040, false);
+            y += 10;
+            PlanStatsAccess access = (PlanStatsAccess) this.ccc;
+            int patterns = access.ae2e$patternCountValue();
+            String patternLine = patterns >= 0
+                    ? I18n.format("gui.ae2enhanced.plan.stats.patterns", patterns)
+                    : I18n.format("gui.ae2enhanced.plan.stats.types",
+                            PlanViewHelper.countTypes(this.pending));
+            font.drawString(patternLine, left + 5, y, 0xFF404040, false);
+            y += 10;
+            String target = access.ae2e$targetNameValue();
+            if (target == null || target.isEmpty()) {
+                target = PlanViewHelper.firstPendingName(this.pending);
+            }
+            font.drawString(font.trimStringToWidth(
+                    I18n.format("gui.ae2enhanced.plan.stats.target", target), panelWidth - 10),
+                    left + 5, y, 0xFF404040, false);
+        } catch (Throwable ignored) {
+            // 统计面板不能影响计划窗口本身的渲染。
+        }
+    }
+
+    @Unique
+    private String ae2enhanced$formatPlanTime() {
+        long nanos = this.ae2enhanced$planElapsedNanos;
+        if (nanos < 1_000_000L) {
+            return String.format(java.util.Locale.ROOT, "%.1fµs", nanos / 1_000.0D);
+        }
+        return String.format(java.util.Locale.ROOT, "%.2fms", nanos / 1_000_000.0D);
+    }
+
     @Unique
     private String ae2enhanced$rewriteText(String text) {
-        // 标题行: 截断为搜索框留位
+        // 标题行: 字节数缩写 + 截断为搜索框留位
         if (text.startsWith(GuiText.CraftingPlan.getLocal() + " - ")) {
-            return PlanViewHelper.truncateTitle(text, 140);
+            String rewritten = ae2enhanced$abbreviateBytes(text);
+            String revised;
+            if (this.ae2enhanced$planElapsedNanos >= 0L) {
+                String suffix = " · " + ae2enhanced$formatPlanTime();
+                int suffixWidth = Minecraft.getMinecraft()
+                        .fontRenderer.getStringWidth(suffix);
+                // 先按“留给耗时”的宽度截断字节数，保证极端情况下耗时不会被裁掉。
+                return PlanViewHelper.truncateTitle(rewritten, Math.max(40, 140 - suffixWidth)) + suffix;
+            }
+            return PlanViewHelper.truncateTitle(rewritten, 140);
         }
         // 计数行(库存/缺料/待合成): 原生 >= 10M 封顶为 m, 扩展为完整 K/M/G/T/P/E 缩写
         String prefix;
@@ -296,14 +480,14 @@ public abstract class MixinGuiCraftConfirm implements IPlanViewHost {
             StringBuilder sb = new StringBuilder(message);
             SpecialPlanInfo.Entry entry = info.entryFor(hovered);
             if (entry != null) {
-                for (String line : com.github.aeddddd.ae2enhanced.client.specialcrafting.SpecialPlanTooltip
+                for (String line : SpecialPlanTooltip
                         .tooltipLines(hovered, entry)) {
                     sb.append('\n').append(line);
                 }
             } else {
                 long calls = info.callCountOf(hovered);
                 if (calls > 0) {
-                    sb.append('\n').append(com.github.aeddddd.ae2enhanced.client.specialcrafting.SpecialPlanTooltip
+                    sb.append('\n').append(SpecialPlanTooltip
                             .normalDescriptionLine(calls));
                 }
             }

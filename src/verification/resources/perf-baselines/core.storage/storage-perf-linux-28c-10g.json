@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "scenario": "storage-perf",
+  "module": "core.storage",
+  "machineClass": "linux-28c-10g",
+  "samples": 7,
+  "build": "1.7.9.0",
+  "metrics": {
+    "p50Ms": 0.013095,
+    "p95Ms": 0.068428,
+    "p99Ms": 0.200337,
+    "allocBytes": 6004992.0
+  },
+  "generatedAt": "2026-12-02T02:40:19.141674+00:00"
+}

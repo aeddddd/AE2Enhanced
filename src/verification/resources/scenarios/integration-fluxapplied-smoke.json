@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "id": "integration-fluxapplied-smoke",
+  "module": "integration.fluxapplied",
+  "tier": "T2",
+  "description": "I08 Flux Networks load smoke only: verifies the Flux Networks mod classes, our FluxAppliedCompat probe class and Flux Networks registrations. It does not transfer FE or probe Flux_Applied.",
+  "requires": {
+    "mods": [
+      "fluxnetworks",
+      "appliedenergistics2",
+      "ae2enhanced"
+    ],
+    "optional": []
+  },
+  "world": {
+    "base": "void",
+    "seed": 505008
+  },
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "setup": [],
+      "actions": [],
+      "asserts": [
+        {
+          "op": "assert_class",
+          "class": "com.github.aeddddd.ae2enhanced.integration.fluxapplied.FluxAppliedCompat"
+        },
+        {
+          "op": "assert_resource",
+          "path": "sonar/fluxnetworks/FluxNetworks.class"
+        },
+        {
+          "op": "assert_registry",
+          "type": "block",
+          "id": "fluxnetworks:fluxblock"
+        },
+        {
+          "op": "assert_registry",
+          "type": "item",
+          "id": "fluxnetworks:flux"
+        }
+      ]
+    }
+  ],
+  "manual": [],
+  "perf": null,
+  "expect": [
+    {
+      "phase": "A1",
+      "op": "assert_class",
+      "actualContains": "integration.fluxapplied.FluxAppliedCompat"
+    },
+    {
+      "phase": "A1",
+      "op": "assert_resource",
+      "actualContains": "sonar/fluxnetworks/FluxNetworks.class"
+    },
+    {
+      "phase": "A1",
+      "op": "assert_registry",
+      "actualContains": "fluxnetworks:fluxblock"
+    }
+  ],
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/integration.fluxapplied/integration-fluxapplied-smoke",
+    "failClosed": true
+  }
+}

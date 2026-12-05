@@ -1,24 +1,21 @@
 package com.github.aeddddd.ae2enhanced.crafting;
 
 import appeng.api.storage.data.IAEItemStack;
+import com.github.aeddddd.ae2enhanced.craftingapi.HugeCpuAmountCodec;
 import com.github.aeddddd.ae2enhanced.craftingapi.HugeCpuPlan;
 import com.github.aeddddd.ae2enhanced.storage.HugeCount;
+import com.github.aeddddd.ae2enhanced.storage.ResourceKey;
+import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
-
 import java.util.Map;
 
-/**
- * Huge CPU 作业的持久化格式。
- *
- * <p>只保存尚未推进的见证步与整单库存：介质中在途的合成与原生树一样不跨重启恢复，
- * 其已扣输入按“丢失”处理，不伪造完成；已回收输出保留在库存中。读取侧由
- * specialcrafting 把样板 NBT 重新绑定到网络样板。</p>
- */
+/** Huge CPU 作业的持久化格式。 */
 public final class HugeCpuJobCodec {
 
     public static final int VERSION = 1;
     public static final String KEY = "ae2eHugeJob";
+    public static final String PENDING_KEY = "ae2eHugePendingResume";
 
     private HugeCpuJobCodec() {
     }
@@ -27,18 +24,25 @@ public final class HugeCpuJobCodec {
         NBTTagCompound root = new NBTTagCompound();
         root.setInteger("V", VERSION);
         NBTTagCompound rootTag = writeStack(job.rootOutput());
+        HugeCpuAmountCodec.validateAmountForWrite(job.rootAmount());
         rootTag.setByteArray("HugeAmount", job.rootAmount().toByteArray());
         root.setTag("Root", rootTag);
+        HugeCpuAmountCodec.validateAmountForWrite(job.deliveredRoot());
         root.setByteArray("DeliveredRoot", job.deliveredRoot().toByteArray());
         root.setTag("Inventory", job.inventory().writeNbt());
+        root.setTag("Initial", writeAmounts(job.initialExtractions()));
+        root.setTag("Emissions", writeAmounts(job.emissionObligations()));
+        root.setTag("ExpectedOutputs", writeAmounts(job.expectedOutputs()));
+        root.setTag("ReceivedOutputs", writeAmounts(job.receivedOutputs()));
         NBTTagList steps = new NBTTagList();
         for (int i = job.nextStep(); i >= 0 && i < job.stepCount(); i++) {
             HugeCpuPlan.Step step = job.step(i);
             if (step.inputSlots() == null) {
-                continue;
+                throw new IllegalArgumentException("不得持久化缺少槽位计划的 Huge 步: " + i);
             }
             NBTTagCompound entry = new NBTTagCompound();
             entry.setTag("P", writeStack(step.pattern().getPattern()));
+            HugeCpuAmountCodec.validateAmountForWrite(job.remaining(i));
             entry.setByteArray("C", job.remaining(i).toByteArray());
             NBTTagList inputs = new NBTTagList();
             for (Map.Entry<IAEItemStack, Long> input : step.perCraftInputs().entrySet()) {
@@ -52,10 +56,21 @@ public final class HugeCpuJobCodec {
                 slots.appendTag(slot == null ? new NBTTagCompound() : writeStack(slot));
             }
             entry.setTag("L", slots);
+            NBTTagList outputs = new NBTTagList();
+            for (IAEItemStack output : step.pattern().getCondensedOutputs()) {
+                if (output != null && output.getStackSize() > 0L) {
+                    outputs.appendTag(writeStack(output));
+                }
+            }
+            entry.setTag("O", outputs);
             steps.appendTag(entry);
         }
         root.setTag("Steps", steps);
-        return root;
+        return job.mergePreservedRoot(root);
+    }
+
+    private static NBTTagList writeAmounts(Map<ResourceKey, HugeCount> amounts) {
+        return HugeCpuAmountCodec.write(amounts);
     }
 
     private static NBTTagCompound writeStack(IAEItemStack stack) {
@@ -64,15 +79,14 @@ public final class HugeCpuJobCodec {
         return tag;
     }
 
-    private static NBTTagCompound writeStack(net.minecraft.item.ItemStack stack) {
+    private static NBTTagCompound writeStack(ItemStack stack) {
         NBTTagCompound tag = new NBTTagCompound();
         stack.writeToNBT(tag);
         return tag;
     }
 
-    /** 读取整单库存；格式非法时返回 null，由调用方转入退款或显式失败。 */
     public static HugeCpuInventory readInventory(NBTTagCompound data) {
-        if (data == null || data.getInteger("V") != VERSION || !data.hasKey("Inventory")) {
+        if (data == null || data.getInteger("V") != VERSION || !data.hasKey("Inventory", 10)) {
             return null;
         }
         HugeCpuInventory inventory = new HugeCpuInventory();
@@ -84,18 +98,41 @@ public final class HugeCpuJobCodec {
         return inventory;
     }
 
+    public static Map<ResourceKey, HugeCount> readExpectedOutputs(NBTTagCompound data) {
+        return readOutputs(data, "ExpectedOutputs");
+    }
+
+    public static Map<ResourceKey, HugeCount> readReceivedOutputs(NBTTagCompound data) {
+        return readOutputs(data, "ReceivedOutputs");
+    }
+
+    private static Map<ResourceKey, HugeCount> readOutputs(NBTTagCompound data, String key) {
+        if (data != null && !data.hasKey("ExpectedOutputs") && !data.hasKey("ReceivedOutputs")
+                && data.getTagList("Steps", 10).isEmpty()) {
+            return java.util.Collections.emptyMap();
+        }
+        if (data == null || !data.hasKey("ExpectedOutputs") || !data.hasKey("ReceivedOutputs")) {
+            return null;
+        }
+        return HugeCpuAmountCodec.read(data, key);
+    }
+
     public static HugeCount readDeliveredRoot(NBTTagCompound data) {
         if (data == null || !data.hasKey("DeliveredRoot", 7)) {
             return HugeCount.ZERO;
         }
+        byte[] bytes = data.getByteArray("DeliveredRoot");
+        if (bytes.length == 0 || bytes.length > 256) {
+            return null;
+        }
         try {
-            return HugeCount.fromByteArray(data.getByteArray("DeliveredRoot"));
+            return HugeCount.fromByteArray(bytes);
         } catch (RuntimeException exception) {
-            return HugeCount.ZERO;
+            return null;
         }
     }
 
     public static boolean present(NBTTagCompound data) {
-        return data != null && data.getInteger("V") == VERSION && data.hasKey("Steps");
+        return data != null && data.hasKey("V") && data.getInteger("V") == VERSION;
     }
 }

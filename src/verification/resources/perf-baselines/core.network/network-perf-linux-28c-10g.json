@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "scenario": "network-perf",
+  "module": "core.network",
+  "machineClass": "linux-28c-10g",
+  "samples": 7,
+  "build": "1.7.9.0",
+  "metrics": {
+    "p50Ms": 0.000716,
+    "p95Ms": 0.036711,
+    "p99Ms": 0.747658,
+    "allocBytes": 56288.0
+  },
+  "generatedAt": "2026-12-02T02:40:19.260202+00:00"
+}

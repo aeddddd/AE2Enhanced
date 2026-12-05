@@ -13,6 +13,7 @@ import mezz.jei.api.JEIPlugin;
 import mezz.jei.api.ingredients.IIngredientBlacklist;
 import mezz.jei.api.ingredients.IIngredientRegistry;
 import mezz.jei.api.recipe.IRecipeCategoryRegistration;
+import mezz.jei.api.recipe.transfer.IRecipeTransferHandlerHelper;
 import net.minecraft.item.ItemStack;
 
 import java.util.ArrayList;
@@ -79,11 +80,12 @@ public class AE2EnhancedJEIPlugin implements IModPlugin {
         registry.addRecipeCatalyst(new ItemStack(BlockRegistry.SINGULARITY_CHAMBER), ChamberRecipeCategory.UID);
 
         // Omni Terminal 配方转移：使用 universal handler 支持所有 recipe category
+        IRecipeTransferHandlerHelper transferHelper = registry.getJeiHelpers().recipeTransferHandlerHelper();
         registry.getRecipeTransferRegistry().addUniversalRecipeTransferHandler(
-                new com.github.aeddddd.ae2enhanced.integration.jei.OmniTermRecipeTransferHandler());
+                new com.github.aeddddd.ae2enhanced.integration.jei.OmniTermRecipeTransferHandler(transferHelper));
         // 可拼接终端（GUI 15）：JEI 按容器精确类查表，必须单独注册一份（逻辑同一段）
         registry.getRecipeTransferRegistry().addUniversalRecipeTransferHandler(
-                new com.github.aeddddd.ae2enhanced.integration.jei.SplicedTermRecipeTransferHandler());
+                new com.github.aeddddd.ae2enhanced.integration.jei.SplicedTermRecipeTransferHandler(transferHelper));
 
         // Smart Pattern Interface MiniGUI ghost ingredient drag support
         registry.addGhostIngredientHandler(

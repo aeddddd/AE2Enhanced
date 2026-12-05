@@ -4,8 +4,10 @@ import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import com.github.aeddddd.ae2enhanced.platform.energy.adapter.ForgeEnergyAdapter;
 import net.minecraftforge.fml.common.Loader;
 
-import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * 能量适配器反射隔离注册表.
@@ -19,12 +21,12 @@ import java.util.List;
  */
 public class EnergyAdapterRegistry {
 
-    private static final List<IEnergyAdapter> ADAPTERS = new ArrayList<>();
+    private static final List<IEnergyAdapter> ADAPTERS = new CopyOnWriteArrayList<>();
     private static final IEnergyAdapter FALLBACK = new ForgeEnergyAdapter();
     private static boolean initialized = false;
 
-    /** blockId -> adapter 匹配结果备忘,避免每 tick 逐适配器字符串匹配 */
-    private static final java.util.Map<String, IEnergyAdapter> RESOLVE_CACHE = new java.util.HashMap<>();
+    /** blockId -> adapter 匹配结果备忘,避免每 tick 逐适配器字符串匹配;无 blockId 的调用不入缓存 */
+    private static final Map<String, IEnergyAdapter> RESOLVE_CACHE = new ConcurrentHashMap<>();
 
     /**
      * 初始化注册表.线程安全,重复调用无效果.
@@ -33,7 +35,6 @@ public class EnergyAdapterRegistry {
         if (initialized) {
             return;
         }
-        initialized = true;
 
         // Mod-specific adapters(反射隔离加载)
         tryLoad("enderio", "com.github.aeddddd.ae2enhanced.platform.energy.adapter.EIOEnergyAdapter");
@@ -43,6 +44,7 @@ public class EnergyAdapterRegistry {
         tryLoad("techreborn", "com.github.aeddddd.ae2enhanced.platform.energy.adapter.TechRebornEnergyAdapter");
         tryLoad("rftools", "com.github.aeddddd.ae2enhanced.platform.energy.adapter.McJtyEnergyAdapter");
         tryLoad("modularmachinery", "com.github.aeddddd.ae2enhanced.platform.energy.adapter.MMCEEnergyAdapter");
+        initialized = true;
     }
 
     private static void tryLoad(String modId, String className) {
@@ -67,6 +69,9 @@ public class EnergyAdapterRegistry {
      */
     public static IEnergyAdapter findAdapter(String blockId) {
         init();
+        if (blockId == null || blockId.isEmpty()) {
+            return FALLBACK;
+        }
         IEnergyAdapter cached = RESOLVE_CACHE.get(blockId);
         if (cached != null) {
             return cached;

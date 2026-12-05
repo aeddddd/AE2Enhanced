@@ -30,6 +30,18 @@ public final class TeamDimensionAccess {
         return provider.canManage(teamId, playerId);
     }
 
+    public static int memberCount(String teamId) {
+        return provider.memberCount(teamId);
+    }
+
+    public static TeamRank rankOf(String teamId, UUID playerId) {
+        return provider.rankOf(teamId, playerId);
+    }
+
+    public static boolean grants(UUID playerId, String node) {
+        return provider.grants(playerId, node);
+    }
+
     public static boolean isBindingReady(String teamId) {
         return provider.isBindingReady(teamId);
     }
@@ -42,14 +54,35 @@ public final class TeamDimensionAccess {
         provider.bind(teamId, bindingId);
     }
 
+    public static void rebind(String teamId, String bindingId) {
+        provider.rebind(teamId, bindingId);
+    }
+
     public interface Provider {
         boolean isAvailable();
         Optional<TeamInfo> currentTeam(UUID playerId);
         boolean isMember(String teamId, UUID playerId);
         boolean canManage(String teamId, UUID playerId);
+
+        default int memberCount(String teamId) {
+            return 0;
+        }
+
+        default TeamRank rankOf(String teamId, UUID playerId) {
+            return TeamRank.NONE;
+        }
+
+        default boolean grants(UUID playerId, String node) {
+            return false;
+        }
+
         boolean isBindingReady(String teamId);
         boolean hasValidBinding(String teamId, String bindingId);
         void bind(String teamId, String bindingId);
+
+        default void rebind(String teamId, String bindingId) {
+            bind(teamId, bindingId);
+        }
     }
 
     private static final class UnavailableProvider implements Provider {

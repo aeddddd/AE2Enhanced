@@ -1,0 +1,115 @@
+{
+  "schema": 1,
+  "id": "content-perf",
+  "module": "core.content",
+  "tier": "T5",
+  "description": "T5 core.content server-side hot paths on a real dedicated server: AE drop routing through DropRouter/DropDestination over a fixed batch, energy-drop ItemStack NBT round-trip, and item registry lookups by registry name. Perf.json records per-batch p50/p95/p99 plus allocation; block placement, entity spawning, player inventory and client rendering are not measured.",
+  "requires": {
+    "mods": [
+      "ae2-uel",
+      "ae2enhanced"
+    ],
+    "optional": []
+  },
+  "world": {
+    "base": "void",
+    "seed": 133710,
+    "gamerules": {
+      "doDaylightCycle": false,
+      "doWeatherCycle": false,
+      "doMobSpawning": false,
+      "keepInventory": true
+    },
+    "time": 6000,
+    "weather": "clear"
+  },
+  "phases": [
+    {
+      "id": "A1",
+      "jvm": "fresh",
+      "world": {
+        "mode": "new"
+      },
+      "systemProperties": {
+        "ae2e.perf.warmup": "15",
+        "ae2e.perf.samples": "7",
+        "ae2e.perf.iterations": "20",
+        "ae2e.perf.budgetP95Us": "10000",
+        "ae2e.perf.machineClass": "auto",
+        "ae2e.perf.timeoutSeconds": "240"
+      },
+      "setup": [],
+      "actions": [
+        {
+          "op": "run_verifier",
+          "id": "content-perf",
+          "mode": "measure"
+        }
+      ],
+      "asserts": [
+        {
+          "op": "await_condition",
+          "verifier": "content-perf",
+          "condition": "perf-complete",
+          "timeoutTicks": 6000
+        }
+      ],
+      "evidence": [
+        "log"
+      ]
+    }
+  ],
+  "expect": [
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "perf.content.drop.p95Us"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "perf.content.nbt.p95Us"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "perf.content.registry.p95Us"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "perf.content.allocBytes"
+    },
+    {
+      "phase": "A1",
+      "op": "run_verifier",
+      "messageContains": "perf.content.integrity"
+    }
+  ],
+  "manual": [],
+  "perf": {
+    "enabled": true,
+    "warmup": 15,
+    "samples": 7,
+    "iterations": 20,
+    "metrics": [
+      "p50Us",
+      "p95Us",
+      "p99Us",
+      "maxUs",
+      "allocBytes"
+    ],
+    "budget": {
+      "p95Us": 10000
+    },
+    "baseline": "src/verification/resources/perf-baselines/core.content/content-perf-<machineClass>.json"
+  },
+  "result": {
+    "formats": [
+      "json",
+      "junit-xml"
+    ],
+    "directory": "build/reports/scenarios/core.content/content-perf",
+    "failClosed": true
+  }
+}

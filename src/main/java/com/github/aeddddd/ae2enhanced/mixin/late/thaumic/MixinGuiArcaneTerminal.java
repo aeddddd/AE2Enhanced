@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import thaumicenergistics.client.gui.part.GuiArcaneTerminal;
+import thaumicenergistics.client.gui.GuiBase;
 import thaumicenergistics.container.slot.SlotME;
 
 import java.util.ArrayList;
@@ -22,7 +22,7 @@ import java.util.List;
  * E2a：在奥术终端中渲染流体/气体/源质假物品的 tooltip.
  * 本 mixin 位于 mixins.ae2enhanced.late.thaumic.json 中,条件加载.
  */
-@Mixin(value = GuiArcaneTerminal.class, remap = false)
+@Mixin(value = GuiBase.class, remap = false)
 public class MixinGuiArcaneTerminal {
 
     @Inject(method = "func_191948_b", at = @At("HEAD"), cancellable = true)

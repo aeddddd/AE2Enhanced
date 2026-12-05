@@ -7,10 +7,10 @@ import net.minecraftforge.items.IItemHandler;
 import javax.annotation.Nonnull;
 
 /**
- * 包装装配中枢控制器的样板库存,仅向接口终端暴露样板槽区域.
+ * 包装装配中枢控制器的样板索引,仅向接口终端暴露样板视图.
  *
- * <p>接口终端的槽位索引从 0 开始,对应控制器 {@link TileAssemblyController#UPGRADE_SLOTS}
- * 起的实际槽位.所有读/写/插入/提取操作都会做此偏移映射.</p>
+ * <p>样板区不在 {@code ITEM_HANDLER_CAPABILITY} 里，包装器按索引视图读写：
+ * 槽位号即样板索引，取出可用，插入恒被拒绝（入口只有导入与自动上传）。</p>
  */
 public class AssemblyPatternInventoryWrapper implements IItemHandler {
 
@@ -33,7 +33,7 @@ public class AssemblyPatternInventoryWrapper implements IItemHandler {
         if (!isValidSlot(slot)) {
             return ItemStack.EMPTY;
         }
-        return controller.getItemHandler().getStackInSlot(toRealSlot(slot));
+        return controller.getPatternSlotStack(slot);
     }
 
     @Override
@@ -46,7 +46,7 @@ public class AssemblyPatternInventoryWrapper implements IItemHandler {
         if (!TileAssemblyController.isValidPattern(stack)) {
             return stack;
         }
-        return controller.getItemHandler().insertItem(toRealSlot(slot), stack, simulate);
+        return controller.insertPatternSlotStack(slot, stack, simulate);
     }
 
     @Override
@@ -55,7 +55,7 @@ public class AssemblyPatternInventoryWrapper implements IItemHandler {
         if (!isValidSlot(slot) || amount <= 0) {
             return ItemStack.EMPTY;
         }
-        return controller.getItemHandler().extractItem(toRealSlot(slot), amount, simulate);
+        return controller.extractPatternSlotStack(slot, amount, simulate);
     }
 
     @Override
@@ -63,18 +63,14 @@ public class AssemblyPatternInventoryWrapper implements IItemHandler {
         if (!isValidSlot(slot)) {
             return 0;
         }
-        return controller.getItemHandler().getSlotLimit(toRealSlot(slot));
+        return 1;
     }
 
     /**
-     * 注意：包装器的 isItemValid 与底层 ItemStackHandler 的语义一致,
+     * 注意：包装器的 isItemValid 与样板索引的语义一致,
      * 但接口终端还会额外校验 ICraftingPatternItem.
      */
     private boolean isValidSlot(int slot) {
         return slot >= 0 && slot < getSlots();
-    }
-
-    private int toRealSlot(int slot) {
-        return slot + TileAssemblyController.UPGRADE_SLOTS;
     }
 }

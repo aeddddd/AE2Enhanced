@@ -1,6 +1,5 @@
 package com.github.aeddddd.ae2enhanced.dimension;
 
-import net.minecraft.item.EnumDyeColor;
 import net.minecraft.nbt.NBTTagCompound;
 
 import java.util.Arrays;

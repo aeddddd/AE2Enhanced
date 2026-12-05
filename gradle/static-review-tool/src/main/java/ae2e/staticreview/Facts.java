@@ -17,12 +17,14 @@ public final class Facts {
         public final String receiver; // 仅当 select 是 x.foo() 且 x 是标识符
         public final int line;
         public final List<Arg> args;
+        public final String method;
 
-        public Call(String name, String receiver, int line, List<Arg> args) {
+        public Call(String name, String receiver, int line, List<Arg> args, String method) {
             this.name = name;
             this.receiver = receiver;
             this.line = line;
             this.args = args;
+            this.method = method;
         }
     }
 
@@ -131,11 +133,16 @@ public final class Facts {
         public final String selectIdent;
         public final String selectExprSimple;
         public final boolean selectExprIsIdent;
+        public final String typeText;
+        public final boolean isFinal;
+        public final Long guiSyncValue;
+        public final String guiSyncConstant;
 
         public VarFact(String name, int line, Set<String> annotations, boolean isPublic, boolean isPrivate,
                        boolean isProtected, boolean isStatic, boolean isAbstract, boolean parentIsClass,
                        String className, String classKind, InitKind initKind, String stringValue, Long intValue,
-                       String selectIdent, String selectExprSimple, boolean selectExprIsIdent) {
+                       String selectIdent, String selectExprSimple, boolean selectExprIsIdent,
+                       String typeText, boolean isFinal, Long guiSyncValue, String guiSyncConstant) {
             this.name = name;
             this.line = line;
             this.annotations = annotations;
@@ -153,6 +160,10 @@ public final class Facts {
             this.selectIdent = selectIdent;
             this.selectExprSimple = selectExprSimple;
             this.selectExprIsIdent = selectExprIsIdent;
+            this.typeText = typeText;
+            this.isFinal = isFinal;
+            this.guiSyncValue = guiSyncValue;
+            this.guiSyncConstant = guiSyncConstant;
         }
     }
 
@@ -173,6 +184,9 @@ public final class Facts {
         public final boolean interesting;
         public final Set<String> tagValues = new LinkedHashSet<>();
         public final List<Call> bodyCalls = new ArrayList<>();
+        public final List<AssignmentFact> bodyAssignments = new ArrayList<>();
+        public String normalizedBody = "";
+        public boolean isSynchronized;
         public boolean assertionErrorNew;
 
         public MethodFact(String name, int line, Set<String> annotations, boolean isPublic, boolean isPrivate,
@@ -206,12 +220,14 @@ public final class Facts {
         public final boolean isProtected;
         public final boolean isAbstract;
         public final boolean nested;
+        public final String superName;
         public final Set<String> tagValues = new LinkedHashSet<>();
         public final List<MethodFact> methods = new ArrayList<>();
         public final Set<String> methodNames = new LinkedHashSet<>();
 
         public ClassFact(String simpleName, int line, String kind, Set<String> annotations, boolean isPublic,
-                         boolean isPrivate, boolean isProtected, boolean isAbstract, boolean nested) {
+                         boolean isPrivate, boolean isProtected, boolean isAbstract, boolean nested,
+                         String superName) {
             this.simpleName = simpleName;
             this.line = line;
             this.kind = kind;
@@ -221,9 +237,70 @@ public final class Facts {
             this.isProtected = isProtected;
             this.isAbstract = isAbstract;
             this.nested = nested;
+            this.superName = superName;
         }
     }
 
     public record StreamFact(int line, String which) {
+    }
+
+    /** 注解及其字符串参数（只保留字面量，供语言键与配置键规则使用）。 */
+    public record AnnotationFact(String name, int line, List<String> stringValues) {
+    }
+
+    /** 赋值目标链，例如 AE2EnhancedConfig.server.foo；自增/自减也记为写点。 */
+    public record AssignmentFact(String target, int line, String rhs, List<String> selects, List<Long> ints,
+                                 String monitor) {
+    }
+
+    /** 标识符/成员引用；owners 是逐层外围类，qualifier 是成员选择的前缀（若存在）。 */
+    public record ReferenceFact(String name, List<String> owners, String qualifier, int line) {
+    }
+
+    /** catch 块为空的 try；注释不算语句，因此“仅注释”的 catch 也会被记录。 */
+    public record EmptyCatchFact(String caughtType, int line) {
+    }
+
+    /** 结果被丢弃的 Math.*Exact 调用；arithmeticProtected 表示外层 try 捕获了 ArithmeticException。 */
+    public record DiscardedCallFact(String name, String receiver, int line, boolean arithmeticProtected,
+                                    String method, String signature) {
+    }
+
+    /** 结果被使用的 Math.*Exact 调用，用于识别“先全量预检、再统一变更”的两段式预检。 */
+    public record ExactUseFact(String signature, String method, int line) {
+    }
+
+    /** if 中的 size 上限守卫：collection.size() 与常量比较，记录守卫体是否淘汰或提前退出。 */
+    public record SizeGuardFact(String collection, String constant, int line, int endLine,
+                                boolean hasRemoval, boolean hasExit, String method, String className) {
+    }
+
+    /** 断言调用的归一化参数文本。 */
+    public record AssertionFact(String name, int line, List<String> args) {
+    }
+
+    /** 直接写文件的目标字面量（FileOutputStream/FileWriter 等构造参数）。 */
+    public record WritePathFact(String value, int line) {
+    }
+
+    /** @Inject/@Redirect/@WrapOperation 注解：handler 是 Java 方法名，targets 是 method= 的值。 */
+    public record InjectionFact(String annotation, String handler, int line, List<String> targets,
+                                String atValue, String atTarget, int require) {
+    }
+
+    /** 条件与：左侧点分链与右侧表达式文本（AST 派生，不含注释）。 */
+    public record AndFact(String left, String right, int line) {
+    }
+
+    /** 源码里的 config.* 字符串字面量。 */
+    public record LiteralFact(String value, int line) {
+    }
+
+    /** 单条 import；保留行号供规则报错定位。 */
+    public record ImportFact(String qualified, boolean staticImport, int line) {
+    }
+
+    /** Type::new 构造引用；与 new 表达式一样算构造点。 */
+    public record ConstructorRefFact(String typeText, int line) {
     }
 }

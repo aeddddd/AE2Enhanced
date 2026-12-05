@@ -12,6 +12,9 @@ import com.github.aeddddd.ae2enhanced.registry.ModContent;
 import com.github.aeddddd.ae2enhanced.registry.ModRecipes;
 import com.github.aeddddd.ae2enhanced.runtime.ModProcessScope;
 import com.github.aeddddd.ae2enhanced.runtime.RuntimeScopes;
+import com.github.aeddddd.ae2enhanced.runtime.ServerScope;
+import com.github.aeddddd.ae2enhanced.storage.EmcStorage;
+import com.github.aeddddd.ae2enhanced.storage.EmcStoragePort;
 import com.github.aeddddd.ae2enhanced.storage.channel.ChannelRegistrationManager;
 import com.github.aeddddd.ae2enhanced.tile.network.WirelessChannelTickHandler;
 import net.minecraft.creativetab.CreativeTabs;
@@ -36,7 +39,7 @@ public class AE2Enhanced {
 
     public static final String MOD_ID = "ae2enhanced";
     public static final String MOD_NAME = "AE2Enhanced";
-    public static final String VERSION = "1.7.9.0";
+    public static final String VERSION = "1.8.0.0-beta";
 
     public static final String CLIENT_PROXY = "com.github.aeddddd.ae2enhanced.proxy.ClientProxy";
     public static final String SERVER_PROXY = "com.github.aeddddd.ae2enhanced.proxy.CommonProxy";
@@ -109,23 +112,29 @@ public class AE2Enhanced {
     @Mod.EventHandler
     public void postInit(FMLPostInitializationEvent event) {
         proxy.postInit(event);
-        com.github.aeddddd.ae2enhanced.integration.RuntimeIntegrationRegistry.postInit();
     }
 
     @Mod.EventHandler
     public void serverAboutToStart(FMLServerAboutToStartEvent event) {
         // 世界初始区块在 FMLServerStartingEvent 之前加载，方块实体此时已可能访问 ServerScope 服务
         RuntimeScopes.startServer();
+        // 新 scope 在任何区块读取前建立，上一生命周期的 EMC delegate 不得在此期间可见。
+        EmcStoragePort.shutdown();
     }
 
     @Mod.EventHandler
     public void serverStarting(FMLServerStartingEvent event) {
-        com.github.aeddddd.ae2enhanced.runtime.ServerScope scope = RuntimeScopes.requireServer();
-        com.github.aeddddd.ae2enhanced.storage.EmcStoragePort.Registration registration =
-                com.github.aeddddd.ae2enhanced.integration.StorageIntegration.serverStarting();
-        if (registration != null) {
-            scope.service(com.github.aeddddd.ae2enhanced.storage.EmcStoragePort.Registration.class,
-                    () -> registration);
+        ServerScope scope = RuntimeScopes.requireServer();
+        boolean bound = scope.existingService(EmcStoragePort.Registration.class).isPresent();
+        if (!bound) {
+            // 新服务器生命周期不复用上一代 delegate；EMC 集成禁用时也在此永久结束旧代。
+            EmcStoragePort.shutdown();
+            EmcStorage emcStorage =
+                    com.github.aeddddd.ae2enhanced.integration.StorageIntegration.createEmcStorage();
+            if (emcStorage != null) {
+                scope.service(EmcStoragePort.Registration.class,
+                        () -> EmcStoragePort.register(emcStorage));
+            }
         }
         event.registerServerCommand(new com.github.aeddddd.ae2enhanced.command.CommandAE2Enhanced());
     }
@@ -152,31 +161,51 @@ public class AE2Enhanced {
         com.github.aeddddd.ae2enhanced.util.TeleportWhitelist.clear();
         com.github.aeddddd.ae2enhanced.ring.CredentialRecoveryTracker.clear();
         com.github.aeddddd.ae2enhanced.util.ServerTickCounter.clear();
-        com.github.aeddddd.ae2enhanced.tile.TileEMCInterface.flushAllPendingOfflineEmc();
-        closeServerScope();
+        try {
+            com.github.aeddddd.ae2enhanced.tile.TileEMCInterface.flushAllPendingOfflineEmc();
+            closeServerScope();
+        } catch (Throwable throwable) {
+            LOGGER.error("[AE2E] serverStopping cleanup failed; shutdown continues", throwable);
+        } finally {
+            // 即使冲刷或 scope 关闭失败，旧 EMC delegate 也不得活到下一次服务器生命周期。
+            EmcStoragePort.shutdown();
+        }
     }
 
     @Mod.EventHandler
     public void serverStopped(net.minecraftforge.fml.common.event.FMLServerStoppedEvent event) {
         // 启动失败或崩溃路径不会触发 serverStopping，此处兜底关闭并释放，避免 scope 泄漏导致下次无法开服
-        RuntimeScopes.currentServer().ifPresent(scope -> {
-            try {
-                if (!scope.closed()) {
-                    closeServerScope();
+        try {
+            RuntimeScopes.currentServer().ifPresent(scope -> {
+                try {
+                    if (!scope.closed()) {
+                        closeServerScope();
+                    }
+                } catch (Throwable throwable) {
+                    LOGGER.error("[AE2E] serverStopped cleanup failed; server shutdown continues", throwable);
+                } finally {
+                    RuntimeScopes.releaseServer();
                 }
-            } finally {
-                RuntimeScopes.releaseServer();
-            }
-        });
+            });
+        } finally {
+            EmcStoragePort.shutdown();
+        }
     }
 
     private static void closeServerScope() {
         RuntimeScopes.stopServer();
         try {
-            // 全部超维度仓储会话落盘关闭（WAL 冲刷 + checkpoint），保证关服耐久
+            // 全部超维度仓储会话落盘关闭（WAL 冲刷 + checkpoint），保证关服耐久。
+            // 单个会话失败不能阻断其余会话或服务端关服，失败现场保留给下次恢复。
             com.github.aeddddd.ae2enhanced.storage.HyperdimensionalStorageManager.closeAll();
+        } catch (Throwable throwable) {
+            LOGGER.error("[AE2E] failed to close hyperdimensional storage sessions", throwable);
         } finally {
-            RuntimeScopes.closeServer();
+            try {
+                RuntimeScopes.closeServer();
+            } finally {
+                EmcStoragePort.shutdown();
+            }
         }
     }
 

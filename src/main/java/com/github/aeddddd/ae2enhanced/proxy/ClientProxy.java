@@ -2,6 +2,7 @@ package com.github.aeddddd.ae2enhanced.proxy;
 
 import appeng.api.AEApi;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
+import com.github.aeddddd.ae2enhanced.client.ClientPersonalDimensionRules;
 import com.github.aeddddd.ae2enhanced.client.handler.KeyHandlerOmniTool;
 import com.github.aeddddd.ae2enhanced.client.model.StarlightDropModel;
 import com.github.aeddddd.ae2enhanced.client.render.*;
@@ -95,6 +96,7 @@ public class ClientProxy extends CommonProxy {
     @SubscribeEvent
     public static void onClientDisconnected(net.minecraftforge.fml.common.network.FMLNetworkEvent.ClientDisconnectionFromServerEvent event) {
         com.github.aeddddd.ae2enhanced.guide.client.ScriptGuideClient.clear();
+        ClientPersonalDimensionRules.reset();
         RuntimeScopes.disconnectClient();
     }
 
@@ -290,6 +292,7 @@ public class ClientProxy extends CommonProxy {
         ClientRegistry.bindTileEntitySpecialRenderer(
                 com.github.aeddddd.ae2enhanced.tile.TileDisplayPanel.class,
                 new com.github.aeddddd.ae2enhanced.client.render.RenderDisplayWall());
+        RenderPersonalDimensionManager.register();
         initializeContentModels();
 
     }

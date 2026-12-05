@@ -200,7 +200,7 @@ public final class DockLayoutCodec {
             throw new DockLayoutFormatException(path + " must be a string");
         }
         String value = element.getAsString();
-        if (isBlank(value)) {
+        if (NodeIds.isBlank(value)) {
             throw new DockLayoutFormatException(path + " must not be blank");
         }
         return value;
@@ -263,17 +263,6 @@ public final class DockLayoutCodec {
         return new JsonParser().parse(json);
     }
 
-    /** Java 8 等价实现：{@code String.isBlank()}，按 Unicode 码点判定空白。 */
-    private static boolean isBlank(String value) {
-        for (int i = 0; i < value.length(); ) {
-            int codePoint = value.codePointAt(i);
-            if (!Character.isWhitespace(codePoint)) {
-                return false;
-            }
-            i += Character.charCount(codePoint);
-        }
-        return true;
-    }
     private static final Set<String> ATTACHMENT_IDS = new LinkedHashSet<String>(Arrays.asList(
             "upgrade", "crafting_management", "viewcell", "storage", "network_toolkit"));
 
@@ -536,7 +525,7 @@ public final class DockLayoutCodec {
     }
 
     public DecodedLayout decode(String json) throws DockLayoutFormatException {
-        if (json == null || isBlank(json)) {
+        if (json == null || NodeIds.isBlank(json)) {
             throw new DockLayoutFormatException("layout document is empty");
         }
         try {

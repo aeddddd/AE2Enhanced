@@ -95,6 +95,16 @@ public class PacketOmniTermAction implements IMessage {
                     case "FluidSubstitute":
                         c.setFluidSubstitute(!c.isFluidSubstitute());
                         break;
+                    case "CraftToNetwork":
+                        if (c instanceof ContainerSplicedTerm) {
+                            ((ContainerSplicedTerm) c).setCraftToNetwork("1".equals(message.value));
+                        }
+                        break;
+                    case "AutoRefillBlank":
+                        if (c instanceof ContainerSplicedTerm) {
+                            ((ContainerSplicedTerm) c).setAutoRefillBlank("1".equals(message.value));
+                        }
+                        break;
                     case "CycleOutput":
                         c.cycleProcessingOutput();
                         break;
