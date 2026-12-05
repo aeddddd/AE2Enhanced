@@ -9,8 +9,9 @@ import javax.annotation.Nullable;
  * {@link HugeCount} 到 AE2 long 投影的唯一出口.
  *
  * <p>调用点不得自行选择 {@link HugeCount#toLongViewCapped()} 或
- * {@link HugeCount#toLongSaturated()}：聚合视图必须封顶 {@link HugeCount#AE2_VIEW_CAP}
- * 以免 AE2 多来源裸加法回绕，单次提取/交付则饱和到 {@link Long#MAX_VALUE}。</p>
+ * {@link HugeCount#toLongSaturated()}：聚合视图保留 long 范围，超过 long 时饱和到
+ * {@link Long#MAX_VALUE}，多来源加减由饱和 {@code incStackSize/decStackSize} 保护；
+ * 单次提取/交付同样饱和到 long 上限。</p>
  *
  * <p>{@link #apply}/{@link #toStack} 仍写入 {@link HugeStackView} 兼容载体，
  * 供尚未迁移到 {@link HugeStock} 的读取点使用；移除载体写入时只改本类。</p>
@@ -18,7 +19,7 @@ import javax.annotation.Nullable;
 public final class HugeProjection {
 
     public enum Mode {
-        /** 网络存储列表等聚合上报：封顶 AE2_VIEW_CAP。 */
+        /** 网络存储列表等聚合上报：保留 long 范围，超过 long 饱和。 */
         AGGREGATE_VIEW,
         /** 单次提取/注入/交付：饱和到 Long.MAX_VALUE。 */
         SINGLE_OPERATION

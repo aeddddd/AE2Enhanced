@@ -8,7 +8,7 @@ public final class QuantityFormatter {
     public static final String INFINITY = "∞";
     private static final int MAX_TEXT_LENGTH = 256;
     private static final BigInteger THOUSAND = BigInteger.valueOf(1000L);
-    private static final String[] SUFFIXES = {"K", "M", "G", "T", "P", "E"};
+    private static final String[] SUFFIXES = {"K", "M", "G", "T", "P", "E", "Z", "Y", "R", "Q"};
 
     private QuantityFormatter() {
     }
@@ -51,6 +51,10 @@ public final class QuantityFormatter {
             case 't': return 12;
             case 'p': return 15;
             case 'e': return 18;
+            case 'z': return 21;
+            case 'y': return 24;
+            case 'r': return 27;
+            case 'q': return 30;
             default: return -1;
         }
     }

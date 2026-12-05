@@ -28,9 +28,13 @@ public class MixinStackSizeRenderer {
             if (!HugeStackLabels.hasSession()) {
                 return;
             }
-            // 聚合视图被 AE2_VIEW_CAP 截断但仍在 long 内时，用会话精确值补显示。
+            // long 视图只到 Long.MAX；会话快照提供真实值，超过 long 时必须覆盖饱和视图。
             HugeCount session = HugeStackLabels.lookup(stack.getDefinition());
-            if (session == null || session.toLongSaturated() <= stack.getStackSize()) {
+            if (session == null) {
+                return;
+            }
+            // 超过 long 的精确值必须覆盖饱和后的 long 视图；long 范围内只补更大的会话值。
+            if (!session.exceedsLong() && session.toLongSaturated() <= stack.getStackSize()) {
                 return;
             }
             count = session;

@@ -379,12 +379,13 @@ public abstract class MixinCraftingCPUClusterHuge implements HugeCpuHost {
             return;
         }
         if (!this.isComplete || ae2e$huge() != null || this.ae2e$pendingHugeResume != null
-                || !this.tasks.isEmpty() || !this.waitingFor.isEmpty() || !isActive() || grid == null
-                || HugeCount.of(this.availableStorage).compareTo(plan.initialExtractedBytesHuge()) < 0) {
+                || !this.tasks.isEmpty() || !this.waitingFor.isEmpty() || !isActive() || grid == null) {
             cir.setReturnValue(null);
             return;
         }
         HugeCpuPlan view = HugeCpuPlans.of(plan);
+        AE2Enhanced.LOGGER.info("[HugeCPU] 超 long 提交: 初始提取 {} 字节，样板 {} 种",
+                plan.initialExtractedBytesHuge(), plan.executions().size());
         List<HugeStockSource> sources = Collections.singletonList(GridHugeStockFactory.fromGrid(grid));
         HugeCpuExecutionService.SubmitResult result = HugeCpuExecutionService.submit(view, sources, src);
         if (!result.started()) {

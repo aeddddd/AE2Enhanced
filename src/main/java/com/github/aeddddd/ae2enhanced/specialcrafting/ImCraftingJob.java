@@ -18,6 +18,7 @@ import com.github.aeddddd.ae2enhanced.craftingapi.CraftingJobBudgetAccess;
 import com.github.aeddddd.ae2enhanced.craftingapi.HugeCraftingJob;
 import com.github.aeddddd.ae2enhanced.observation.Observations;
 import com.github.aeddddd.ae2enhanced.specialcrafting.im.IntegerCraftingPlanner;
+import com.github.aeddddd.ae2enhanced.storage.HugeCount;
 import com.github.aeddddd.ae2enhanced.storage.HugeProjection;
 import com.github.aeddddd.ae2enhanced.storage.HugeStack;
 import com.github.aeddddd.ae2enhanced.storage.HugeStock;
@@ -279,6 +280,7 @@ public class ImCraftingJob extends CraftingJob
         collectMissingNodes(this.getTree(), missingNodes);
         if (missingNodes.isEmpty()) {
             super.populatePlan(plan);
+            appendInitialExtractions(plan);
             return;
         }
         List<Long> saved = new ArrayList<>(missingNodes.size());
@@ -297,6 +299,30 @@ public class ImCraftingJob extends CraftingJob
             IAEItemStack output = Ae2CraftingReflect.getNodeWhat(missingNodes.get(i)).copy();
             output.setStackSize(saved.get(i));
             plan.add(output);
+        }
+        appendInitialExtractions(plan);
+    }
+
+    /**
+     * 超 long 计划不物化原生树，确认界面因此看不到自动提取的种子。
+     * 把计划权威视图里的初始提取并入“已使用”列表，GUI 可直接显示和悬停。
+     */
+    private void appendInitialExtractions(IItemList<IAEItemStack> plan) {
+        ResolvedPlan planView = this.resolvedPlan;
+        if (planView == null || planView.longProjectionAvailable()) {
+            return;
+        }
+        for (Map.Entry<IAEItemStack, HugeCount> entry : planView.initialExtractionsHuge().entrySet()) {
+            IAEItemStack stack = entry.getKey().copy();
+            IAEItemStack existing = plan.findPrecise(stack);
+            long already = existing == null ? 0L : existing.getStackSize();
+            long amount = entry.getValue().toLongSaturated();
+            if (amount <= already) {
+                continue;
+            }
+            stack.setStackSize(amount - already);
+            stack.setCountRequestable(0L);
+            plan.add(stack);
         }
     }
 }

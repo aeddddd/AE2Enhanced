@@ -492,6 +492,8 @@ public class GuiAssemblyFormed extends GuiContainer {
                 return;
             }
             if (this.search.textboxKeyTyped(typedChar, keyCode)) {
+                // 输入即筛选；服务端回包同步窗口映射与命中状态。
+                sendAction(PacketAssemblyAction.SEARCH, 0, this.search.getText());
                 return;
             }
         }

@@ -27,6 +27,7 @@ import com.github.aeddddd.ae2enhanced.item.ItemUpgradeCard;
 import com.github.aeddddd.ae2enhanced.storage.ItemDescriptor;
 import com.github.aeddddd.ae2enhanced.util.FeEnergyPayment;
 import com.github.aeddddd.ae2enhanced.util.ForceKillHelper;
+import com.github.aeddddd.ae2enhanced.util.PinyinSearch;
 import com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidPatternHelper;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.item.EntityItem;
@@ -548,7 +549,7 @@ public class TileAssemblyController extends TileAENetworkBase implements ICrafti
         if (query == null || query.trim().isEmpty()) {
             return null;
         }
-        String needle = query.trim().toLowerCase(Locale.ROOT);
+        String needle = query.trim();
         int patternSlots = getPatternSlotCount();
         List<Integer> matches = new ArrayList<>();
         for (int slot = 0; slot < patternSlots; slot++) {
@@ -556,17 +557,18 @@ public class TileAssemblyController extends TileAENetworkBase implements ICrafti
                 continue;
             }
             AssemblyPatternRecord record = patterns.recordAt(slot);
-            String haystack;
+            ItemStack pattern;
             if (record != null) {
-                haystack = patternSearchText(record.patternCopy(), record);
+                pattern = record.patternCopy();
             } else {
-                ItemStack pattern = getPatternSlotStack(slot);
+                pattern = getPatternSlotStack(slot);
                 if (pattern.isEmpty()) {
                     continue;
                 }
-                haystack = patternSearchText(pattern, null);
             }
-            if (haystack.contains(needle)) {
+            ICraftingPatternDetails details = record == null ? decodePattern(pattern) : null;
+            String haystack = AssemblyPatternSearch.text(pattern, details, record);
+            if (PinyinSearch.contains(haystack, needle)) {
                 matches.add(slot);
             }
         }
@@ -622,17 +624,17 @@ public class TileAssemblyController extends TileAENetworkBase implements ICrafti
     }
 
     /** 名称 + 各输出名的小写匹配文本；用文本输入不可能出现的 NUL 分隔,避免匹配跨越两条名称. */
-    private static String patternSearchText(ItemStack pattern, @Nullable AssemblyPatternRecord record) {
-        StringBuilder builder = new StringBuilder(pattern.getDisplayName().toLowerCase(Locale.ROOT));
-        if (record != null) {
-            for (IAEItemStack output : record.outputs()) {
-                if (output == null || output.getDefinition() == null) {
-                    continue;
-                }
-                builder.append('\u0000').append(output.getDefinition().getDisplayName().toLowerCase(Locale.ROOT));
-            }
+    @Nullable
+    private ICraftingPatternDetails decodePattern(ItemStack pattern) {
+        if (pattern.isEmpty() || !(pattern.getItem() instanceof ICraftingPatternItem)) {
+            return null;
         }
-        return builder.toString();
+        try {
+            return ((ICraftingPatternItem) pattern.getItem()).getPatternForItem(pattern, world);
+        } catch (RuntimeException exception) {
+            AE2Enhanced.LOGGER.debug("[AE2E] 装配样板搜索解码失败: {}", exception.toString());
+            return null;
+        }
     }
 
     /**

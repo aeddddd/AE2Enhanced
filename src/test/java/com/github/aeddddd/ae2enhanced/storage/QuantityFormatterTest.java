@@ -58,5 +58,20 @@ class QuantityFormatterTest {
                 .isEqualTo("9P");
         assertThat(QuantityFormatter.compact(QuantityFormatter.parseExact("9223372036854775808")))
                 .isEqualTo("9.2E");
+        assertThat(QuantityFormatter.compact(QuantityFormatter.parseExact("1000000000000000000000")))
+                .isEqualTo("1Z");
+        assertThat(QuantityFormatter.compact(QuantityFormatter.parseExact("2500000000000000000000000000000")))
+                .isEqualTo("2.5Q");
+        assertThat(QuantityFormatter.parseExact("1Z")).isEqualTo(
+                HugeCount.of(new BigInteger("1000000000000000000000")));
+        assertThat(QuantityFormatter.parseExact("2.5Q")).isEqualTo(
+                HugeCount.of(new BigInteger("2500000000000000000000000000000")));
+    }
+
+    @Test
+    void aggregateViewKeepsFullLongRange() {
+        assertThat(HugeCount.of(Long.MAX_VALUE).toLongViewCapped()).isEqualTo(Long.MAX_VALUE);
+        assertThat(HugeCount.of(Long.MAX_VALUE - 5).toLongViewCapped()).isEqualTo(Long.MAX_VALUE - 5);
+        assertThat(HugeCount.of(Long.MAX_VALUE).add(1L).toLongViewCapped()).isEqualTo(Long.MAX_VALUE);
     }
 }

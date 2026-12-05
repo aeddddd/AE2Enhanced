@@ -212,7 +212,15 @@ public final class HugeCount implements Comparable<HugeCount> {
      * 误判缺口并无限发起合成。取半可保证两个满额来源聚合后仍不溢出
      * （与 EMCInventoryHandler.MAX_TERMINAL_STACK 的既有约定一致）。</p>
      */
-    public static final long AE2_VIEW_CAP = Long.MAX_VALUE / 2;
+    /**
+     * 聚合视图上报的数量上限：保留完整 long 语义。
+     *
+     * <p>AE2 的聚合缓存对同一物品做多次 {@code incStackSize/decStackSize}；
+     * {@link com.github.aeddddd.ae2enhanced.mixin.late.ae2.MixinAEStackSaturation}
+     * 已把它们改为饱和加减，多来源求和不会回绕成负数。超过 long 的精确值仍由
+     * {@link HugeCount} 载体和终端精确快照承载，不能只靠 long 视图。</p>
+     */
+    public static final long AE2_VIEW_CAP = Long.MAX_VALUE;
 
     /** 超过 Long.MAX_VALUE 时截断为 Long.MAX_VALUE（提取结果等以请求量为天然上限的场景）。 */
     public long toLongSaturated() {
@@ -220,14 +228,11 @@ public final class HugeCount implements Comparable<HugeCount> {
     }
 
     /**
-     * 聚合视图上报用截断：封顶 {@link #AE2_VIEW_CAP}，防止 AE2 多来源聚合溢出回绕为负数.
+     * 聚合视图上报用截断：long 范围保持原值，超过 long 时饱和到 {@link Long#MAX_VALUE}。
      * 仅 getAvailableItems（网络存储列表）使用；提取结果仍用 {@link #toLongSaturated()}。
      */
     public long toLongViewCapped() {
-        if (bigValue != null) {
-            return AE2_VIEW_CAP;
-        }
-        return Math.min(longValue, AE2_VIEW_CAP);
+        return toLongSaturated();
     }
 
     /** 是否超过 long 表示范围（替代旧代码的 compareTo(StorageConstants.LONG_MAX) > 0）。 */

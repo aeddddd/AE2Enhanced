@@ -38,7 +38,7 @@ class HugeProjectionTest {
                 .isEqualTo(HugeCount.AE2_VIEW_CAP);
         assertThat(HugeProjection.toLong(huge, HugeProjection.Mode.SINGLE_OPERATION))
                 .isEqualTo(Long.MAX_VALUE);
-        assertThat(HugeProjection.toLong(HugeCount.of(HugeCount.AE2_VIEW_CAP + 1),
+        assertThat(HugeProjection.toLong(HugeCount.of(Long.MAX_VALUE),
                 HugeProjection.Mode.AGGREGATE_VIEW)).isEqualTo(HugeCount.AE2_VIEW_CAP);
         assertThat(HugeProjection.toLong(HugeCount.of(HugeCount.AE2_VIEW_CAP),
                 HugeProjection.Mode.AGGREGATE_VIEW)).isEqualTo(HugeCount.AE2_VIEW_CAP);
