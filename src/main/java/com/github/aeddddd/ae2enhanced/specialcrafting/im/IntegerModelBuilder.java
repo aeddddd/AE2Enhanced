@@ -143,7 +143,10 @@ public final class IntegerModelBuilder {
                     BigInteger amount = BigInteger.valueOf(input.getValue());
                     BigInteger gain = produced.getOrDefault(key, BigInteger.ZERO).subtract(amount);
                     Integer row = rowOf.get(key);
-                    if (gain.signum() > 0 && row != null && !infiniteSupply[row]) {
+                    if (gain.signum() >= 0 && row != null && !infiniteSupply[row]
+                            && produced.containsKey(key)) {
+                        // 净零催化剂（消耗 N、返还 N）也必须先有 N 才能启动首次执行；
+                        // 否则调度器会报“缺少可启动调度”而 missing 为空。
                         internalSeeds.add(new SeedRequirement(row, amount));
                     } else if (gain.signum() > 0) {
                         externalSeeds.put(key, amount);

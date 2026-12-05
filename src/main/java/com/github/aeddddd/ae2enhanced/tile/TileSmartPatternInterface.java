@@ -11,9 +11,13 @@ import com.github.aeddddd.ae2enhanced.item.ItemSmartPattern;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.network.NetworkManager;
+import net.minecraft.network.play.server.SPacketUpdateTileEntity;
+import net.minecraft.server.management.PlayerChunkMapEntry;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.WorldServer;
 import net.minecraftforge.items.ItemStackHandler;
 
 import javax.annotation.Nonnull;
@@ -808,19 +812,28 @@ public class TileSmartPatternInterface extends TileEntity {
 
     @Override
     @Nullable
-    public net.minecraft.network.play.server.SPacketUpdateTileEntity getUpdatePacket() {
+    public SPacketUpdateTileEntity getUpdatePacket() {
         return new net.minecraft.network.play.server.SPacketUpdateTileEntity(pos, -1, getUpdateTag());
     }
 
     @Override
-    public void onDataPacket(net.minecraft.network.NetworkManager net, net.minecraft.network.play.server.SPacketUpdateTileEntity pkt) {
+    public void onDataPacket(NetworkManager net, SPacketUpdateTileEntity pkt) {
         handleUpdateTag(pkt.getNbtCompound());
     }
 
     private void syncToClient() {
-        if (world != null && !world.isRemote) {
+        if (world instanceof WorldServer) {
             net.minecraft.block.state.IBlockState state = world.getBlockState(pos);
-            world.notifyBlockUpdate(pos, state, state, 2);
+            world.notifyBlockUpdate(pos, state, state, 3);
+            // notifyBlockUpdate 只发方块状态；绑定字段和配方快照必须显式发 TE 包。
+            SPacketUpdateTileEntity packet = getUpdatePacket();
+            if (packet != null) {
+                PlayerChunkMapEntry entry = ((WorldServer) world).getPlayerChunkMap()
+                        .getEntry(pos.getX() >> 4, pos.getZ() >> 4);
+                if (entry != null) {
+                    entry.sendPacket(packet);
+                }
+            }
         }
     }
 

@@ -3,6 +3,7 @@ package com.github.aeddddd.ae2enhanced.item.crafting;
 import appeng.api.implementations.ICraftingPatternItem;
 import appeng.api.networking.crafting.ICraftingPatternDetails;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
+import com.github.aeddddd.ae2enhanced.craftingapi.PatternReturns;
 import com.github.aeddddd.ae2enhanced.config.ServerConfig;
 import com.github.aeddddd.ae2enhanced.crafting.smartpattern.SmartPatternData;
 import com.github.aeddddd.ae2enhanced.crafting.smartpattern.SmartPatternRepository;
@@ -61,7 +62,8 @@ public final class SmartPatternMergeHelper {
                             ICraftingPatternDetails details =
                                     ((ICraftingPatternItem) pattern.getItem()).getPatternForItem(pattern, world);
                             if (details == null) continue;
-                            data.appendRecipe(new SmartRecipe(details.getInputs(), details.getOutputs(), false));
+                            data.appendRecipe(new SmartRecipe(details.getInputs(), details.getOutputs(), false,
+                                    PatternReturns.perCraft(details)));
                         } catch (Exception e) {
                             AE2Enhanced.LOGGER.warn(
                                     "[AE2E] Failed to merge encoded pattern into smart pattern: {}", e.toString());

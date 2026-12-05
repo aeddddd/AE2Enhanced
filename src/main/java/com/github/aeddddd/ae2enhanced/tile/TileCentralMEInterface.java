@@ -344,6 +344,7 @@ public class TileCentralMEInterface extends TileAENetworkBase
             updateChannelCardState();
             WirelessChannelConnectionHelper.tryConnect(this);
         }
+        getInterfaceDuality().publishPatternChangeIfReady();
         if (++this.channelCardTickCounter >= 20) {
             this.channelCardTickCounter = 0;
             if (hasChannelReceiverCard()) {

@@ -9,4 +9,8 @@ public interface PlanStatsAccess {
     default boolean ae2e$hugeSubmissionValue() {
         return false;
     }
+
+    default int ae2e$unresolvedUnitsValue() {
+        return 0;
+    }
 }

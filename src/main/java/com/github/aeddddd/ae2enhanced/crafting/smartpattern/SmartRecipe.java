@@ -8,7 +8,9 @@ import net.minecraft.nbt.NBTTagList;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -21,11 +23,29 @@ public class SmartRecipe {
     private IAEItemStack[] inputs;
     private IAEItemStack[] outputs;
     private final boolean isCrafting;
+    private final Map<IAEItemStack, Long> returns;
 
     public SmartRecipe(@Nonnull IAEItemStack[] inputs, @Nonnull IAEItemStack[] outputs, boolean isCrafting) {
+        this(inputs, outputs, isCrafting, Collections.emptyMap());
+    }
+
+    public SmartRecipe(@Nonnull IAEItemStack[] inputs, @Nonnull IAEItemStack[] outputs, boolean isCrafting,
+            @Nonnull Map<IAEItemStack, Long> returns) {
         this.inputs = inputs != null ? inputs.clone() : new IAEItemStack[0];
         this.outputs = outputs != null ? outputs.clone() : new IAEItemStack[0];
         this.isCrafting = isCrafting;
+        Map<IAEItemStack, Long> copy = new LinkedHashMap<>();
+        for (Map.Entry<IAEItemStack, Long> entry : returns.entrySet()) {
+            if (entry.getKey() != null && entry.getValue() != null && entry.getValue() > 0L) {
+                copy.put(entry.getKey().copy(), entry.getValue());
+            }
+        }
+        this.returns = Collections.unmodifiableMap(copy);
+    }
+
+    @Nonnull
+    public Map<IAEItemStack, Long> getReturns() {
+        return this.returns;
     }
 
     @Nonnull
@@ -247,14 +267,36 @@ public class SmartRecipe {
         tag.setTag("inputs", writeStackArray(inputs));
         tag.setTag("outputs", writeStackArray(outputs));
         tag.setBoolean("crafting", isCrafting);
+        if (!returns.isEmpty()) {
+            NBTTagList list = new NBTTagList();
+            for (Map.Entry<IAEItemStack, Long> entry : returns.entrySet()) {
+                NBTTagCompound item = new NBTTagCompound();
+                NBTTagCompound stackTag = new NBTTagCompound();
+                ((AEItemStack) entry.getKey()).writeToNBT(stackTag);
+                item.setTag("S", stackTag);
+                item.setLong("N", entry.getValue());
+                list.appendTag(item);
+            }
+            tag.setTag("returns", list);
+        }
         return tag;
     }
 
     public static SmartRecipe fromNBT(NBTTagCompound tag) {
         IAEItemStack[] inputs = readStackArray(tag.getTagList("inputs", 10));
         IAEItemStack[] outputs = readStackArray(tag.getTagList("outputs", 10));
+        Map<IAEItemStack, Long> returns = new LinkedHashMap<>();
+        NBTTagList returnList = tag.getTagList("returns", 10);
+        for (int i = 0; i < returnList.tagCount(); i++) {
+            NBTTagCompound item = returnList.getCompoundTagAt(i);
+            IAEItemStack stack = item.hasKey("S", 10) ? AEItemStack.fromNBT(item.getCompoundTag("S")) : null;
+            long amount = item.getLong("N");
+            if (stack != null && amount > 0L) {
+                returns.merge(stack, amount, Long::sum);
+            }
+        }
         // 智能样板统一作为 processing 配方，忽略旧 NBT 中的 crafting 标记
-        return new SmartRecipe(inputs, outputs, false);
+        return new SmartRecipe(inputs, outputs, false, returns);
     }
 
     private static NBTTagList writeStackArray(IAEItemStack[] stacks) {

@@ -12,6 +12,7 @@ import appeng.util.Platform;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import com.github.aeddddd.ae2enhanced.client.gui.planview.PlanStatsAccess;
 import com.github.aeddddd.ae2enhanced.craftingapi.HugeCraftingJob;
+import com.github.aeddddd.ae2enhanced.specialcrafting.ImCraftingJob;
 import com.github.aeddddd.ae2enhanced.guiapi.GuiCatalog;
 import com.github.aeddddd.ae2enhanced.item.ItemOmniWirelessTerminalBase;
 import com.github.aeddddd.ae2enhanced.specialcrafting.SpecialPlanInfo;
@@ -46,15 +47,22 @@ public abstract class MixinContainerCraftConfirm implements PlanStatsAccess {
     @GuiSync(95)
     public boolean ae2e$hugeSubmission;
 
+    @Unique
+    @GuiSync(96)
+    public int ae2e$unresolvedUnits;
+
     @Inject(method = "func_75142_b", at = @At("HEAD"))
     private void ae2e$syncPlanStats(CallbackInfo ci) {
         if (this.result == null) {
             this.ae2e$hugeSubmission = false;
+            this.ae2e$unresolvedUnits = 0;
             return;
         }
         try {
             this.ae2e$hugeSubmission = this.result instanceof HugeCraftingJob
                     && ((HugeCraftingJob) this.result).isHugeSubmission();
+            this.ae2e$unresolvedUnits = this.result instanceof ImCraftingJob
+                    ? ((ImCraftingJob) this.result).unresolvedUnits() : 0;
             IAEItemStack output = this.result.getOutput();
             if (output != null) {
                 ItemStack display = output.asItemStackRepresentation();
@@ -112,5 +120,10 @@ public abstract class MixinContainerCraftConfirm implements PlanStatsAccess {
     @Override
     public String ae2e$targetNameValue() {
         return this.ae2e$targetName;
+    }
+
+    @Override
+    public int ae2e$unresolvedUnitsValue() {
+        return this.ae2e$unresolvedUnits;
     }
 }

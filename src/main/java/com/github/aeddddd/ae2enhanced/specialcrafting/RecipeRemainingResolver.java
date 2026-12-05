@@ -25,8 +25,27 @@ import java.util.*;
 public final class RecipeRemainingResolver {
 
     /** 样板实例 → 返还表；Optional.empty = 已确认不适用（调用方回退 Item 容器逻辑）. */
-    private static final Map<ICraftingPatternDetails, Optional<Map<IAEItemStack, Long>>> CACHE = Collections
+    private static final Map<IdentityKey, Optional<Map<IAEItemStack, Long>>> CACHE = Collections
             .synchronizedMap(new WeakHashMap<>());
+
+    /** 身份键：同 key 的 live/stored 记录不能共享返还表缓存。 */
+    private static final class IdentityKey {
+        private final ICraftingPatternDetails pattern;
+
+        private IdentityKey(ICraftingPatternDetails pattern) {
+            this.pattern = pattern;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof IdentityKey && ((IdentityKey) other).pattern == this.pattern;
+        }
+
+        @Override
+        public int hashCode() {
+            return System.identityHashCode(this.pattern);
+        }
+    }
 
     private RecipeRemainingResolver() {
     }
@@ -43,12 +62,13 @@ public final class RecipeRemainingResolver {
         if (!pattern.isCraftable() || !(pattern instanceof PatternHelperAccess)) {
             return null;
         }
-        Optional<Map<IAEItemStack, Long>> cached = CACHE.get(pattern);
+        IdentityKey cacheKey = new IdentityKey(pattern);
+        Optional<Map<IAEItemStack, Long>> cached = CACHE.get(cacheKey);
         if (cached != null) {
             return cached.orElse(null);
         }
         Optional<Map<IAEItemStack, Long>> resolved = Optional.ofNullable(resolve(pattern));
-        CACHE.put(pattern, resolved);
+        CACHE.put(cacheKey, resolved);
         return resolved.orElse(null);
     }
 

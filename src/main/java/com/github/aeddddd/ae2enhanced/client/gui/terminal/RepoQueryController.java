@@ -124,13 +124,22 @@ final class RepoQueryController {
                 settingOrdinal(Settings.SORT_BY), settingOrdinal(Settings.SORT_DIRECTION),
                 settingOrdinal(Settings.VIEW_MODE));
         repo.setSearchString(text);
+        syncJei(text);
         resetScroll();
     }
 
     void pushSearchText() {
-        repo.setSearchString(searchField.getText());
+        String text = searchField.getText() == null ? "" : searchField.getText();
+        repo.setSearchString(text);
+        syncJei(text);
         resetScroll();
         refreshScrollRange();
+    }
+
+    private void syncJei(String text) {
+        if (isSearchModeJei(searchMode.get())) {
+            JeiSearchHelper.setJeiFilterText(text);
+        }
     }
 
     void applyScroll() {

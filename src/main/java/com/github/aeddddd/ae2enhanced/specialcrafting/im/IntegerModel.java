@@ -253,11 +253,18 @@ public final class IntegerModel {
             }
             int source = this.sourceCol[row];
             BigInteger limit = source < 0 ? BigInteger.ZERO : this.upper[source];
-            BigInteger available = this.b[row].subtract(activity).max(seedRequirement).max(BigInteger.ZERO).min(limit);
+            if (limit == null) {
+                limit = BigInteger.ZERO;
+            }
+            BigInteger available = this.b[row].subtract(activity).max(seedRequirement)
+                    .max(BigInteger.ZERO).min(limit);
+            // 种子不是凭空可用：库存上限不足时显式记缺料，不能把 seedRequirement 当成库存。
+            BigInteger seedDeficit = seedRequirement.subtract(limit).max(BigInteger.ZERO);
             if (source >= 0) {
                 result[source] = available;
             }
-            result[this.deficitCol[row]] = this.b[row].subtract(activity).subtract(available).max(BigInteger.ZERO);
+            result[this.deficitCol[row]] = this.b[row].subtract(activity).subtract(available)
+                    .max(seedDeficit).max(BigInteger.ZERO);
         }
         verify(result);
         return result;

@@ -217,10 +217,13 @@ test {
         jvmArgs "-XX:StartFlightRecording=filename=${file(jfrFile).absolutePath},settings=profile,dumponexit=true"
     }
     def junitTempDir = file("$buildDir/junit-tmp${testRunId ? '-' + testRunId : ''}")
-    junitTempDir.mkdirs()
     systemProperty 'java.io.tmpdir', junitTempDir.absolutePath
     systemProperty 'junit.jupiter.tempdir.cleanup.mode.default', 'NEVER'
     systemProperty 'ae2e.configMigration.disabled', 'true'
+    doFirst {
+        // clean 会在配置完成后删除 build/，临时目录必须在执行期创建。
+        junitTempDir.mkdirs()
+    }
     doLast {
         // Windows 下安全软件可能在逐用例清理时重新占用/创建文件；测试 JVM 退出后统一清理并重试。
         for (int attempt = 0; attempt < 40 && junitTempDir.exists(); attempt++) {

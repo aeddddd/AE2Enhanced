@@ -2,6 +2,7 @@ package com.github.aeddddd.ae2enhanced.crafting.smartpattern;
 
 import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.storage.data.IAEItemStack;
+import com.github.aeddddd.ae2enhanced.craftingapi.ReturnsProvider;
 import appeng.util.item.AEItemStack;
 import net.minecraft.inventory.InventoryCrafting;
 import net.minecraft.item.ItemStack;
@@ -21,7 +22,7 @@ import java.util.*;
  *   <li>processing 配方：{@link #isCraftable()} = false, {@link #canSubstitute()} = false</li>
  * </ul>
  */
-public class SmartPatternSubDetails implements ICraftingPatternDetails {
+public class SmartPatternSubDetails implements ICraftingPatternDetails, ReturnsProvider {
 
     private final ItemStack parentPattern;
     private final SmartRecipe recipe;
@@ -116,6 +117,11 @@ public class SmartPatternSubDetails implements ICraftingPatternDetails {
         // crafting 配方：返回主要输出(AE2 内部通常只在 crafting grid 验证后调用)
         IAEItemStack primary = recipe.getPrimaryOutput();
         return primary != null ? primary.createItemStack() : ItemStack.EMPTY;
+    }
+
+    @Override
+    public java.util.Map<IAEItemStack, Long> returnsPerCraft() {
+        return recipe.getReturns();
     }
 
     @Override

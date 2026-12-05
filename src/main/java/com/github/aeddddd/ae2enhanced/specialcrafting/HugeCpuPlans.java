@@ -65,6 +65,7 @@ public final class HugeCpuPlans {
                 slots.add(placed);
             }
         }
-        return HugeCpuPlanBuilder.step(pattern, count.toBigInteger(), perCraft, slots);
+        return HugeCpuPlanBuilder.step(pattern, count.toBigInteger(), perCraft, slots,
+                RecipeMathematics.returnsPerCraft(pattern));
     }
 }

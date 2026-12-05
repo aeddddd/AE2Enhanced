@@ -76,18 +76,18 @@ public class LpPlanMaterializationTest {
         assertEquals(6L, plan.missingItems().getOrDefault(canon(a), 0L));
     }
 
-    /** 无种子自增环只有净流量解，不能伪装成已证明缺料或可执行计划。 */
+    /** 无种子自增环必须显示为缺 1 个种子，而不是“未解出但无缺料”。 */
     @Test
-    public void noSeedDupIsUnresolved() {
+    public void noSeedDupIsInfeasibleWithMissingSeed() {
         SimulationEnv env = new SimulationEnv();
         IAEItemStack a = block(Blocks.STONE);
         env.addPattern(new ProcessingPatternBuilder(mult(a, 2)).addPreciseInput(1, a).build());
         com.github.aeddddd.ae2enhanced.specialcrafting.ImCraftingJob job =
                 (com.github.aeddddd.ae2enhanced.specialcrafting.ImCraftingJob) env.runIm(mult(a, 10));
-        assertEquals(com.github.aeddddd.ae2enhanced.specialcrafting.im.IntegerPlan.Status.UNRESOLVED,
+        assertEquals(com.github.aeddddd.ae2enhanced.specialcrafting.im.IntegerPlan.Status.INFEASIBLE,
                 job.integerPlanForTest().status);
         assertTrue(PlanView.of(job).simulation());
-        assertTrue(PlanView.of(job).missingItems().isEmpty());
+        assertEquals(1L, PlanView.of(job).missingItems().getOrDefault(canon(a), 0L));
     }
 
     /** 有种子自增环:库存 A=1,请求 10 → 全额生产 dup=10, used=A×1(点火种子,期末返还),无缺失. */

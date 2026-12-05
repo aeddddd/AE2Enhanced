@@ -2,6 +2,7 @@ package com.github.aeddddd.ae2enhanced.test.lp;
 
 import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.storage.data.IAEItemStack;
+import com.github.aeddddd.ae2enhanced.craftingapi.ReturnsProvider;
 import appeng.util.item.AEItemStack;
 import com.github.aeddddd.ae2enhanced.diag.plansnapshot.PlanSnapshot;
 import com.github.aeddddd.ae2enhanced.specialcrafting.NetworkPatternIndex;
@@ -676,7 +677,7 @@ public final class SnapshotPlanSupport {
     }
 
     /** 快照样板 → 等价 mock ICraftingPatternDetails(按采集面逐字段还原). */
-    static final class SnapshotPattern implements ICraftingPatternDetails, RecipeMathematics.ReturnsProvider {
+    static final class SnapshotPattern implements ICraftingPatternDetails, ReturnsProvider {
         private final IAEItemStack[] inputs;
         private final IAEItemStack[] outputs;
         private final boolean craftable;

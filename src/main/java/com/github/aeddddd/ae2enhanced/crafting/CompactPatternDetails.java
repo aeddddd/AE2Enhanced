@@ -3,8 +3,11 @@ package com.github.aeddddd.ae2enhanced.crafting;
 import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.storage.data.IAEItemStack;
 import appeng.util.item.AEItemStack;
+import com.github.aeddddd.ae2enhanced.craftingapi.PatternReturns;
+import com.github.aeddddd.ae2enhanced.craftingapi.ReturnsProvider;
 import net.minecraft.inventory.InventoryCrafting;
 import net.minecraft.item.ItemStack;
+import net.minecraft.item.crafting.IRecipe;
 import net.minecraft.world.World;
 
 import javax.annotation.Nonnull;
@@ -17,7 +20,7 @@ import java.util.List;
  * 真实配方时才委托给 {@link #sourceDetails}。这样加载和 {@code provideCrafting}
  * 不会对全部样板执行 NBT 深度解析与配方全表匹配。</p>
  */
-public final class CompactPatternDetails implements ICraftingPatternDetails {
+public final class CompactPatternDetails implements ICraftingPatternDetails, IPatternHelperAccess, ReturnsProvider {
 
     private final AssemblyPatternRecord record;
 
@@ -123,6 +126,26 @@ public final class CompactPatternDetails implements ICraftingPatternDetails {
             }
         }
         return ItemStack.EMPTY;
+    }
+
+    @Override
+    public IRecipe ae2enhanced$standardRecipe() {
+        ICraftingPatternDetails source = record.sourceDetails();
+        return source instanceof IPatternHelperAccess
+                ? ((IPatternHelperAccess) source).ae2enhanced$standardRecipe() : null;
+    }
+
+    @Override
+    public InventoryCrafting ae2enhanced$craftingTemplate() {
+        ICraftingPatternDetails source = record.sourceDetails();
+        return source instanceof IPatternHelperAccess
+                ? ((IPatternHelperAccess) source).ae2enhanced$craftingTemplate() : null;
+    }
+
+    @Override
+    public java.util.Map<IAEItemStack, Long> returnsPerCraft() {
+        ICraftingPatternDetails source = record.sourceDetails();
+        return source == null ? java.util.Collections.emptyMap() : PatternReturns.perCraft(source);
     }
 
     @Override

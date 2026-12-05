@@ -381,12 +381,18 @@ public abstract class MixinGuiCraftConfirm implements IPlanViewHost {
                     PlanViewHelper.formatCount(PlanViewHelper.totalCount(this.missing))), left + 5, y, 0xFF404040, false);
             y += 10;
             PlanStatsAccess access = (PlanStatsAccess) this.ccc;
-            int patterns = access.ae2e$patternCountValue();
-            String patternLine = patterns >= 0
-                    ? I18n.format("gui.ae2enhanced.plan.stats.patterns", patterns)
-                    : I18n.format("gui.ae2enhanced.plan.stats.types",
-                            PlanViewHelper.countTypes(this.pending));
-            font.drawString(patternLine, left + 5, y, 0xFF404040, false);
+            int unresolved = access.ae2e$unresolvedUnitsValue();
+            if (unresolved > 0) {
+                font.drawString(I18n.format("gui.ae2enhanced.plan.stats.unresolved", unresolved),
+                        left + 5, y, 0xFFAA0000, false);
+            } else {
+                int patterns = access.ae2e$patternCountValue();
+                String patternLine = patterns >= 0
+                        ? I18n.format("gui.ae2enhanced.plan.stats.patterns", patterns)
+                        : I18n.format("gui.ae2enhanced.plan.stats.types",
+                                PlanViewHelper.countTypes(this.pending));
+                font.drawString(patternLine, left + 5, y, 0xFF404040, false);
+            }
             y += 10;
             String target = access.ae2e$targetNameValue();
             if (target == null || target.isEmpty()) {

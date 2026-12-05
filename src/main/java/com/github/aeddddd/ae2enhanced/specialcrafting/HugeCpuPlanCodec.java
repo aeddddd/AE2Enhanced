@@ -160,7 +160,32 @@ public final class HugeCpuPlanCodec {
         if (pattern == null || slots.size() != pattern.getInputs().length) {
             return null;
         }
-        return HugeCpuPlanBuilder.step(pattern, count.toBigInteger(), perCraft, slots);
+        Map<IAEItemStack, Long> returns = readReturns(tag);
+        if (returns == null) {
+            return null;
+        }
+        return HugeCpuPlanBuilder.step(pattern, count.toBigInteger(), perCraft, slots, returns);
+    }
+
+    private static Map<IAEItemStack, Long> readReturns(NBTTagCompound tag) {
+        Map<IAEItemStack, Long> returns = new LinkedHashMap<>();
+        if (!tag.hasKey("R", Constants.NBT.TAG_LIST)) {
+            return returns;
+        }
+        NBTTagList list = tag.getTagList("R", Constants.NBT.TAG_COMPOUND);
+        Map<ResourceKey, Long> seen = new TreeMap<>();
+        for (int i = 0; i < list.tagCount(); i++) {
+            NBTTagCompound entry = list.getCompoundTagAt(i);
+            IAEItemStack key = AEItemStack.fromNBT(entry);
+            long amount = entry.getLong("N");
+            ResourceKey resource = ResourceKey.from(key);
+            if (key == null || resource == null || amount <= 0L || seen.containsKey(resource)) {
+                return null;
+            }
+            seen.put(resource, amount);
+            returns.merge(RecursiveCraftingHelper.canon(key), amount, Long::sum);
+        }
+        return returns;
     }
 
     private static List<IAEItemStack> readOutputs(NBTTagCompound tag) {

@@ -213,6 +213,10 @@ class SmartPatternRepositoryTest {
         TileSmartPatternInterface second = tile();
         SmartPatternData initial = data(ID, 1);
         assertThat(first.bindWithData(BlockPos.ORIGIN, 0, initial.getTargetBlockId(), initial)).isTrue();
+        NBTTagCompound firstUpdate = first.getUpdateTag();
+        assertThat(firstUpdate.hasKey("boundPos")).isTrue();
+        assertThat(firstUpdate.getInteger("boundDim")).isEqualTo(0);
+        assertThat(firstUpdate.getString("boundBlockId")).isEqualTo(initial.getTargetBlockId());
         assertThat(second.bindWithData(BlockPos.ORIGIN, 0, initial.getTargetBlockId(), initial)).isFalse();
         assertThat(second.getPatternRevision()).isEqualTo(first.getPatternRevision());
 

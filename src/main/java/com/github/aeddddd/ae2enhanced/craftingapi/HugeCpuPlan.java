@@ -47,5 +47,10 @@ public interface HugeCpuPlan {
 
         /** 与 {@code pattern.getInputs()} 等长的槽位选择；null 表示无法还原。 */
         List<IAEItemStack> inputSlots();
+
+        /** 单次执行合并后的配方返还物；Huge 作业据此登记回收义务。 */
+        default Map<IAEItemStack, Long> perCraftReturns() {
+            return java.util.Collections.emptyMap();
+        }
     }
 }

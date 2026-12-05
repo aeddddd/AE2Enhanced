@@ -1,10 +1,12 @@
 package com.github.aeddddd.ae2enhanced.network.packet;
 
+import com.github.aeddddd.ae2enhanced.container.ContainerSmartPatternInterface;
 import com.github.aeddddd.ae2enhanced.crafting.smartpattern.SmartPatternData;
 import com.github.aeddddd.ae2enhanced.tile.TileSmartPatternInterface;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraftforge.fml.common.network.ByteBufUtils;
 import net.minecraftforge.fml.common.network.simpleimpl.IMessage;
 import net.minecraftforge.fml.common.network.simpleimpl.IMessageHandler;
@@ -76,11 +78,18 @@ public class PacketSmartPatternBind implements IMessage {
                 if (tile != null && message.getData() != null) {
                     SmartPatternData data = SmartPatternData.fromNBT(message.getData());
                     if (data != null) {
-                        tile.bindWithData(message.getBoundPos(), message.getBoundDim(), data.getTargetBlockId(), data);
+                        boolean bound = tile.bindWithData(message.getBoundPos(), message.getBoundDim(),
+                                data.getTargetBlockId(), data);
                         tile.updateRecipeDisplay();
                         tile.markDirty();
-                        ((com.github.aeddddd.ae2enhanced.container.ContainerSmartPatternInterface) player.openContainer)
-                                .setExpectedRevision(tile.getPatternRevision());
+                        if (!bound) {
+                            player.sendMessage(new TextComponentTranslation(
+                                    "gui.ae2enhanced.smart_pattern_interface.bind_failed"));
+                        }
+                        if (player.openContainer instanceof ContainerSmartPatternInterface) {
+                            ((ContainerSmartPatternInterface) player.openContainer)
+                                    .setExpectedRevision(tile.getPatternRevision());
+                        }
                     }
                 }
             });

@@ -63,6 +63,16 @@ public final class HugeCpuJobCodec {
                 }
             }
             entry.setTag("O", outputs);
+            NBTTagList returns = new NBTTagList();
+            for (Map.Entry<IAEItemStack, Long> returned : step.perCraftReturns().entrySet()) {
+                if (returned.getKey() == null || returned.getValue() == null || returned.getValue() <= 0L) {
+                    continue;
+                }
+                NBTTagCompound item = writeStack(returned.getKey());
+                item.setLong("N", returned.getValue());
+                returns.appendTag(item);
+            }
+            entry.setTag("R", returns);
             steps.appendTag(entry);
         }
         root.setTag("Steps", steps);

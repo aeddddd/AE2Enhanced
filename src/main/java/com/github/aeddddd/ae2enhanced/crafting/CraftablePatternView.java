@@ -2,8 +2,11 @@ package com.github.aeddddd.ae2enhanced.crafting;
 
 import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.storage.data.IAEItemStack;
+import com.github.aeddddd.ae2enhanced.craftingapi.PatternReturns;
+import com.github.aeddddd.ae2enhanced.craftingapi.ReturnsProvider;
 import net.minecraft.inventory.InventoryCrafting;
 import net.minecraft.item.ItemStack;
+import net.minecraft.item.crafting.IRecipe;
 import net.minecraft.world.World;
 
 import javax.annotation.Nonnull;
@@ -16,7 +19,7 @@ import java.util.List;
  * 使用流体替换。这类样板应当按普通合成样板参与计划与执行，因此这里仅覆盖
  * {@link #isCraftable()}，其余全部委托原始 details.</p>
  */
-public final class CraftablePatternView implements ICraftingPatternDetails {
+public final class CraftablePatternView implements ICraftingPatternDetails, IPatternHelperAccess, ReturnsProvider {
 
     private final ICraftingPatternDetails delegate;
 
@@ -72,6 +75,23 @@ public final class CraftablePatternView implements ICraftingPatternDetails {
     @Override
     public ItemStack getOutput(InventoryCrafting craftingGrid, World world) {
         return delegate.getOutput(craftingGrid, world);
+    }
+
+    @Override
+    public IRecipe ae2enhanced$standardRecipe() {
+        return delegate instanceof IPatternHelperAccess
+                ? ((IPatternHelperAccess) delegate).ae2enhanced$standardRecipe() : null;
+    }
+
+    @Override
+    public InventoryCrafting ae2enhanced$craftingTemplate() {
+        return delegate instanceof IPatternHelperAccess
+                ? ((IPatternHelperAccess) delegate).ae2enhanced$craftingTemplate() : null;
+    }
+
+    @Override
+    public java.util.Map<IAEItemStack, Long> returnsPerCraft() {
+        return PatternReturns.perCraft(delegate);
     }
 
     @Override

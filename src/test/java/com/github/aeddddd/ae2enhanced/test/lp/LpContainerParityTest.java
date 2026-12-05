@@ -16,7 +16,9 @@ import appeng.api.storage.data.IAEItemStack;
 import appeng.crafting.CraftingJob;
 import appeng.util.item.AEItemStack;
 
+import com.github.aeddddd.ae2enhanced.specialcrafting.ImCraftingJob;
 import com.github.aeddddd.ae2enhanced.specialcrafting.RecursiveCraftingHelper;
+import com.github.aeddddd.ae2enhanced.specialcrafting.im.IntegerPlan;
 import com.github.aeddddd.ae2enhanced.test.support.PlanView;
 import com.github.aeddddd.ae2enhanced.test.support.ProcessingPatternBuilder;
 import com.github.aeddddd.ae2enhanced.test.support.SimulationEnv;
@@ -166,6 +168,29 @@ public class LpContainerParityTest {
         PlanView nativePlan = PlanView.of(env.runNative(mult(high, 8)));
         assertThat(nativePlan.simulation()).as("原生 ping-pong 判为不可提交").isTrue();
         assertThat(nativePlan.missingItems()).as("原生 ping-pong 缺料").isNotEmpty();
+    }
+
+    /** 催化剂没有种子时必须判不可提交，而不是计划可行、执行首步卡住. */
+    @Test
+    public void testCatalystWithoutSeedIsNotFeasible() {
+        SimulationEnv env = new SimulationEnv();
+        IAEItemStack low = block(Blocks.STONE);
+        IAEItemStack high = block(Blocks.COBBLESTONE);
+        IAEItemStack catalyst = item(SELF_RETURNING_CATALYST);
+        env.addPattern(new ProcessingPatternBuilder(high)
+                .addPreciseInput(4, low)
+                .addPreciseInput(1, catalyst)
+                .build());
+        env.addStoredItem(mult(low, 64));
+
+        PlanView plan = PlanView.of(env.runIm(mult(high, 8)));
+
+        assertThat(plan.simulation()).as("无催化种子不可提交").isTrue();
+        ImCraftingJob job = (ImCraftingJob) plan.job();
+        assertThat(job.integerPlanForTest()).isNotNull();
+        assertThat(job.integerPlanForTest().status).isEqualTo(IntegerPlan.Status.INFEASIBLE);
+        assertThat(job.integerPlanForTest().missing)
+                .containsKey(RecursiveCraftingHelper.canon(catalyst));
     }
 
     /**

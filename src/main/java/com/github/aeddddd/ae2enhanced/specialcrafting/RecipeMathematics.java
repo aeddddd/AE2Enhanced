@@ -14,6 +14,7 @@ import net.minecraft.item.ItemStack;
 import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.storage.data.IAEItemStack;
 import appeng.util.item.AEItemStack;
+import com.github.aeddddd.ae2enhanced.craftingapi.ReturnsProvider;
 
 /** 配方输入、替代和返还的唯一快照口径；不执行求解或库存修复。 */
 public final class RecipeMathematics {
@@ -124,12 +125,15 @@ public final class RecipeMathematics {
     public static Map<IAEItemStack, Long> returnsPerCraft(ICraftingPatternDetails pattern) {
         if (pattern instanceof ReturnsProvider) {
             Map<IAEItemStack, Long> result = new LinkedHashMap<>();
-            for (Map.Entry<IAEItemStack, Long> entry : ((ReturnsProvider) pattern).returnsPerCraft().entrySet()) {
+            for (Map.Entry<IAEItemStack, Long> entry
+                    : ((ReturnsProvider) pattern).returnsPerCraft().entrySet()) {
                 if (entry.getKey() != null && entry.getValue() != null && entry.getValue() > 0) {
                     result.merge(RecursiveCraftingHelper.canon(entry.getKey()), entry.getValue(), Long::sum);
                 }
             }
-            return result;
+            if (!result.isEmpty()) {
+                return result;
+            }
         }
         Map<IAEItemStack, Long> remaining = RecipeRemainingResolver.remainingPerCraft(pattern);
         if (remaining != null) {
@@ -157,14 +161,12 @@ public final class RecipeMathematics {
             }
             IAEItemStack stack = AEItemStack.fromItemStack(container);
             if (stack != null) {
-                result.merge(RecursiveCraftingHelper.canon(stack), input.getStackSize(), Long::sum);
+                // 容器物按“每槽 1 个”记账，与 Platform.getContainerItem / getRemainingItems 一致；
+                // 按 input.getStackSize() 放大会让计划高估返还物。
+                result.merge(RecursiveCraftingHelper.canon(stack), 1L, Long::sum);
             }
         }
         return result;
     }
 
-    /** 快照等无原生配方对象的数据源直接提供每次合成的返还表。 */
-    public interface ReturnsProvider {
-        Map<IAEItemStack, Long> returnsPerCraft();
-    }
 }

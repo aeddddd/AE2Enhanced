@@ -228,6 +228,7 @@ public final class AssemblyBatchService {
             }
             NonNullList<ItemStack> recipeRemaining = recipe.getRemainingItems(inventory);
             int[] returnCounts = new int[9];
+            boolean[] catalystSlots = new boolean[9];
             boolean forceSingle = false;
             int estimatedStacks = 1;
             for (int i = 0; i < 9; i++) {
@@ -245,6 +246,11 @@ public final class AssemblyBatchService {
                 ItemStack input = fluidInputs[i].getDefinition();
                 if (ItemStack.areItemsEqual(input, remainder) && input.getMetadata() == remainder.getMetadata()) {
                     forceSingle = true;
+                    if (java.util.Objects.equals(input.getTagCompound(), remainder.getTagCompound())) {
+                        catalystSlots[i] = true;
+                    } else {
+                        returnCounts[i] = remainder.getCount();
+                    }
                 } else {
                     returnCounts[i] = remainder.getCount();
                     estimatedStacks++;
@@ -338,6 +344,17 @@ public final class AssemblyBatchService {
                 return false;
             }
             postExtraction(adapter, extracted, source);
+            for (int i = 0; i < 9; i++) {
+                if (!catalystSlots[i]) {
+                    continue;
+                }
+                ItemStack remainder = i < recipeRemaining.size() ? recipeRemaining.get(i) : ItemStack.EMPTY;
+                IAEItemStack catalystReturn = remainder.isEmpty()
+                        ? null : appeng.util.item.AEItemStack.fromItemStack(remainder.copy());
+                if (catalystReturn != null) {
+                    meInv.injectItems(catalystReturn, Actionable.MODULATE, source);
+                }
+            }
             if (waitingFor != null) {
                 for (IAEItemStack output : outputs) {
                     waitingFor.add(output.copy());
@@ -491,9 +508,11 @@ public final class AssemblyBatchService {
             }
             for (int i = 0; i < recipeRemaining.size(); i++) {
                 if (!recipeRemaining.get(i).isEmpty() && info.catalystSlots.get(i)) {
-                    IAEItemStack catalystReturn = info.slotTemplates[i].copy();
-                    catalystReturn.setStackSize(1);
-                    meInv.injectItems(catalystReturn, Actionable.MODULATE, source);
+                    IAEItemStack catalystReturn = appeng.util.item.AEItemStack.fromItemStack(
+                            recipeRemaining.get(i).copy());
+                    if (catalystReturn != null) {
+                        meInv.injectItems(catalystReturn, Actionable.MODULATE, source);
+                    }
                 }
             }
             controller.chargeCraftEnergy(actualBatchSize);

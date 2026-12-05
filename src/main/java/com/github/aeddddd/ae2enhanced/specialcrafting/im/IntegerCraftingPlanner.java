@@ -79,6 +79,7 @@ public final class IntegerCraftingPlanner {
             Map<IAEItemStack, BigInteger> missing = new LinkedHashMap<>();
             Map<IAEItemStack, BigInteger> used = new LinkedHashMap<>();
             Map<IAEItemStack, BigInteger> derivedStock = new LinkedHashMap<>();
+            List<IntegerModel> unitModels = new ArrayList<>();
             boolean approximate = false;
             BigInteger totalObjective = BigInteger.ZERO;
             for (IAEItemStack unit : closure.order) {
@@ -124,6 +125,7 @@ public final class IntegerCraftingPlanner {
                             unitProfile.modelNanos = System.nanoTime() - modelStarted;
                         }
                     }
+                    unitModels.add(model);
                     List<Integer> demandRows = new ArrayList<>();
                     for (int row = 0; row < model.keys.size(); row++) {
                         if (unitDemand.getOrDefault(model.keys.get(row), BigInteger.ZERO).signum() > 0) {
@@ -248,6 +250,20 @@ public final class IntegerCraftingPlanner {
                                 unitVector = result.vector;
                                 approximate = true;
                             } else {
+                                Map<IAEItemStack, BigInteger> reagentMissing = seedDeficits(unitModels);
+                                if (reagentMissing.isEmpty()) {
+                                    reagentMissing = returnedInputDeficits(unitModels, initialStock);
+                                }
+                                if (!reagentMissing.isEmpty()) {
+                                    Map<IAEItemStack, BigInteger> merged = new LinkedHashMap<>(missing);
+                                    reagentMissing.forEach((key, amount) ->
+                                            merged.merge(key, amount, BigInteger::add));
+                                    return new IntegerPlan(IntegerPlan.Status.INFEASIBLE,
+                                            "缺少催化/种子", root, target, executions, merged,
+                                            Collections.emptyMap(), Collections.emptyMap(), null, BigInteger.ZERO,
+                                            unitsSeen, budget.nodes(), budget.pivots(),
+                                            (System.nanoTime() - started) / 1_000_000L);
+                                }
                                 return IntegerPlan.unresolved(root, target,
                                         "IM 单元未达到整数最优: "
                                                 + (result == null ? solverFailure
@@ -375,6 +391,17 @@ public final class IntegerCraftingPlanner {
                 IntegerScheduler.Result scheduled = IntegerScheduler.schedule(index, executions, initialStock,
                         rootKey, target, budget);
                 if (scheduled.witness == null) {
+                    Map<IAEItemStack, BigInteger> seedMissing = seedDeficits(unitModels);
+                    if (seedMissing.isEmpty()) {
+                        seedMissing = returnedInputDeficits(unitModels, initialStock);
+                    }
+                    if (!seedMissing.isEmpty()) {
+                        Map<IAEItemStack, BigInteger> merged = new LinkedHashMap<>(missing);
+                        seedMissing.forEach((key, amount) -> merged.merge(key, amount, BigInteger::add));
+                        return new IntegerPlan(IntegerPlan.Status.INFEASIBLE, "缺少催化种子", root, target,
+                                executions, merged, Collections.emptyMap(), Collections.emptyMap(), null,
+                                rootDeficit, unitsSeen, budget.nodes(), budget.pivots(), elapsed);
+                    }
                     return IntegerPlan.unresolved(root, target, scheduled.failure, unitsSeen, budget.nodes(),
                             budget.pivots(), started);
                 }
@@ -470,6 +497,50 @@ public final class IntegerCraftingPlanner {
                 }
             }
         }
+    }
+
+    /** 种子激活所需库存不足时，把差额作为缺料；只在调度失败时用于把 UNRESOLVED 转成可解释的 INFEASIBLE. */
+    private static Map<IAEItemStack, BigInteger> seedDeficits(List<IntegerModel> models) {
+        Map<IAEItemStack, BigInteger> deficits = new LinkedHashMap<>();
+        for (IntegerModel model : models) {
+            int[] sources = model.sourceCol();
+            BigInteger[] upper = model.upper();
+            for (IntegerModel.SeedActivation seed : model.seedActivations) {
+                int source = sources[seed.resourceRow];
+                BigInteger stock = source < 0 || upper[source] == null ? BigInteger.ZERO : upper[source];
+                BigInteger deficit = seed.amount.subtract(stock);
+                if (deficit.signum() > 0 && seed.resourceRow < model.keys.size()) {
+                    deficits.merge(model.keys.get(seed.resourceRow), deficit, BigInteger::max);
+                }
+            }
+        }
+        return deficits;
+    }
+
+    /** 返还物同时也是输入（催化剂/容器）且库存不足时，调度失败可解释为该返还物的缺料。 */
+    private static Map<IAEItemStack, BigInteger> returnedInputDeficits(List<IntegerModel> models,
+            Map<IAEItemStack, BigInteger> stock) {
+        Map<IAEItemStack, BigInteger> deficits = new LinkedHashMap<>();
+        for (IntegerModel model : models) {
+            for (IntegerModel.Variable variable : model.variables) {
+                Map<IAEItemStack, Long> inputs = RecipeMathematics.condensedInputs(
+                        variable.pattern, variable.variantInputs);
+                for (Map.Entry<IAEItemStack, Long> returned
+                        : RecipeMathematics.returnsPerCraft(variable.pattern).entrySet()) {
+                    if (!inputs.containsKey(returned.getKey()) || returned.getValue() == null
+                            || returned.getValue() <= 0L) {
+                        continue;
+                    }
+                    BigInteger available = stock.getOrDefault(returned.getKey(), BigInteger.ZERO)
+                            .max(BigInteger.ZERO);
+                    BigInteger deficit = BigInteger.valueOf(returned.getValue()).subtract(available);
+                    if (deficit.signum() > 0) {
+                        deficits.merge(returned.getKey(), deficit, BigInteger::max);
+                    }
+                }
+            }
+        }
+        return deficits;
     }
 
     private static boolean isConsumed(IntegerModel model, IAEItemStack key) {

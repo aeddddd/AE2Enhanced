@@ -60,7 +60,7 @@ public final class HugeCpuJob {
             HugeCpuPlan.Step step = steps.get(i);
             this.remaining[i] = HugeCount.of(step.count());
             this.perCraftInputs.add(convertInputs(step.perCraftInputs()));
-            this.perCraftOutputs.add(perCraftOutputs(step.pattern()));
+            this.perCraftOutputs.add(perCraftOutputs(step));
         }
     }
 
@@ -154,13 +154,21 @@ public final class HugeCpuJob {
         return result;
     }
 
-    private static Map<ResourceKey, HugeCount> perCraftOutputs(ICraftingPatternDetails pattern) {
+    private static Map<ResourceKey, HugeCount> perCraftOutputs(HugeCpuPlan.Step step) {
         Map<ResourceKey, HugeCount> result = new TreeMap<>();
-        for (IAEItemStack output : pattern.getCondensedOutputs()) {
+        for (IAEItemStack output : step.pattern().getCondensedOutputs()) {
             if (output == null || output.getStackSize() <= 0L) {
                 continue;
             }
             result.merge(resourceKey(output, "输出"), HugeCount.of(output.getStackSize()), HugeCount::add);
+        }
+        // 配方返还物也要登记为回收义务，否则介质返还时 inject 会拒绝并卡死下一步。
+        for (Map.Entry<IAEItemStack, Long> returned : step.perCraftReturns().entrySet()) {
+            if (returned.getKey() == null || returned.getValue() == null || returned.getValue() <= 0L) {
+                continue;
+            }
+            result.merge(resourceKey(returned.getKey(), "返还"),
+                    HugeCount.of(returned.getValue()), HugeCount::add);
         }
         return Collections.unmodifiableMap(result);
     }

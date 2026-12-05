@@ -146,6 +146,7 @@ integration	util
 item	AE2Enhanced
 item	config
 item	crafting
+item	craftingapi
 item	guiapi
 item	storage
 item	util

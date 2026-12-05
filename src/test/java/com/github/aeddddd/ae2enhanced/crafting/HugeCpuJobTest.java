@@ -256,6 +256,33 @@ class HugeCpuJobTest {
     }
 
     @Test
+    void returnedCatalystIsRegisteredAsExpectedOutput() {
+        IAEItemStack iron = stack(Items.IRON_INGOT, 1L);
+        IAEItemStack gold = stack(Items.GOLD_INGOT, 1L);
+        IAEItemStack catalyst = stack(Items.DIAMOND, 1L);
+        ICraftingPatternDetails pattern = mock(ICraftingPatternDetails.class);
+        when(pattern.getInputs()).thenReturn(new IAEItemStack[] {iron});
+        when(pattern.getCondensedOutputs()).thenReturn(new IAEItemStack[] {gold});
+        when(pattern.getPattern()).thenReturn(new ItemStack(Items.PAPER));
+        Map<IAEItemStack, Long> perCraft = new LinkedHashMap<>();
+        perCraft.put(iron, 1L);
+        Map<IAEItemStack, Long> returns = new LinkedHashMap<>();
+        returns.put(catalyst, 1L);
+        HugeCpuPlan plan = HugeCpuPlanBuilder.of(gold.copy(), Collections.emptyMap(),
+                Collections.singletonList(HugeCpuPlanBuilder.step(pattern, BigInteger.ONE, perCraft,
+                        Collections.singletonList(iron), returns)));
+        HugeCpuInventory inventory = new HugeCpuInventory();
+        assertThat(inventory.injectStock(iron.copy(), HugeCount.of(1L), null).isZero()).isTrue();
+        HugeCpuJob job = HugeCpuJob.begin(plan, inventory);
+
+        HugeCpuJob.PushAttempt attempt = job.preparePush(null);
+        assertThat(attempt).isNotNull();
+        job.acceptPush(attempt);
+
+        assertThat(job.expectedOutputs()).containsKey(ResourceKey.from(catalyst));
+    }
+
+    @Test
     void pendingOutputsSurviveCodecAndCanResumeNextStep() {
         Fixture fixture = fixture(HugeCount.of(2L));
         fixture.inventory.injectStock(fixture.iron, HugeCount.of(2L), null);

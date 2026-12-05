@@ -44,6 +44,12 @@ public final class RemainingItemsService {
             if (context.expectedSlot() >= inventory.getSizeInventory()) {
                 context.clearExpectedRemaining();
             }
+            if (result.isEmpty() && !stack.isEmpty() && stack.getCount() > 1
+                    && !stack.getItem().hasContainerItem(stack)) {
+                // 原生 Platform.getContainerItem 对无容器物的堆叠返回“剩余栈”(count-1)；
+                // getRemainingItems 对普通堆叠返回空，不能直接当成无剩余。
+                return Platform.getContainerItem(stack);
+            }
             return result.isEmpty() ? ItemStack.EMPTY : result.copy();
         } catch (Throwable throwable) {
             context.clearExpectedRemaining();

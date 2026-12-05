@@ -227,6 +227,9 @@ public class TileAssemblyController extends TileAENetworkBase implements ICrafti
         AssemblyPatternIndex loaded = AssemblyPatternStorageFile.load(world, patternStoreId);
         if (loaded != null) {
             patterns = loaded;
+            for (AssemblyPatternRecord record : patterns.uniqueRecords()) {
+                record.bindWorld(world);
+            }
             // 加载后只扩不缩：base 容量可能大于当前卡数，直接收缩会隐藏高位记录.
             growPatternCapacity();
             invalidatePatternCaches();
@@ -823,6 +826,7 @@ public class TileAssemblyController extends TileAENetworkBase implements ICrafti
     private void invalidatePatternCaches() {
         unlockedRowsRevision = Long.MIN_VALUE;
         syncedCountRevision = Long.MIN_VALUE;
+        patternBatchInfoCache.clear();
     }
 
     private int findFreePatternSlot(int fromIndex) {
@@ -1974,7 +1978,7 @@ public class TileAssemblyController extends TileAENetworkBase implements ICrafti
 
         info.recipe = CraftingManager.findMatchingRecipe(ic, world);
         if (info.recipe == null) {
-            patternBatchInfoCache.put(details, info); // 缓存 null recipe 避免重复查找
+            // 不缓存 null：首次执行时库存可能尚未取到输入，缓存后该样板会永久失败。
             return info;
         }
 
@@ -1988,16 +1992,10 @@ public class TileAssemblyController extends TileAENetworkBase implements ICrafti
             if (ItemStack.areItemsEqual(input, rem) && input.getMetadata() == rem.getMetadata()) {
                 if (areNbtEquivalent(input.getTagCompound(), rem.getTagCompound())) {
                     info.catalystSlots.set(i); // 真催化剂：NBT 完全不变
-                } else if (!input.isItemStackDamageable()) {
-                    // 不可损坏物品(如神秘农业终极注魔水晶)：getRemainingItems 返回的 NBT 可能有差异,
-                    // 但物品本身在合成中无损耗,应视为催化剂而非消耗性转换
-                    info.catalystSlots.set(i);
-                } else if (input.getItem().hasContainerItem(input)
-                    && ItemStack.areItemStacksEqual(input.getItem().getContainerItem(input), rem)) {
-                    // getContainerItem 明确返回同一物品：视为催化剂(处理某些 mod 的 getRemainingItems 实现)
-                    info.catalystSlots.set(i);
                 } else {
-                    info.transformSlots.set(i); // 消耗性转换：同一物品但 NBT 变化(耐久、能量等)
+                    // 同物品但 NBT 变化：必须按转换物处理，返还 remainder 本身，
+                    // 不能回注输入快照，否则会复制原物品并吞掉转换产物。
+                    info.transformSlots.set(i);
                 }
             }
         }

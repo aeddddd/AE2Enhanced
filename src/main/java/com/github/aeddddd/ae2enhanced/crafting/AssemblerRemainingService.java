@@ -39,6 +39,10 @@ public final class AssemblerRemainingService {
             if (state.slot >= craftingInventory.getSizeInventory()) {
                 state.remaining = null;
             }
+            if (result.isEmpty() && !stack.isEmpty() && stack.getCount() > 1
+                    && !stack.getItem().hasContainerItem(stack)) {
+                return Platform.getContainerItem(stack);
+            }
             return result.isEmpty() ? ItemStack.EMPTY : result.copy();
         } catch (Throwable throwable) {
             state.remaining = null;

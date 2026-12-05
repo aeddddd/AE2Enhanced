@@ -31,7 +31,13 @@ public final class HugeCpuPlanBuilder {
 
     public static HugeCpuPlan.Step step(ICraftingPatternDetails pattern, BigInteger count,
             Map<IAEItemStack, Long> perCraftInputs, List<IAEItemStack> inputSlots) {
-        return new Step(pattern, count, perCraftInputs, inputSlots);
+        return new Step(pattern, count, perCraftInputs, inputSlots, Collections.emptyMap());
+    }
+
+    public static HugeCpuPlan.Step step(ICraftingPatternDetails pattern, BigInteger count,
+            Map<IAEItemStack, Long> perCraftInputs, List<IAEItemStack> inputSlots,
+            Map<IAEItemStack, Long> perCraftReturns) {
+        return new Step(pattern, count, perCraftInputs, inputSlots, perCraftReturns);
     }
 
     private static final class Plan implements HugeCpuPlan {
@@ -131,9 +137,10 @@ public final class HugeCpuPlanBuilder {
         private final BigInteger count;
         private final Map<IAEItemStack, Long> perCraftInputs;
         private final List<IAEItemStack> inputSlots;
+        private final Map<IAEItemStack, Long> perCraftReturns;
 
         private Step(ICraftingPatternDetails pattern, BigInteger count, Map<IAEItemStack, Long> perCraftInputs,
-                List<IAEItemStack> inputSlots) {
+                List<IAEItemStack> inputSlots, Map<IAEItemStack, Long> perCraftReturns) {
             this.pattern = pattern;
             this.count = count;
             Map<IAEItemStack, Long> inputs = new LinkedHashMap<>();
@@ -144,6 +151,15 @@ public final class HugeCpuPlanBuilder {
             }
             this.perCraftInputs = Collections.unmodifiableMap(inputs);
             this.inputSlots = inputSlots == null ? null : Collections.unmodifiableList(new ArrayList<>(inputSlots));
+            Map<IAEItemStack, Long> returns = new LinkedHashMap<>();
+            if (perCraftReturns != null) {
+                for (Map.Entry<IAEItemStack, Long> entry : perCraftReturns.entrySet()) {
+                    IAEItemStack key = entry.getKey().copy();
+                    key.setStackSize(1L);
+                    returns.put(key, entry.getValue());
+                }
+            }
+            this.perCraftReturns = Collections.unmodifiableMap(returns);
         }
 
         @Override
@@ -164,6 +180,11 @@ public final class HugeCpuPlanBuilder {
         @Override
         public List<IAEItemStack> inputSlots() {
             return this.inputSlots;
+        }
+
+        @Override
+        public Map<IAEItemStack, Long> perCraftReturns() {
+            return this.perCraftReturns;
         }
     }
 }

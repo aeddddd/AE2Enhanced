@@ -1,8 +1,10 @@
 package com.github.aeddddd.ae2enhanced.crafting;
 
+import appeng.api.implementations.ICraftingPatternItem;
 import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.storage.data.IAEItemStack;
 import net.minecraft.item.ItemStack;
+import net.minecraft.world.World;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
@@ -40,6 +42,8 @@ public final class AssemblyPatternRecord {
     private byte[] arraysBytes;
     @Nullable
     private ICraftingPatternDetails sourceDetails;
+    @Nullable
+    private World world;
     private boolean decoded;
     @Nullable
     private volatile CompactPatternDetails compactDetails;
@@ -222,8 +226,23 @@ public final class AssemblyPatternRecord {
         return current.copy();
     }
 
+    /** 由宿主在加载样板库后注入；用于按需重建 sourceDetails，避免启动期全量解码。 */
+    public void bindWorld(@Nullable World world) {
+        this.world = world;
+    }
+
     @Nullable
     public ICraftingPatternDetails sourceDetails() {
+        if (sourceDetails == null && world != null) {
+            ItemStack stack = patternCopy();
+            if (!stack.isEmpty() && stack.getItem() instanceof ICraftingPatternItem) {
+                try {
+                    sourceDetails = ((ICraftingPatternItem) stack.getItem()).getPatternForItem(stack, world);
+                } catch (RuntimeException exception) {
+                    sourceDetails = null;
+                }
+            }
+        }
         return sourceDetails;
     }
 

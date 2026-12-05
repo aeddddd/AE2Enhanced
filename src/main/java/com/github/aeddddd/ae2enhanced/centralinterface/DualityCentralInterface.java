@@ -91,6 +91,8 @@ public class DualityCentralInterface implements appeng.util.inv.IAEAppEngInvento
 
     // 全局虚拟批间冷却：每个 pushPattern 调用最多触发一次虚拟批处理，成功/失败后均进入冷却
     int globalVirtualCooldown = 0;
+    /** 样板/绑定恢复后等待网络就绪补发一次样板变更。 */
+    private boolean patternChangePending;
 
     // 上一次虚拟批量合成的实际并行数，供 CraftingCPUCluster Mixin 修正任务计数
     private long lastVirtualBatchSize = 0;
@@ -711,10 +713,26 @@ public class DualityCentralInterface implements appeng.util.inv.IAEAppEngInvento
 
     public void initialize() {
         refreshPatterns();
+        // 绑定从 NBT 恢复可能晚于上一次网格重算；先挂起，等 proxy ready（而非要求已分频道）再补发。
+        this.patternChangePending = true;
+        publishPatternChangeIfReady();
         // 加载完成后,若存在持久化的处理状态,唤醒 tick 以继续收集
         if (hasWorkToDo()) {
             tryWakeTickDevice();
         }
+    }
+
+    /** 由宿主每 tick 调用；网络首次就绪/上电后补发挂起的样板变更。 */
+    public void publishPatternChangeIfReady() {
+        if (!this.patternChangePending) {
+            return;
+        }
+        IGridConnection connection = gridConnection();
+        if (!connection.isReady()) {
+            return;
+        }
+        connection.postPatternChange(this.host);
+        this.patternChangePending = false;
     }
 
     void tryWakeTickDevice() {

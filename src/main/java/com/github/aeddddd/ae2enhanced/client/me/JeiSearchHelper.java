@@ -57,6 +57,34 @@ public final class JeiSearchHelper {
     }
 
     /**
+     * 把终端搜索词写回 HEI/JEI 搜索框，供 {@code SearchBoxMode.JEI_*} 使用。
+     *
+     * @return 是否成功写入；JEI 不在场或 API 不可用时为 false
+     */
+    public static boolean setJeiFilterText(String text) {
+        if (!isAvailable()) {
+            return false;
+        }
+        IJeiRuntime runtime = JEISearchKeyHandler.getJeiRuntime();
+        if (runtime == null) {
+            return false;
+        }
+        try {
+            Object filter = runtime.getIngredientFilter();
+            if (filter == null) {
+                return false;
+            }
+            Method method = filter.getClass().getMethod("setFilterText", String.class);
+            method.setAccessible(true);
+            method.invoke(filter, text == null ? "" : text);
+            return true;
+        } catch (Exception e) {
+            AE2Enhanced.LOGGER.debug("[AE2E] Failed to write HEI/JEI filter text", e);
+            return false;
+        }
+    }
+
+    /**
      * A4 取证：当前打开的容器在 JEI 里有没有可用的配方转移处理器（返回可读描述）。
      *
      * <p>JEI 按容器<b>精确类</b>查表（{@code RecipeRegistry.getRecipeTransferHandler}），
