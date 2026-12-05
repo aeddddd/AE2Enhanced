@@ -239,8 +239,13 @@ public class TileCentralMEInterface extends TileAENetworkBase
 
     private StackUpgradeInventory getUpgrades() {
         if (this.upgrades == null) {
-            this.upgrades = new StackUpgradeInventory(
-                    getProxy().getMachineRepresentation(), this, 4);
+            // 不能使用 proxy 表示：NBT 读取发生在 setPos 之前，getBlockType() 会落到原点方块，
+            // 导致升级卡上限被永久缓存为 0（样板扩展卡插入后立即掉出）。按注册名取稳定表示。
+            net.minecraft.block.Block block = net.minecraft.block.Block.getBlockFromName(
+                    AE2Enhanced.MOD_ID + ":central_me_interface");
+            ItemStack representation = block == null
+                    ? getProxy().getMachineRepresentation() : new ItemStack(block);
+            this.upgrades = new StackUpgradeInventory(representation, this, 4);
         }
         return this.upgrades;
     }
