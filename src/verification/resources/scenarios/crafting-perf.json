@@ -24,7 +24,7 @@
     "weather": "clear"
   },
   "resources": [
-    {"from": "research/plansnapshot/plansnapshot-20260915-211027.json", "to": "fixtures/written_book.json"}
+    {"from": "src/verification/resources/fixtures/crafting-plansnapshot.json", "to": "fixtures/written_book.json"}
   ],
   "phases": [
     {
