@@ -146,7 +146,8 @@ dependencies {
     annotationProcessor "org.spongepowered:mixin:${project.mixin_version}:processor"
     add('mixinAgent', mixin) { transitive = false }
 
-    // fastutil
+    // fastutil: Minecraft 1.12.2 启动库已提供 it.unimi.dsi:fastutil:7.1.0。
+    // 这里只用于编译与开发运行时，发布 jar 不再着色，避免与启动库重复。
     implementation "it.unimi.dsi:fastutil:${project.fastutil_version}"
 
     // JEI / CraftTweaker (JEI 完整 jar 同时供编译与开发运行时; CT 生产仅编译期, 动作单测复用同一版本)
@@ -396,7 +397,7 @@ afterEvaluate {
 }
 
 // ----------------------------------------------------------------------------
-// 打包: 排除 JEI stub、按白名单打包 fastutil、写入 FML CorePlugin manifest。
+// 打包: 排除 JEI stub、写入 FML CorePlugin manifest。fastutil 由 Minecraft 启动库提供，不进入 jar。
 // RFG 下 jar 任务产出 -dev 分类器的开发 jar, 发布 jar 由 reobfJar 产出(无分类器,
 // 文件名与旧构建链一致: build/libs/AE2Enhanced-<version>.jar)。
 // ----------------------------------------------------------------------------
@@ -408,24 +409,6 @@ jar {
     exclude 'com/github/aeddddd/ae2enhanced/container/dev/**'
     exclude 'com/github/aeddddd/ae2enhanced/util/dev/**'
     exclude 'com/github/aeddddd/ae2enhanced/mixin/late/dev/**'
-
-    // fastutil 瘦身白名单: 本 mod + AE2-UEL 对 fastutil 静态引用(常量池)的传递闭包,
-    // 由 research/tools/fastutil_closure.py 生成。fastutil 或 AE2 版本升级后需重新生成:
-    //   python research/tools/fastutil_closure.py build/libs/AE2Enhanced-<version>.jar \
-    //       libs/ae2-uel-v0.56.7.jar <gradle缓存中的fastutil.jar> fastutil-whitelist.txt
-    def fastutilWhitelist = file('fastutil-whitelist.txt').readLines('UTF-8') as Set
-
-    // 打包 fastutil, 仅保留白名单中的类
-    from({
-        configurations.compileClasspath.findAll { it.name.contains('fastutil') }.collect { zipTree(it) }
-    }) {
-        eachFile { fc ->
-            if (fc.path.endsWith('.class') && fc.path.startsWith('it/unimi/dsi/fastutil/')
-                    && !fastutilWhitelist.contains(fc.path)) {
-                fc.exclude()
-            }
-        }
-    }
 
     manifest {
         attributes([
