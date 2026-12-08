@@ -1,8 +1,9 @@
 package com.github.aeddddd.ae2enhanced.test.modpack;
 
+import com.github.aeddddd.ae2enhanced.im.NetworkPatternIndex;
 import appeng.api.storage.data.IAEItemStack;
 import appeng.util.item.AEItemStack;
-import com.github.aeddddd.ae2enhanced.specialcrafting.RecursiveCraftingHelper;
+import com.github.aeddddd.ae2enhanced.im.RecursiveCraftingHelper;
 import com.github.aeddddd.ae2enhanced.test.modpack.HarvestSnapshot.CraftEntry;
 import com.github.aeddddd.ae2enhanced.test.modpack.HarvestSnapshot.FurnaceEntry;
 import com.github.aeddddd.ae2enhanced.test.modpack.HarvestSnapshot.MachineEntry;
@@ -201,10 +202,10 @@ public final class ModpackFixture {
                 (com.github.aeddddd.ae2enhanced.mixin.bridge.ICraftingGridCacheAccess) loaded.env.craftingGrid();
         produced.addAll(cacheAccess.ae2enhanced$craftableKeys());
         // 经网络级索引的键图:副产物也计入"有产出"
-        com.github.aeddddd.ae2enhanced.specialcrafting.NetworkPatternIndex index =
-                com.github.aeddddd.ae2enhanced.specialcrafting.NetworkPatternIndex.of(loaded.env.craftingGrid());
+        com.github.aeddddd.ae2enhanced.im.NetworkPatternIndex index =
+                com.github.aeddddd.ae2enhanced.im.NetworkPatternIndex.of(loaded.env.craftingGrid());
         if (index != null) {
-            produced.addAll(index.byproductMap().keySet());
+            produced.addAll(index.byproductMapForTest().keySet());
         }
         for (Map.Entry<String, IAEItemStack> e : loaded.byKey.entrySet()) {
             IAEItemStack canon = RecursiveCraftingHelper.canon(e.getValue());

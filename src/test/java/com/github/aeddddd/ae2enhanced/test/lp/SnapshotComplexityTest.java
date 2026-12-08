@@ -4,9 +4,9 @@ import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.storage.data.IAEItemStack;
 import com.github.aeddddd.ae2enhanced.craftingapi.CraftingGridAccess;
 import com.github.aeddddd.ae2enhanced.diag.plansnapshot.PlanSnapshot;
-import com.github.aeddddd.ae2enhanced.specialcrafting.NetworkPatternIndex;
-import com.github.aeddddd.ae2enhanced.specialcrafting.RecursiveCraftingHelper;
-import com.github.aeddddd.ae2enhanced.specialcrafting.StableOrder;
+import com.github.aeddddd.ae2enhanced.im.NetworkPatternIndex;
+import com.github.aeddddd.ae2enhanced.im.RecursiveCraftingHelper;
+import com.github.aeddddd.ae2enhanced.im.StableOrder;
 import com.github.aeddddd.ae2enhanced.test.support.SimulationEnv;
 import net.minecraft.item.Item;
 import org.junit.jupiter.api.BeforeAll;
@@ -132,22 +132,12 @@ public class SnapshotComplexityTest {
         NetworkPatternIndex index = NetworkPatternIndex.of(lastCached.env.craftingGrid());
         Map<Integer, Integer> actualSizes = new HashMap<>();
         for (IAEItemStack key : index.keyGraphKeys()) {
-            actualSizes.merge(index.sccIdOf(key), 1, Integer::sum);
+            actualSizes.merge(index.sccIdOfForTest(key), 1, Integer::sum);
         }
         List<Integer> actual = new ArrayList<>(actualSizes.values());
         actual.sort(Collections.reverseOrder());
         assertEquals(graph.nodes.size(), index.keyGraphKeys().size(), "快照图与生产索引的节点数不同");
         assertEquals(graph.componentSizesDescending(), actual, "快照图与生产索引的 SCC 结构不同");
-        com.github.aeddddd.ae2enhanced.specialcrafting.RecipeCycleAnalysis.Summary cycles =
-                com.github.aeddddd.ae2enhanced.specialcrafting.RecipeCycleAnalysis.analyze(index);
-        assertEquals(graph.nodes.size(), cycles.nodeCount);
-        assertEquals(graph.edges, cycles.edgeCount);
-        assertEquals(graph.maxScc, cycles.fullLargest);
-        assertTrue(cycles.primaryBaseLargest <= cycles.coproductBaseLargest);
-        assertTrue(cycles.coproductBaseLargest <= cycles.returnBaseLargest);
-        assertTrue(cycles.returnBaseLargest <= cycles.fullLargest);
-        assertTrue(cycles.largestScc <= cycles.largestUnit);
-        System.out.print(cycles.report(12));
 
         List<PlanSnapshot.StackRef> refs = SnapshotGraph.references(snap, true);
         Set<String> rawTags = new HashSet<>();
@@ -196,8 +186,8 @@ public class SnapshotComplexityTest {
                 IAEItemStack raw = RecursiveCraftingHelper.canon(inputs[0]);
                 IAEItemStack root = RecursiveCraftingHelper.canon(outputs[0]);
                 if (!raw.hasTagCompound() || index.patternsFor(root).size() != 1
-                        || index.byproductMap().containsKey(root) || !index.patternsFor(raw).isEmpty()
-                        || index.byproductMap().containsKey(raw) || env.networkStorage().findPrecise(raw) == null) {
+                        || index.byproductMapForTest().containsKey(root) || !index.patternsFor(raw).isEmpty()
+                        || index.byproductMapForTest().containsKey(raw) || env.networkStorage().findPrecise(raw) == null) {
                     continue;
                 }
                 int tagLength = StableOrder.canonicalNbt(raw.getDefinition().getTagCompound()).length();

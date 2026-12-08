@@ -2,6 +2,7 @@ package com.github.aeddddd.ae2enhanced.dimension;
 
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import com.github.aeddddd.ae2enhanced.config.ServerConfig;
+import com.github.aeddddd.ae2enhanced.runtime.RuntimeScopes;
 import com.google.gson.*;
 import net.minecraft.block.Block;
 import net.minecraft.block.state.IBlockState;
@@ -54,6 +55,9 @@ public final class PresetLoader {
 
     public static void reload() {
         cached = null;
+        if (RuntimeScopes.currentServerOrNull() != null) {
+            ServerConfig.publish();
+        }
     }
 
     public static boolean isDefaultPreset() {

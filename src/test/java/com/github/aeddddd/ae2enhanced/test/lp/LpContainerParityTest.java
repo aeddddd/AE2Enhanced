@@ -17,8 +17,8 @@ import appeng.crafting.CraftingJob;
 import appeng.util.item.AEItemStack;
 
 import com.github.aeddddd.ae2enhanced.specialcrafting.ImCraftingJob;
-import com.github.aeddddd.ae2enhanced.specialcrafting.RecursiveCraftingHelper;
-import com.github.aeddddd.ae2enhanced.specialcrafting.im.IntegerPlan;
+import com.github.aeddddd.ae2enhanced.im.RecursiveCraftingHelper;
+import com.github.aeddddd.ae2enhanced.im.IntegerPlan;
 import com.github.aeddddd.ae2enhanced.test.support.PlanView;
 import com.github.aeddddd.ae2enhanced.test.support.ProcessingPatternBuilder;
 import com.github.aeddddd.ae2enhanced.test.support.SimulationEnv;

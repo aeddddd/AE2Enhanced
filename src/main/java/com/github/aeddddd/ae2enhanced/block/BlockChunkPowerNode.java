@@ -1,6 +1,7 @@
 package com.github.aeddddd.ae2enhanced.block;
 
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
+import com.github.aeddddd.ae2enhanced.guiapi.GuiCatalog;
 import com.github.aeddddd.ae2enhanced.tile.TileChunkPowerNode;
 import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
@@ -174,7 +175,7 @@ public class BlockChunkPowerNode extends Block {
         }
         // 普通右键：打开供电节点 GUI
         if (!world.isRemote) {
-            player.openGui(AE2Enhanced.instance, com.github.aeddddd.ae2enhanced.gui.GuiHandler.GUI_CHUNK_POWER_NODE,
+            player.openGui(AE2Enhanced.instance, GuiCatalog.GUI_CHUNK_POWER_NODE,
                 world, pos.getX(), pos.getY(), pos.getZ());
         }
         return true;

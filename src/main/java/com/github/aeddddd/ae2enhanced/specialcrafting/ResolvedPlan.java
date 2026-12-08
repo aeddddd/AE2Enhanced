@@ -1,9 +1,12 @@
 package com.github.aeddddd.ae2enhanced.specialcrafting;
 
+import com.github.aeddddd.ae2enhanced.im.RecursiveCraftingHelper;
+import com.github.aeddddd.ae2enhanced.im.RecipeMathematics;
+import com.github.aeddddd.ae2enhanced.im.NetworkPatternIndex;
 import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.storage.data.IAEItemStack;
-import com.github.aeddddd.ae2enhanced.specialcrafting.im.IntegerPlan;
-import com.github.aeddddd.ae2enhanced.specialcrafting.im.ScheduleWitness;
+import com.github.aeddddd.ae2enhanced.im.IntegerPlan;
+import com.github.aeddddd.ae2enhanced.im.ScheduleWitness;
 import com.github.aeddddd.ae2enhanced.storage.HugeCount;
 import com.github.aeddddd.ae2enhanced.storage.ResourceKey;
 import com.github.aeddddd.ae2enhanced.storage.HugeProjection;
@@ -256,7 +259,7 @@ public final class ResolvedPlan {
     }
 
     /** long 有界投影；权威数量见 {@link #initialExtractionsHuge()}。 */
-    public Map<IAEItemStack, Long> initialExtractions() {
+    public Map<IAEItemStack, Long> initialExtractionsForTest() {
         return Collections.unmodifiableMap(project(this.initialExtractions));
     }
 
@@ -265,24 +268,19 @@ public final class ResolvedPlan {
         return Collections.unmodifiableMap(copyHugeAmounts(this.initialExtractions));
     }
 
-    /** long 有界投影（饱和）；权威值见 {@link #initialExtractedBytesHuge()}。 */
+    /** long 有界投影（饱和）。 */
     public long initialExtractedBytes() {
         return this.initialExtractedBytes.toLongSaturated();
     }
 
     /** long 有界投影；权威数量见 {@link #emissionObligationsHuge()}。 */
-    public Map<IAEItemStack, Long> emissionObligations() {
+    public Map<IAEItemStack, Long> emissionObligationsForTest() {
         return Collections.unmodifiableMap(project(this.emissionObligations));
     }
 
     /** 发射义务的 Huge 权威视图。 */
     public Map<IAEItemStack, HugeCount> emissionObligationsHuge() {
         return Collections.unmodifiableMap(copyHugeAmounts(this.emissionObligations));
-    }
-
-    /** 初始提取字节数的 Huge 权威值。 */
-    public HugeCount initialExtractedBytesHuge() {
-        return this.initialExtractedBytes;
     }
 
     /** long 有界投影；权威数量见 {@link #missingHuge()}。 */
@@ -336,10 +334,6 @@ public final class ResolvedPlan {
         private ScheduleStep(ExecutionRecord execution, HugeCount count) {
             this.execution = execution;
             this.count = count;
-        }
-
-        public ExecutionRecord execution() {
-            return this.execution;
         }
 
         public HugeCount count() {

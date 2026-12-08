@@ -19,7 +19,6 @@
     "world.MixinWorldUpdateEntity"
   ],
   "client": [
-    "terminal.MixinGuiContainerHugeTooltip",
     "terminal.MixinGuiContainerPlanHooks",
     "terminal.MixinGuiContainerTooltip",
     "terminal.MixinGuiScreenPlanHooks",

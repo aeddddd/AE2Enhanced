@@ -16,8 +16,8 @@ import java.io.IOException;
  * EMC 接口 GUI.
  *
  * <p>复用 3.png 纹理图集配套布局：白名单过滤格起点 (8,25)、17 列 × 6 行，
- * 坐标与装配枢纽 ContainerAssemblyPattern 的位置代码保持一致；
- * 玩家背包 (80,145) 与快捷栏 (80,203) 同样沿用装配枢纽坐标；
+ * 坐标沿用装配枢纽旧分页布局；
+ * 玩家背包 (80,145) 与快捷栏 (80,203) 同样沿用该布局坐标；
  * 左右翻页按钮使用 3.png 按钮 UV。</p>
  */
 public class GuiEMCInterface extends GuiContainer {
@@ -25,7 +25,7 @@ public class GuiEMCInterface extends GuiContainer {
     private static final ResourceLocation TEXTURE =
             new ResourceLocation(AE2Enhanced.MOD_ID, "textures/gui/3.png");
 
-    // 3.png 左右按钮 UV（与 GuiAssemblyPattern 一致）
+    // 3.png 左右按钮 UV（沿用装配枢纽旧分页布局）
     private static final int PREV_X = 7;
     private static final int PREV_Y = 178;
     private static final int NEXT_X = 257;

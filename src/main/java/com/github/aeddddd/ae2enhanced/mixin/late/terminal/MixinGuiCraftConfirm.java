@@ -15,8 +15,6 @@ import com.github.aeddddd.ae2enhanced.client.gui.planview.PlanViewHelper;
 import com.github.aeddddd.ae2enhanced.client.specialcrafting.SpecialPlanClientCache;
 import com.github.aeddddd.ae2enhanced.client.specialcrafting.SpecialPlanTooltip;
 import com.github.aeddddd.ae2enhanced.specialcrafting.SpecialPlanInfo;
-import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.gui.Gui;
@@ -68,12 +66,6 @@ public abstract class MixinGuiCraftConfirm implements IPlanViewHost {
 
     @Shadow
     private ContainerCraftConfirm ccc;
-
-    @Shadow
-    private GuiButton start;
-
-    @Shadow
-    private GuiButton selectCPU;
 
     @Unique
     private GuiButton ae2enhanced$sortButton;
@@ -148,25 +140,6 @@ public abstract class MixinGuiCraftConfirm implements IPlanViewHost {
         } catch (Throwable t) {
             AE2Enhanced.LOGGER.warn("[AE2E] 计划视图控件初始化失败, 已跳过", t);
         }
-    }
-
-    @WrapOperation(method = "func_73863_a", at = @At(value = "INVOKE",
-            target = "Lappeng/client/gui/implementations/GuiCraftConfirm;isSimulation()Z"))
-    private boolean ae2enhanced$allowHugeDraw(GuiCraftConfirm self, Operation<Boolean> original) {
-        return ((PlanStatsAccess) this.ccc).ae2e$hugeSubmissionValue() ? false : original.call(self);
-    }
-
-    @Inject(method = "func_73866_w_", at = @At("TAIL"), order = 1100)
-    private void ae2enhanced$enableHugeControls(CallbackInfo ci) {
-        ae2enhanced$updateHugeControls();
-    }
-
-    @Unique
-    private void ae2enhanced$updateHugeControls() {
-        boolean huge = ((PlanStatsAccess) this.ccc).ae2e$hugeSubmissionValue();
-        boolean simulation = this.ccc.isSimulation();
-        this.start.enabled = !this.ccc.hasNoCPU() && (huge || !simulation);
-        this.selectCPU.enabled = huge || !simulation;
     }
 
     @Inject(method = "func_146284_a", at = @At("HEAD"))

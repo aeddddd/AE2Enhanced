@@ -196,15 +196,8 @@ final class PacketWireCases {
                         HugeCount.of(Long.MAX_VALUE), true, HugeCount.ZERO, HugeCount.of(1), HugeCount.of(1),
                         HugeCount.ZERO, HugeCount.ZERO, new BlockReason(BlockReason.Code.PUSH_COOLDOWN,
                                 30L, 7L, 2, "medium", 5L), 7L))));
-        cases.put(71, new PacketTerminalHugeRequest(12, 34));
         cases.put(73, new PacketAssemblyAction(POS, PacketAssemblyAction.SEARCH, 5, "blue"));
         cases.put(74, new PacketAssemblyWindow(3, "gui.ae2enhanced.assembly.status.found\u00003"));
-        cases.put(75, new PacketCraftRequestHuge(HugeCount.of(Long.MAX_VALUE).add(5L), true));
-        cases.put(76, new PacketHugeStockSnapshot(3, 9, true, Arrays.asList(
-                new PacketHugeStockSnapshot.Entry(stack(Items.IRON_INGOT, 1, 0),
-                        HugeCount.of(Long.MAX_VALUE).add(5L)),
-                new PacketHugeStockSnapshot.Entry(stack(Items.GOLD_INGOT, 1, 0), HugeCount.of(7L)),
-                new PacketHugeStockSnapshot.Entry(stack(Items.DYE, 1, 4), huge))));
         cases.put(77, new PacketPrivateDimensionTeamInfo(
                 new com.github.aeddddd.ae2enhanced.dimension.PrivateDimensionTeamInfo("Team Ω", 7, true, false)));
         return Collections.unmodifiableMap(cases);

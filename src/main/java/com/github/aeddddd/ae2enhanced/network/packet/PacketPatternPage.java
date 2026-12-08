@@ -41,6 +41,7 @@ public class PacketPatternPage implements IMessage {
 
         @Override
         public IMessage onMessage(PacketPatternPage message, MessageContext ctx) {
+            // GUI 1 已退役；保留处理器只为兼容旧客户端，服务端路由会返回 null。
             EntityPlayerMP player = ctx.getServerHandler().player;
             player.getServerWorld().addScheduledTask(() -> {
                 World world = player.world;

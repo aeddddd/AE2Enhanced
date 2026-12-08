@@ -11,7 +11,7 @@ import appeng.api.storage.data.IAEItemStack;
 import appeng.api.storage.data.IItemList;
 import appeng.util.item.AEItemStack;
 
-import com.github.aeddddd.ae2enhanced.specialcrafting.NetworkPatternIndex;
+import com.github.aeddddd.ae2enhanced.im.NetworkPatternIndex;
 import com.github.aeddddd.ae2enhanced.test.support.SimulationEnv;
 
 /**

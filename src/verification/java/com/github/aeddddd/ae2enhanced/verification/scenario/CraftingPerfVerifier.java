@@ -18,11 +18,11 @@ import appeng.util.item.AEItemStack;
 import com.google.common.collect.ImmutableCollection;
 import com.google.common.collect.ImmutableSet;
 import com.github.aeddddd.ae2enhanced.craftingapi.CraftingGridAccess;
-import com.github.aeddddd.ae2enhanced.specialcrafting.NetworkPatternIndex;
-import com.github.aeddddd.ae2enhanced.specialcrafting.RecursiveCraftingHelper;
-import com.github.aeddddd.ae2enhanced.specialcrafting.im.IntegerCraftingPlanner;
-import com.github.aeddddd.ae2enhanced.specialcrafting.im.IntegerPlan;
-import com.github.aeddddd.ae2enhanced.specialcrafting.im.SearchBudget;
+import com.github.aeddddd.ae2enhanced.im.NetworkPatternIndex;
+import com.github.aeddddd.ae2enhanced.im.RecursiveCraftingHelper;
+import com.github.aeddddd.ae2enhanced.im.IntegerCraftingPlanner;
+import com.github.aeddddd.ae2enhanced.im.IntegerPlan;
+import com.github.aeddddd.ae2enhanced.im.SearchBudget;
 import net.minecraft.init.Items;
 import net.minecraft.inventory.InventoryCrafting;
 import net.minecraft.item.ItemStack;
@@ -52,8 +52,7 @@ import java.util.concurrent.TimeUnit;
  * Map, SearchBudget)}，即 {@code ImCraftingJob.computeImPlan} 在拿到
  * {@code NetworkPatternIndex} 之后调用的同一规划函数。索引本身由生产入口
  * {@link NetworkPatternIndex#build(ICraftingGrid)} 从固定快照构建，每次采样重建一次；索引重建也在
- * {@code recalculateCraftingPatterns} 热路径上，单独计时。{@link HugeCpuPlanBuilder} 只是不可变
- * 计划工厂，{@code HugeCpuPlans}/{@code ResolvedPlan.of} 是 {@code specialcrafting} 包内的适配层
+ * {@code recalculateCraftingPatterns} 热路径上，单独计时。{@code ResolvedPlan.of} 是 {@code specialcrafting} 包内的适配层
  * （{@code ResolvedPlan.of} 为包级私有），因此本 verifier 不把它们纳入计时，直接校验
  * {@link IntegerPlan} 的 root/target/executions/initialExtractions。</p>
  *

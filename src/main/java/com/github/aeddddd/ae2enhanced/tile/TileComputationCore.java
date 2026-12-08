@@ -20,8 +20,11 @@ import appeng.me.helpers.MachineSource;
 import appeng.parts.CableBusContainer;
 import appeng.tile.networking.TileCableBus;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
+import com.github.aeddddd.ae2enhanced.crafting.HugeCpuInventory;
 import com.github.aeddddd.ae2enhanced.crafting.access.IComputationCoreAccess;
-import com.github.aeddddd.ae2enhanced.craftingapi.HugeCpuHost;
+import com.github.aeddddd.ae2enhanced.storage.HugeCount;
+import com.github.aeddddd.ae2enhanced.storage.HugeStockViews;
+import com.github.aeddddd.ae2enhanced.storage.ResourceKey;
 import com.github.aeddddd.ae2enhanced.crafting.access.mixin.ICraftingCPUClusterAccessor;
 import com.github.aeddddd.ae2enhanced.tile.SupercausalStructure;
 import net.minecraft.block.state.IBlockState;
@@ -55,6 +58,7 @@ public class TileComputationCore extends TileAENetworkBase implements IActionHos
 
     public static final int MAX_PARALLEL = 16384;
     private static final String NBT_CPU_POOL = "cpuPool";
+    private static final String NBT_LEGACY_HUGE_REFUND = "ae2eHugeLegacyRefund";
     private static final String NBT_CLIENT_TASKS = "clientTasks";
     private static final String DEFAULT_NAME = "Supercausal Computation Core";
 
@@ -63,6 +67,7 @@ public class TileComputationCore extends TileAENetworkBase implements IActionHos
     private final List<CraftingCPUCluster> cpuPool = new ArrayList<>();
     private final List<ComputationCoreTaskSummary> clientTaskSummaries = new ArrayList<>();
     private final java.util.List<NBTTagCompound> preservedClusterEntries = new java.util.ArrayList<>();
+    private final java.util.List<HugeCpuInventory> legacyHugeRefund = new java.util.ArrayList<>();
 
     // ---------- 状态访问 ----------
 
@@ -161,9 +166,9 @@ public class TileComputationCore extends TileAENetworkBase implements IActionHos
         for (CraftingCPUCluster cpu : new ArrayList<>(cpuPool)) {
             boolean drained = com.github.aeddddd.ae2enhanced.crafting.CpuInventoryRecovery.cancelAndDrain(
                     cpu::cancel, cpu.getInventory(), network, source, drop);
-            drained &= ((HugeCpuHost) (Object) cpu).drainHugeRecovery(network, source, drop);
             if (!drained) retained.add(cpu);
         }
+        drainLegacyHugeRefund(network, source, drop);
         removeCpuPoolFromCraftingGridCache();
         cpuPool.clear();
         cpuPool.addAll(retained);
@@ -239,6 +244,14 @@ public class TileComputationCore extends TileAENetworkBase implements IActionHos
 
         if (formed && world.getTotalWorldTime() % 20 == 0) {
             bindMeInterface();
+        }
+
+        if (!legacyHugeRefund.isEmpty()) {
+            try {
+                retryLegacyHugeRefund();
+            } catch (RuntimeException e) {
+                AE2Enhanced.LOGGER.error("[AE2E] 旧 Huge 退款重试失败: {}", e.toString());
+            }
         }
 
         if (formed) {
@@ -412,6 +425,175 @@ public class TileComputationCore extends TileAENetworkBase implements IActionHos
         world.notifyBlockUpdate(pos, world.getBlockState(pos), world.getBlockState(pos), 2);
     }
 
+    private void drainLegacyHugeRefund(IMEMonitor<IAEItemStack> network, MachineSource source,
+            java.util.function.Predicate<ItemStack> drop) {
+        if (legacyHugeRefund.isEmpty()) {
+            return;
+        }
+        appeng.api.storage.channels.IItemStorageChannel channel =
+                appeng.api.AEApi.instance().storage().getStorageChannel(
+                        appeng.api.storage.channels.IItemStorageChannel.class);
+        java.util.Iterator<HugeCpuInventory> iterator = legacyHugeRefund.iterator();
+        while (iterator.hasNext()) {
+            HugeCpuInventory inventory = iterator.next();
+            boolean done = true;
+            for (java.util.Map.Entry<ResourceKey, HugeCount> entry : inventory.snapshot().entrySet()) {
+                IAEItemStack template = channel.createStack(entry.getKey().toItemStack());
+                if (template == null) {
+                    done = false;
+                    continue;
+                }
+                HugeCount left = entry.getValue();
+                if (network != null) {
+                    IAEItemStack request = template.copy();
+                    request.setStackSize(left.min(HugeCount.of(Long.MAX_VALUE)).toLongSaturated());
+                    long requested = request.getStackSize();
+                    IAEItemStack rest = network.injectItems(request,
+                            appeng.api.config.Actionable.MODULATE, source);
+                    long accepted = requested - (rest == null ? 0L : rest.getStackSize());
+                    if (accepted > 0L) {
+                        left = left.subtract(accepted);
+                    }
+                }
+                if (!left.isZero() && drop != null) {
+                    int maxStack = Math.max(1, template.createItemStack().getMaxStackSize());
+                    int stacks = 0;
+                    while (!left.isZero() && stacks < 4096) {
+                        int chunk = (int) Math.min(left.toLongSaturated(), maxStack);
+                        ItemStack stack = template.createItemStack();
+                        stack.setCount(chunk);
+                        if (!drop.test(stack)) {
+                            break;
+                        }
+                        left = left.subtract(chunk);
+                        stacks++;
+                    }
+                }
+                if (!left.isZero()) {
+                    done = false;
+                }
+            }
+            if (done) {
+                iterator.remove();
+            }
+        }
+        markDirty();
+    }
+
+    private boolean extractLegacyHuge(NBTTagCompound cpuTag, String key) {
+        if (!cpuTag.hasKey(key, 10)) {
+            return true;
+        }
+        NBTTagCompound job = cpuTag.getCompoundTag(key);
+        try {
+            HugeCpuInventory inventory = new HugeCpuInventory();
+            inventory.readNbt(job.getCompoundTag("Inventory"));
+            legacyHugeRefund.add(inventory);
+            cpuTag.removeTag(key);
+            return true;
+        } catch (RuntimeException e) {
+            AE2Enhanced.LOGGER.error("[AE2E] 旧 Huge 作业库存无法解析，保留原始 NBT: {}", e.toString());
+            return false;
+        }
+    }
+
+    private boolean extractLegacyRecovery(NBTTagCompound cpuTag, String key) {
+        if (!cpuTag.hasKey(key, 10)) {
+            return true;
+        }
+        try {
+            HugeCpuInventory inventory = new HugeCpuInventory();
+            inventory.readNbt(cpuTag.getCompoundTag(key));
+            legacyHugeRefund.add(inventory);
+            cpuTag.removeTag(key);
+            return true;
+        } catch (RuntimeException e) {
+            AE2Enhanced.LOGGER.error("[AE2E] 旧 Huge 退款队列无法解析，保留原始 NBT: {}", e.toString());
+            return false;
+        }
+    }
+
+    private boolean extractLegacyRecoveryOverflow(NBTTagCompound cpuTag) {
+        String key = "ae2eHugeRecoveryOverflow";
+        if (!cpuTag.hasKey(key, 9)) {
+            return true;
+        }
+        java.util.List<HugeCpuInventory> parsed = new java.util.ArrayList<>();
+        try {
+            NBTTagList list = cpuTag.getTagList(key, 10);
+            for (int i = 0; i < list.tagCount(); i++) {
+                HugeCpuInventory inventory = new HugeCpuInventory();
+                inventory.readNbt(list.getCompoundTagAt(i));
+                parsed.add(inventory);
+            }
+        } catch (RuntimeException e) {
+            AE2Enhanced.LOGGER.error("[AE2E] 旧 Huge 退款批次无法解析，保留原始 NBT: {}", e.toString());
+            return false;
+        }
+        legacyHugeRefund.addAll(parsed);
+        cpuTag.removeTag(key);
+        return true;
+    }
+
+    private void retryLegacyHugeRefund() {
+        IGridNode node = getProxy().getNode();
+        if (node == null || node.getGrid() == null) {
+            return;
+        }
+        IGrid grid = node.getGrid();
+        MachineSource machine = new MachineSource(this);
+        appeng.api.storage.channels.IItemStorageChannel channel =
+                appeng.api.AEApi.instance().storage().getStorageChannel(
+                        appeng.api.storage.channels.IItemStorageChannel.class);
+        IStorageGrid storageGrid = grid.getCache(IStorageGrid.class);
+        IMEMonitor<IAEItemStack> storageInventory = storageGrid == null ? null
+                : storageGrid.getInventory(channel);
+        boolean changed = false;
+        java.util.Iterator<HugeCpuInventory> iterator = legacyHugeRefund.iterator();
+        while (iterator.hasNext()) {
+            HugeCpuInventory inventory = iterator.next();
+            boolean done = !inventory.hasPreservedEntries();
+            for (java.util.Map.Entry<ResourceKey, HugeCount> entry : inventory.snapshot().entrySet()) {
+                IAEItemStack template = channel.createStack(entry.getKey().toItemStack());
+                if (template == null) {
+                    AE2Enhanced.LOGGER.warn("[AE2E] 旧 Huge 退款资源无法建栈，保留待处理: {}", entry.getKey());
+                    done = false;
+                    continue;
+                }
+                HugeCount amount = entry.getValue();
+                HugeCount left = HugeStockViews.inject(grid, entry.getKey(), amount, machine);
+                for (int chunk = 0; chunk < 64 && !left.isZero() && storageInventory != null; chunk++) {
+                    IAEItemStack request = template.copy();
+                    request.setStackSize(left.min(HugeCount.of(Long.MAX_VALUE)).toLongSaturated());
+                    long requested = request.getStackSize();
+                    IAEItemStack rest = storageInventory.injectItems(request,
+                            appeng.api.config.Actionable.MODULATE, machine);
+                    long accepted = requested - (rest == null ? 0L : rest.getStackSize());
+                    if (accepted <= 0L) {
+                        break;
+                    }
+                    left = left.subtract(accepted);
+                }
+                HugeCount accepted = amount.subtract(left);
+                if (!accepted.isZero()) {
+                    inventory.extractStock(template, accepted,
+                            appeng.api.config.Actionable.MODULATE, machine);
+                    changed = true;
+                }
+                if (!left.isZero()) {
+                    done = false;
+                }
+            }
+            if (done) {
+                iterator.remove();
+                changed = true;
+            }
+        }
+        if (changed) {
+            markDirty();
+        }
+    }
+
     @Override
     public void readFromNBT(NBTTagCompound compound) {
         super.readFromNBT(compound);
@@ -420,6 +602,7 @@ public class TileComputationCore extends TileAENetworkBase implements IActionHos
         cpuPool.clear();
         clientTaskSummaries.clear();
         preservedClusterEntries.clear();
+        legacyHugeRefund.clear();
         lastClientSyncTag = null;
         getProxy().readFromNBT(compound);
 
@@ -427,8 +610,21 @@ public class TileComputationCore extends TileAENetworkBase implements IActionHos
             NBTTagList list = compound.getTagList(NBT_CPU_POOL, 10);
             for (int i = 0; i < list.tagCount(); i++) {
                 NBTTagCompound cpuTag = list.getCompoundTagAt(i);
+                NBTTagCompound original = cpuTag.copy();
                 CraftingCPUCluster cpu = createCluster();
                 try {
+                    int refundMark = legacyHugeRefund.size();
+                    boolean legacyOk = extractLegacyHuge(cpuTag, "ae2eHugeJob");
+                    legacyOk &= extractLegacyHuge(cpuTag, "ae2eHugePendingResume");
+                    legacyOk &= extractLegacyRecovery(cpuTag, "ae2eHugeRecovery");
+                    legacyOk &= extractLegacyRecoveryOverflow(cpuTag);
+                    if (!legacyOk) {
+                        while (legacyHugeRefund.size() > refundMark) {
+                            legacyHugeRefund.remove(legacyHugeRefund.size() - 1);
+                        }
+                        preservedClusterEntries.add(original);
+                        continue;
+                    }
                     cpu.readFromNBT(cpuTag);
                 } catch (Exception e) {
                     AE2Enhanced.LOGGER.warn("[AE2E] Failed to read CraftingCPUCluster NBT; preserving opaque entry: {}",
@@ -437,6 +633,18 @@ public class TileComputationCore extends TileAENetworkBase implements IActionHos
                     continue;
                 }
                 cpuPool.add(cpu);
+            }
+        }
+        if ((world == null || !world.isRemote) && compound.hasKey(NBT_LEGACY_HUGE_REFUND, 9)) {
+            NBTTagList refunds = compound.getTagList(NBT_LEGACY_HUGE_REFUND, 10);
+            for (int i = 0; i < refunds.tagCount(); i++) {
+                try {
+                    HugeCpuInventory inventory = new HugeCpuInventory();
+                    inventory.readNbt(refunds.getCompoundTagAt(i));
+                    legacyHugeRefund.add(inventory);
+                } catch (RuntimeException e) {
+                    AE2Enhanced.LOGGER.error("[AE2E] 旧 Huge 退款队列无法解析，已丢弃该条: {}", e.toString());
+                }
             }
         }
     }
@@ -456,6 +664,17 @@ public class TileComputationCore extends TileAENetworkBase implements IActionHos
             list.appendTag(cpuTag);
         }
         compound.setTag(NBT_CPU_POOL, list);
+        if (!legacyHugeRefund.isEmpty()) {
+            NBTTagList refunds = new NBTTagList();
+            for (HugeCpuInventory inventory : legacyHugeRefund) {
+                try {
+                    refunds.appendTag(inventory.writeNbt());
+                } catch (RuntimeException e) {
+                    AE2Enhanced.LOGGER.error("[AE2E] 旧 Huge 退款队列无法写入: {}", e.toString());
+                }
+            }
+            compound.setTag(NBT_LEGACY_HUGE_REFUND, refunds);
+        }
         return compound;
     }
 

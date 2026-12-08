@@ -1,5 +1,6 @@
 package com.github.aeddddd.ae2enhanced.specialcrafting;
 
+import com.github.aeddddd.ae2enhanced.im.RecursiveCraftingHelper;
 import appeng.api.networking.crafting.ICraftingGrid;
 import appeng.api.storage.data.IAEItemStack;
 import appeng.crafting.CraftingJob;

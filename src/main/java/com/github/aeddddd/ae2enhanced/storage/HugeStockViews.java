@@ -1,6 +1,7 @@
 package com.github.aeddddd.ae2enhanced.storage;
 
 import appeng.api.networking.IGrid;
+import appeng.api.networking.security.IActionSource;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -43,6 +44,30 @@ public final class HugeStockViews {
                 VIEWS.remove(grid);
             }
         }
+    }
+
+    /** 向已注册的精确来源注入；返回未被接受的余量。 */
+    public static HugeCount inject(IGrid grid, ResourceKey key, HugeCount amount, IActionSource source) {
+        if (grid == null || key == null || amount == null || amount.isZero()) {
+            return amount == null ? HugeCount.ZERO : amount;
+        }
+        List<HugeStockView> views;
+        synchronized (LOCK) {
+            Set<HugeStockView> registered = VIEWS.get(grid);
+            views = registered == null ? Collections.emptyList() : new ArrayList<>(registered);
+        }
+        HugeCount remaining = amount;
+        Set<HugeStockView> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (HugeStockView view : views) {
+            if (!seen.add(view)) {
+                continue;
+            }
+            remaining = view.inject(key, remaining, source);
+            if (remaining.isZero()) {
+                break;
+            }
+        }
+        return remaining;
     }
 
     /** 合并所有已注册来源；同一 view 只计一次。 */

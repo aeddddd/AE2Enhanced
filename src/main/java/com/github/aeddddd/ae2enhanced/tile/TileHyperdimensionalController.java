@@ -70,8 +70,13 @@ public class TileHyperdimensionalController extends TileAENetworkBase implements
     private static final long CELL_ARRAY_NOTIFY_WINDOW_TICKS = 20L * 120;
     /** 窗口内重发间隔（5 秒）：每次重发都会引发全网络存储视图重建，不宜过密 */
     private static final long CELL_ARRAY_NOTIFY_INTERVAL_TICKS = 100L;
+    /** 有存储但持续无网格超过该时长时输出一次诊断警告。 */
+    private static final long STORAGE_GRID_MISSING_WARN_TICKS = 200L;
     private long cellArrayNotifyDeadline = Long.MIN_VALUE;
     private long lastCellArrayNotifyTick = Long.MIN_VALUE;
+    private boolean storageGridAttached = false;
+    private long storageGridMissingSinceTick = -1L;
+    private boolean storageGridMissingWarned = false;
 
     // 缓存 MachineSource,避免每次 postAlteration 都重新创建
     private final appeng.me.helpers.MachineSource machineSource = new appeng.me.helpers.MachineSource(this);
@@ -632,7 +637,14 @@ public class TileHyperdimensionalController extends TileAENetworkBase implements
 
         if (needsReady && formed) {
             needsReady = false;
+            storageGridAttached = false;
+            storageGridMissingSinceTick = -1L;
+            storageGridMissingWarned = false;
             initStorage();
+            if (session == null) {
+                AE2Enhanced.LOGGER.warn("[AE2E] 超维度仓储控制器已成型但存储会话为空: nexus={}, pos={}",
+                        nexusId, pos);
+            }
             getProxy().onReady();
             cellArrayRetry = 5; // 5 秒内重试发送 CellArrayUpdate
             armCellArrayNotify();
@@ -686,6 +698,7 @@ public class TileHyperdimensionalController extends TileAENetworkBase implements
                 lastCellArrayNotifyTick = now;
                 postCellArrayUpdate();
             }
+            tickStorageGridAttachment(now);
         }
         if (tickCounter % 20 == 0) {
             boolean newActive = false;
@@ -781,7 +794,43 @@ public class TileHyperdimensionalController extends TileAENetworkBase implements
         armCellArrayNotify();
     }
 
+    /**
+     * 诊断并补发一次网格注册：存档重载时接口方块/cable 可能晚于控制器加载，
+     * 此时启动事件已经错过。网格首次可用时主动 post 一次 CellArrayUpdate。
+     */
+    private void tickStorageGridAttachment(long now) {
+        if (itemAdapter == null) {
+            return;
+        }
+        IGrid grid = null;
+        try {
+            grid = getProxy().getGrid();
+        } catch (GridAccessException ignored) {
+        }
+        if (grid == null) {
+            storageGridAttached = false;
+            if (storageGridMissingSinceTick < 0L) {
+                storageGridMissingSinceTick = now;
+            } else if (!storageGridMissingWarned
+                    && now - storageGridMissingSinceTick >= STORAGE_GRID_MISSING_WARN_TICKS) {
+                storageGridMissingWarned = true;
+                AE2Enhanced.LOGGER.warn(
+                        "[AE2E] 超维度仓储已挂载但控制器在 {} tick 内没有加入网格: formed={}, nexus={}, pos={}",
+                        STORAGE_GRID_MISSING_WARN_TICKS, formed, nexusId, pos);
+            }
+            return;
+        }
+        storageGridMissingSinceTick = -1L;
+        storageGridMissingWarned = false;
+        if (!storageGridAttached) {
+            storageGridAttached = true;
+            postCellArrayUpdate();
+            armCellArrayNotify();
+        }
+    }
+
     private void closeStorage() {
+        storageGridAttached = false;
         unregisterHugeStock();
         if (session != null) {
             detachSession();

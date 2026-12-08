@@ -1,11 +1,12 @@
 package com.github.aeddddd.ae2enhanced.test.lp;
 
+import com.github.aeddddd.ae2enhanced.im.NetworkPatternIndex;
 import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.storage.data.IAEItemStack;
 import com.github.aeddddd.ae2enhanced.craftingapi.CraftingGridAccess;
 import com.github.aeddddd.ae2enhanced.diag.plansnapshot.PlanSnapshot;
-import com.github.aeddddd.ae2enhanced.specialcrafting.RecursiveCraftingHelper;
-import com.github.aeddddd.ae2enhanced.specialcrafting.StableOrder;
+import com.github.aeddddd.ae2enhanced.im.RecursiveCraftingHelper;
+import com.github.aeddddd.ae2enhanced.im.StableOrder;
 import com.github.aeddddd.ae2enhanced.test.support.SimulationEnv;
 
 import java.io.File;
@@ -103,10 +104,10 @@ final class SnapshotGraph {
                 if (!seen.add(pattern)) {
                     continue;
                 }
-                for (IAEItemStack output : com.github.aeddddd.ae2enhanced.specialcrafting.NetworkPatternIndex
+                for (IAEItemStack output : com.github.aeddddd.ae2enhanced.im.NetworkPatternIndex
                         .graphOutputs(pattern)) {
                     Set<IAEItemStack> targets = adj.computeIfAbsent(output, k -> new LinkedHashSet<>());
-                    targets.addAll(com.github.aeddddd.ae2enhanced.specialcrafting.NetworkPatternIndex
+                    targets.addAll(com.github.aeddddd.ae2enhanced.im.NetworkPatternIndex
                             .graphInputs(pattern));
                 }
             }

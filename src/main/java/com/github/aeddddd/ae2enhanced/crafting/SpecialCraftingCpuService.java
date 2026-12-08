@@ -118,10 +118,6 @@ public final class SpecialCraftingCpuService {
 
     public static CraftingGateResult inject(CraftingCpuAdapter cpu, IAEItemStack input,
             Actionable type, IActionSource source) {
-        HugeCpuJob huge = cpu.context().hugeJob();
-        if (huge != null) {
-            return new CraftingGateResult(true, HugeCpuExecutionService.inject(input, type, huge, source));
-        }
         return SpecialCraftingPorts.get().handleInsert(cpu, input, type, source);
     }
 

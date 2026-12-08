@@ -13,7 +13,6 @@ import appeng.api.storage.data.IAEItemStack;
 import appeng.me.cluster.implementations.CraftingCPUCluster;
 import appeng.util.item.AEItemStack;
 import com.github.aeddddd.ae2enhanced.craftingapi.CraftingGridAccess;
-import com.github.aeddddd.ae2enhanced.craftingapi.HugeCraftingJob;
 import com.github.aeddddd.ae2enhanced.specialcrafting.ImCraftingJob;
 import com.github.aeddddd.ae2enhanced.tile.TileComputationCore;
 import com.github.aeddddd.ae2enhanced.test.util.AE2TestBootstrap;
@@ -142,70 +141,5 @@ class CraftingGridServiceTest {
         assertThat(rebuilt).isNotNull().isNotSameAs(first);
     }
 
-    @Test
-    void hugeRoutesOnceAutomaticallyAndRejectsNativeTarget() {
-        CraftingGridExecutionContext context = new CraftingGridExecutionContext();
-        TileComputationCore core = mock(TileComputationCore.class);
-        ICraftingLink link = mock(ICraftingLink.class);
-        when(core.isFormed()).thenReturn(true);
-        when(core.trySpawnAndSubmitJob(any(), any(), any(), any())).thenReturn(link);
-        context.computationCores().add(core);
-        ICraftingJob job = hugeJob();
-        IGrid grid = mock(IGrid.class);
-        ICraftingRequester requester = mock(ICraftingRequester.class);
-        IActionSource source = mock(IActionSource.class);
 
-        CraftingGridService.RouteResult automatic = CraftingGridService.routeSpecial(context, grid, job,
-                requester, null, source);
-        assertThat(automatic.handled).isTrue();
-        assertThat(automatic.link).isSameAs(link);
-
-        CraftingGridService.RouteResult fallback = CraftingGridService.submitFallback(context, grid, null,
-                job, requester, null, source);
-        assertThat(fallback.handled).isTrue();
-        assertThat(fallback.link).isNull();
-        verify(core, org.mockito.Mockito.times(1)).trySpawnAndSubmitJob(any(), any(), any(), any());
-
-        CraftingCPUCluster nativeCpu = mock(CraftingCPUCluster.class);
-        CraftingGridService.RouteResult rejected = CraftingGridService.routeSpecial(context, grid, job,
-                requester, nativeCpu, source);
-        assertThat(rejected.handled).isTrue();
-        assertThat(rejected.link).isNull();
-        verify(nativeCpu, never()).submitJob(any(), any(), any(), any());
-    }
-
-    @Test
-    void hugeAcceptsExplicitCoreTargetWithoutFallbackRetry() {
-        CraftingGridExecutionContext context = new CraftingGridExecutionContext();
-        ICraftingJob job = hugeJob();
-        IGrid grid = mock(IGrid.class);
-        ICraftingRequester requester = mock(ICraftingRequester.class);
-        IActionSource source = mock(IActionSource.class);
-        ICraftingLink link = mock(ICraftingLink.class);
-        CraftingCPUCluster cluster = mock(CraftingCPUCluster.class);
-        TileComputationCore core = mock(TileComputationCore.class);
-        when(core.getCpuPool()).thenReturn(Collections.singletonList(cluster));
-        context.computationCores().add(core);
-        when(cluster.isActive()).thenReturn(true);
-        when(cluster.isBusy()).thenReturn(false);
-        when(cluster.submitJob(grid, job, source, requester)).thenReturn(link);
-
-        CraftingGridService.RouteResult direct = CraftingGridService.routeSpecial(context, grid, job,
-                requester, cluster, source);
-        assertThat(direct.handled).isTrue();
-        assertThat(direct.link).isSameAs(link);
-
-        CraftingGridService.RouteResult fallback = CraftingGridService.submitFallback(context, grid, null,
-                job, requester, cluster, source);
-        assertThat(fallback.handled).isTrue();
-        assertThat(fallback.link).isNull();
-        verify(cluster, org.mockito.Mockito.times(1)).submitJob(grid, job, source, requester);
-    }
-
-    private static ICraftingJob hugeJob() {
-        ImCraftingJob job = mock(ImCraftingJob.class, withSettings().extraInterfaces(HugeCraftingJob.class));
-        when(job.isSimulation()).thenReturn(true);
-        when(((HugeCraftingJob) job).isHugeSubmission()).thenReturn(true);
-        return job;
-    }
 }

@@ -95,7 +95,8 @@ public final class GuiRules {
     }
 
     private static final class GuiRouteContract extends Rule {
-        private static final Set<String> RETIRED = Set.of("GUI_OMNI_TERMINAL");
+        private static final Set<String> RETIRED = Set.of(
+                "GUI_OMNI_TERMINAL", "GUI_ASSEMBLY_PATTERN", "GUI_RING_CONFIG");
 
         GuiRouteContract() {
             super("R24", "gui-route-contract");

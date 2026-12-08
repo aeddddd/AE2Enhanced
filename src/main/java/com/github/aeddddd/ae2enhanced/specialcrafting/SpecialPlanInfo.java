@@ -1,5 +1,6 @@
 package com.github.aeddddd.ae2enhanced.specialcrafting;
 
+import com.github.aeddddd.ae2enhanced.im.RecursiveCraftingHelper;
 import java.util.LinkedHashMap;
 import java.util.Map;
 

@@ -1,5 +1,7 @@
 package com.github.aeddddd.ae2enhanced.test.modpack;
 
+import com.github.aeddddd.ae2enhanced.im.RecursiveCraftingHelper;
+import com.github.aeddddd.ae2enhanced.im.NetworkPatternIndex;
 import static com.github.aeddddd.ae2enhanced.test.support.PlanAssert.assertThatPlan;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -244,10 +246,10 @@ public class ModpackReplayTest {
         if (!loaded.env.craftingGrid().getCraftingFor(what, null, -1, loaded.env.world()).isEmpty()) {
             return true;
         }
-        com.github.aeddddd.ae2enhanced.specialcrafting.NetworkPatternIndex index =
-                com.github.aeddddd.ae2enhanced.specialcrafting.NetworkPatternIndex.of(loaded.env.craftingGrid());
-        return index != null && index.byproductMap().containsKey(
-                com.github.aeddddd.ae2enhanced.specialcrafting.RecursiveCraftingHelper.canon(what));
+        com.github.aeddddd.ae2enhanced.im.NetworkPatternIndex index =
+                com.github.aeddddd.ae2enhanced.im.NetworkPatternIndex.of(loaded.env.craftingGrid());
+        return index != null && index.byproductMapForTest().containsKey(
+                com.github.aeddddd.ae2enhanced.im.RecursiveCraftingHelper.canon(what));
     }
 
     /** tardis 家族最难单:100× tardis_branch(曾暴露模拟趟缺全盲兜底的回落缺陷). */

@@ -1,5 +1,6 @@
 package com.github.aeddddd.ae2enhanced.test.support;
 
+import com.github.aeddddd.ae2enhanced.im.RecursiveCraftingHelper;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.LinkedHashMap;
@@ -50,7 +51,7 @@ public final class PlanAssert {
     public PlanAssert listMatches(Map<IAEItemStack, Long> actual, IAEItemStack... expectedStacks) {
         Map<IAEItemStack, Long> expected = new LinkedHashMap<>();
         for (IAEItemStack stack : expectedStacks) {
-            IAEItemStack key = com.github.aeddddd.ae2enhanced.specialcrafting.RecursiveCraftingHelper.canon(stack);
+            IAEItemStack key = com.github.aeddddd.ae2enhanced.im.RecursiveCraftingHelper.canon(stack);
             expected.merge(key, stack.getStackSize(), Long::sum);
         }
         assertThat(actual).isEqualTo(expected);
@@ -70,7 +71,7 @@ public final class PlanAssert {
     public PlanAssert usedContains(IAEItemStack... stacks) {
         Map<IAEItemStack, Long> actual = plan.usedItems();
         for (IAEItemStack stack : stacks) {
-            IAEItemStack key = com.github.aeddddd.ae2enhanced.specialcrafting.RecursiveCraftingHelper.canon(stack);
+            IAEItemStack key = com.github.aeddddd.ae2enhanced.im.RecursiveCraftingHelper.canon(stack);
             assertThat(actual.getOrDefault(key, 0L)).as("used 应含 %s×%s", key, stack.getStackSize())
                     .isGreaterThanOrEqualTo(stack.getStackSize());
         }

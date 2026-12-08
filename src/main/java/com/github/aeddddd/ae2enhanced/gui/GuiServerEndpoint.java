@@ -55,9 +55,6 @@ public final class GuiServerEndpoint implements IGuiHandler {
                 return tile.isFormed()
                         ? new ContainerAssemblyFormed(player.inventory, tile)
                         : new ContainerAssemblyUnformed(player.inventory, tile);
-            } else if (baseId == GUI_ASSEMBLY_PATTERN) {
-                return new ContainerAssemblyPattern(player.inventory, tile,
-                        decodePatternPage(ID), decodePatternPages(ID));
             }
         } else if (te instanceof TileHyperdimensionalController) {
             TileHyperdimensionalController tile = (TileHyperdimensionalController) te;
@@ -138,9 +135,6 @@ public final class GuiServerEndpoint implements IGuiHandler {
         }
         if (ID == GUI_OMNI_TOOL_CONFIG) {
             return new ContainerOmniToolConfig(player, x);
-        }
-        if (ID == GUI_RING_CONFIG) {
-            return new ContainerRingConfig();
         }
         if (ID == GUI_PERSONAL_DIMENSION_CONFIG) {
             java.util.UUID target = player.getUniqueID();

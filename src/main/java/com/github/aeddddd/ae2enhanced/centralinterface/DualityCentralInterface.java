@@ -21,6 +21,10 @@ import appeng.util.item.AEItemStack;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import com.github.aeddddd.ae2enhanced.config.ServerConfig;
 import com.github.aeddddd.ae2enhanced.item.ItemVirtualParallelCard;
+import com.github.aeddddd.ae2enhanced.item.ItemSmartPattern;
+import com.github.aeddddd.ae2enhanced.crafting.smartpattern.SmartPatternRepository;
+import com.github.aeddddd.ae2enhanced.crafting.smartpattern.SmartPatternRepository.ListenerRegistration;
+import com.github.aeddddd.ae2enhanced.runtime.RuntimeScopes;
 import net.minecraft.inventory.InventoryCrafting;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
@@ -78,7 +82,7 @@ public class DualityCentralInterface implements appeng.util.inv.IAEAppEngInvento
     private String boundBlockId = null;
     // 每个绑定目标对应一个 TargetSession,集中管理 PUSHING/PROCESSING/COLLECTING/IDLE/UNAVAILABLE
     final Map<TargetBinding, TargetSession> sessions = new HashMap<>();
-    final java.util.Map<java.util.UUID, PhysicalSessionRecord> inflightSessions = new HashMap<>();
+    final java.util.Map<UUID, PhysicalSessionRecord> inflightSessions = new HashMap<>();
     final CentralRecoveryOutbox recoveryOutbox = new CentralRecoveryOutbox(this::saveChanges);
     // 虚拟合成产物暂存队列(等待 waitingFor 注册后再注入网络)
     final PendingProductQueue pendingProducts = new PendingProductQueue(this::saveChanges);
@@ -93,6 +97,7 @@ public class DualityCentralInterface implements appeng.util.inv.IAEAppEngInvento
     int globalVirtualCooldown = 0;
     /** 样板/绑定恢复后等待网络就绪补发一次样板变更。 */
     private boolean patternChangePending;
+    private final Map<UUID, ListenerRegistration> smartPatternListeners = new HashMap<>();
 
     // 上一次虚拟批量合成的实际并行数，供 CraftingCPUCluster Mixin 修正任务计数
     private long lastVirtualBatchSize = 0;
@@ -523,7 +528,7 @@ public class DualityCentralInterface implements appeng.util.inv.IAEAppEngInvento
         this.host.saveChanges();
     }
 
-    void completePhysicalSession(java.util.UUID id) {
+    void completePhysicalSession(UUID id) {
         if (id != null && this.inflightSessions.remove(id) != null) {
             this.host.saveChanges();
         }
@@ -713,6 +718,7 @@ public class DualityCentralInterface implements appeng.util.inv.IAEAppEngInvento
 
     public void initialize() {
         refreshPatterns();
+        syncSmartPatternListeners();
         // 绑定从 NBT 恢复可能晚于上一次网格重算；先挂起，等 proxy ready（而非要求已分频道）再补发。
         this.patternChangePending = true;
         publishPatternChangeIfReady();
@@ -742,6 +748,47 @@ public class DualityCentralInterface implements appeng.util.inv.IAEAppEngInvento
         this.patternChangePending = false;
     }
 
+    /** 电源/频道/网格连接变化：重新置脏，等激活后补发。 */
+    public void onGridStateChanged() {
+        this.patternChangePending = true;
+        publishPatternChangeIfReady();
+    }
+
+    private void syncSmartPatternListeners() {
+        World world = this.host.getTileEntity().getWorld();
+        if (world == null || world.isRemote || !RuntimeScopes.currentServer().isPresent()) {
+            return;
+        }
+        Set<UUID> deployed = new HashSet<>();
+        for (int slot = 0; slot < this.patterns.getSlots(); slot++) {
+            UUID id = ItemSmartPattern
+                    .getPatternDataId(this.patterns.getStackInSlot(slot));
+            if (id != null) deployed.add(id);
+        }
+        Iterator<Map.Entry<UUID,
+                ListenerRegistration>>
+                iterator = smartPatternListeners.entrySet().iterator();
+        while (iterator.hasNext()) {
+            Map.Entry<UUID,
+                    ListenerRegistration>
+                    entry = iterator.next();
+            if (!deployed.contains(entry.getKey())) {
+                entry.getValue().close();
+                iterator.remove();
+            }
+        }
+        for (UUID id : deployed) {
+            if (smartPatternListeners.containsKey(id)) continue;
+            ListenerRegistration registration =
+                    SmartPatternRepository.get(world)
+                            .listen(id, (changedId, revision) -> {
+                                patternList.refreshSmartPattern(changedId, patterns, world,
+                                        DualityCentralInterface.this::markPatternChangePending);
+                            });
+            smartPatternListeners.put(id, registration);
+        }
+    }
+
     void tryWakeTickDevice() {
         gridConnection().wakeTickDevice(this.host);
     }
@@ -752,6 +799,7 @@ public class DualityCentralInterface implements appeng.util.inv.IAEAppEngInvento
     private void refreshPatterns() {
         World world = this.host.getTileEntity().getWorld();
         this.patternList.refresh(this.patterns, world, this::markPatternChangePending);
+        syncSmartPatternListeners();
     }
 
     /** 样板/绑定变化统一走"挂起 + 激活后补发"，避免未激活时的事件被丢弃。 */
@@ -851,6 +899,11 @@ public class DualityCentralInterface implements appeng.util.inv.IAEAppEngInvento
      * 接口销毁时调用，释放所有持有的目标所有权。
      */
     public void destroy() {
+        for (ListenerRegistration registration
+                : smartPatternListeners.values()) {
+            registration.close();
+        }
+        smartPatternListeners.clear();
         for (TargetSession session : new ArrayList<>(this.sessions.values())) {
             deferPhysicalSession(session);
         }

@@ -1,10 +1,11 @@
 package com.github.aeddddd.ae2enhanced.test.lp;
 
+import com.github.aeddddd.ae2enhanced.im.RecipeMathematics;
 import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.storage.data.IAEItemStack;
 import com.github.aeddddd.ae2enhanced.diag.plansnapshot.PlanSnapshot;
-import com.github.aeddddd.ae2enhanced.specialcrafting.NetworkPatternIndex;
-import com.github.aeddddd.ae2enhanced.specialcrafting.RecursiveCraftingHelper;
+import com.github.aeddddd.ae2enhanced.im.NetworkPatternIndex;
+import com.github.aeddddd.ae2enhanced.im.RecursiveCraftingHelper;
 import com.github.aeddddd.ae2enhanced.test.support.ProcessingPatternBuilder;
 import com.github.aeddddd.ae2enhanced.test.support.SimulationEnv;
 import org.junit.jupiter.api.Test;
@@ -80,7 +81,7 @@ public class SnapshotGraphTest {
         IAEItemStack outputKey = RecursiveCraftingHelper.canon(SnapshotPlanSupport.toAe(output, items));
         IAEItemStack returnKey = RecursiveCraftingHelper.canon(SnapshotPlanSupport.toAe(returned, items));
         ICraftingPatternDetails restored = index.patternsFor(outputKey).get(0);
-        assertEquals(2L, com.github.aeddddd.ae2enhanced.specialcrafting.RecipeMathematics
+        assertEquals(2L, com.github.aeddddd.ae2enhanced.im.RecipeMathematics
                 .returnsPerCraft(restored).get(returnKey).longValue());
         assertTrue(NetworkPatternIndex.graphOutputs(restored).contains(returnKey));
     }

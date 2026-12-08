@@ -17,7 +17,7 @@ import net.minecraft.init.Items;
 import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.storage.data.IAEItemStack;
 
-import com.github.aeddddd.ae2enhanced.specialcrafting.RecursiveCraftingHelper;
+import com.github.aeddddd.ae2enhanced.im.RecursiveCraftingHelper;
 import com.github.aeddddd.ae2enhanced.test.support.ExecutionHarness;
 import com.github.aeddddd.ae2enhanced.test.support.PlanView;
 import com.github.aeddddd.ae2enhanced.test.support.ProcessingPatternBuilder;

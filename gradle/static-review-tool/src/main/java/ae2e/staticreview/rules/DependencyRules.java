@@ -123,6 +123,8 @@ public final class DependencyRules {
                 "crafting>mixin", "crafting>specialcrafting", "crafting>tile",
                 "diag>crafting", "diag>specialcrafting", "diag>storage", "diag>tile",
                 "dimension>client", "dimension>ring", "gui>client", "network>client",
+                "im>centralinterface", "im>client", "im>crafting", "im>event", "im>gui",
+                "im>integration", "im>mixin", "im>network", "im>specialcrafting", "im>tile",
                 "pathing>mixin", "specialcrafting>crafting", "specialcrafting>diag",
                 "specialcrafting>mixin", "storage>integration", "tile>integration",
                 "tile>mixin", "util>client");

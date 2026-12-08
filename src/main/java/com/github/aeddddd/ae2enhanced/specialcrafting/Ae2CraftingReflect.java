@@ -1,5 +1,6 @@
 package com.github.aeddddd.ae2enhanced.specialcrafting;
 
+import com.github.aeddddd.ae2enhanced.im.StableOrder;
 import appeng.api.networking.crafting.ICraftingGrid;
 import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.networking.security.IActionSource;

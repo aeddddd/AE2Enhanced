@@ -56,7 +56,7 @@ class HyperdimensionalUnknownPreservationTest {
         assertThat(adapter.getAvailableItems(AEApi.instance().storage()
                 .getStorageChannel(IItemStorageChannel.class).createList())).isEmpty();
         // 未知条目不能把精确库存快照打崩（旧存档合成计划空白的根因）
-        assertThat(adapter.hugeStockSnapshot()).isEmpty();
+        assertThat(adapter.hugeStockSnapshotForTest()).isEmpty();
         assertThat(adapter.snapshot().isEmpty()).isTrue();
         files.get(files.size() - 1).close();
 

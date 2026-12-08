@@ -20,6 +20,11 @@ public final class AssemblerRemainingService {
             return Platform.getContainerItem(stack);
         }
         try {
+            if (state.plan != plan) {
+                state.plan = plan;
+                state.remaining = null;
+                state.slot = 0;
+            }
             if (state.remaining == null) {
                 IRecipe recipe = ((IPatternHelperAccess) plan).ae2enhanced$standardRecipe();
                 if (recipe == null) {
@@ -45,12 +50,14 @@ public final class AssemblerRemainingService {
             }
             return result.isEmpty() ? ItemStack.EMPTY : result.copy();
         } catch (Throwable throwable) {
+            state.plan = null;
             state.remaining = null;
             return Platform.getContainerItem(stack);
         }
     }
 
     public static final class State {
+        private Object plan;
         private NonNullList<ItemStack> remaining;
         private int slot;
     }

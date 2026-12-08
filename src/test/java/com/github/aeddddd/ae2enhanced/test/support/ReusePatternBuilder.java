@@ -21,7 +21,7 @@ import appeng.container.ContainerNull;
 import appeng.util.item.AEItemStack;
 
 import com.github.aeddddd.ae2enhanced.mixin.bridge.IPatternHelperAccess;
-import com.github.aeddddd.ae2enhanced.specialcrafting.RecursiveCraftingHelper;
+import com.github.aeddddd.ae2enhanced.im.RecursiveCraftingHelper;
 
 /**
  * 可合成（工作台）样板构造器：实现 {@link IPatternHelperAccess},配方级剩余物

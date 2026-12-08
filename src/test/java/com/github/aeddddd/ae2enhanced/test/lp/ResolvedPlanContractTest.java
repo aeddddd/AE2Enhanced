@@ -36,11 +36,11 @@ public class ResolvedPlanContractTest {
         assertThat(plan.executions()).hasSize(1);
         assertThat(plan.executions().get(0).longCount()).isEqualTo(10L);
         assertThatThrownBy(() -> plan.executions().clear()).isInstanceOf(UnsupportedOperationException.class);
-        assertThatThrownBy(() -> plan.initialExtractions().clear()).isInstanceOf(UnsupportedOperationException.class);
+        assertThatThrownBy(() -> plan.initialExtractionsForTest().clear()).isInstanceOf(UnsupportedOperationException.class);
         assertThatThrownBy(() -> plan.missing().clear()).isInstanceOf(UnsupportedOperationException.class);
-        Map<IAEItemStack, Long> detached = plan.initialExtractions();
+        Map<IAEItemStack, Long> detached = plan.initialExtractionsForTest();
         detached.keySet().iterator().next().setStackSize(999);
-        assertThat(plan.initialExtractions().get(detached.keySet().iterator().next())).isEqualTo(10L);
+        assertThat(plan.initialExtractionsForTest().get(detached.keySet().iterator().next())).isEqualTo(10L);
         IAEItemStack root = plan.rootDemand();
         root.setStackSize(1);
         assertThat(plan.rootDemand().getStackSize()).isEqualTo(10L);
@@ -96,7 +96,7 @@ public class ResolvedPlanContractTest {
         emitterEnv.addStoredItem(mult(emitted, 3));
         ImCraftingJob emitter = (ImCraftingJob) emitterEnv.runIm(mult(emitterOutput, 5));
         assertThat(emitter.materializationReport().committable()).isTrue();
-        assertThat(emitter.resolvedPlan().emissionObligations().values()).containsExactly(7L);
+        assertThat(emitter.resolvedPlan().emissionObligationsForTest().values()).containsExactly(7L);
         Ae2CraftingReflect.setNodeEmitted(
                 Ae2CraftingReflect.sortedProcessNodes(
                         Ae2CraftingReflect.getNodeProcesses(emitter.getTree()).get(0)).get(0), 0L);

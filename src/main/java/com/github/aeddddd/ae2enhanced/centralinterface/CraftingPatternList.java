@@ -111,6 +111,27 @@ class CraftingPatternList {
         }
     }
 
+    /** 仓库 revision 变化后重新展开指定智能样板；不能依赖槽位 ItemStack 身份。 */
+    void refreshSmartPattern(java.util.UUID id, net.minecraftforge.items.IItemHandler patterns, World world, Runnable changeNotifier) {
+        if (this.craftingList == null || id == null || world == null || world.isRemote) {
+            return;
+        }
+        boolean changed = this.craftingList.removeIf(details ->
+                details instanceof SmartPatternSubDetails
+                        && id.equals(ItemSmartPattern.getPatternDataId(details.getPattern())));
+        for (int slot = 0; slot < patterns.getSlots(); slot++) {
+            ItemStack stack = patterns.getStackInSlot(slot);
+            if (id.equals(ItemSmartPattern.getPatternDataId(stack))) {
+                int before = this.craftingList.size();
+                addToCraftingList(stack, world);
+                changed |= this.craftingList.size() != before;
+            }
+        }
+        if (changed) {
+            changeNotifier.run();
+        }
+    }
+
     private void addToCraftingList(ItemStack stack, World world) {
         if (stack.isEmpty()) return;
         // 智能样板展开

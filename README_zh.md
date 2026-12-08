@@ -4,21 +4,20 @@ AE2Enhanced 是 **AE2 Unofficial Extended Life (AE2-UEL)** 的终局扩展模组
 
 模组反馈和交流QQ群:529037440
 
-*当前发布版本:1.8.0.0-beta*
+*当前测试版本:1.8.0.4-beta*
 
 ## 文档
 
 - [中文 Wiki](https://github.com/aeddddd/AE2Enhanced/wiki/首页)
 - [English Wiki](https://github.com/aeddddd/AE2Enhanced/wiki/Home)
-- 开发文档索引：本地开发工作区中的 `docs/README.md`（不纳入主仓库 Git）。
 
-## 核心物品
+## 核心功能
 
 ### 全能无线终端
 
 集物品浏览、合成与样板编码于一体的通用无线终端。
 
-> **注意: 全能无线终端正在进行完全重做。** 此处刻意不写细节, 以免过期。
+此物品经历过一次重做, 允许你在同一个GUI内方便的切换合成或编码, 并且允许自行调整整个大小和各个侧边栏位置.
 
 ### 中枢 ME 接口
 
@@ -40,22 +39,22 @@ AE2Enhanced 是 **AE2 Unofficial Extended Life (AE2-UEL)** 的终局扩展模组
 
 **支持的模组与设备：**
 
-| 模组 | 支持的设备 |
-|------|-----------|
-| **血魔法 (Blood Magic)** | 炼金术桌、狱火锻炉、血之祭坛 |
-| **神秘时代 6 (Thaumcraft 6)** | 注魔矩阵、坩埚 |
-| **星辉魔法 (Astral Sorcery)** | 各个等级的星辉祭坛 |
+| 模组                            | 支持的设备 |
+|-------------------------------|-----------|
+| **血魔法 (Blood Magic)**         | 炼金术桌、狱火锻炉、血之祭坛 |
+| **神秘时代 6 (Thaumcraft 6)**     | 注魔矩阵、坩埚 |
+| **星辉魔法 (Astral Sorcery)**     | 各个等级的星辉祭坛 |
 | **实用拓展 (Actually Additions)** | 充能台（含展示台） |
-| **合成拓展 (Extended Crafting)** | 聚合核心、各级工作台、量子压缩机、末影工作台 |
-| **无尽贪婪 (Avaritia)** | 终焉工作台 |
-| **植物魔法 (Botania)** | 花药台、魔力池、精灵门、符文祭坛、泰拉凝聚板 |
-| **巫师之路 (Bewitchment)** | 女巫釜锅、纺车、蒸馏塔 |
+| **合成拓展 (Extended Crafting)**  | 聚合核心、各级工作台、量子压缩机、末影工作台 |
+| **无尽贪婪 (Avaritia)**           | 终焉工作台 |
+| **植物魔法 (Botania)**            | 花药台、魔力池、精灵门、符文祭坛、泰拉凝聚板 |
+| **巫师之路 (Bewitchment)**        | 女巫釜锅、纺车、蒸馏塔 |
 | **龙之研究 (Draconic Evolution)** | 聚合核心（含注入器） |
-| **末影接口 (Ender IO)** | 全部机器（按命名空间整体适配） |
-| **热力膨胀 (Thermal Expansion)** | 全部机器（按命名空间整体适配） |
-| **核电工艺 (NuclearCraft)** | 全部机器（Legacy 与 Overhauled 均支持） |
-| **科技复兴 (Tech Reborn)** | 19 种机器（合金炉、工业高炉、工业研磨机等） |
-| **通用兜底** | 任意暴露 `IItemHandler` 的方块 |
+| **末影接口 (Ender IO)**           | 全部机器（按命名空间整体适配） |
+| **热力膨胀 (Thermal Expansion)**  | 全部机器（按命名空间整体适配） |
+| **核电工艺 (NuclearCraft)**       | 全部机器（Legacy 与 Overhauled 均支持） |
+| **科技复兴 (Tech Reborn)**        | 19 种机器（合金炉、工业高炉、工业研磨机等） |
+| **通用适配**                      | 任意暴露 `IItemHandler` 的方块 |
 
 (所有适配不需要玩家手动启动, 会自动开始执行合成, 包括注魔矩阵和星辉, 如果合成会残留例如空桶之类的返还物品, 也不需要担心, 中枢ME接口会自动回收)
 
@@ -239,8 +238,8 @@ AE2Enhanced 用 **LP 规划器**（SCC 凝聚分层 + 三阶段字典序单纯�
 
 归属说明:
 - 可停靠工作区布局引擎移植自 **MEST (ME Spliced Terminal)**, 基于 MIT 许可证使用（见 `licenses/MEST-LICENSE.txt`）。
-- 统一终端实现参考了 [AE2FluidCraft-Rework-Unofficial](https://github.com/Circulate233/AE2FluidCraft-Rework-Unofficial) 的部分实现方式, 并保证了相关兼容性。
+- 全能终端的流体交互实现参考了 [AE2FluidCraft-Rework-Unofficial](https://github.com/Circulate233/AE2FluidCraft-Rework-Unofficial) 的部分实现方式, 并保证了相关兼容性。
 - 可拼接终端的界面素材（窗口框、槽格、按钮、页签、滚动条滑块、合成箭头、编码区底、输入框与数量弹窗）取自
   **Applied Energistics 2** 19.2.17 版。这些纹理版权归 © 2020 Ridanisaurus Rid、© 2013-2020 AlgorithmX2 et al 所有,
-  以 **CC BY-NC-SA 3.0** 授权（https://creativecommons.org/licenses/by-nc-sa/3.0/）。本项目为非商用项目、不提供付费获取,
+  以 **CC BY-NC-SA 3.0** 授权(https://creativecommons.org/licenses/by-nc-sa/3.0/)。本项目为非商用项目、不提供付费获取,
   符合 NonCommercial 条款; 由这些文件演绎出的素材必须继续以同一许可证发布。逐文件清单与完整声明见 `licenses/AE2-ASSETS.txt`。

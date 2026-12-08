@@ -9,7 +9,6 @@ import appeng.api.networking.security.IActionSource;
 import appeng.api.storage.data.IAEItemStack;
 import appeng.crafting.CraftingLink;
 import appeng.me.cluster.implementations.CraftingCPUCluster;
-import com.github.aeddddd.ae2enhanced.craftingapi.HugeCraftingJob;
 import com.github.aeddddd.ae2enhanced.craftingapi.SpecialCraftingPorts;
 import com.github.aeddddd.ae2enhanced.tile.TileAssemblyController;
 import com.github.aeddddd.ae2enhanced.tile.TileComputationCore;
@@ -154,22 +153,15 @@ public final class CraftingGridService {
 
     public static RouteResult routeSpecial(CraftingGridExecutionContext context, IGrid grid, ICraftingJob job,
             ICraftingRequester requester, ICraftingCPU target, IActionSource source) {
-        boolean huge = job instanceof HugeCraftingJob && ((HugeCraftingJob) job).isHugeSubmission();
-        if (huge && !SpecialCraftingPorts.get().isEnabled()) {
-            return RouteResult.handled(null);
-        }
-        if (!SpecialCraftingPorts.get().isEnabled() || !huge && !SpecialCraftingPorts.get().isSpecial(job)) {
+        if (!SpecialCraftingPorts.get().isEnabled() || !SpecialCraftingPorts.get().isSpecial(job)) {
             return RouteResult.pass();
         }
-        if (job.isSimulation() && !huge) {
+        if (job.isSimulation()) {
             return RouteResult.handled(null);
         }
         if (target != null) {
             if (target instanceof CraftingCPUCluster) {
                 CraftingCPUCluster cluster = (CraftingCPUCluster) target;
-                if (huge && !isCoreCluster(context, cluster)) {
-                    return RouteResult.handled(null);
-                }
                 if (cluster.isActive() && !cluster.isBusy()) {
                     return RouteResult.handled(cluster.submitJob(grid, job, source, requester));
                 }
@@ -184,20 +176,14 @@ public final class CraftingGridService {
                 }
             }
         }
-        // 普通/循环计划可交回原生 CPU；Huge 不得物化到原生 long 树。
-        return huge ? RouteResult.handled(null) : RouteResult.pass();
+        return RouteResult.pass();
     }
 
     public static RouteResult submitFallback(CraftingGridExecutionContext context, IGrid grid,
             ICraftingLink current, ICraftingJob job, ICraftingRequester requester, ICraftingCPU target,
             IActionSource source) {
-        boolean huge = job instanceof HugeCraftingJob && ((HugeCraftingJob) job).isHugeSubmission();
-        if (current != null || job == null || job.isSimulation() && !huge) {
+        if (current != null || job == null || job.isSimulation()) {
             return RouteResult.pass();
-        }
-        if (huge) {
-            // routeSpecial 已覆盖自动选择与指定目标；失败不重复预提。
-            return RouteResult.handled(null);
         }
         for (TileComputationCore core : context.computationCores()) {
             if (core.isFormed()) {

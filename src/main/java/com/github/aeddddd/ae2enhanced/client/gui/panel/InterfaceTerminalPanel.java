@@ -51,6 +51,8 @@ public final class InterfaceTerminalPanel extends ModulePanel {
     private final Map<Long, Provider> providers = new LinkedHashMap<Long, Provider>();
     private final Ae2TextField search;
     private final List<Slot> dynamicSlots = new ArrayList<Slot>();
+    /** 与 {@link #dynamicSlots} 一一对应的 provider 段；只包含当前视口内的 provider。 */
+    private final List<Provider> slotProviders = new ArrayList<Provider>();
     /** 当前查询的可见 provider 快照；rebuildSlots/layoutSlots/render 必须共用同一份，避免错位。 */
     private List<Provider> visibleCache = Collections.emptyList();
     private SearchScope searchScope = SearchScope.BOTH;
@@ -355,25 +357,92 @@ public final class InterfaceTerminalPanel extends ModulePanel {
     }
 
     private void rebuildSlots() {
+        visibleProviders();
+        applySlotRange();
+        layoutSlots();
+    }
+
+    /**
+     * 只为当前视口内的 provider 创建并登记槽位。
+     *
+     * <p>原生接口终端在大基地里可能有上千个供应器；按全部匹配项建槽会一次塞进数千个
+     * {@code SlotDisconnected}，既触发槽位策略上限，也让每帧槽位绘制和点击命中遍历膨胀。
+     * 这里按“完全放得下”的规则截取与渲染循环一致的 provider 段，滚动/缩放时重建这一段。</p>
+     */
+    private void applySlotRange() {
         List<Slot> previous = new ArrayList<Slot>(dynamicSlots);
         for (Slot slot : previous) {
             unregisterSlot(slot);
         }
         dynamicSlots.clear();
+        slotProviders.clear();
         // 防御性清扫：任何历史 rebuild 留下的 SlotDisconnected 都必须移出容器列表，
         // 否则 getSlot() 会命中旧 ClientDCInternalInv（旧 provider id），点击写到错误的接口。
         container.inventorySlots.removeIf(slot -> slot instanceof appeng.client.me.SlotDisconnected);
-        for (Provider provider : visibleProviders()) {
-            int count = Math.min(provider.inventory.getInventory().getSlots(), (provider.upgrades + 1) * 9);
-            for (int slotIndex = 0; slotIndex < count; slotIndex++) {
-                SlotDisconnected slot = new SlotDisconnected(provider.inventory, slotIndex, 0, 0);
-                registerSlot(slot);
-                dynamicSlots.add(slot);
+        List<Provider> visible = this.visibleCache;
+        if (!visible.isEmpty()) {
+            scrollOffset = Math.max(0, Math.min(scrollOffset, visible.size() - 1));
+            int end = visibleSlotEnd(visible);
+            for (int index = scrollOffset; index < end; index++) {
+                Provider provider = visible.get(index);
+                slotProviders.add(provider);
+                for (SlotDisconnected slot : slotsFor(provider)) {
+                    registerSlot(slot);
+                    dynamicSlots.add(slot);
+                }
             }
+        } else {
+            scrollOffset = 0;
         }
         com.github.aeddddd.ae2enhanced.container.DynamicSlotTable.replace(
                 container.inventorySlots, previous, dynamicSlots);
-        layoutSlots();
+    }
+
+    /** 与 {@code layoutSlots}/{@code renderBackgroundContent} 相同的“整段放得下”判定。 */
+    private int visibleSlotEnd(List<Provider> visible) {
+        int start = Math.max(0, Math.min(scrollOffset, visible.size() - 1));
+        int top = contentTop() + FILTER_HEIGHT;
+        int bottom = contentTop() + contentHeight();
+        int end = start;
+        for (int index = start; index < visible.size(); index++) {
+            int height = PROVIDER_HEADER + (visible.get(index).upgrades + 1) * SLOT_SIZE;
+            if (top + height > bottom) {
+                break;
+            }
+            top += height;
+            end = index + 1;
+        }
+        return end;
+    }
+
+    /** dock 直接调用 {@code layoutSlots()} 时（窗口缩放/合并）也要保证槽位段与视口一致。 */
+    private boolean slotRangeCurrent(List<Provider> visible) {
+        if (visible.isEmpty()) {
+            return slotProviders.isEmpty() && dynamicSlots.isEmpty();
+        }
+        int start = Math.max(0, Math.min(scrollOffset, visible.size() - 1));
+        int end = visibleSlotEnd(visible);
+        if (slotProviders.size() != end - start) {
+            return false;
+        }
+        for (int index = 0; index < slotProviders.size(); index++) {
+            if (slotProviders.get(index) != visible.get(start + index)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** provider 的槽位按需创建并复用，滚动时不再反复分配。 */
+    private List<SlotDisconnected> slotsFor(Provider provider) {
+        int count = activeSlots(provider);
+        while (provider.slots.size() < count) {
+            provider.slots.add(new SlotDisconnected(provider.inventory, provider.slots.size(), 0, 0));
+        }
+        while (provider.slots.size() > count) {
+            provider.slots.remove(provider.slots.size() - 1);
+        }
+        return provider.slots;
     }
 
     private int slotLeft() {
@@ -383,6 +452,7 @@ public final class InterfaceTerminalPanel extends ModulePanel {
     /** 每帧守卫：窗口被拖动/缩放/合并后按新的内容尺寸重排供应器列表。 */
     public void tick() {
         if (contentWidth() != laidOutWidth || contentHeight() != laidOutHeight) {
+            applySlotRange();
             layoutSlots();
         }
     }
@@ -398,18 +468,19 @@ public final class InterfaceTerminalPanel extends ModulePanel {
             container.slotPolicy().setModuleSlots(MODULE_ID, Collections.<Slot>emptyList());
             return;
         }
-        container.slotPolicy().setModuleSlots(MODULE_ID, dynamicSlots);
-        layoutSearchFields();
         List<Provider> visible = this.visibleCache;
         scrollOffset = Math.max(0, Math.min(scrollOffset, Math.max(0, visible.size() - 1)));
+        if (!slotRangeCurrent(visible)) {
+            applySlotRange();
+        }
+        container.slotPolicy().setModuleSlots(MODULE_ID, dynamicSlots);
+        layoutSearchFields();
         int top = contentTop() + FILTER_HEIGHT;
         int providerSlotBase = 0;
-        for (int index = 0; index < visible.size(); index++) {
-            Provider provider = visible.get(index);
+        for (Provider provider : slotProviders) {
             int rows = provider.upgrades + 1;
-            int providerSlotCount = Math.min(dynamicSlots.size() - providerSlotBase, rows * 9);
-            if (index >= scrollOffset
-                    && top + PROVIDER_HEADER + rows * SLOT_SIZE <= contentTop() + contentHeight()) {
+            int providerSlotCount = activeSlots(provider);
+            if (top + PROVIDER_HEADER + rows * SLOT_SIZE <= contentTop() + contentHeight()) {
                 for (int slot = 0; slot < providerSlotCount; slot++) {
                     placeSlot(dynamicSlots.get(providerSlotBase + slot),
                             slotLeft() + (slot % 9) * SLOT_SIZE + 1,
@@ -477,6 +548,7 @@ public final class InterfaceTerminalPanel extends ModulePanel {
         int max = Math.max(0, this.visibleCache.size() - 1);
         float ratio = (float) ((my - scrollBarTop()) / (double) Math.max(1, scrollBarHeight() - 15));
         scrollOffset = Math.max(0, Math.min(max, Math.round(ratio * max)));
+        applySlotRange();
         layoutSlots();
     }
 
@@ -516,6 +588,7 @@ public final class InterfaceTerminalPanel extends ModulePanel {
         }
         int max = Math.max(0, this.visibleCache.size() - 1);
         scrollOffset = Math.max(0, Math.min(max, scrollOffset - (int) Math.signum(scrollY)));
+        applySlotRange();
         layoutSlots();
         return true;
     }
@@ -826,6 +899,8 @@ public final class InterfaceTerminalPanel extends ModulePanel {
     private static final class Provider {
         private final ClientDCInternalInv inventory;
         private final Set<Integer> matchedSlots = new HashSet<Integer>();
+        /** 视口内登记用的槽位池；随 provider 生命周期复用。 */
+        private final List<SlotDisconnected> slots = new ArrayList<SlotDisconnected>();
         private int upgrades;
         private int dimension;
         private BlockPos pos;

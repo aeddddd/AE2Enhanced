@@ -40,9 +40,6 @@ public final class AssemblyBatchService {
     public static void updateCraftingLogic(CraftingCPUCluster cpu) {
         try {
             CraftingCpuAdapter adapter = CraftingCpuAdapter.of(cpu);
-            if (adapter.context().hugeJob() != null) {
-                return;
-            }
             if (SpecialCraftingPorts.get().isSpecial(adapter.context())) {
                 SpecialCraftingPorts.get().tickSettle(adapter, cpu.getActionSource());
                 return;
@@ -103,7 +100,7 @@ public final class AssemblyBatchService {
     }
 
     public static void execute(CraftingCpuAdapter adapter, CpuOperations cpu, MediumAccess cache) {
-        if (!cache.hasAssemblyHub() || adapter.context().hugeJob() != null
+        if (!cache.hasAssemblyHub()
                 || SpecialCraftingPorts.get().isSpecial(adapter.context())) {
             return;
         }
@@ -151,17 +148,20 @@ public final class AssemblyBatchService {
                         }
                         if (controller.isFluidPattern(details)) {
                             if (processFluid(adapter, cpu, controller, details, progress, remaining, waitingFor)) {
+                                markAssemblyControllersBusy(mediums);
                                 changed = true;
                             }
                             break;
                         }
                         if (!controller.isVirtualPattern(details)) {
                             if (processReal(adapter, cpu, controller, details, progress, remaining, waitingFor)) {
+                                markAssemblyControllersBusy(mediums);
                                 changed = true;
                             }
                             break;
                         }
                         if (processVirtual(adapter, cpu, controller, details, progress, remaining, waitingFor)) {
+                            markAssemblyControllersBusy(mediums);
                             changed = true;
                         }
                         break;
@@ -170,8 +170,23 @@ public final class AssemblyBatchService {
                 doWhileIterations++;
             } while (changed && doWhileIterations < 100000);
         } catch (Exception e) {
-            AE2Enhanced.LOGGER.error("[AE2E] batchProcessVirtualTasks unexpected error: {}", e.toString());
+            logBatchFailure("batchProcessVirtualTasks", e);
         }
+    }
+
+    private static final Object BATCH_FAILURE_LOG_LOCK = new Object();
+    private static long lastBatchFailureLogMs;
+
+    /** 同一类异常 10 秒内只打一条完整堆栈，避免批次循环把日志刷爆。 */
+    private static void logBatchFailure(String phase, Exception e) {
+        long now = System.currentTimeMillis();
+        synchronized (BATCH_FAILURE_LOG_LOCK) {
+            if (now - lastBatchFailureLogMs < 10_000L) {
+                return;
+            }
+            lastBatchFailureLogMs = now;
+        }
+        AE2Enhanced.LOGGER.error("[AE2E] " + phase + " unexpected error: " + e, e);
     }
 
     private static Map<TileAssemblyController, List<ICraftingPatternDetails>> collectPending(
@@ -373,6 +388,17 @@ public final class AssemblyBatchService {
         }
     }
 
+    private static int perCraftFor(ICraftingPatternDetails details, int slot,
+            TileAssemblyController.PatternBatchInfo info) {
+        if (info.catalystSlots.get(slot) || info.transformSlots.get(slot)) {
+            return 1;
+        }
+        IAEItemStack[] inputs = details.getInputs();
+        long value = inputs != null && slot < inputs.length && inputs[slot] != null
+                ? inputs[slot].getStackSize() : 1L;
+        return (int) Math.min(Integer.MAX_VALUE, Math.max(1L, value));
+    }
+
     private static boolean processReal(CraftingCpuAdapter adapter, CpuOperations cpu,
             TileAssemblyController controller, ICraftingPatternDetails details, Object progress,
             long remaining, IItemList<IAEItemStack> waitingFor) {
@@ -406,14 +432,16 @@ public final class AssemblyBatchService {
                 if (info.slotTemplates[i] == null) {
                     continue;
                 }
-                long needCount = info.catalystSlots.get(i) || info.transformSlots.get(i) ? 1 : actualBatchSize;
+                int perCraft = perCraftFor(details, i, info);
+                boolean special = info.catalystSlots.get(i) || info.transformSlots.get(i);
+                long needCount = special ? perCraft : actualBatchSize * (long) perCraft;
                 IAEItemStack need = info.slotTemplates[i].copy();
                 need.setStackSize(needCount);
                 IAEItemStack simulated = meInv.extractItems(need, Actionable.SIMULATE, source);
                 if (simulated == null || simulated.getStackSize() < needCount) {
-                    if (info.catalystSlots.get(i) || info.transformSlots.get(i)) {
+                    if (special) {
                         IAEItemStack toFetch = info.slotTemplates[i].copy();
-                        toFetch.setStackSize(1);
+                        toFetch.setStackSize(perCraft);
                         IAEItemStack fetched = cpu.fetchFromNetwork(toFetch, source);
                         if (fetched != null && fetched.getStackSize() > 0) {
                             meInv.injectItems(fetched, Actionable.MODULATE, source);
@@ -433,10 +461,10 @@ public final class AssemblyBatchService {
                             meInv.injectItems(fetched, Actionable.MODULATE, source);
                             long nowAvailable = (simulated != null ? simulated.getStackSize() : 0)
                                     + fetched.getStackSize();
-                            actualBatchSize = Math.min(actualBatchSize, nowAvailable);
+                            actualBatchSize = Math.min(actualBatchSize, nowAvailable / perCraft);
                         } else {
                             actualBatchSize = Math.min(actualBatchSize,
-                                    simulated != null ? simulated.getStackSize() : 0);
+                                    (simulated != null ? simulated.getStackSize() : 0) / perCraft);
                         }
                     }
                 }
@@ -451,15 +479,17 @@ public final class AssemblyBatchService {
                 if (template == null) {
                     continue;
                 }
+                int perCraft = perCraftFor(details, i, info);
                 ItemStack stack = template.createItemStack();
-                stack.setCount(1);
+                stack.setCount(perCraft);
                 inventory.setInventorySlotContents(i, stack);
                 if (info.catalystSlots.get(i) || info.transformSlots.get(i)) {
                     IAEItemStack request = template.copy();
-                    request.setStackSize(1);
+                    request.setStackSize(perCraft);
                     requests.add(request);
                 } else {
-                    requests.add(AssemblyBatchSupport.scaledCopy(template, actualBatchSize));
+                    requests.add(AssemblyBatchSupport.scaledCopy(template,
+                            actualBatchSize * perCraft));
                 }
             }
             ItemStack output = info.recipe.getCraftingResult(inventory);
@@ -496,27 +526,39 @@ public final class AssemblyBatchService {
             if (extracted == null) {
                 return false;
             }
-            if (!controller.addPendingOutputs(outputs)) {
-                AssemblyBatchSupport.rollbackExtracted(meInv, extracted, source);
-                return false;
-            }
-            postExtraction(adapter, extracted, source);
-            if (waitingFor != null) {
-                for (IAEItemStack expected : waitingOutputs) {
-                    waitingFor.add(expected.copy());
+            int pendingMark = controller.pendingOutputsSize();
+            try {
+                if (!controller.addPendingOutputs(outputs)) {
+                    AssemblyBatchSupport.rollbackExtracted(meInv, extracted, source);
+                    return false;
                 }
+                postExtraction(adapter, extracted, source);
+                controller.chargeCraftEnergy(actualBatchSize);
+                if (waitingFor != null) {
+                    for (IAEItemStack expected : waitingOutputs) {
+                        waitingFor.add(expected.copy());
+                    }
+                }
+                adapter.setTaskRemaining(progress, remaining - actualBatchSize);
+            } catch (RuntimeException e) {
+                controller.truncatePendingOutputs(pendingMark);
+                AssemblyBatchSupport.rollbackExtracted(meInv, extracted, source);
+                AE2Enhanced.LOGGER.error("[AE2E] Real batch commit failed, rolled back: {}", e.toString());
+                return false;
             }
             for (int i = 0; i < recipeRemaining.size(); i++) {
                 if (!recipeRemaining.get(i).isEmpty() && info.catalystSlots.get(i)) {
-                    IAEItemStack catalystReturn = appeng.util.item.AEItemStack.fromItemStack(
-                            recipeRemaining.get(i).copy());
-                    if (catalystReturn != null) {
-                        meInv.injectItems(catalystReturn, Actionable.MODULATE, source);
+                    try {
+                        IAEItemStack catalystReturn = appeng.util.item.AEItemStack.fromItemStack(
+                                recipeRemaining.get(i).copy());
+                        if (catalystReturn != null) {
+                            meInv.injectItems(catalystReturn, Actionable.MODULATE, source);
+                        }
+                    } catch (RuntimeException e) {
+                        AE2Enhanced.LOGGER.error("[AE2E] Catalyst return failed: {}", e.toString());
                     }
                 }
             }
-            controller.chargeCraftEnergy(actualBatchSize);
-            adapter.setTaskRemaining(progress, remaining - actualBatchSize);
             controller.setBatchBusy(true);
             controller.claimParallel(details, actualBatchSize);
             return true;
@@ -543,9 +585,12 @@ public final class AssemblyBatchService {
             IItemList<IAEItemStack> itemList = meInv instanceof MECraftingInventory
                     ? ((MECraftingInventory) meInv).getItemList() : null;
             boolean canExtract = true;
+            // 计划计算线程可能同时在改写样板栈；先复制快照，保证批次操作数在本次循环内稳定。
+            List<IAEItemStack> condensedInputs = snapshotPositive(details.getCondensedInputs());
+            List<IAEItemStack> condensedOutputs = snapshotPositive(details.getCondensedOutputs());
             for (int retry = 0; retry < 5; retry++) {
                 canExtract = true;
-                for (IAEItemStack input : details.getCondensedInputs()) {
+                for (IAEItemStack input : condensedInputs) {
                     if (input == null || input.getStackSize() <= 0) {
                         continue;
                     }
@@ -594,12 +639,12 @@ public final class AssemblyBatchService {
             }
             List<IAEItemStack> requests = new ArrayList<>();
             List<IAEItemStack> products = new ArrayList<>();
-            for (IAEItemStack input : details.getCondensedInputs()) {
+            for (IAEItemStack input : condensedInputs) {
                 if (input != null && input.getStackSize() > 0) {
                     requests.add(AssemblyBatchSupport.scaledCopy(input, batchSize));
                 }
             }
-            for (IAEItemStack output : details.getCondensedOutputs()) {
+            for (IAEItemStack output : condensedOutputs) {
                 if (output != null && output.getStackSize() > 0) {
                     products.add(AssemblyBatchSupport.scaledCopy(output, batchSize));
                 }
@@ -608,26 +653,58 @@ public final class AssemblyBatchService {
             if (extracted == null) {
                 return false;
             }
-            postExtraction(adapter, extracted, source);
-            controller.chargeCraftEnergy(batchSize);
-            for (IAEItemStack product : products) {
-                if (waitingFor != null) {
-                    waitingFor.add(product.copy());
+            try {
+                postExtraction(adapter, extracted, source);
+                controller.chargeCraftEnergy(batchSize);
+                for (IAEItemStack product : products) {
+                    if (waitingFor != null) {
+                        waitingFor.add(product.copy());
+                    }
+                    IAEItemStack leftover = cpu.inject(product.copy(), Actionable.MODULATE, source);
+                    if (leftover != null && leftover.getStackSize() > 0) {
+                        itemList.add(leftover);
+                        ((IMeInventoryVersionAccess) meInv).ae2e$bumpInjectVersion();
+                        adapter.postChange(leftover.copy(), source);
+                        adapter.postCraftingStatusChange(leftover.copy());
+                    }
                 }
-                IAEItemStack leftover = cpu.inject(product.copy(), Actionable.MODULATE, source);
-                if (leftover != null && leftover.getStackSize() > 0) {
-                    itemList.add(leftover);
-                    ((IMeInventoryVersionAccess) meInv).ae2e$bumpInjectVersion();
-                    adapter.postChange(leftover.copy(), source);
-                    adapter.postCraftingStatusChange(leftover.copy());
-                }
+                adapter.setTaskRemaining(progress, remaining - batchSize);
+                controller.setBatchBusy(true);
+                controller.claimParallel(details, batchSize);
+                return true;
+            } catch (RuntimeException e) {
+                AssemblyBatchSupport.rollbackExtracted(meInv, extracted, source);
+                AE2Enhanced.LOGGER.error("[AE2E] Virtual batch commit failed, rolled back: {}", e.toString());
+                return false;
             }
-            adapter.setTaskRemaining(progress, remaining - batchSize);
-            controller.setBatchBusy(true);
-            controller.claimParallel(details, batchSize);
-            return true;
         } finally {
             controller.setCurrentActionSource(null);
+        }
+    }
+
+    /** 复制正数量条目；样板栈可能被计划线程并发改写，批次全程只读快照。 */
+    private static List<IAEItemStack> snapshotPositive(IAEItemStack[] source) {
+        if (source == null || source.length == 0) {
+            return Collections.emptyList();
+        }
+        List<IAEItemStack> snapshot = new ArrayList<>(source.length);
+        for (IAEItemStack stack : source) {
+            if (stack != null && stack.getStackSize() > 0) {
+                snapshot.add(stack.copy());
+            }
+        }
+        return snapshot;
+    }
+
+    private static void markAssemblyControllersBusy(List<ICraftingMedium> mediums) {
+        for (ICraftingMedium medium : mediums) {
+            if (medium instanceof TileAssemblyMeInterface) {
+                TileAssemblyController controller =
+                        ((TileAssemblyMeInterface) medium).getController();
+                if (controller != null) {
+                    controller.setBatchBusy(true);
+                }
+            }
         }
     }
 

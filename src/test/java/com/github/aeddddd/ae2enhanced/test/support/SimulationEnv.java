@@ -1,5 +1,6 @@
 package com.github.aeddddd.ae2enhanced.test.support;
 
+import com.github.aeddddd.ae2enhanced.im.NetworkPatternIndex;
 import appeng.api.AEApi;
 import appeng.api.networking.IGrid;
 import appeng.api.networking.IGridHost;
@@ -15,7 +16,7 @@ import appeng.api.storage.data.IItemList;
 import appeng.crafting.CraftingJob;
 import appeng.me.cache.GridStorageCache;
 import appeng.me.helpers.PlayerSource;
-import com.github.aeddddd.ae2enhanced.specialcrafting.RecursiveCraftingHelper;
+import com.github.aeddddd.ae2enhanced.im.RecursiveCraftingHelper;
 import com.github.aeddddd.ae2enhanced.test.util.AE2TestBootstrap;
 import com.google.common.collect.ImmutableCollection;
 import com.google.common.collect.ImmutableList;
@@ -251,7 +252,7 @@ public class SimulationEnv {
     private class AnonymousCraftingGrid implements ICraftingGrid,
             com.github.aeddddd.ae2enhanced.mixin.bridge.ICraftingGridCacheAccess {
 
-        private volatile com.github.aeddddd.ae2enhanced.specialcrafting.NetworkPatternIndex cachedIndex;
+        private volatile com.github.aeddddd.ae2enhanced.im.NetworkPatternIndex cachedIndex;
 
         void invalidateIndex() {
             this.cachedIndex = null;
@@ -278,16 +279,16 @@ public class SimulationEnv {
         }
 
         @Override
-        public com.github.aeddddd.ae2enhanced.specialcrafting.NetworkPatternIndex ae2enhanced$patternIndex() {
+        public com.github.aeddddd.ae2enhanced.im.NetworkPatternIndex ae2enhanced$patternIndex() {
             // 与生产 MixinCraftingGridCache 一致:缓存构建,样板集变更(addPattern)时失效.
             // (此前每次调用全量重建——大图 × 多循环边界场景下制造 GB 级垃圾并 OOM,
             // 掩盖了生产环境(缓存)的真实成本)
-            com.github.aeddddd.ae2enhanced.specialcrafting.NetworkPatternIndex idx = this.cachedIndex;
+            com.github.aeddddd.ae2enhanced.im.NetworkPatternIndex idx = this.cachedIndex;
             if (idx == null) {
                 synchronized (this) {
                     idx = this.cachedIndex;
                     if (idx == null) {
-                        idx = com.github.aeddddd.ae2enhanced.specialcrafting.NetworkPatternIndex.build(this);
+                        idx = com.github.aeddddd.ae2enhanced.im.NetworkPatternIndex.build(this);
                         this.cachedIndex = idx;
                     }
                 }

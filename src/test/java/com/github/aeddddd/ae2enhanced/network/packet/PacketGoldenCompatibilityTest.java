@@ -50,11 +50,11 @@ class PacketGoldenCompatibilityTest {
     }
 
     @Test
-    void goldenAndFactoryCoverExactlyTheSame69Discriminators() throws IOException {
+    void goldenAndFactoryCoverExactlyTheSame66Discriminators() throws IOException {
         Map<Integer, Golden> golden = loadGolden();
         assertThat(PacketWireCases.createAll().keySet()).containsExactlyInAnyOrderElementsOf(golden.keySet());
-        assertThat(golden).hasSize(69);
-        assertThat(golden.keySet()).doesNotContain(12, 13, 14, 21, 23, 26, 47, 51, 72);
+        assertThat(golden).hasSize(66);
+        assertThat(golden.keySet()).doesNotContain(12, 13, 14, 21, 23, 26, 47, 51, 71, 72, 75, 76);
     }
 
     @TestFactory
@@ -75,12 +75,6 @@ class PacketGoldenCompatibilityTest {
                             entry.getValue().bytes);
                     assertThat(PacketWireCases.encode(decoded)).as("golden 解码后重新编码必须稳定")
                             .containsExactly(entry.getValue().bytes);
-                    if (entry.getKey() == 76) {
-                        PacketHugeStockSnapshot snapshot = (PacketHugeStockSnapshot) decoded;
-                        assertThat(snapshot.getSnapshotId()).isEqualTo(9);
-                        assertThat(snapshot.isTruncated()).isTrue();
-                        assertThat(snapshot.getEntries()).hasSize(3);
-                    }
                 }));
     }
 

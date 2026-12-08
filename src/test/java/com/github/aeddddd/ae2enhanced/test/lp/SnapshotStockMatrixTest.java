@@ -12,9 +12,9 @@ import org.junit.jupiter.api.Test;
 import appeng.api.storage.data.IAEItemStack;
 
 import com.github.aeddddd.ae2enhanced.diag.plansnapshot.PlanSnapshot;
-import com.github.aeddddd.ae2enhanced.specialcrafting.NetworkPatternIndex;
-import com.github.aeddddd.ae2enhanced.specialcrafting.RecursiveCraftingHelper;
-import com.github.aeddddd.ae2enhanced.specialcrafting.StableOrder;
+import com.github.aeddddd.ae2enhanced.im.NetworkPatternIndex;
+import com.github.aeddddd.ae2enhanced.im.RecursiveCraftingHelper;
+import com.github.aeddddd.ae2enhanced.im.StableOrder;
 import com.github.aeddddd.ae2enhanced.test.support.SimulationEnv;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -403,8 +403,8 @@ public class SnapshotStockMatrixTest {
         assertEquals(BigInteger.valueOf(5), byKey.get(StableOrder.keyOf(key(product, fixture.items))),
                 "有生产者的键不得被叶规则覆盖");
 
-        Map<IAEItemStack, BigInteger> finite = com.github.aeddddd.ae2enhanced.test.lp.PlannerBenchmarkTest
-                .stockOf(snapshot, fixture.env, fixture.index, fixture.items, fixture.root(), false);
+        Map<IAEItemStack, BigInteger> finite = SnapshotPlanSupport.leavesStock(
+                snapshot, fixture.env, fixture.index, fixture.items, fixture.root(), false);
         assertEquals(BigInteger.valueOf(5), byKey(finite).get(StableOrder.keyOf(key(product, fixture.items))));
         assertFalse(byKey(finite).containsKey(StableOrder.keyOf(key(raw, fixture.items))),
                 "infinite=false 必须保持原快照库存语义");

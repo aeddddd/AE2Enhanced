@@ -977,7 +977,8 @@ public class GuiSplicedTerm extends GuiNull
      */
     private void drawPanelSlot(Slot slot, int mouseX, int mouseY,
             float partialTicks, float zLevel) {
-        if (!slot.isEnabled()) {
+        // 断线接口槽/第三方槽位可能返回 null，先挡住避免 AE2 drawSlot 每帧 NPE 刷屏。
+        if (!slot.isEnabled() || slot.getStack() == null) {
             return;
         }
         boolean pushed = com.github.aeddddd.ae2enhanced.client.gui.dock.NinePatch.pushZLevel(zLevel);

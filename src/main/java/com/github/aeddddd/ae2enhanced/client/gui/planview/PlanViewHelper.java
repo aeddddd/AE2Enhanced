@@ -137,7 +137,7 @@ public final class PlanViewHelper {
             if (s.getStackSize() > 0) {
                 counts[listIdx]++;
             }
-            long total = countOf(a, s) + countOf(b, s) + countOf(c, s);
+            long total = addSaturated(addSaturated(countOf(a, s), countOf(b, s)), countOf(c, s));
             if (total <= 0) {
                 continue;
             }
@@ -266,10 +266,18 @@ public final class PlanViewHelper {
         long total = 0L;
         for (IAEItemStack stack : list) {
             if (stack != null && stack.getStackSize() > 0L) {
-                total += stack.getStackSize();
+                total = addSaturated(total, stack.getStackSize());
             }
         }
         return total;
+    }
+
+    private static long addSaturated(long left, long right) {
+        long sum = left + right;
+        if (((left ^ sum) & (right ^ sum)) < 0L) {
+            return left < 0L ? Long.MIN_VALUE : Long.MAX_VALUE;
+        }
+        return sum;
     }
 
     /** 计划列表里数量 >0 的物品种类数。 */

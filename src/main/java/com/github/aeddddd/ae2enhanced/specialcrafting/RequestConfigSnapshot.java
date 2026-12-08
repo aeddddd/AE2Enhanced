@@ -1,7 +1,7 @@
 package com.github.aeddddd.ae2enhanced.specialcrafting;
 
 import com.github.aeddddd.ae2enhanced.config.ServerConfig;
-import com.github.aeddddd.ae2enhanced.specialcrafting.im.SearchBudget;
+import com.github.aeddddd.ae2enhanced.im.SearchBudget;
 
 /** 单个 IM 请求的不可变配置快照。 */
 public final class RequestConfigSnapshot {

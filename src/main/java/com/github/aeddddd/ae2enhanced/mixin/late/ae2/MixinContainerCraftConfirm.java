@@ -11,7 +11,6 @@ import appeng.helpers.WirelessTerminalGuiObject;
 import appeng.util.Platform;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import com.github.aeddddd.ae2enhanced.client.gui.planview.PlanStatsAccess;
-import com.github.aeddddd.ae2enhanced.craftingapi.HugeCraftingJob;
 import com.github.aeddddd.ae2enhanced.specialcrafting.ImCraftingJob;
 import com.github.aeddddd.ae2enhanced.guiapi.GuiCatalog;
 import com.github.aeddddd.ae2enhanced.item.ItemOmniWirelessTerminalBase;
@@ -25,8 +24,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 
 /** 把计划涉及的不同样板数与合成目标同步到计划统计面板。 */
 @Mixin(value = ContainerCraftConfirm.class, remap = false)
@@ -44,23 +41,16 @@ public abstract class MixinContainerCraftConfirm implements PlanStatsAccess {
     public String ae2e$targetName = "";
 
     @Unique
-    @GuiSync(95)
-    public boolean ae2e$hugeSubmission;
-
-    @Unique
     @GuiSync(96)
     public int ae2e$unresolvedUnits;
 
     @Inject(method = "func_75142_b", at = @At("HEAD"))
     private void ae2e$syncPlanStats(CallbackInfo ci) {
         if (this.result == null) {
-            this.ae2e$hugeSubmission = false;
             this.ae2e$unresolvedUnits = 0;
             return;
         }
         try {
-            this.ae2e$hugeSubmission = this.result instanceof HugeCraftingJob
-                    && ((HugeCraftingJob) this.result).isHugeSubmission();
             this.ae2e$unresolvedUnits = this.result instanceof ImCraftingJob
                     ? ((ImCraftingJob) this.result).unresolvedUnits() : 0;
             IAEItemStack output = this.result.getOutput();
@@ -76,12 +66,6 @@ public abstract class MixinContainerCraftConfirm implements PlanStatsAccess {
         } catch (Throwable ignored) {
             // 统计同步失败不能影响计划界面。
         }
-    }
-
-    @WrapOperation(method = "startJob", at = @At(value = "INVOKE",
-            target = "Lappeng/container/implementations/ContainerCraftConfirm;isSimulation()Z"))
-    private boolean ae2e$allowHugeStart(ContainerCraftConfirm self, Operation<Boolean> original) {
-        return this.ae2e$hugeSubmission ? false : original.call(self);
     }
 
     /**
@@ -105,11 +89,6 @@ public abstract class MixinContainerCraftConfirm implements PlanStatsAccess {
         return target instanceof WirelessTerminalGuiObject
                 && ((WirelessTerminalGuiObject) target).getItemStack().getItem()
                 instanceof ItemOmniWirelessTerminalBase;
-    }
-
-    @Override
-    public boolean ae2e$hugeSubmissionValue() {
-        return this.ae2e$hugeSubmission;
     }
 
     @Override

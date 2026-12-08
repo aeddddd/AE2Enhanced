@@ -17,6 +17,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraftforge.fluids.FluidStack;
 import org.lwjgl.input.Keyboard;
 
+import java.awt.Rectangle;
 import java.util.*;
 
 /**
@@ -69,7 +70,7 @@ public class OmniTermRecipeTransferHandler implements IRecipeTransferHandler<Con
         if ("jei.information".equals(recipeUid) || "minecraft.fuel".equals(recipeUid)) {
             return helper != null ? helper.createInternalError() : null;
         }
-        boolean isCrafting = "minecraft.crafting".equals(recipeUid);
+        boolean isCrafting = isCraftingCategory(recipeUid);
         int gridSize = 3; // default 3x3
 
         // 识别 Extended Crafting 工作台配方
@@ -88,23 +89,30 @@ public class OmniTermRecipeTransferHandler implements IRecipeTransferHandler<Con
         // 收集物品 ingredients
         collectItemIngredients(recipeLayout, inputs, outputs);
 
-        // 收集流体 ingredients(ae2fc)
+        // 优先按 ingredient 的 GUI 坐标还原网格槽位：第三方配方页的 key 可能是连续序号，
+        // 直接拿来当槽位会把手作配方压成左上角一排。
+        GridInputs positioned = mapInputsByPosition(recipeLayout, isCrafting, gridSize);
+        if (positioned != null) {
+            inputs = positioned.inputs;
+            if (isCrafting) {
+                gridSize = positioned.gridSize;
+            }
+        } else if (isCrafting && outputs.containsKey(0)) {
+            // 回退：原生 key 偏移，某些 recipe category 的 output 占用 key 0、inputs 从 1 开始。
+            Map<Integer, ItemStack> shifted = new HashMap<>();
+            for (Map.Entry<Integer, ItemStack> entry : inputs.entrySet()) {
+                shifted.put(entry.getKey() - 1, entry.getValue());
+            }
+            inputs = shifted;
+        }
+
+        // 收集流体 ingredients(ae2fc)；流体槽位不参与物品网格重排
         if (Ae2fcFluidHelper.isLoaded()) {
             collectFluidIngredients(recipeLayout, inputs, outputs);
         }
 
         if (inputs.isEmpty()) {
             return helper != null ? helper.createUserErrorWithTooltip(noTransferableIngredients()) : null;
-        }
-
-        // Crafting 配方: 检测并修正 key 偏移, 某些 recipe category 的 output 占用了 key 0, inputs 从 1 开始.
-        // 只有 output 明确占用 key 0 时才偏移, 避免把"第一个 input slot 为空"误判为偏移
-        if (isCrafting && outputs.containsKey(0)) {
-            Map<Integer, ItemStack> shifted = new HashMap<>();
-            for (Map.Entry<Integer, ItemStack> entry : inputs.entrySet()) {
-                shifted.put(entry.getKey() - 1, entry.getValue());
-            }
-            inputs = shifted;
         }
 
         boolean isAlt = Keyboard.isKeyDown(Keyboard.KEY_LMENU) || Keyboard.isKeyDown(Keyboard.KEY_RMENU);
@@ -190,6 +198,94 @@ public class OmniTermRecipeTransferHandler implements IRecipeTransferHandler<Con
             return 1;
         }
         return (byte) (craftingVisible ? 2 : 1);
+    }
+
+    /** 第三方工作台页常用自定义 UID，但仍把 shaped 网格画在配方坐标里。 */
+    static boolean isCraftingCategory(String recipeUid) {
+        if (recipeUid == null || recipeUid.isEmpty()) {
+            return false;
+        }
+        String lower = recipeUid.toLowerCase(Locale.ROOT);
+        return lower.contains("crafting") && !lower.contains("uncrafting");
+    }
+
+    /**
+     * 用 ingredient 的 GUI 矩形还原 3×3（或更大的方形）网格槽位。
+     *
+     * <p>JEI 的 slot key 在原生工作台是网格位置，但第三方配方页可能只是连续序号；
+     * 坐标是唯一不依赖页面实现的共同信息。只有完整矩形网格才重排，非矩形/缺少
+     * 坐标时返回 {@code null}，调用方回退到 key 映射。</p>
+     */
+    static GridInputs mapInputsByPosition(IRecipeLayout recipeLayout, boolean isCrafting,
+            int declaredGridSize) {
+        Map<Integer, ? extends IGuiIngredient<ItemStack>> ingredients =
+                recipeLayout.getItemStacks().getGuiIngredients();
+        List<Map.Entry<Integer, ? extends IGuiIngredient<ItemStack>>> inputEntries = new ArrayList<>();
+        TreeSet<Integer> columns = new TreeSet<>();
+        TreeSet<Integer> rows = new TreeSet<>();
+        Set<Long> cells = new HashSet<>();
+        for (Map.Entry<Integer, ? extends IGuiIngredient<ItemStack>> entry : ingredients.entrySet()) {
+            IGuiIngredient<ItemStack> ingredient = entry.getValue();
+            if (!ingredient.isInput()) {
+                continue;
+            }
+            Rectangle rect = ingredientRect(ingredient);
+            if (rect == null) {
+                return null;
+            }
+            inputEntries.add(entry);
+            columns.add(rect.x);
+            rows.add(rect.y);
+            cells.add((((long) rect.x) << 32) ^ (rect.y & 0xffffffffL));
+        }
+        if (inputEntries.isEmpty() || columns.isEmpty() || rows.isEmpty()
+                || cells.size() != columns.size() * rows.size()) {
+            return null;
+        }
+        List<Integer> columnList = new ArrayList<>(columns);
+        List<Integer> rowList = new ArrayList<>(rows);
+        int width = isCrafting
+                ? Math.max(declaredGridSize, Math.max(columnList.size(), rowList.size()))
+                : Math.max(1, columnList.size());
+        if (width < 1 || width > 9 || rowList.size() > 9) {
+            return null;
+        }
+        Map<Integer, ItemStack> mapped = new HashMap<>();
+        for (Map.Entry<Integer, ? extends IGuiIngredient<ItemStack>> entry : inputEntries) {
+            ItemStack stack = getFirstNonEmpty(entry.getValue());
+            if (stack.isEmpty()) {
+                continue;
+            }
+            Rectangle rect = ingredientRect(entry.getValue());
+            int column = columnList.indexOf(rect.x);
+            int row = rowList.indexOf(rect.y);
+            int slot = row * width + column;
+            if (slot < 0 || slot >= 81) {
+                return null;
+            }
+            mapped.put(slot, stack.copy());
+        }
+        return new GridInputs(mapped, isCrafting ? width : declaredGridSize);
+    }
+
+    /** JEI/HEI 内部 {@code GuiIngredient#getRect()}；缺失时由调用方回退到 key。 */
+    private static Rectangle ingredientRect(IGuiIngredient<?> ingredient) {
+        try {
+            Object rect = ingredient.getClass().getMethod("getRect").invoke(ingredient);
+            return rect instanceof Rectangle ? (Rectangle) rect : null;
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    static final class GridInputs {
+        final Map<Integer, ItemStack> inputs;
+        final int gridSize;
+
+        GridInputs(Map<Integer, ItemStack> inputs, int gridSize) {
+            this.inputs = inputs;
+            this.gridSize = gridSize;
+        }
     }
 
     private static void collectItemIngredients(IRecipeLayout recipeLayout, Map<Integer, ItemStack> inputs, Map<Integer, ItemStack> outputs) {

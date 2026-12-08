@@ -1,5 +1,7 @@
 package com.github.aeddddd.ae2enhanced.specialcrafting;
 
+import com.github.aeddddd.ae2enhanced.im.RecursiveCraftingHelper;
+import com.github.aeddddd.ae2enhanced.im.NetworkPatternIndex;
 import appeng.api.AEApi;
 import appeng.api.networking.IGrid;
 import appeng.api.networking.crafting.ICraftingCallback;
@@ -15,16 +17,15 @@ import appeng.crafting.MECraftingInventory;
 import appeng.hooks.TickHandler;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import com.github.aeddddd.ae2enhanced.craftingapi.CraftingJobBudgetAccess;
-import com.github.aeddddd.ae2enhanced.craftingapi.HugeCraftingJob;
 import com.github.aeddddd.ae2enhanced.observation.Observations;
-import com.github.aeddddd.ae2enhanced.specialcrafting.im.IntegerCraftingPlanner;
+import com.github.aeddddd.ae2enhanced.im.IntegerCraftingPlanner;
 import com.github.aeddddd.ae2enhanced.storage.HugeCount;
 import com.github.aeddddd.ae2enhanced.storage.HugeProjection;
 import com.github.aeddddd.ae2enhanced.storage.HugeStack;
 import com.github.aeddddd.ae2enhanced.storage.HugeStock;
 import com.github.aeddddd.ae2enhanced.storage.HugeStockViews;
-import com.github.aeddddd.ae2enhanced.specialcrafting.im.IntegerPlan;
-import com.github.aeddddd.ae2enhanced.specialcrafting.im.SearchBudget;
+import com.github.aeddddd.ae2enhanced.im.IntegerPlan;
+import com.github.aeddddd.ae2enhanced.im.SearchBudget;
 import net.minecraft.world.World;
 
 import javax.annotation.Nullable;
@@ -36,7 +37,10 @@ import java.util.Map;
 
 /** IM 计划 Job；原生树只承载已验证结果，不是备用求解器。 */
 public class ImCraftingJob extends CraftingJob
-        implements CraftingJobBudgetAccess, HugeCraftingJob {
+        implements CraftingJobBudgetAccess {
+    private static final Object MATERIALIZATION_REJECT_LOCK = new Object();
+    private static long lastMaterializationRejectMs;
+    private static int suppressedMaterializationRejects;
     protected final World world;
     private final IGrid grid;
     protected boolean hasCycleBoundary;
@@ -109,11 +113,6 @@ public class ImCraftingJob extends CraftingJob
     @Nullable
     public ResolvedPlan resolvedPlan() {
         return this.resolvedPlan;
-    }
-
-    public boolean isHugeSubmission() {
-        return this.resolvedPlan != null && !this.resolvedPlan.longProjectionAvailable()
-                && this.resolvedPlan.materializable() && this.resolvedPlan.missingHuge().isEmpty();
     }
 
     @Nullable
@@ -193,7 +192,28 @@ public class ImCraftingJob extends CraftingJob
         this.materializationReport = this.materializationReport.revalidate(root);
         if (!this.materializationReport.committable()) {
             Ae2CraftingReflect.setSimulate(this, true);
-            AE2Enhanced.LOGGER.warn("[IM计划] 物化契约拒绝提交: {}", this.materializationReport.reasons());
+            logMaterializationRejected(this.materializationReport.reasons());
+        }
+    }
+
+    /** 同一拒绝原因 10 秒内只打一条；计划重算可能每秒触发多次。 */
+    private static void logMaterializationRejected(List<String> reasons) {
+        int suppressed;
+        synchronized (MATERIALIZATION_REJECT_LOCK) {
+            long now = System.currentTimeMillis();
+            if (now - lastMaterializationRejectMs < 10_000L) {
+                suppressedMaterializationRejects++;
+                return;
+            }
+            lastMaterializationRejectMs = now;
+            suppressed = suppressedMaterializationRejects;
+            suppressedMaterializationRejects = 0;
+        }
+        if (suppressed > 0) {
+            AE2Enhanced.LOGGER.warn("[IM计划] 物化契约拒绝提交: {}（此前 10 秒内另有 {} 次同类拒绝）",
+                    reasons, suppressed);
+        } else {
+            AE2Enhanced.LOGGER.warn("[IM计划] 物化契约拒绝提交: {}", reasons);
         }
     }
 
@@ -264,7 +284,7 @@ public class ImCraftingJob extends CraftingJob
         } else {
             /*
              * 原生 CraftingTreeNode/CraftingTreeProcess 的计数仍是 long，超 long 计划不能物化到原生树。
-             * 计划本身保留（展示与 AE2E CPU Huge 预提/执行链使用），但 Job 明确标记为模拟，
+             * 计划本身保留（仅用于展示），但 Job 明确标记为模拟，
              * 不允许原生 CPU 把它当成可提交结果。
              */
             Ae2CraftingReflect.setSimulate(this, true);

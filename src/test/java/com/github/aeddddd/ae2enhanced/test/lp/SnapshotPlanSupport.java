@@ -5,10 +5,10 @@ import appeng.api.storage.data.IAEItemStack;
 import com.github.aeddddd.ae2enhanced.craftingapi.ReturnsProvider;
 import appeng.util.item.AEItemStack;
 import com.github.aeddddd.ae2enhanced.diag.plansnapshot.PlanSnapshot;
-import com.github.aeddddd.ae2enhanced.specialcrafting.NetworkPatternIndex;
-import com.github.aeddddd.ae2enhanced.specialcrafting.RecipeMathematics;
-import com.github.aeddddd.ae2enhanced.specialcrafting.RecursiveCraftingHelper;
-import com.github.aeddddd.ae2enhanced.specialcrafting.StableOrder;
+import com.github.aeddddd.ae2enhanced.im.NetworkPatternIndex;
+import com.github.aeddddd.ae2enhanced.im.RecipeMathematics;
+import com.github.aeddddd.ae2enhanced.im.RecursiveCraftingHelper;
+import com.github.aeddddd.ae2enhanced.im.StableOrder;
 import com.github.aeddddd.ae2enhanced.test.support.SimulationEnv;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
@@ -221,7 +221,7 @@ public final class SnapshotPlanSupport {
             NetworkPatternIndex index, BigInteger unlimited) {
         IAEItemStack canon = RecursiveCraftingHelper.canon(key);
         if (!index.canEmit(canon) && index.patternsFor(canon).isEmpty()
-                && !index.byproductMap().containsKey(canon)) {
+                && !index.byproductMapForTest().containsKey(canon)) {
             stock.put(canon, unlimited);
         }
     }
@@ -357,7 +357,7 @@ public final class SnapshotPlanSupport {
     }
 
     private static boolean hasProducer(NetworkPatternIndex index, IAEItemStack key) {
-        return !index.patternsFor(key).isEmpty() || index.byproductMap().containsKey(key);
+        return !index.patternsFor(key).isEmpty() || index.byproductMapForTest().containsKey(key);
     }
 
     private static Map<IAEItemStack, Long> producedPerCraft(ICraftingPatternDetails pattern) {

@@ -47,7 +47,7 @@ class GuiCompatibilityTest {
         assertThat(expected).hasSize(25);
 
         Map<String, Integer> actual = new LinkedHashMap<>();
-        for (Field field : GuiHandler.class.getFields()) {
+        for (Field field : GuiCatalog.class.getFields()) {
             if (field.getType() == int.class && Modifier.isStatic(field.getModifiers())
                     && field.getName().startsWith("GUI_")) {
                 try {
@@ -58,25 +58,25 @@ class GuiCompatibilityTest {
             }
         }
         assertThat(actual).isEqualTo(expected);
-        assertThat(GuiHandler.GUI_OMNI_TERMINAL).isEqualTo(11);
-        assertThat(GuiHandler.GUI_SPLICED_TERMINAL).isEqualTo(15);
+        assertThat(GuiCatalog.GUI_OMNI_TERMINAL).isEqualTo(11);
+        assertThat(GuiCatalog.GUI_SPLICED_TERMINAL).isEqualTo(15);
     }
 
     @Test
     void assemblyPatternUsesBaseLow4PageBits8To15AndPagesBits16To20() {
-        int encoded = GuiHandler.encodePatternId(0xA7, 0x1D);
+        int encoded = GuiCatalog.encodePatternId(0xA7, 0x1D);
         assertThat(encoded).isEqualTo(1 | (0xA7 << 8) | (0x1D << 16));
-        assertThat(encoded & 0xF).isEqualTo(GuiHandler.GUI_ASSEMBLY_PATTERN);
-        assertThat(GuiHandler.decodePatternPage(encoded)).isEqualTo(0xA7);
-        assertThat(GuiHandler.decodePatternPages(encoded)).isEqualTo(0x1D);
-        assertThat(GuiHandler.decodePatternPage(encoded | 0x20_0000)).isEqualTo(0xA7);
-        assertThat(GuiHandler.decodePatternPages(encoded | 0x20_0000)).isEqualTo(0x1D);
+        assertThat(encoded & 0xF).isEqualTo(GuiCatalog.GUI_ASSEMBLY_PATTERN);
+        assertThat(GuiCatalog.decodePatternPageForTest(encoded)).isEqualTo(0xA7);
+        assertThat(GuiCatalog.decodePatternPagesForTest(encoded)).isEqualTo(0x1D);
+        assertThat(GuiCatalog.decodePatternPageForTest(encoded | 0x20_0000)).isEqualTo(0xA7);
+        assertThat(GuiCatalog.decodePatternPagesForTest(encoded | 0x20_0000)).isEqualTo(0x1D);
     }
 
     @Test
     void partIdsUseFullLow8AndSideAtBit8RatherThanAssemblyLow4() {
-        int[] partIds = { GuiHandler.GUI_UNIVERSAL_IMPORT_BUS, GuiHandler.GUI_UNIVERSAL_EXPORT_BUS,
-                GuiHandler.GUI_STOCKING_BUS, GuiHandler.GUI_ENERGY_STORAGE_BUS };
+        int[] partIds = { GuiCatalog.GUI_UNIVERSAL_IMPORT_BUS, GuiCatalog.GUI_UNIVERSAL_EXPORT_BUS,
+                GuiCatalog.GUI_STOCKING_BUS, GuiCatalog.GUI_ENERGY_STORAGE_BUS };
         for (int base : partIds) {
             int encoded = base | (0xA5 << 8);
             assertThat(encoded & 0xFF).isEqualTo(base);

@@ -10,7 +10,6 @@ import com.github.aeddddd.ae2enhanced.network.packet.PacketAssemblyAction;
 import com.github.aeddddd.ae2enhanced.network.packet.PacketAssemblyWindow;
 import com.github.aeddddd.ae2enhanced.network.packet.PacketCraftingResourceSync;
 import com.github.aeddddd.ae2enhanced.network.packet.PacketGuideSync;
-import com.github.aeddddd.ae2enhanced.network.packet.PacketHugeStockSnapshot;
 import com.github.aeddddd.ae2enhanced.network.packet.PacketOmniPageRequestV2;
 import com.github.aeddddd.ae2enhanced.network.packet.PacketOmniPageResultV2;
 import com.github.aeddddd.ae2enhanced.network.packet.PacketPersonalDimensionFloorAction;
@@ -19,7 +18,6 @@ import com.github.aeddddd.ae2enhanced.network.packet.PacketPersonalDimensionLayo
 import com.github.aeddddd.ae2enhanced.network.packet.PacketPersonalDimensionLayoutSync;
 import com.github.aeddddd.ae2enhanced.network.packet.PacketPrivateDimensionInfo;
 import com.github.aeddddd.ae2enhanced.network.packet.PacketPrivateDimensionTeamInfo;
-import com.github.aeddddd.ae2enhanced.network.packet.PacketTerminalHugeRequest;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import net.minecraft.util.math.BlockPos;
@@ -50,7 +48,7 @@ import java.util.Set;
  * T2 core.network 语义场景：只校验登记目录、无参构造、handler 契约和编解码往返，
  * 不建立任何网络连接。
  *
- * <p>69 个 discriminator 使用冻结的 {@code packet-wire-v1.tsv} 字节做真实解码→重编码→再解码；
+ * <p>66 个 discriminator 使用冻结的 {@code packet-wire-v1.tsv} 字节做真实解码→重编码→再解码；
  * 解码后没有剩余可读字节，并覆盖 {@link PacketCatalog} 的全部 descriptor。</p>
  */
 public final class NetworkProtocolVerifier implements ScenarioVerifier {
@@ -177,13 +175,16 @@ public final class NetworkProtocolVerifier implements ScenarioVerifier {
                         && !table.entries.containsKey(26)
                         && !table.entries.containsKey(47)
                         && !table.entries.containsKey(51)
-                        && !table.entries.containsKey(72),
+                        && !table.entries.containsKey(71)
+                        && !table.entries.containsKey(72)
+                        && !table.entries.containsKey(75)
+                        && !table.entries.containsKey(76),
                 "network.golden",
                 "catalog exactly matches the frozen protocol golden",
-                "entries=" + table.entries.size() + " next=" + table.next + " holes=12,13,14,21,23,26,47,51,72",
+                "entries=" + table.entries.size() + " next=" + table.next + " holes=12,13,14,21,23,26,47,51,71,72,75,76",
                 duplicateIds.isEmpty() && mismatches.isEmpty()
                         ? "entries=" + actual.size() + " next=" + PacketCatalog.NEXT_DISCRIMINATOR
-                                + " holes=12,13,14,21,23,26,47,51,72"
+                                + " holes=12,13,14,21,23,26,47,51,71,72,75,76"
                         : "duplicates=" + duplicateIds + " mismatches=" + mismatches);
 
         List<String> instantiationFailures = new ArrayList<>();
@@ -328,14 +329,10 @@ public final class NetworkProtocolVerifier implements ScenarioVerifier {
                 return new PacketPersonalDimensionLayoutAction(new PersonalDimFloorLayout(), true);
             case 70:
                 return new PacketCraftingResourceSync(1L, 2L, Collections.emptyList());
-            case 71:
-                return new PacketTerminalHugeRequest(1, 2);
             case 73:
                 return new PacketAssemblyAction(BlockPos.ORIGIN, PacketAssemblyAction.SCROLL, 5, "query");
             case 74:
                 return new PacketAssemblyWindow(3, "ok");
-            case 76:
-                return new PacketHugeStockSnapshot(1, 2, false, Collections.emptyList());
             case 77:
                 return new PacketPrivateDimensionTeamInfo(PrivateDimensionTeamInfo.empty());
             default:

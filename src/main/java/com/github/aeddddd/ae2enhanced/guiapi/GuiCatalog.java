@@ -3,6 +3,7 @@ package com.github.aeddddd.ae2enhanced.guiapi;
 /** 线上 GUI ID 与各类编码规则；不同路由的位段不得混用。 */
 public final class GuiCatalog {
     public static final int GUI_ASSEMBLY_CONTROLLER = 0;
+    /** 已退役：分页样板 GUI 被成型控制器的内嵌网格取代，仅保留 ID 基线。 */
     public static final int GUI_ASSEMBLY_PATTERN = 1;
     public static final int GUI_HYPERDIMENSIONAL_NEXUS = 2;
     public static final int GUI_HYPERDIMENSIONAL_UNFORMED = 3;
@@ -25,6 +26,7 @@ public final class GuiCatalog {
     public static final int GUI_PERSONAL_DIMENSION_CONFIG = 30;
     public static final int GUI_DISPLAY_WALL = 31;
     public static final int GUI_SINGULARITY_CHAMBER = 32;
+    /** 已退役：指环参数页已并入 OmniTool 配置 GUI，仅保留 ID 基线。 */
     public static final int GUI_RING_CONFIG = 33;
     public static final int GUI_CHUNK_POWER_NODE = 34;
 
@@ -39,11 +41,11 @@ public final class GuiCatalog {
         return id & 0xF;
     }
 
-    public static int decodePatternPage(int id) {
+    public static int decodePatternPageForTest(int id) {
         return (id >> 8) & 0xFF;
     }
 
-    public static int decodePatternPages(int id) {
+    public static int decodePatternPagesForTest(int id) {
         return (id >> 16) & 0x1F;
     }
 
@@ -55,5 +57,5 @@ public final class GuiCatalog {
         return (id >> 8) & 0xFF;
     }
 
-    /** 11 是已退役的旧终端 GUI id，冻结保留但不再路由；可用终端只有 15。 */
+    /** 11、1、33 是已退役的 GUI id，冻结保留但不再路由；对应实现类已删除。 */
 }

@@ -47,7 +47,7 @@ public class ItemStorageAdapter extends AbstractStorageAdapter<IAEItemStack, Ite
         return (IStorageChannel<IAEItemStack>) channel;
     }
 
-    public Map<ItemDescriptor, HugeCount> hugeStockSnapshot() {
+    public Map<ItemDescriptor, HugeCount> hugeStockSnapshotForTest() {
         if (file != null) file.awaitLoaded();
         Map<ItemDescriptor, HugeCount> snapshot = new java.util.LinkedHashMap<>();
         // storage 的键是擦除后的 Map：未知条目会塞入 PreservedDescriptor，

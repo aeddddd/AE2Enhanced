@@ -97,6 +97,12 @@ public final class EngineeringRules {
     }
 
     private static final class PacketConstruction extends Rule {
+        /**
+         * 已冻结但不再由本模组客户端产生的协议槽：保留 wire 兼容与 catalog 条目，
+         * 不要求 src/main 中存在构造点。
+         */
+        private static final Set<String> RETIRED = Set.of("PacketPatternPage");
+
         PacketConstruction() {
             super("R35", "packet-construction");
         }
@@ -126,6 +132,9 @@ public final class EngineeringRules {
             }
             int missing = 0;
             for (PacketDeclaration declaration : declarations) {
+                if (RETIRED.contains(declaration.packetClass)) {
+                    continue;
+                }
                 if (constructed.contains(declaration.packetClass)) {
                     continue;
                 }

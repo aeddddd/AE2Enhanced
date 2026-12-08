@@ -1560,24 +1560,12 @@ public class TileAssemblyController extends TileAENetworkBase implements ICrafti
             world.notifyBlockUpdate(pos, world.getBlockState(pos), world.getBlockState(pos), 2);
         }
 
-        // 样板变化时触发 AE 网络重新扫描,1 tick 延迟合并同一 tick 内的连续变化
-        // 如果 activeMeInterfacePos 为 null,先尝试从结构坐标恢复,避免死锁：
-        // patternsDirty=true → 无法发送事件 → AE2 不扫描 → provideCrafting 不调用 → 永远无法恢复
-        if (patternsDirty && !importInProgress && activeMeInterfacePos == null && formed) {
-            EnumFacing controllerFacing = TileBlockStates.facing(world.getBlockState(pos));
-            BlockPos origin = AssemblyStructure.getOriginFromController(pos, controllerFacing);
-            for (BlockPos rel : AssemblyStructure.PART1_SET) {
-                BlockPos mePos = origin.add(rel);
-                TileEntity te = world.getTileEntity(mePos);
-                if (te instanceof TileAssemblyMeInterface) {
-                    TileAssemblyMeInterface me = (TileAssemblyMeInterface) te;
-                    if (me.getControllerPos() != null && me.getControllerPos().equals(pos)) {
-                        activeMeInterfacePos = mePos;
-                        markDirty();
-                        break;
-                    }
-                }
-            }
+        // 样板变化时触发 AE 网络重新扫描,1 tick 延迟合并同一 tick 内的连续变化。
+        // activeMeInterfacePos 可能粘滞或指向尚未加载的接口,每 20 tick 校验一次。
+        if (formed && !importInProgress
+                && (activeMeInterfacePos == null || patternsDirty
+                        || world.getTotalWorldTime() % 20L == 0L)) {
+            resolveActiveMeInterface();
         }
         if (patternsDirty && !importInProgress && activeMeInterfacePos != null) {
             patternsDirty = false;
@@ -2116,6 +2104,17 @@ public class TileAssemblyController extends TileAENetworkBase implements ICrafti
     /**
      * 供 Mixin 调用：检查 pendingOutputs 是否还能接受指定数量的 stack.
      */
+    public int pendingOutputsSize() {
+        return pendingOutputs.size();
+    }
+
+    public void truncatePendingOutputs(int size) {
+        while (pendingOutputs.size() > size) {
+            pendingOutputs.remove(pendingOutputs.size() - 1);
+        }
+        markDirty();
+    }
+
     public boolean canAcceptRealBatch(int stackCount) {
         return stackCount >= 0 && pendingOutputs.size() + stackCount <= MAX_PENDING_OUTPUTS;
     }
@@ -2247,27 +2246,53 @@ public class TileAssemblyController extends TileAENetworkBase implements ICrafti
         endImportSession();
     }
 
+    /**
+     * 校验/恢复当前 ME 接口坐标；粘滞坐标或接口尚未加载时清空并重扫。
+     */
+    private void resolveActiveMeInterface() {
+        if (world == null || world.isRemote) {
+            return;
+        }
+        if (activeMeInterfacePos != null) {
+            if (!world.isBlockLoaded(activeMeInterfacePos)) {
+                // 接口所在区块尚未加载：保留坐标，等加载后再校验。
+                return;
+            }
+            TileEntity current = world.getTileEntity(activeMeInterfacePos);
+            if (current instanceof TileAssemblyMeInterface
+                    && pos.equals(((TileAssemblyMeInterface) current).getControllerPos())) {
+                return;
+            }
+            activeMeInterfacePos = null;
+            patternsDirty = true;
+            markDirty();
+        }
+        if (!formed) {
+            return;
+        }
+        EnumFacing controllerFacing = TileBlockStates.facing(world.getBlockState(pos));
+        BlockPos origin = AssemblyStructure.getOriginFromController(pos, controllerFacing);
+        for (BlockPos rel : AssemblyStructure.PART1_SET) {
+            BlockPos mePos = origin.add(rel);
+            TileEntity te = world.getTileEntity(mePos);
+            if (te instanceof TileAssemblyMeInterface) {
+                TileAssemblyMeInterface me = (TileAssemblyMeInterface) te;
+                if (me.getControllerPos() != null && me.getControllerPos().equals(pos)) {
+                    activeMeInterfacePos = mePos;
+                    patternsDirty = true;
+                    patternRefreshTicks = 1;
+                    markDirty();
+                    break;
+                }
+            }
+        }
+    }
+
     @Override
     public void provideCrafting(ICraftingProviderHelper craftingTracker) {
         if (world == null || world.isRemote) return;
 
-        // 旧存档可能未保存 activeMeInterfacePos,尝试从结构坐标恢复
-        if (activeMeInterfacePos == null && formed) {
-            EnumFacing controllerFacing = TileBlockStates.facing(world.getBlockState(pos));
-            BlockPos origin = AssemblyStructure.getOriginFromController(pos, controllerFacing);
-            for (BlockPos rel : AssemblyStructure.PART1_SET) {
-                BlockPos mePos = origin.add(rel);
-                TileEntity te = world.getTileEntity(mePos);
-                if (te instanceof TileAssemblyMeInterface) {
-                    TileAssemblyMeInterface me = (TileAssemblyMeInterface) te;
-                    if (me.getControllerPos() != null && me.getControllerPos().equals(pos)) {
-                        activeMeInterfacePos = mePos;
-                        markDirty();
-                        break;
-                    }
-                }
-            }
-        }
+        resolveActiveMeInterface();
 
         // 使用 TileAssemblyMeInterface 作为 medium 注册样板,
         // 这样 CraftingGridCache.getMediums() 返回的是 TileAssemblyMeInterface 而不是 TileAssemblyController

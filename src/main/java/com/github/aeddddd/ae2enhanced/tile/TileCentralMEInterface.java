@@ -4,6 +4,9 @@ import appeng.api.config.Upgrades;
 import appeng.api.networking.GridFlags;
 import appeng.api.networking.IGrid;
 import appeng.api.networking.IGridNode;
+import appeng.api.networking.events.MENetworkChannelsChanged;
+import appeng.api.networking.events.MENetworkEventSubscribe;
+import appeng.api.networking.events.MENetworkPowerStatusChange;
 import appeng.api.networking.pathing.IPathingGrid;
 import appeng.api.networking.ticking.IGridTickable;
 import appeng.api.networking.ticking.TickRateModulation;
@@ -331,6 +334,21 @@ public class TileCentralMEInterface extends TileAENetworkBase
         if (this.duality != null) {
             this.duality.destroy();
         }
+    }
+
+    @MENetworkEventSubscribe
+    public void ae2e$onChannelsChanged(MENetworkChannelsChanged event) {
+        getInterfaceDuality().onGridStateChanged();
+    }
+
+    @MENetworkEventSubscribe
+    public void ae2e$onPowerStatusChanged(MENetworkPowerStatusChange event) {
+        getInterfaceDuality().onGridStateChanged();
+    }
+
+    @Override
+    public void gridChanged() {
+        getInterfaceDuality().onGridStateChanged();
     }
 
     @Override

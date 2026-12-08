@@ -16,8 +16,8 @@ import javax.annotation.Nonnull;
 /**
  * EMC 接口容器.
  *
- * <p>复用 3.png 纹理图集风格；顶部白名单网格使用装配枢纽（ContainerAssemblyPattern）
- * 中的明确坐标：起点 (8,25)、17 列 × 6 行，共 20 页。
+ * <p>复用 3.png 纹理图集风格；顶部白名单网格沿用装配枢纽旧分页布局：
+ * 起点 (8,25)、17 列 × 6 行，共 20 页。
  * 过滤槽仅允许存在 EMC 值的物品；空手点击已标记槽位可取消标记。</p>
  */
 public class ContainerEMCInterface extends Container {
@@ -26,11 +26,11 @@ public class ContainerEMCInterface extends Container {
     public static final int PAGE_COLS = 17;
     public static final int SLOTS_PER_PAGE = PAGE_ROWS * PAGE_COLS; // 102
 
-    // 白名单槽位起点：与 ContainerAssemblyPattern 的 PATTERN_X/PATTERN_Y 一致
+    // 白名单槽位起点：沿用装配枢纽旧分页布局
     private static final int WHITELIST_X = 8;
     private static final int WHITELIST_Y = 25;
 
-    // 玩家背包坐标：与 ContainerAssemblyPattern 的 INV_X/INV_Y/HOTBAR_Y 一致
+    // 玩家背包坐标：沿用装配枢纽旧分页布局
     private static final int INV_X = 80;
     private static final int INV_Y = 145;
     private static final int HOTBAR_Y = 203;

@@ -3,7 +3,6 @@ package com.github.aeddddd.ae2enhanced.mixin.late.terminal;
 import appeng.client.gui.MathExpressionParser;
 import appeng.client.gui.implementations.GuiCraftAmount;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
-import com.github.aeddddd.ae2enhanced.network.packet.PacketCraftRequestHuge;
 import com.github.aeddddd.ae2enhanced.network.packet.PacketCraftRequestLong;
 import com.github.aeddddd.ae2enhanced.storage.HugeCount;
 import com.github.aeddddd.ae2enhanced.storage.QuantityFormatter;
@@ -41,13 +40,20 @@ public class MixinGuiCraftAmount {
                 String out = this.amountToCraft.getText();
                 HugeCount exact = QuantityFormatter.parseExact(out);
                 if (exact != null && !exact.isZero()) {
-                    boolean shift = net.minecraft.client.gui.GuiScreen.isShiftKeyDown();
-                    if (exact.exceedsLong() || exact.toLongSaturated() > (1L << 53)) {
-                        AE2Enhanced.network.sendToServer(new PacketCraftRequestHuge(exact, shift));
-                    } else {
-                        AE2Enhanced.network.sendToServer(new PacketCraftRequestLong(
-                                exact.toLongSaturated(), shift));
+                    if (exact.exceedsLong()) {
+                        this.amountToCraft.setText("1");
+                        net.minecraft.entity.player.EntityPlayer player =
+                                net.minecraft.client.Minecraft.getMinecraft().player;
+                        if (player != null) {
+                            player.sendStatusMessage(new net.minecraft.util.text.TextComponentTranslation(
+                                    "gui.ae2enhanced.craft_amount.exceeds_long"), false);
+                        }
+                        ci.cancel();
+                        return;
                     }
+                    boolean shift = net.minecraft.client.gui.GuiScreen.isShiftKeyDown();
+                    AE2Enhanced.network.sendToServer(new PacketCraftRequestLong(
+                            exact.toLongSaturated(), shift));
                     ci.cancel();
                     return;
                 }

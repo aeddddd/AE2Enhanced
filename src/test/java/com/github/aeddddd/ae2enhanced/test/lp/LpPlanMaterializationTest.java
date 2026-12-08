@@ -21,8 +21,8 @@ import net.minecraft.init.Blocks;
 import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.storage.data.IAEItemStack;
 
-import com.github.aeddddd.ae2enhanced.specialcrafting.NetworkPatternIndex;
-import com.github.aeddddd.ae2enhanced.specialcrafting.im.IntegerPlan;
+import com.github.aeddddd.ae2enhanced.im.NetworkPatternIndex;
+import com.github.aeddddd.ae2enhanced.im.IntegerPlan;
 import com.github.aeddddd.ae2enhanced.test.support.ImTestSupport.MiniWeb;
 import com.github.aeddddd.ae2enhanced.test.support.ExecutionHarness;
 import com.github.aeddddd.ae2enhanced.test.support.PlanView;
@@ -84,7 +84,7 @@ public class LpPlanMaterializationTest {
         env.addPattern(new ProcessingPatternBuilder(mult(a, 2)).addPreciseInput(1, a).build());
         com.github.aeddddd.ae2enhanced.specialcrafting.ImCraftingJob job =
                 (com.github.aeddddd.ae2enhanced.specialcrafting.ImCraftingJob) env.runIm(mult(a, 10));
-        assertEquals(com.github.aeddddd.ae2enhanced.specialcrafting.im.IntegerPlan.Status.INFEASIBLE,
+        assertEquals(com.github.aeddddd.ae2enhanced.im.IntegerPlan.Status.INFEASIBLE,
                 job.integerPlanForTest().status);
         assertTrue(PlanView.of(job).simulation());
         assertEquals(1L, PlanView.of(job).missingItems().getOrDefault(canon(a), 0L));

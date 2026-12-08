@@ -22,7 +22,6 @@ public final class CraftingCpuExecutionContext
     private Map<ICraftingPatternDetails, Long> remainingSnapshot;
     private Set<ICraftingPatternDetails> vetoedThisTick;
     private boolean specialMarked;
-    private HugeCpuJob hugeJob;
     private Map<ICraftingPatternDetails, Long> specialTotals;
     private Object specialQuota;
     private long executeStartNanos = -1L;
@@ -120,15 +119,6 @@ public final class CraftingCpuExecutionContext
 
     public boolean specialMarked() {
         return specialMarked;
-    }
-
-    /** 当前 AE2E CPU 的 Huge 作业；非空时原生 long 任务表不参与执行。 */
-    public HugeCpuJob hugeJob() {
-        return hugeJob;
-    }
-
-    public void hugeJob(HugeCpuJob job) {
-        this.hugeJob = job;
     }
 
     public void specialMarked(boolean value) {

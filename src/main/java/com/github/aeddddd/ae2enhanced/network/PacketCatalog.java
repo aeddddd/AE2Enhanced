@@ -19,7 +19,7 @@ import net.minecraftforge.fml.relauncher.Side;
 
 import java.util.*;
 
-/** 协议 v1 的唯一注册目录。ID 只追加，12-14、21、23、26、47、51、72 永久保留。 */
+/** 协议 v1 的唯一注册目录。ID 只追加，12-14、21、23、26、47、51、71、72、75、76 永久保留。 */
 public final class PacketCatalog {
     public static final int NEXT_DISCRIMINATOR = 78;
 
@@ -40,7 +40,7 @@ public final class PacketCatalog {
     private static List<PacketDescriptor> createDescriptors() {
         List<PacketDescriptor> result = new ArrayList<PacketDescriptor>();
         result.add(packet(0, Side.SERVER, PacketRequestAssembly.class, PacketRequestAssembly.Handler.class));
-        result.add(packet(1, Side.SERVER, PacketPatternPage.class, PacketPatternPage.Handler.class));
+        result.add(packet(1, Side.SERVER, PacketPatternPage.class, PacketPatternPage.Handler.class)); // 退役 GUI 1 的旧分页请求，保留 wire 兼容
         result.add(packet(2, Side.SERVER, PacketCraftRequestLong.class, PacketCraftRequestLong.Handler.class));
         result.add(packet(3, Side.SERVER, PacketMEMonitorableAction.class, PacketMEMonitorableAction.Handler.class));
         result.add(packet(4, Side.SERVER, PacketUniversalBusConfig.class, PacketUniversalBusConfig.Handler.class));
@@ -112,16 +112,10 @@ public final class PacketCatalog {
                 PacketPersonalDimensionLayoutAction.Handler.class));
         result.add(packet(70, Side.CLIENT, PacketCraftingResourceSync.class,
                 PacketCraftingResourceSync.Handler.class));
-        result.add(packet(71, Side.SERVER, PacketTerminalHugeRequest.class,
-                PacketTerminalHugeRequest.Handler.class));
         result.add(packet(73, Side.SERVER, PacketAssemblyAction.class,
                 PacketAssemblyAction.Handler.class));
         result.add(packet(74, Side.CLIENT, PacketAssemblyWindow.class,
                 PacketAssemblyWindow.Handler.class));
-        result.add(packet(75, Side.SERVER, PacketCraftRequestHuge.class,
-                PacketCraftRequestHuge.Handler.class));
-        result.add(packet(76, Side.CLIENT, PacketHugeStockSnapshot.class,
-                PacketHugeStockSnapshot.Handler.class));
         result.add(packet(77, Side.CLIENT, PacketPrivateDimensionTeamInfo.class,
                 PacketPrivateDimensionTeamInfo.Handler.class));
 
@@ -131,8 +125,8 @@ public final class PacketCatalog {
                 throw new ExceptionInInitializerError("duplicate packet discriminator " + descriptor.discriminator());
             }
         }
-        if (result.size() != 69) {
-            throw new ExceptionInInitializerError("protocol requires 69 descriptors, got " + result.size());
+        if (result.size() != 66) {
+            throw new ExceptionInInitializerError("protocol requires 66 descriptors, got " + result.size());
         }
         return Collections.unmodifiableList(result);
     }

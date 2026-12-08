@@ -1,8 +1,8 @@
 # AE2Enhanced protocol v1; ids are append-only and holes must never be reused.
 # next=78
-# expected-count=69
+# expected-count=66
 # max-discriminator=77
-# holes=12,13,14,21,23,26,47,51,72
+# holes=12,13,14,21,23,26,47,51,71,72,75,76
 id	direction	class	schema
 0	C2S	PacketRequestAssembly	pos:long(blockpos)
 1	C2S	PacketPatternPage	pos:long(blockpos),targetPage:byte
@@ -66,16 +66,13 @@ id	direction	class	schema
 63	C2S	PacketSmartPatternEdit	pos:long(blockpos),expectedRevision:long,action:utf8,payload:compound
 64	S2C	PacketGuideSync	revision:long,totalSize:int,chunkIndex:ushort,chunkCount:ushort,payloadLength:ushort,payload:bytes[payloadLength]
 65	S2C	PacketPrivateDimensionInfo	scope:ubyte,preference:ubyte,canManage:boolean,floorRevision:long,ownerId:utf8,displayName:utf8,floorStyleId:utf8
-# reserved holes: 12,13,14,47; retired: 21,23,26,51,72
+# reserved holes: 12,13,14,47; retired: 21,23,26,51,71,72,75,76
 66	S2C	PacketPersonalDimensionFloorSync	floorStyleId:utf8,colorScheme:[ubyte;16],repaintPending:int
 67	C2S	PacketPersonalDimensionFloorAction	floorStyleId:utf8,colorScheme:[ubyte;16],repaint:boolean
 68	S2C	PacketPersonalDimensionLayoutSync	floorCount:ubyte,roadEnabled:boolean,roadChunks:ubyte
 69	C2S	PacketPersonalDimensionLayoutAction	floorCount:ubyte,roadEnabled:boolean,roadChunks:ubyte,repaint:boolean
 70	S2C	PacketCraftingResourceSync	containerSession:long,revision:long,count:ushort,entries:[{length:varint5,item:itemstack,available:huge,infinite:boolean,cpuStored:huge,active:huge,planned:huge,pendingDispatch:huge,missing:huge,blockReason?:{code:ubyte,sinceTick:long,revision:long,tasks:varint5,mediumId:utf8,remainingTicks:long}};count]
-71	C2S	PacketTerminalHugeRequest	windowId:int,requestId:int
 # retired	72	S2C	PacketTerminalHugeResult	windowId:int,requestId:int,count:ushort,entries:[{length:varint5,payload:bytes[length]};count]
 73	C2S	PacketAssemblyAction	pos:long(blockpos),action:byte,value:int,query:utf8
 74	S2C	PacketAssemblyWindow	baseRow:int,status:utf8
-75	C2S	PacketCraftRequestHuge	count:[byte;ushort],heldShift:boolean
-76	S2C	PacketHugeStockSnapshot	windowId:int,snapshotId:int,truncated:boolean,count:ushort,entries:[{length:varint5,definition:itemstack,count:[byte;ushort]};count]
 77	S2C	PacketPrivateDimensionTeamInfo	displayName:utf8,memberCount:ubyte,teamAvailable:boolean,layoutApplies:boolean

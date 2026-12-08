@@ -13,7 +13,7 @@ import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.storage.data.IAEItemStack;
 import appeng.util.item.AEItemStack;
 
-import com.github.aeddddd.ae2enhanced.specialcrafting.RecursiveCraftingHelper;
+import com.github.aeddddd.ae2enhanced.im.RecursiveCraftingHelper;
 import com.github.aeddddd.ae2enhanced.test.support.PlanView;
 import com.github.aeddddd.ae2enhanced.test.support.ProcessingPatternBuilder;
 import com.github.aeddddd.ae2enhanced.test.support.SimulationEnv;
@@ -190,9 +190,7 @@ public class ExtremeDemandTest {
         PlanView plan = PlanView.of(env.runIm(mult(c, Long.MAX_VALUE)));
 
         // 全额交付:无根键记缺,非缺料计划
-        assertThat(plan.simulation()).as("中间产物超 long 时只能走 Huge").isTrue();
-        assertThat(((com.github.aeddddd.ae2enhanced.specialcrafting.ImCraftingJob) plan.job()).isHugeSubmission())
-                .as("Huge 提交可路由到 Computation Core").isTrue();
+        assertThat(plan.simulation()).as("中间产物超过 long 时只保留模拟计划").isTrue();
         assertThat(plan.missingItems().get(RecursiveCraftingHelper.canon(c)))
                 .as("全额交付无根键记缺").isNull();
         // θ 环按全量需求规划:c 侧流量 ≈ Long.MAX/2(4.6e18 量级 ULP=512,容差 16384)

@@ -4,6 +4,7 @@ import appeng.api.AEApi;
 import appeng.api.networking.IGrid;
 import appeng.api.networking.IGridHost;
 import appeng.api.networking.IGridNode;
+import appeng.api.networking.security.IActionHost;
 import appeng.api.networking.storage.IStorageGrid;
 import appeng.api.storage.IMEInventoryHandler;
 import appeng.api.storage.ITerminalHost;
@@ -448,7 +449,8 @@ public class ContainerSplicedTerm extends ContainerOmniTerm {
     public void detectAndSendChanges() {
         super.detectAndSendChanges();
         if (interfaceTerminal != null
-                && SplicedTermModules.isVisible(panelMask, SplicedTermModules.INTERFACE_TERMINAL)) {
+                && SplicedTermModules.isVisible(panelMask, SplicedTermModules.INTERFACE_TERMINAL)
+                && hasActionableNode()) {
             interfaceTerminal.detectAndSendChanges();
         }
         if (Platform.isServer()) {
@@ -459,6 +461,13 @@ public class ContainerSplicedTerm extends ContainerOmniTerm {
             }
             this.blankSlotWasEmpty = empty;
         }
+    }
+
+    /** 无线终端脱网/离开区块时目标节点会变为 null，接口终端同步必须直接跳过。 */
+    private boolean hasActionableNode() {
+        Object target = this.getTarget();
+        return target instanceof IActionHost
+                && ((IActionHost) target).getActionableNode() != null;
     }
 
     // ==================== 接口样板 shift-click ====================

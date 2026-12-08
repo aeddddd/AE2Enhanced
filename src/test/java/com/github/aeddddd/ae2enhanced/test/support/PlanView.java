@@ -14,7 +14,7 @@ import appeng.crafting.CraftingTreeNode;
 import appeng.crafting.CraftingTreeProcess;
 
 import com.github.aeddddd.ae2enhanced.specialcrafting.Ae2CraftingReflect;
-import com.github.aeddddd.ae2enhanced.specialcrafting.RecursiveCraftingHelper;
+import com.github.aeddddd.ae2enhanced.im.RecursiveCraftingHelper;
 
 /**
  * 1.12.2 计划视图（对应 1.20.1 测试中直接访问 ICraftingPlan 的读取面）.

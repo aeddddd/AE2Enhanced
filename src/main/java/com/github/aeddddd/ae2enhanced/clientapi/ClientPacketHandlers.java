@@ -18,7 +18,6 @@ public final class ClientPacketHandlers {
     public static final String DIMENSION_LAYOUT = "dimensionLayout";
     public static final String DIMENSION_TEAM_INFO = "dimensionTeamInfo";
     public static final String CRAFTING_RESOURCES = "craftingResources";
-    public static final String HUGE_STOCK_SNAPSHOT = "hugeStockSnapshot";
 
     private static final Map<String, Consumer<Object>> HANDLERS = new ConcurrentHashMap<>();
 
