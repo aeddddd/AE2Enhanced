@@ -722,13 +722,20 @@ public class DualityCentralInterface implements appeng.util.inv.IAEAppEngInvento
         }
     }
 
-    /** 由宿主每 tick 调用；网络首次就绪/上电后补发挂起的样板变更。 */
+    /**
+     * 由宿主每 tick 调用；网络真正激活后补发挂起的样板变更。
+     *
+     * <p>{@code isReady()} 只表示节点已创建，{@code provideCrafting} 却以
+     * {@code isActive()}（通电且已连网）为门禁。若在未激活时发送事件，网格重算会
+     * 跳过本接口的样板注册，而事件已被清掉，此后通电也不会补发——样板在计划里
+     * 永久缺失。因此必须等激活后再发送并清除挂起标记。</p>
+     */
     public void publishPatternChangeIfReady() {
         if (!this.patternChangePending) {
             return;
         }
         IGridConnection connection = gridConnection();
-        if (!connection.isReady()) {
+        if (!connection.isActive()) {
             return;
         }
         connection.postPatternChange(this.host);
@@ -744,8 +751,13 @@ public class DualityCentralInterface implements appeng.util.inv.IAEAppEngInvento
      */
     private void refreshPatterns() {
         World world = this.host.getTileEntity().getWorld();
-        this.patternList.refresh(this.patterns, world,
-                () -> gridConnection().postPatternChange(this.host));
+        this.patternList.refresh(this.patterns, world, this::markPatternChangePending);
+    }
+
+    /** 样板/绑定变化统一走"挂起 + 激活后补发"，避免未激活时的事件被丢弃。 */
+    private void markPatternChangePending() {
+        this.patternChangePending = true;
+        publishPatternChangeIfReady();
     }
 
     // ---- Binding Management ----
@@ -851,7 +863,7 @@ public class DualityCentralInterface implements appeng.util.inv.IAEAppEngInvento
     }
 
     private void postPatternChangeEvent() {
-        gridConnection().postPatternChange(this.host);
+        markPatternChangePending();
     }
 
     // ---- 默认单份材料发配工具方法 ----

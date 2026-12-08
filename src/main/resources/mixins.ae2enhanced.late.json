@@ -22,6 +22,7 @@
     "ae2.MixinAEStackSaturation",
     "ae2.MixinAppEngInternalInventory",
     "ae2.MixinContainerCraftConfirm",
+    "ae2.MixinContainerCraftConfirmGuard",
     "ae2.MixinContainerCraftingCPUElapsed",
     "ae2.MixinContainerCraftingCPUResourceSync",
     "ae2.MixinContainerCraftingCPUThrottle",
