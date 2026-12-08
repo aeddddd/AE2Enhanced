@@ -1064,6 +1064,11 @@ public class GuiSplicedTerm extends GuiNull
     public void drawFG(int offsetX, int offsetY, int mouseX, int mouseY) {
         dock.renderForeground(mouseX, mouseY, 0.0F, DOCK_Z);
         drawSettingsPanel(mouseX, mouseY);
+        // AE2 的绘制顺序是“按钮 → 槽位 → drawFG”；浮动 dock 面板在 drawFG 里会盖住
+        // 编码/清除等按钮。这里在 dock 之上重绘一次按钮，保证交互控件始终可见。
+        for (int i = 0; i < this.buttonList.size(); i++) {
+            this.buttonList.get(i).drawButton(this.mc, mouseX, mouseY, 0.0F);
+        }
     }
 
     @Override

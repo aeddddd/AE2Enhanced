@@ -129,7 +129,7 @@ final class SnapshotPerfFixture {
     }
 
     private static final class SnapshotPattern implements ICraftingPatternDetails,
-            RecipeMathematics.ReturnsProvider {
+            com.github.aeddddd.ae2enhanced.craftingapi.ReturnsProvider {
         private final IAEItemStack[] inputs;
         private final IAEItemStack[] outputs;
         private final IAEItemStack[] rawSlots;

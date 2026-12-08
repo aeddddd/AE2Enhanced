@@ -691,7 +691,17 @@ public class ContainerOmniTerm extends ContainerMEMonitorable
                 this.patternSlotIN.putStack(ItemStack.EMPTY);
             }
 
-            if (hasFluid && com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.isLoaded()) {
+            // ae2fc 的 FluidCraftingPatternDetails 固定 9 个槽位；>9 输入必须走标准 processing
+            // 样板，否则 getPatternForItem 会抛异常/返回 null，样板在接口里“不存在”。
+            int inputCount = 0;
+            for (ItemStack input : in) {
+                if (!input.isEmpty()) {
+                    inputCount++;
+                }
+            }
+            boolean denseFluidPattern = hasFluid && inputCount <= 9
+                    && com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.isLoaded();
+            if (denseFluidPattern) {
                 net.minecraft.item.Item fluidPattern = net.minecraftforge.fml.common.registry.ForgeRegistries.ITEMS.getValue(
                         new net.minecraft.util.ResourceLocation("ae2fc", this.patternCraftMode ? "dense_craft_encoded_pattern" : "dense_encoded_pattern"));
                 if (fluidPattern != null) {
@@ -746,7 +756,14 @@ public class ContainerOmniTerm extends ContainerMEMonitorable
 
         // ae2fc processing 流体样板使用 FluidPatternDetails，它读取 Inputs/Outputs tag
         // 必须使用 AEItemStack NBT 格式（包含 "Cnt" 字段），否则 stackSize 会被解析为 0
-        if (hasFluid && !this.patternCraftMode && com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.isLoaded()) {
+        int inputCount = 0;
+        for (ItemStack input : in) {
+            if (!input.isEmpty()) {
+                inputCount++;
+            }
+        }
+        if (hasFluid && !this.patternCraftMode && inputCount <= 9
+                && com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.isLoaded()) {
             NBTTagList inputsTag = new NBTTagList();
             NBTTagList outputsTag = new NBTTagList();
             for (ItemStack i : in) {

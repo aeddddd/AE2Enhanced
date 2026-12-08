@@ -1,5 +1,7 @@
 package com.github.aeddddd.ae2enhanced.network;
 
+import javax.annotation.Nullable;
+
 import appeng.util.Platform;
 import com.github.aeddddd.ae2enhanced.collector.TileAdvancedMECollector;
 import com.github.aeddddd.ae2enhanced.container.ContainerDisplayWall;
@@ -18,6 +20,19 @@ public final class RequestContext {
     public static final double MAX_INTERACTION_DISTANCE_SQ = 64.0D;
 
     private RequestContext() {
+    }
+
+    /** 绑定动作不要求 GUI 已打开：UMC 右键会在 GUI 打开前取消事件，必须允许持卡直接绑定。 */
+    @Nullable
+    public static TileSmartPatternInterface smartPatternBindTarget(EntityPlayer player, BlockPos pos) {
+        if (!canUseHeldMemoryCardAt(player, pos)) {
+            return null;
+        }
+        TileEntity tile = player.world.getTileEntity(pos);
+        if (!(tile instanceof TileSmartPatternInterface) || tile.getWorld() != player.world) {
+            return null;
+        }
+        return hasPermission(player, pos, tile) ? (TileSmartPatternInterface) tile : null;
     }
 
     public static TileSmartPatternInterface smartPatternTile(EntityPlayer player, BlockPos pos) {

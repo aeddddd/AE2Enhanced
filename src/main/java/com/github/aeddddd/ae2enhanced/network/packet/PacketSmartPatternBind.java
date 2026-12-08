@@ -74,7 +74,7 @@ public class PacketSmartPatternBind implements IMessage {
             ctx.getServerHandler().player.getServerWorld().addScheduledTask(() -> {
                 net.minecraft.entity.player.EntityPlayerMP player = ctx.getServerHandler().player;
                 TileSmartPatternInterface tile = com.github.aeddddd.ae2enhanced.network.RequestContext
-                        .smartPatternTile(player, message.getPos());
+                        .smartPatternBindTarget(player, message.getPos());
                 if (tile != null && message.getData() != null) {
                     SmartPatternData data = SmartPatternData.fromNBT(message.getData());
                     if (data != null) {

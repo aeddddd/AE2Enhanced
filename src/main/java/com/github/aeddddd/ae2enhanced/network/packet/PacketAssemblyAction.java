@@ -104,15 +104,8 @@ public class PacketAssemblyAction implements IMessage {
                     case SEARCH: {
                         int[] matches = tile.findMatchingSlots(message.query);
                         container.setFilter(matches);
-                        if (matches == null) {
-                            sendWindow(player, container, "");
-                        } else if (matches.length > 0) {
-                            sendWindow(player, container, statusWithCount(
-                                    "gui.ae2enhanced.assembly.status.found", matches.length));
-                        } else {
-                            sendWindow(player, container,
-                                    "gui.ae2enhanced.assembly.status.no_match");
-                        }
+                        // 输入即筛选：只同步窗口，不在每次按键时向聊天栏发状态。
+                        sendWindow(player, container, "");
                         break;
                     }
                     case IMPORT: {
