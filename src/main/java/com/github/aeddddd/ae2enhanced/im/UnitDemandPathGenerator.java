@@ -4,7 +4,6 @@ import java.math.BigInteger;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -257,10 +256,10 @@ final class UnitDemandPathGenerator {
         }
         Topology topology = topologize(model, selection, targetRow, budget);
         if (topology.order != null) {
-            if (topology.order.get(topology.order.size() - 1) != selection.targetProducer) {
+            if (topology.order[topology.order.length - 1] != selection.targetProducer) {
                 return Path.failure("目标生产者无法排在路径末位");
             }
-            return Path.success(columns(topology.order), selection.alternatives);
+            return Path.success(topology.order, selection.alternatives);
         }
         if (!allowStockBoundary) {
             return Path.failure("选中子图仍有非首←末环");
@@ -288,10 +287,10 @@ final class UnitDemandPathGenerator {
         }
         Topology topology = topologize(model, selection, targetRow, budget);
         if (topology.order == null
-                || topology.order.get(topology.order.size() - 1) != selection.targetProducer) {
+                || topology.order[topology.order.length - 1] != selection.targetProducer) {
             return null;
         }
-        int[] columns = columns(topology.order);
+        int[] columns = topology.order;
         DemandPathPropagation.Candidate candidate = DemandPathPropagation.propagateAllowingExternal(model,
                 columns, demandKey, demand);
         if (candidate.assignment == null) {
@@ -303,16 +302,18 @@ final class UnitDemandPathGenerator {
     /** 从目标行沿最小生产者列做活动闭包；{@code boundaryRows} 的行不选生产者，留给库存来源结算。 */
     private static Selection select(IntegerModel model, List<List<Integer>> producers, int targetRow,
             Set<Integer> boundaryRows, SearchBudget budget) throws InterruptedException {
-        Selection selection = new Selection();
+        Selection selection = new Selection(producers.size());
         ArrayDeque<Integer> pending = new ArrayDeque<>();
-        Set<Integer> seen = new HashSet<>();
+        boolean[] seen = new boolean[producers.size()];
+        boolean[] selected = new boolean[model.variables.size()];
         pending.add(targetRow);
         while (!pending.isEmpty()) {
             checkBudget(budget);
             int row = pending.removeFirst();
-            if (!seen.add(row)) {
+            if (seen[row]) {
                 continue;
             }
+            seen[row] = true;
             if (row != targetRow && boundaryRows.contains(row)) {
                 continue;
             }
@@ -324,60 +325,83 @@ final class UnitDemandPathGenerator {
             if (owners.size() > 1) {
                 selection.alternatives++;
             }
-            selection.chosen.put(row, producer);
-            if (!selection.columns.add(producer)) {
+            selection.chosen[row] = producer + 1;
+            if (selected[producer]) {
                 continue;
             }
+            selected[producer] = true;
+            selection.columns.add(producer);
             for (Map.Entry<Integer, BigInteger> input : model.columns.get(producer).entrySet()) {
                 if (input.getValue().signum() < 0) {
                     pending.addLast(input.getKey());
                 }
             }
         }
-        selection.targetProducer = selection.chosen.getOrDefault(targetRow, -1);
+        selection.targetProducer = selection.chosen[targetRow] - 1;
         return selection;
     }
 
     private static Topology topologize(IntegerModel model, Selection selection, int targetRow,
             SearchBudget budget) throws InterruptedException {
-        Map<Integer, Set<Integer>> incoming = new TreeMap<>();
-        Map<Integer, Set<Integer>> outgoing = new TreeMap<>();
+        int size = model.variables.size();
+        int[] indegree = new int[size];
+        int[] lastConsumer = new int[size];
+        int[] head = new int[size];
+        int edges = 0;
         for (int column : selection.columns) {
-            incoming.put(column, new TreeSet<>());
-            outgoing.put(column, new TreeSet<>());
+            edges = Math.addExact(edges, model.columns.get(column).size());
         }
+        int[] next = new int[edges];
+        int[] target = new int[edges];
+        int count = 0;
+        int first = -1;
         for (int column : selection.columns) {
             checkBudget(budget);
             for (Map.Entry<Integer, BigInteger> input : model.columns.get(column).entrySet()) {
                 if (input.getValue().signum() >= 0) {
                     continue;
                 }
-                Integer owner = selection.chosen.get(input.getKey());
-                if (owner == null || owner == column || !selection.columns.contains(owner)) {
-                    continue;
-                }
-                // 目标行依赖是唯一允许打开的首←末反馈，不参与拓扑。
                 if (input.getKey() == targetRow) {
+                    if (first < 0 || column < first) {
+                        first = column;
+                    }
                     continue;
                 }
-                incoming.get(column).add(owner);
-                outgoing.get(owner).add(column);
+                int owner = selection.chosen[input.getKey()] - 1;
+                // 同一生产者的多个共产行只形成一条依赖；0 保留为空链/未访问。
+                if (owner < 0 || owner == column || lastConsumer[owner] == column + 1) {
+                    continue;
+                }
+                lastConsumer[owner] = column + 1;
+                indegree[column]++;
+                target[count] = column;
+                next[count] = head[owner];
+                head[owner] = ++count;
             }
         }
-        List<Integer> consumers = new ArrayList<>();
         checkBudget(budget);
+        PriorityQueue<Integer> ready = new PriorityQueue<>();
         for (int column : selection.columns) {
-            BigInteger coefficient = model.columns.get(column).get(targetRow);
-            if (coefficient != null && coefficient.signum() < 0) {
-                consumers.add(column);
+            if (indegree[column] == 0 && column != first) {
+                ready.add(column);
             }
         }
-        Collections.sort(consumers);
-        Integer first = null;
-        if (!consumers.isEmpty() && incoming.get(consumers.get(0)).isEmpty()) {
-            first = consumers.get(0);
+        int[] order = new int[selection.columns.size()];
+        int used = 0;
+        // 仅当最小目标消费者本来就绪时才优先；其余始终按最小列号出队。
+        int preferred = first >= 0 && indegree[first] == 0 ? first : -1;
+        while (preferred >= 0 || !ready.isEmpty()) {
+            int column = preferred >= 0 ? preferred : ready.remove();
+            preferred = -1;
+            order[used++] = column;
+            for (int edge = head[column]; edge != 0; edge = next[edge - 1]) {
+                int consumer = target[edge - 1];
+                if (--indegree[consumer] == 0) {
+                    ready.add(consumer);
+                }
+            }
         }
-        return kahn(selection.columns, incoming, outgoing, first);
+        return used == order.length ? new Topology(order, null) : new Topology(null, indegree);
     }
 
     /**
@@ -385,12 +409,13 @@ final class UnitDemandPathGenerator {
      * 目标行与目标生产者产出永不改为边界，保证目标继续由生产交付而不是被库存截断。
      */
     private static TreeSet<Integer> stockBoundaryRows(IntegerModel model, Selection selection,
-            Map<Integer, Set<Integer>> residual, int targetRow, SearchBudget budget)
-            throws InterruptedException {
+            int[] residual, int targetRow, SearchBudget budget) throws InterruptedException {
         TreeSet<Integer> rows = new TreeSet<>();
-        for (Map.Entry<Integer, Set<Integer>> entry : residual.entrySet()) {
+        for (int column : selection.columns) {
+            if (residual[column] == 0) {
+                continue;
+            }
             checkBudget(budget);
-            int column = entry.getKey();
             for (Map.Entry<Integer, BigInteger> input : model.columns.get(column).entrySet()) {
                 if (input.getValue().signum() >= 0) {
                     continue;
@@ -399,9 +424,8 @@ final class UnitDemandPathGenerator {
                 if (row == targetRow) {
                     continue;
                 }
-                Integer owner = selection.chosen.get(row);
-                if (owner == null || owner == column || owner == selection.targetProducer
-                        || !entry.getValue().contains(owner)) {
+                int owner = selection.chosen[row] - 1;
+                if (owner < 0 || owner == column || owner == selection.targetProducer || residual[owner] == 0) {
                     continue;
                 }
                 if (model.stockLimit(row).signum() <= 0) {
@@ -411,53 +435,6 @@ final class UnitDemandPathGenerator {
             }
         }
         return rows;
-    }
-
-    private static Topology kahn(Set<Integer> selected, Map<Integer, Set<Integer>> incoming,
-            Map<Integer, Set<Integer>> outgoing, Integer first) {
-        Map<Integer, Set<Integer>> pending = new TreeMap<>();
-        for (int column : selected) {
-            pending.put(column, new TreeSet<>(incoming.get(column)));
-        }
-        List<Integer> order = new ArrayList<>(selected.size());
-        if (first != null) {
-            order.add(first);
-            pending.remove(first);
-            for (int target : outgoing.get(first)) {
-                Set<Integer> owners = pending.get(target);
-                if (owners != null) {
-                    owners.remove(first);
-                }
-            }
-        }
-        PriorityQueue<Integer> ready = new PriorityQueue<>();
-        for (Map.Entry<Integer, Set<Integer>> entry : pending.entrySet()) {
-            if (entry.getValue().isEmpty()) {
-                ready.add(entry.getKey());
-            }
-        }
-        while (!ready.isEmpty()) {
-            int column = ready.poll();
-            order.add(column);
-            pending.remove(column);
-            for (int target : outgoing.get(column)) {
-                if (pending.containsKey(target)) {
-                    pending.get(target).remove(column);
-                    if (pending.get(target).isEmpty()) {
-                        ready.add(target);
-                    }
-                }
-            }
-        }
-        return pending.isEmpty() ? new Topology(order, null) : new Topology(null, pending);
-    }
-
-    private static int[] columns(List<Integer> order) {
-        int[] columns = new int[order.size()];
-        for (int index = 0; index < order.size(); index++) {
-            columns[index] = order.get(index);
-        }
-        return columns;
     }
 
     private static Map<IAEItemStack, BigInteger> externalBoundary(IntegerModel model,
@@ -520,18 +497,22 @@ final class UnitDemandPathGenerator {
 
     /** 一次活动闭包选择：行 -> 选中的生产者列、去重后的列集与多生产者计数。 */
     private static final class Selection {
-        final TreeSet<Integer> columns = new TreeSet<>();
-        final Map<Integer, Integer> chosen = new TreeMap<>();
+        final List<Integer> columns = new ArrayList<>();
+        final int[] chosen;
         int targetProducer = -1;
         int alternatives;
+
+        Selection(int rows) {
+            chosen = new int[rows];
+        }
     }
 
-    /** 拓扑结果：成功时 {@code order} 非空，失败时 {@code residual} 保存 Kahn 残环边。 */
+    /** 失败时 residual 为剩余入度，正值表示仍在 Kahn 残图内。 */
     private static final class Topology {
-        final List<Integer> order;
-        final Map<Integer, Set<Integer>> residual;
+        final int[] order;
+        final int[] residual;
 
-        private Topology(List<Integer> order, Map<Integer, Set<Integer>> residual) {
+        private Topology(int[] order, int[] residual) {
             this.order = order;
             this.residual = residual;
         }

@@ -1023,18 +1023,6 @@ public class BotaniaHandler implements IRemoteHandler, IVirtualBatchCraftingHand
 
     // -------------------- Petal Apothecary --------------------
 
-    private boolean canCraftVirtuallyAltar(World world, BlockPos pos, InventoryCrafting ingredients, IAEItemStack[] outputs) {
-        if (outputs == null || outputs.length == 0 || outputs[0] == null) return false;
-        Object recipe = findPetalRecipeByOutput(outputs[0].createItemStack());
-        if (recipe == null) return false;
-        List<ItemStack> available = new ArrayList<>();
-        for (int i = 0; i < ingredients.getSizeInventory(); i++) {
-            ItemStack stack = ingredients.getStackInSlot(i);
-            if (!stack.isEmpty() && !isSeed(stack)) available.add(stack.copy());
-        }
-        return matchRecipeInputs(BotaniaReflectionHelper.petalsGetInputs(recipe), available);
-    }
-
     private List<IAEStack> getVirtualCostAltar(World world, BlockPos pos, InventoryCrafting ingredients, IAEItemStack[] outputs, long count) {
         List<IAEStack> costs = new ArrayList<>();
         if (outputs == null || outputs.length == 0 || outputs[0] == null) return costs;

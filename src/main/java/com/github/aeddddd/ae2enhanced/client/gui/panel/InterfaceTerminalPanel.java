@@ -652,6 +652,10 @@ public final class InterfaceTerminalPanel extends ModulePanel {
         return autoCollapseEmptyRows;
     }
 
+    public void blurSearch() {
+        search.setFocused(false);
+    }
+
     public boolean keyTyped(char typedChar, int keyCode) {
         if (!visible || !search.isFocused()) {
             return false;

@@ -22,6 +22,8 @@ import net.minecraft.util.EnumParticleTypes;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 
+import com.github.aeddddd.ae2enhanced.centralinterface.handler.avaritia.ExtremeCraftingTableHandler;
+import com.github.aeddddd.ae2enhanced.centralinterface.handler.extendedcrafting.ExtendedCraftingTableHandler;
 import com.github.aeddddd.ae2enhanced.test.util.AE2TestBootstrap;
 
 /**
@@ -33,6 +35,19 @@ import com.github.aeddddd.ae2enhanced.test.util.AE2TestBootstrap;
  * null/空数组/count<=0 → 空列表；按 maxStackSize 切片；stackSize<=0 与空模板跳过。</p>
  */
 public class IVirtualBatchCraftingHandlerContractTest {
+
+    @Test
+    void craftingTablesKeepVirtualOnlyScheduling() {
+        for (VirtualCraftingTableHandler table : new VirtualCraftingTableHandler[]{
+                new ExtremeCraftingTableHandler(), new ExtendedCraftingTableHandler()}) {
+            assertThat(table.getCapabilities()).isEqualTo(HandlerCapabilities.virtualOnly());
+            assertThat(table.getDefaultParallel()).isEqualTo(8);
+            assertThat(table.skipCooldownOnSingleBatch()).isTrue();
+            assertThat(table.getVirtualCraftingParticles(null, BlockPos.ORIGIN)).containsExactly(
+                    EnumParticleTypes.PORTAL, EnumParticleTypes.ENCHANTMENT_TABLE,
+                    EnumParticleTypes.SPELL_WITCH, EnumParticleTypes.END_ROD);
+        }
+    }
 
     @BeforeAll
     public static void boot() {

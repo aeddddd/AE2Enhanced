@@ -392,6 +392,11 @@ public final class SnapshotPlanSupport {
         return StableOrder.sortedKeys(unique.keySet());
     }
 
+    public static List<RankedRequest> sampleRequests(PlanSnapshot snapshot, SimulationEnv env,
+            Map<String, Item> items, int limit) {
+        return rankRequests(snapshot, SnapshotGraph.analyze(env), items, limit, true);
+    }
+
     /** 请求难度排序结果：上游闭包键数 → 闭包内部边数 → 根键 SCC 大小 → StableOrder 键。 */
     public static final class RankedRequest {
         public final PlanSnapshot.StackRef ref;

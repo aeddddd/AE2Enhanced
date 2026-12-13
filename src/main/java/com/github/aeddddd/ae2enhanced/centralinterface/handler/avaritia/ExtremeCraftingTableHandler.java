@@ -4,16 +4,13 @@ import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.networking.security.IActionSource;
 import appeng.api.storage.data.IAEItemStack;
 import appeng.api.storage.data.IAEStack;
-import com.github.aeddddd.ae2enhanced.centralinterface.HandlerCapabilities;
-import com.github.aeddddd.ae2enhanced.centralinterface.IVirtualBatchCraftingHandler;
-import com.github.aeddddd.ae2enhanced.centralinterface.TargetSession;
+import com.github.aeddddd.ae2enhanced.centralinterface.VirtualCraftingTableHandler;
 import com.github.aeddddd.ae2enhanced.centralinterface.recipe.IngredientMatcher;
 import com.github.aeddddd.ae2enhanced.centralinterface.recipe.RecipeCosts;
 import net.minecraft.inventory.InventoryCrafting;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.crafting.Ingredient;
 import net.minecraft.tileentity.TileEntity;
-import net.minecraft.util.EnumParticleTypes;
 import net.minecraft.util.NonNullList;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
@@ -21,7 +18,6 @@ import net.minecraft.world.World;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Collections;
-import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 
@@ -36,7 +32,7 @@ import java.util.Map;
  * {@code morph.avaritia.recipe.AvaritiaRecipeManager#EXTREME_RECIPES} /
  * {@code morph.avaritia.recipe.extreme.IExtremeRecipe})，Avaritia 未安装时本类不会被加载。</p>
  */
-public class ExtremeCraftingTableHandler implements IVirtualBatchCraftingHandler {
+public class ExtremeCraftingTableHandler extends VirtualCraftingTableHandler {
 
     private static final String[] TABLE_IDS = {
         "avaritia:extreme_crafting_table"
@@ -80,72 +76,6 @@ public class ExtremeCraftingTableHandler implements IVirtualBatchCraftingHandler
         return CLASS_DIRE_TABLE.isInstance(te);
     }
 
-    @Override
-    public EnumSet<HandlerCapabilities> getCapabilities() {
-        return HandlerCapabilities.virtualOnly();
-    }
-
-    @Override
-    public long getDefaultParallel() {
-        return 8;
-    }
-
-    @Override
-    public boolean skipCooldownOnSingleBatch() {
-        // 如果最终只处理了 1 份（自带并行和虚拟卡均不生效），
-        // 表现得像普通物理发配，不进入虚拟冷却，允许 CPU 继续调度。
-        return true;
-    }
-
-    // ---- IRemoteHandler 物理模式（纯虚拟设备，空实现） ----
-
-    @Override
-    public boolean canStart(World world, BlockPos pos, InventoryCrafting ingredients, TargetSession session) {
-        return true;
-    }
-
-    @Override
-    public boolean pushMaterials(World world, BlockPos pos, InventoryCrafting ingredients, IActionSource source, TargetSession session) {
-        return true;
-    }
-
-    @Override
-    public boolean startProcess(World world, BlockPos pos, IActionSource source, TargetSession session) {
-        return true;
-    }
-
-    @Override
-    public boolean isIdle(World world, BlockPos pos, List<ItemStack> inputs, TargetSession session) {
-        return true;
-    }
-
-    @Override
-    public List<ItemStack> collectProducts(World world, BlockPos pos, IAEItemStack[] expectedOutputs,
-                                           List<ItemStack> inputs, IActionSource source, TargetSession session) {
-        return Collections.emptyList();
-    }
-
-    // ---- IVirtualBatchCraftingHandler（兼容重载） ----
-
-    @Override
-    public boolean canCraftVirtually(World world, BlockPos pos, InventoryCrafting ingredients, IAEItemStack[] outputs) {
-        return canCraftVirtually(world, pos, ingredients, outputs, null);
-    }
-
-    @Override
-    public List<IAEStack> getVirtualCost(World world, BlockPos pos, InventoryCrafting ingredients,
-                                         IAEItemStack[] outputs, long count) {
-        return getVirtualCost(world, pos, ingredients, outputs, count, null);
-    }
-
-    @Override
-    public List<ItemStack> virtualCraftBatch(World world, BlockPos pos, InventoryCrafting ingredients,
-                                             IAEItemStack[] outputs, long count, IActionSource source) {
-        return virtualCraftBatch(world, pos, ingredients, outputs, count, source, null);
-    }
-
-    // ---- IVirtualBatchCraftingHandler（带 patternDetails） ----
-
     private static com.github.aeddddd.ae2enhanced.centralinterface.recipe.RecipeBinding bind(
             Object recipe, IAEItemStack[] expectedOutputs) {
         return recipe == null ? null : com.github.aeddddd.ae2enhanced.centralinterface.recipe.RecipeBinding.of(
@@ -167,16 +97,6 @@ public class ExtremeCraftingTableHandler implements IVirtualBatchCraftingHandler
         if (bind(recipe, outputs) == null
                 || !IngredientMatcher.matches(ingredients, getIngredients(recipe))) return null;
         return RecipeCosts.fromIngredients(getIngredients(recipe), count);
-    }
-
-    @Override
-    public List<EnumParticleTypes> getVirtualCraftingParticles(World world, BlockPos pos) {
-        return java.util.Arrays.asList(
-                EnumParticleTypes.PORTAL,
-                EnumParticleTypes.ENCHANTMENT_TABLE,
-                EnumParticleTypes.SPELL_WITCH,
-                EnumParticleTypes.END_ROD
-        );
     }
 
     // ---- 配方查找与成本/产物计算 ----

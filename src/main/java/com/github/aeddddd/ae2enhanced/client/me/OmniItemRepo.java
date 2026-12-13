@@ -83,7 +83,8 @@ public class OmniItemRepo extends ItemRepo {
     // ==================== 原有字段 ====================
     private final OmniItemRegistry registry = new OmniItemRegistry();
     private List<CraftingStatus> activeCrafting = Collections.emptyList();
-    private List<IAEItemStack> normalView = Collections.emptyList();
+    private final List<IAEItemStack> normalView = new ArrayList<>();
+    private int[] normalStarts = new int[0];
 
     public OmniItemRepo(IScrollSource src, ISortSource sortSrc) {
         super(src, sortSrc);
@@ -123,7 +124,10 @@ public class OmniItemRepo extends ItemRepo {
 
     // ==================== 公共访问器 ====================
     public void setActiveCrafting(List<CraftingStatus> list) {
-        this.activeCrafting = list != null ? new ArrayList<>(list) : Collections.emptyList();
+        List<CraftingStatus> next = list == null ? Collections.emptyList() : list;
+        if (activeCrafting.equals(next)) return;
+        activeCrafting = new ArrayList<>(next);
+        renderViewVersion++;
         if (this.cacheOffset >= 0) {
             updateNormalView();
         }
@@ -202,19 +206,12 @@ public class OmniItemRepo extends ItemRepo {
             return null;
         }
 
-        int cacheIdx = this.scrollOffset + (idx - rowSize) - this.cacheOffset;
-        if (cacheIdx < 0 || cacheIdx >= this.cache.length) {
-            return null;
-        }
-        int skipped = 0;
-        for (int index = 0; index < cacheIdx; index++) {
-            IAEItemStack stack = this.cache[index];
-            if (stack != null && isInActiveCrafting(stack)) {
-                skipped++;
-            }
-        }
-        int viewIdx = cacheIdx - skipped;
-        return viewIdx < this.normalView.size() ? this.normalView.get(viewIdx) : null;
+        // 仅将首个可见位置转换到过滤后的坐标系；屏内槽号不能再次扣除置顶项。
+        int start = scrollOffset - cacheOffset;
+        if (cacheOffset < 0 || start >= normalStarts.length) return null;
+        // 上翻等待回包时，未覆盖的前缀留空，仍显示与旧缓存重叠的部分。
+        int viewIdx = (start < 0 ? start : normalStarts[start]) + idx - rowSize;
+        return viewIdx >= 0 && viewIdx < normalView.size() ? normalView.get(viewIdx) : null;
     }
 
     // ==================== R3: 分页结果处理 ====================
@@ -314,24 +311,14 @@ public class OmniItemRepo extends ItemRepo {
         int cacheStart = this.cacheOffset;
         int cacheEnd = (this.cacheOffset < 0) ? -1 : this.cacheOffset + this.cache.length;
 
-        // 缓存未覆盖可见区域：以当前可见页为中心重新请求（确保上下都有缓冲）
-        if (this.cacheOffset < 0 || visibleStart < cacheStart || visibleEnd > cacheEnd) {
-            int targetOffset = Math.max(0, visibleStart - this.slotsPerPage);
-            requestPage(targetOffset, cacheCapacity());
-            return;
-        }
-
-        // 接近缓存末尾，预加载下一页（以当前可见页为中心）
-        if (visibleEnd > cacheEnd - this.slotsPerPage && cacheEnd < this.totalCount) {
-            int targetOffset = Math.max(0, cacheEnd - this.slotsPerPage);
-            requestPage(targetOffset, cacheCapacity());
-            return;
-        }
-
-        // 接近缓存开头，预加载上一页（以当前可见页为中心）
-        if (visibleStart < cacheStart + this.slotsPerPage && cacheStart > 0) {
-            int targetOffset = Math.max(0, visibleStart - this.slotsPerPage);
-            requestPage(targetOffset, cacheCapacity());
+        // 反向滚动时旧请求可能覆盖当前缓存；仅当在途窗口仍包含整屏时复用。
+        if (awaitingPage && inFlightLimit == cacheCapacity() && visibleStart >= inFlightOffset
+                && visibleEnd <= (long) inFlightOffset + inFlightLimit) return;
+        boolean outside = cacheStart < 0 || visibleStart < cacheStart || visibleEnd > cacheEnd;
+        boolean nearEnd = visibleEnd > cacheEnd - slotsPerPage && cacheEnd < totalCount;
+        boolean nearStart = visibleStart < cacheStart + slotsPerPage && cacheStart > 0;
+        if (awaitingPage || outside || nearEnd || nearStart) {
+            requestPage(Math.max(0, visibleStart - slotsPerPage), cacheCapacity());
         }
     }
 
@@ -436,6 +423,11 @@ public class OmniItemRepo extends ItemRepo {
 
     @Override
     public void setSearchString(String search) {
+        applySearchText(search);
+    }
+
+    /** 返回实际查询是否变化，供滚动条与分页同步重置。 */
+    public boolean applySearchText(String search) {
         super.setSearchString(search);
         String rawSearch = search != null ? search : "";
         byte newMode = 0;
@@ -460,7 +452,9 @@ public class OmniItemRepo extends ItemRepo {
             this.awaitingPage = false;
             Arrays.fill(this.cache, null);
             requestPage(0, cacheCapacity());
+            return true;
         }
+        return false;
     }
 
     @Override
@@ -488,8 +482,12 @@ public class OmniItemRepo extends ItemRepo {
     // ==================== activeCrafting / normalView ====================
 
     private void updateNormalView() {
-        this.normalView = new ArrayList<>();
-        for (IAEItemStack stack : this.cache) {
+        normalView.clear();
+        if (activeCrafting.isEmpty()) return;
+        if (normalStarts.length != cache.length) normalStarts = new int[cache.length];
+        for (int i = 0; i < cache.length; i++) {
+            normalStarts[i] = normalView.size();
+            IAEItemStack stack = cache[i];
             if (stack == null) continue;
             if (!isInActiveCrafting(stack)) {
                 this.normalView.add(stack);

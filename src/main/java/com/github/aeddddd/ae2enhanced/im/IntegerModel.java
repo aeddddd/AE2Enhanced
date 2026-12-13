@@ -76,16 +76,22 @@ public final class IntegerModel {
         }
     }
 
-    private static BigInteger activity(List<Map<Integer, BigInteger>> columns, BigInteger[] b, int row,
-            BigInteger[] vector) {
-        BigInteger result = vector[vector.length - b.length + row].subtract(b[row]);
-        for (int col = 0; col < columns.size() - b.length; col++) {
-            BigInteger coefficient = columns.get(col).get(row);
-            if (coefficient != null && vector[col].signum() != 0) {
-                result = result.add(coefficient.multiply(vector[col]));
+    private BigInteger[] activities(BigInteger[] vector) {
+        BigInteger[] sums = new BigInteger[this.keys.size()];
+        Arrays.fill(sums, BigInteger.ZERO);
+        for (int col = 0; col < this.structuralColumns; col++) {
+            BigInteger count = vector[col];
+            if (count.signum() == 0) {
+                continue;
+            }
+            for (Map.Entry<Integer, BigInteger> term : this.columns.get(col).entrySet()) {
+                int row = term.getKey();
+                if (!this.infiniteSupply[row]) {
+                    sums[row] = sums[row].add(term.getValue().multiply(count));
+                }
             }
         }
-        return result;
+        return sums;
     }
 
     static List<ResourceKey> resourceSnapshots(List<IAEItemStack> keys) {
@@ -233,17 +239,12 @@ public final class IntegerModel {
             result[seed.activationColumn] = executions[seed.executionColumn].signum() > 0 ? BigInteger.ONE
                     : BigInteger.ZERO;
         }
+        BigInteger[] sums = activities(result);
         for (int row = 0; row < this.keys.size(); row++) {
             if (this.infiniteSupply[row]) {
                 continue;
             }
-            BigInteger activity = BigInteger.ZERO;
-            for (int col = 0; col < this.structuralColumns; col++) {
-                BigInteger coefficient = this.columns.get(col).get(row);
-                if (coefficient != null && result[col].signum() != 0) {
-                    activity = activity.add(coefficient.multiply(result[col]));
-                }
-            }
+            BigInteger activity = sums[row];
             BigInteger seedRequirement = BigInteger.ZERO;
             for (SeedActivation seed : this.seedActivations) {
                 if (seed.resourceRow == row) {
@@ -283,6 +284,7 @@ public final class IntegerModel {
                 throw new ArithmeticException("IM 缺料列映射不一致: " + col);
             }
         }
+        BigInteger[] sums = activities(vector);
         for (int row = 0; row < this.keys.size(); row++) {
             if (this.infiniteSupply[row]) {
                 if (vector[this.deficitCol[row]].signum() != 0) {
@@ -290,7 +292,7 @@ public final class IntegerModel {
                 }
                 continue;
             }
-            if (activity(this.columns, this.b, row, vector).signum() < 0) {
+            if (sums[row].add(vector[this.deficitCol[row]]).compareTo(this.b[row]) < 0) {
                 throw new ArithmeticException("IM 整数资源行不可行: " + row);
             }
         }

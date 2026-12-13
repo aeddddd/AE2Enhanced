@@ -83,6 +83,7 @@ final class RepoQueryController {
         } else {
             searchField.setFocused(autoFocusSearch);
         }
+        if (!panel.visible) searchField.setFocused(false);
         applySlots();
     }
 
@@ -130,10 +131,12 @@ final class RepoQueryController {
 
     void pushSearchText() {
         String text = searchField.getText() == null ? "" : searchField.getText();
-        repo.setSearchString(text);
+        boolean changed = repo.applySearchText(text);
         syncJei(text);
-        resetScroll();
-        refreshScrollRange();
+        if (changed) {
+            resetScroll();
+            refreshScrollRange();
+        }
     }
 
     private void syncJei(String text) {

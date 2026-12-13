@@ -300,6 +300,10 @@ public class GuiSplicedTerm extends GuiNull
     /** 设置小面板只提交固定配置；不存在 MEST 分窗编辑器入口。 */
     private void applyFixedOptions(FixedTerminalOptions next) {
         boolean workspaceChanged = next.workspace() != this.fixedOptions.workspace();
+        if (next.listMode() != fixedOptions.listMode()) {
+            searchField.setFocused(false);
+            interfaceTerminalPanel.blurSearch();
+        }
         this.fixedOptions = clampOptionsToViewport(enforceToolboxAvailability(next));
         this.dock.resetLayout();
         this.dock.save();
@@ -401,34 +405,30 @@ public class GuiSplicedTerm extends GuiNull
             this.fontRenderer.drawString(I18n.format("gui.ae2enhanced.spliced_term.settings"),
                     x + 8, y + 6, Ae2ModernArt.OUTLINE, false);
 
-            drawSettingRow(x, y + 26, mouseX, mouseY,
-                    I18n.format("gui.ae2enhanced.spliced_term.settings.rows"),
-                    Integer.toString(fixedOptions.rows()), 0);
-            drawSettingRow(x, y + 50, mouseX, mouseY,
-                    I18n.format("gui.ae2enhanced.spliced_term.settings.columns"),
-                    Integer.toString(fixedOptions.extraColumns()), 1);
-            drawSettingButton(x + 8, y + 74, 160, mouseX, mouseY,
-                    I18n.format("gui.ae2enhanced.spliced_term.settings.list_mode."
-                            + fixedOptions.listMode().name().toLowerCase(java.util.Locale.ROOT)));
-            drawSettingButton(x + 8, y + 96, 160, mouseX, mouseY,
-                    I18n.format("gui.ae2enhanced.spliced_term.settings.workspace."
-                            + fixedOptions.workspace().name().toLowerCase(java.util.Locale.ROOT)));
-            String[] moduleIds = {"upgrade", "crafting_management", "storage", "network_toolkit", "viewcell"};
-            for (int index = 0; index < moduleIds.length; index++) {
-                int mx = x + 8 + (index % 2) * 92;
-                int my = y + 120 + (index / 2) * 14;
-                boolean available = !"network_toolkit".equals(moduleIds[index]) || networkToolAvailable();
-                boolean on = available && fixedOptions.moduleVisible(moduleIds[index]);
-                boolean hovered = available && mouseX >= mx && mouseY >= my && mouseX < mx + 72 && mouseY < my + 12;
+            drawSettingRow(x, y + TerminalSetting.ROW_MINUS.bounds.y(),
+                    I18n.format("gui.ae2enhanced.spliced_term.settings.rows"), fixedOptions.rows());
+            drawSettingRow(x, y + TerminalSetting.COLUMN_MINUS.bounds.y(),
+                    I18n.format("gui.ae2enhanced.spliced_term.settings.columns"), fixedOptions.extraColumns());
+            for (TerminalSetting setting : TerminalSetting.values()) {
+                DockRect b = setting.bounds;
+                int mx = x + b.x();
+                int my = y + b.y();
+                boolean available = setting != TerminalSetting.TOOLKIT || networkToolAvailable();
+                boolean hovered = available && b.contains(mouseX - x, mouseY - y);
+                if (setting.module == null) {
+                    drawSettingButton(setting, mx, my, hovered);
+                    continue;
+                }
+                boolean on = available && fixedOptions.moduleVisible(setting.module);
                 com.github.aeddddd.ae2enhanced.client.gui.dock.Ae2ModernArt.drawButton(
                         mx, my, 10, 10, hovered, available, 0.0F);
                 Gui.drawRect(mx + 1, my + 1,
                         mx + (on ? 9 : 1), my + 9, on ? Ae2ModernArt.OUTLINE : Ae2ModernArt.LINE);
                 String text = I18n.format("gui.ae2enhanced.spliced_term.settings.module."
-                        + moduleIds[index]) + ": "
+                        + setting.module) + ": "
                         + I18n.format("gui.ae2enhanced.spliced_term.settings."
                         + (on ? "enabled" : "disabled"));
-                this.fontRenderer.drawString(this.fontRenderer.trimStringToWidth(text, 70),
+                this.fontRenderer.drawString(this.fontRenderer.trimStringToWidth(text, b.width() - 13),
                         mx + 13, my + 1, available && on ? Ae2ModernArt.OUTLINE : Ae2ModernArt.MUTED, false);
             }
             GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
@@ -438,25 +438,27 @@ public class GuiSplicedTerm extends GuiNull
         }
     }
 
-    private void drawSettingRow(int x, int y, int mouseX, int mouseY, String label, String value, int row) {
-        this.fontRenderer.drawString(label, x + 8, y + 4, Ae2ModernArt.OUTLINE, false);
-        this.fontRenderer.drawString(value, x + 146, y + 4, Ae2ModernArt.OUTLINE, false);
-        drawSmallButton(x + 100, y, mouseX, mouseY, "−");
-        drawSmallButton(x + 120, y, mouseX, mouseY, "+");
+    private void drawSettingRow(int x, int y, String label, int value) {
+        fontRenderer.drawString(label, x + 8, y + 4, Ae2ModernArt.OUTLINE, false);
+        fontRenderer.drawString(Integer.toString(value), x + 146, y + 4, Ae2ModernArt.OUTLINE, false);
     }
 
-    private void drawSmallButton(int x, int y, int mouseX, int mouseY, String glyph) {
-        boolean hovered = mouseX >= x && mouseY >= y && mouseX < x + 16 && mouseY < y + 16;
-        com.github.aeddddd.ae2enhanced.client.gui.dock.Ae2ModernArt.drawButton(
-                x, y, 16, 16, hovered, true, 0.0F);
-        this.fontRenderer.drawString(glyph, x + 5, y + 4, Ae2ModernArt.OUTLINE, false);
-    }
-
-    private void drawSettingButton(int x, int y, int width, int mouseX, int mouseY, String label) {
-        boolean hovered = mouseX >= x && mouseY >= y && mouseX < x + width && mouseY < y + 16;
-        com.github.aeddddd.ae2enhanced.client.gui.dock.Ae2ModernArt.drawButton(
-                x, y, width, 16, hovered, true, 0.0F);
-        this.fontRenderer.drawString(this.fontRenderer.trimStringToWidth(label, width - 8),
+    private void drawSettingButton(TerminalSetting setting, int x, int y, boolean hovered) {
+        DockRect b = setting.bounds;
+        Ae2ModernArt.drawButton(x, y, b.width(), b.height(), hovered, true, 0.0F);
+        String label;
+        if (setting == TerminalSetting.LIST) {
+            label = I18n.format("gui.ae2enhanced.spliced_term.settings.list_mode."
+                    + fixedOptions.listMode().name().toLowerCase(java.util.Locale.ROOT));
+        } else if (setting == TerminalSetting.WORKSPACE) {
+            label = I18n.format("gui.ae2enhanced.spliced_term.settings.workspace."
+                    + fixedOptions.workspace().name().toLowerCase(java.util.Locale.ROOT));
+        } else {
+            boolean plus = setting == TerminalSetting.ROW_PLUS || setting == TerminalSetting.COLUMN_PLUS;
+            fontRenderer.drawString(plus ? "+" : "−", x + 5, y + 4, Ae2ModernArt.OUTLINE, false);
+            return;
+        }
+        fontRenderer.drawString(fontRenderer.trimStringToWidth(label, b.width() - 8),
                 x + 4, y + 4, Ae2ModernArt.OUTLINE, false);
     }
 
@@ -478,35 +480,28 @@ public class GuiSplicedTerm extends GuiNull
             settingsDragLastY = mouseY;
             return true;
         }
-        if (localY >= 24 && localY < 42 && localX >= 100 && localX < 140) {
-            applyFixedOptions(fixedOptions.withRows(fixedOptions.rows() + (localX >= 120 ? 1 : -1)));
+        TerminalSetting target = TerminalSetting.at(localX, localY);
+        if (target == null) return true;
+        if (target == TerminalSetting.ROW_MINUS || target == TerminalSetting.ROW_PLUS) {
+            applyFixedOptions(fixedOptions.withRows(fixedOptions.rows() + (target == TerminalSetting.ROW_PLUS ? 1 : -1)));
             return true;
         }
-        if (localY >= 48 && localY < 66 && localX >= 100 && localX < 140) {
-            applyFixedOptions(fixedOptions.withExtraColumns(fixedOptions.extraColumns() + (localX >= 120 ? 1 : -1)));
+        if (target == TerminalSetting.COLUMN_MINUS || target == TerminalSetting.COLUMN_PLUS) {
+            int delta = target == TerminalSetting.COLUMN_PLUS ? 1 : -1;
+            applyFixedOptions(fixedOptions.withExtraColumns(fixedOptions.extraColumns() + delta));
             return true;
         }
-        if (localY >= 72 && localY < 90) {
+        if (target == TerminalSetting.LIST) {
             applyFixedOptions(fixedOptions.withListMode(
                     fixedOptions.listMode() == FixedTerminalOptions.ListMode.REPO
                             ? FixedTerminalOptions.ListMode.INTERFACE : FixedTerminalOptions.ListMode.REPO));
             return true;
         }
-        if (localY >= 94 && localY < 112) {
+        if (target == TerminalSetting.WORKSPACE) {
             FixedTerminalOptions.WorkspaceMode[] modes = FixedTerminalOptions.WorkspaceMode.values();
             applyFixedOptions(fixedOptions.withWorkspace(modes[(fixedOptions.workspace().ordinal() + 1) % modes.length]));
-            return true;
-        }
-        if (localY >= 118 && localY < 160) {
-            int row = (localY - 118) / 14;
-            int column = localX >= 90 ? 1 : 0;
-            int index = row * 2 + column;
-            String[] ids = {"upgrade", "crafting_management", "storage", "network_toolkit", "viewcell"};
-            if (index >= 0 && index < ids.length
-                    && (!"network_toolkit".equals(ids[index]) || networkToolAvailable())) {
-                applyFixedOptions(fixedOptions.withModule(ids[index], !fixedOptions.moduleVisible(ids[index])));
-            }
-            return true;
+        } else if (target.module != null && (target != TerminalSetting.TOOLKIT || networkToolAvailable())) {
+            applyFixedOptions(fixedOptions.withModule(target.module, !fixedOptions.moduleVisible(target.module)));
         }
         return true;
     }
@@ -1269,9 +1264,8 @@ public class GuiSplicedTerm extends GuiNull
         if (this.interfaceTerminalPanel.keyTyped(typedChar, keyCode)) {
             return;
         }
-        if (!checkHotbarKeys(keyCode)) {
-            boolean mouseInRepo = this.repoPanel.visible
-                    && this.repoPanel.contains(this.currentMouseX, this.currentMouseY);
+        if (this.repoPanel.visible && !checkHotbarKeys(keyCode)) {
+            boolean mouseInRepo = this.repoPanel.contains(this.currentMouseX, this.currentMouseY);
             boolean handled = TerminalSearchKeys.handle(typedChar, keyCode, this.searchField,
                     this.repoQuery.autoFocusSearch(), mouseInRepo,
                     () -> JEISearchKeyHandler.performSearch(this.searchField, this.repo,
@@ -1484,6 +1478,7 @@ public class GuiSplicedTerm extends GuiNull
         this.currentMouseX = Mouse.getEventX() * width / this.mc.displayWidth;
         this.currentMouseY = height - Mouse.getEventY() * height / this.mc.displayHeight - 1;
         int delta = Mouse.getEventDWheel();
+        if (delta != 0 && settingsOpen && settingsRect().contains(currentMouseX, currentMouseY)) return;
         if (delta != 0 && dock.mouseScrolled(currentMouseX, currentMouseY, delta / 120.0D)) {
             // 面板消费了滚轮（repo 列表 / 阶段 3 的编码区滚动条）：不再触发 AE2 的槽位滚轮与滚动条
             return;

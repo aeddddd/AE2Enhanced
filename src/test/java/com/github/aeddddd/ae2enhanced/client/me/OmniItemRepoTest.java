@@ -3,6 +3,15 @@ package com.github.aeddddd.ae2enhanced.client.me;
 import appeng.client.gui.widgets.GuiScrollbar;
 import appeng.client.gui.widgets.ISortSource;
 import com.github.aeddddd.ae2enhanced.network.packet.PacketOmniPageRequest;
+import appeng.api.storage.data.IAEItemStack;
+import appeng.util.item.AEItemStack;
+import com.github.aeddddd.ae2enhanced.container.CraftingStatus;
+import com.github.aeddddd.ae2enhanced.network.packet.PacketOmniPageResult.Entry;
+import com.github.aeddddd.ae2enhanced.test.util.AE2TestBootstrap;
+import net.minecraft.init.Items;
+import net.minecraft.item.ItemStack;
+import java.util.Arrays;
+import java.util.Collections;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -48,6 +57,59 @@ class OmniItemRepoTest {
         protected void sendToServer(PacketOmniPageRequest request) {
             requests.add(request);
         }
+
+        @Override
+        protected void syncToParentView() {}
+
+        @Override
+        protected void setChanged(boolean value) {}
+    }
+
+    @Test
+    void prefetchKeepsVisibleRowsAndReversingScrollSupersedesDistantRequests() {
+        for (int rows : new int[] {3, 5, 8}) {
+            RecordingRepo repo = new RecordingRepo();
+            int page = rows * 9;
+            repo.setSlotsPerPage(page);
+            repo.handlePageResult(1000, 0, Collections.emptyList());
+            repo.requests.clear();
+            repo.onScrollChanged(page + 9);
+            assertEquals(9, repo.requests.get(0).getOffset());
+            repo.onScrollChanged(0);
+            assertEquals(0, repo.requests.get(1).getOffset());
+        }
+    }
+
+    @Test
+    void resizeReplacesOldWindowButScrollingInsideItDoesNot() {
+        RecordingRepo repo = new RecordingRepo();
+        repo.onScrollChanged(0);
+        repo.onScrollChanged(9);
+        assertEquals(1, repo.requests.size());
+        repo.setSlotsPerPage(90);
+        assertEquals(2, repo.requests.size());
+        assertEquals(270, repo.requests.get(1).getLimit());
+    }
+
+    @Test
+    void ordinarySlotsSkipPinnedOutputOnlyOnce() {
+        AE2TestBootstrap.boot();
+        IAEItemStack a = AEItemStack.fromItemStack(new ItemStack(Items.DIAMOND));
+        IAEItemStack b = AEItemStack.fromItemStack(new ItemStack(Items.APPLE));
+        IAEItemStack c = AEItemStack.fromItemStack(new ItemStack(Items.STICK));
+        RecordingRepo repo = new RecordingRepo();
+        repo.setRowSize(9);
+        repo.handlePageResult(3, 0, Arrays.asList(new Entry(1, a, 1), new Entry(2, b, 1), new Entry(3, c, 1)));
+        repo.setActiveCrafting(Collections.singletonList(new CraftingStatus(a, 1L, 2L)));
+        assertEquals(a, repo.getReferenceItem(0));
+        assertEquals(b, repo.getReferenceItem(9));
+        assertEquals(c, repo.getReferenceItem(10));
+        repo.setActiveCrafting(Collections.emptyList());
+        assertEquals(a, repo.getReferenceItem(0));
+        repo.handlePageResult(30, 9, Arrays.asList(new Entry(2, b, 1), new Entry(3, c, 1)));
+        repo.setActiveCrafting(Collections.singletonList(new CraftingStatus(a, 1L, 2L)));
+        assertEquals(null, repo.getReferenceItem(17));
+        assertEquals(b, repo.getReferenceItem(18));
     }
 
     @Test
@@ -269,7 +331,8 @@ class OmniItemRepoTest {
         repo.requests.clear();
 
         // 搜索框里的方向键/Home 会以同一文本再次回调 setSearchString。
-        repo.setSearchString("diamond");
+        assertTrue(!repo.applySearchText("diamond"));
+        assertTrue(!repo.applySearchText("#diamond"));
 
         assertTrue(repo.requests.isEmpty(), "文本未变时不得重查");
         assertEquals(90, repo.getScrollOffsetForTest());
