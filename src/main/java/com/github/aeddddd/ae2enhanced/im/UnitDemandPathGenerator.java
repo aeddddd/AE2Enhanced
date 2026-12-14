@@ -26,7 +26,7 @@ import appeng.api.storage.data.IAEItemStack;
  * 外部输入/激活输入在合并后的 assignment 上按 {@code collectExternal} 口径记录（×count / 一次），
  * 发射键由调用方 predicate 跳过。候选不声称最优、全局不可行或调度见证。</p>
  *
- * <p>仅当原始路径整体没有可用赋值时，第二遍才把当前残环的全部合格库存环口一次聚合断环：
+ * <p>每个需求独立尝试原始路径，失败时才把该路径残环的全部合格库存环口一次聚合断环：
  * 这些行有真实库存且不是目标行/目标生产者产出，不再选择生产者，而让原模型 {@code complete}
  * 用库存来源结算。全过程共用同一 {@link SearchBudget}，成功仍要求原模型传播接受；
  * 库存不足保留精确缺料，仍成环或传播拒绝则明确失败，不静默丢路线，也不截断目标生产。</p>
@@ -149,34 +149,23 @@ final class UnitDemandPathGenerator {
             hasStock |= unitModel.stockLimit(row).signum() > 0;
         }
         int alternatives = 0;
-        for (int pass = 0; pass < 2 && assignments.isEmpty(); pass++) {
-            if (pass == 1 && !hasStock) {
-                break;
+        for (int row = 0; row < unitModel.keys.size(); row++) {
+            checkBudget(budget);
+            BigInteger demand = unitModel.rhs(row);
+            if (demand.signum() <= 0) {
+                continue;
             }
-            if (pass == 1) {
-                diagnostics.clear();
-                alternatives = 0;
+            IAEItemStack key = unitModel.keys.get(row);
+            Path path = findPath(unitModel, producers, row, key, demand, hasStock, budget);
+            if (path.columns == null) {
+                diagnostics.add(new PathDiagnostic(row, key, demand, new int[0], path.reason));
+                continue;
             }
-            for (int row = 0; row < unitModel.keys.size(); row++) {
-                checkBudget(budget);
-                BigInteger demand = unitModel.rhs(row);
-                if (demand.signum() <= 0) {
-                    continue;
-                }
-                IAEItemStack key = unitModel.keys.get(row);
-                Path path = findPath(unitModel, producers, row, key, demand, pass == 1, budget);
-                if (path.columns == null) {
-                    diagnostics.add(new PathDiagnostic(row, key, demand, new int[0], path.reason));
-                    continue;
-                }
-                alternatives += path.alternatives;
-                DemandPathPropagation.Candidate candidate = DemandPathPropagation
-                        .propagateAllowingExternal(unitModel, path.columns, key, demand);
-                if (candidate.assignment == null) {
-                    diagnostics.add(new PathDiagnostic(row, key, demand, path.columns, candidate.reason));
-                    continue;
-                }
-                diagnostics.add(new PathDiagnostic(row, key, demand, path.columns, null));
+            alternatives += path.alternatives;
+            DemandPathPropagation.Candidate candidate = DemandPathPropagation
+                    .propagateAllowingExternal(unitModel, path.columns, key, demand);
+            diagnostics.add(new PathDiagnostic(row, key, demand, path.columns, candidate.reason));
+            if (candidate.assignment != null) {
                 assignments.add(candidate.assignment);
             }
         }
@@ -191,13 +180,114 @@ final class UnitDemandPathGenerator {
             return Result.rejected("合并失败: " + e.getMessage(), diagnostics, alternatives);
         }
         checkBudget(budget);
-        ExecutionAssignment.Result recovery = budget == null ? merged.evaluate() : merged.evaluate(budget);
+        ExecutionAssignment.Result recovery = merged.evaluatePreview();
+        checkBudget(budget);
+        if (recovery.reason == null && !recovery.deficitFree) {
+            List<Integer> blocked = new ArrayList<>();
+            for (PathDiagnostic path : diagnostics) {
+                if (path.reason != null && recovery.deficits.containsKey(path.demandRow)
+                        && primaryProducer(unitModel, producers, path.demandRow) >= 0) {
+                    blocked.add(path.demandRow);
+                }
+            }
+            if (!blocked.isEmpty()) {
+                merged = expandBlocked(unitModel, merged, producers, blocked, budget);
+                checkBudget(budget);
+                recovery = merged.evaluatePreview();
+                checkBudget(budget);
+                for (int row : blocked) {
+                    if (!recovery.deficits.containsKey(row)) {
+                        continue;
+                    }
+                    // 环内消耗可重新产生缺口，但不得把直接需求本身当作原料跳过。
+                    BigInteger covered = unitModel.stockLimit(row);
+                    for (int col : producers.get(row)) {
+                        BigInteger yield = unitModel.columns.get(col).getOrDefault(row, ZERO);
+                        if (yield.signum() > 0) {
+                            covered = covered.add(yield.multiply(merged.countOf(col)));
+                        }
+                    }
+                    if (covered.compareTo(unitModel.rhs(row)) < 0) {
+                        return Result.rejected("存在未覆盖的生产需求: " + StableOrder.keyOf(unitModel.keys.get(row)),
+                                diagnostics, alternatives);
+                    }
+                }
+            }
+        }
         Map<IAEItemStack, BigInteger> external = externalBoundary(unitModel, merged, emitter);
         Map<IAEItemStack, BigInteger> activation = activationBoundary(unitModel, merged, emitter);
         if (recovery.reason != null) {
             return Result.failed(merged, recovery, external, activation, diagnostics, alternatives, recovery.reason);
         }
         return Result.ready(merged, recovery, external, activation, diagnostics, alternatives);
+    }
+
+    private static int primaryProducer(IntegerModel model, List<List<Integer>> producers, int row) {
+        for (int col : producers.get(row)) {
+            if (model.columns.get(col).getOrDefault(row, ZERO).signum() > 0) {
+                return col;
+            }
+        }
+        return -1;
+    }
+
+    // 按合并后的真实余量展开未覆盖的主需求；回边只结算一次，残量由原模型复验。
+    private static ExecutionAssignment expandBlocked(IntegerModel model, ExecutionAssignment assignment,
+            List<List<Integer>> producers, List<Integer> blocked, SearchBudget budget) throws InterruptedException {
+        BigInteger[] remaining = model.b();
+        for (int row = 0; row < remaining.length; row++) {
+            remaining[row] = remaining[row].subtract(model.stockLimit(row));
+        }
+        List<List<Integer>> links = new ArrayList<>(model.variables.size());
+        for (int col = 0; col < model.variables.size(); col++) {
+            links.add(new ArrayList<>());
+        }
+        for (IntegerModel.ActivityLink link : model.activityLinks) {
+            links.get(link.executionColumn).add(link.outputColumn);
+        }
+        for (int col : assignment.columns()) {
+            BigInteger count = assignment.countOf(col);
+            applyColumn(model, col, count, remaining);
+            for (int linked : links.get(col)) {
+                applyColumn(model, linked, count, remaining);
+            }
+        }
+        ArrayDeque<Integer> queue = new ArrayDeque<>(blocked);
+        boolean[] expanded = new boolean[remaining.length];
+        TreeMap<Integer, BigInteger> extra = new TreeMap<>();
+        while (!queue.isEmpty()) {
+            checkBudget(budget);
+            int row = queue.removeFirst();
+            if (expanded[row] || remaining[row].signum() <= 0) {
+                continue;
+            }
+            expanded[row] = true;
+            int col = primaryProducer(model, producers, row);
+            if (col < 0) {
+                continue;
+            }
+            BigInteger output = model.columns.get(col).get(row);
+            BigInteger count = remaining[row].add(output).subtract(BigInteger.ONE).divide(output);
+            extra.merge(col, count, BigInteger::add);
+            applyColumn(model, col, count, remaining);
+            for (int linked : links.get(col)) {
+                applyColumn(model, linked, count, remaining);
+            }
+            for (Map.Entry<Integer, BigInteger> input : model.columns.get(col).entrySet()) {
+                if (input.getValue().signum() < 0 && remaining[input.getKey()].signum() > 0) {
+                    queue.addLast(input.getKey());
+                }
+            }
+        }
+        return assignment.plus(ExecutionAssignment.of(model, extra.keySet().stream().mapToInt(Integer::intValue).toArray(),
+                extra.values().toArray(new BigInteger[0])));
+    }
+
+    private static void applyColumn(IntegerModel model, int column, BigInteger count, BigInteger[] remaining) {
+        for (Map.Entry<Integer, BigInteger> term : model.columns.get(column).entrySet()) {
+            int row = term.getKey();
+            remaining[row] = remaining[row].subtract(term.getValue().multiply(count));
+        }
     }
 
     private static void checkBudget(SearchBudget budget) throws InterruptedException {
@@ -236,9 +326,19 @@ final class UnitDemandPathGenerator {
                 }
             }
         }
+        boolean[] blocked = new boolean[model.variables.size()];
+        for (IntegerModel.SeedActivation seed : model.seedActivations) {
+            if (model.stockLimit(seed.resourceRow).compareTo(seed.amount) < 0) {
+                blocked[seed.executionColumn] = true;
+            }
+        }
         List<List<Integer>> result = new ArrayList<>(rows);
         for (TreeSet<Integer> row : table) {
-            result.add(new ArrayList<>(row));
+            List<Integer> owners = new ArrayList<>(row);
+            if (owners.size() > 1 && blocked[owners.get(0)]) {
+                owners.sort((left, right) -> Boolean.compare(blocked[left], blocked[right]));
+            }
+            result.add(owners);
         }
         return result;
     }
@@ -249,7 +349,7 @@ final class UnitDemandPathGenerator {
         if (producers.get(targetRow).isEmpty()) {
             return Path.failure("需求行没有净生产者");
         }
-        // 初次生成保持既有语义：只认执行列生产者，不把库存当作路径边界。
+        // 首次拓扑不把库存当作路径边界。
         Selection selection = select(model, producers, targetRow, Collections.emptySet(), budget);
         if (selection.targetProducer < 0) {
             return Path.failure("需求行没有净生产者");
@@ -264,7 +364,7 @@ final class UnitDemandPathGenerator {
         if (!allowStockBoundary) {
             return Path.failure("选中子图仍有非首←末环");
         }
-        // 只有原始路径整体失败后才进入第二遍：把有真实库存的环内行交给原模型库存来源结算。
+        // 当前需求的残环独立断开，其他需求路径的成功不能掩盖它。
         TreeSet<Integer> boundary = stockBoundaryRows(model, selection, topology.residual, targetRow, budget);
         if (boundary.isEmpty()) {
             return Path.failure("选中子图仍有非首←末环");

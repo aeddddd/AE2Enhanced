@@ -284,7 +284,7 @@ public final class ResolvedPlan {
     }
 
     /** long 有界投影；权威数量见 {@link #missingHuge()}。 */
-    public Map<IAEItemStack, Long> missing() {
+    public Map<IAEItemStack, Long> missingForTest() {
         return Collections.unmodifiableMap(project(this.missing));
     }
 

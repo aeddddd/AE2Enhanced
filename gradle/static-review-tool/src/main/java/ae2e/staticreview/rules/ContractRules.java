@@ -41,7 +41,7 @@ public final class ContractRules {
                     slots++;
                     List<String> methods = newClass.bodyMethodNames;
                     if (methods.contains("getSlotStackLimit") && !methods.contains("getItemStackLimit")) {
-                        issues.add(Issue.error(facts.rel + ":" + newClass.line
+                        issues.add(Issue.error("R22-LIMIT", facts.rel + ":" + newClass.line
                                 + " SlotItemHandler 覆写 getSlotStackLimit 时必须同时覆写 getItemStackLimit(ItemStack)"));
                     }
                 }
@@ -102,7 +102,7 @@ public final class ContractRules {
                             }
                         }
                         if (!fullTag && fullRead && !interprets) {
-                            issues.add(Issue.error(facts.rel + ":" + handler.line
+                            issues.add(Issue.error("R23-ASYMMETRY", facts.rel + ":" + handler.line
                                     + " getUpdateTag 只写瘦身字段，但 handleUpdateTag 走完整 read"));
                         }
                     }

@@ -76,18 +76,210 @@ public class LpPlanMaterializationTest {
         assertEquals(6L, plan.missingItems().getOrDefault(canon(a), 0L));
     }
 
+    @Test
+    public void costlyRecipeShowsInputsInsteadOfMissingItsOwnOutput() {
+        SimulationEnv env = new SimulationEnv();
+        IAEItemStack root = block(Blocks.STONE);
+        IAEItemStack raw = block(Blocks.DIRT);
+        ICraftingPatternDetails recipe = env.addPattern(new ProcessingPatternBuilder(root)
+                .addPreciseInput(9, raw).build());
+        env.addStoredItem(mult(raw, 2));
+        env.addStoredItem(mult(root, 64));
+
+        PlanView view = PlanView.of(env.runIm(root));
+        assertFalse(view.usedItems().containsKey(canon(root)));
+        assertTrue(view.simulation());
+        assertEquals(1L, view.patternTimes().getOrDefault(recipe, 0L));
+        assertEquals(7L, view.missingItems().getOrDefault(canon(raw), 0L));
+        assertFalse(view.missingItems().containsKey(canon(root)));
+        assertEquals(9L, view.usedItems().getOrDefault(canon(raw), 0L));
+    }
+
+    @Test
+    public void competingRecipesExpandTheCheaperShortage() {
+        SimulationEnv env = new SimulationEnv();
+        IAEItemStack root = block(Blocks.STONE);
+        IAEItemStack a = block(Blocks.DIRT);
+        IAEItemStack b = block(Blocks.COBBLESTONE);
+        env.addPattern(new ProcessingPatternBuilder(root).addPreciseInput(9, a).build());
+        ICraftingPatternDetails cheaper = env.addPattern(new ProcessingPatternBuilder(root)
+                .addPreciseInput(8, b).build());
+
+        PlanView view = PlanView.of(env.runIm(root));
+        assertTrue(view.simulation());
+        assertEquals(1L, view.patternTimes().getOrDefault(cheaper, 0L));
+        assertEquals(8L, view.missingItems().getOrDefault(canon(b), 0L));
+        assertEquals(1, view.missingItems().size());
+    }
+
+    @Test
+    public void jointDemandExpandsBothPrimaryRecipesWithLinkedOutputs() {
+        SimulationEnv env = new SimulationEnv();
+        IAEItemStack root = block(Blocks.STONE);
+        IAEItemStack a = block(Blocks.DIRT);
+        IAEItemStack b = block(Blocks.SAND);
+        IAEItemStack shared = block(Blocks.GRAVEL);
+        IAEItemStack leaf = block(Blocks.COBBLESTONE);
+        env.addPattern(new ProcessingPatternBuilder(root).addPreciseInput(1, a).addPreciseInput(1, b).build());
+        env.addPattern(new ProcessingPatternBuilder(a, shared).addPreciseInput(9, leaf).build());
+        env.addPattern(new ProcessingPatternBuilder(b, shared).addPreciseInput(7, leaf).build());
+        PlanView view = PlanView.of(env.runIm(root));
+        assertTrue(view.simulation());
+        assertEquals(3, view.patternTimes().size());
+        assertEquals(1, view.missingItems().size());
+        assertEquals(16L, view.missingItems().getOrDefault(canon(leaf), 0L));
+    }
+
+    @Test
+    public void seededAlternativesSelectTheRunnableRoute() {
+        SimulationEnv env = new SimulationEnv();
+        IAEItemStack root = block(Blocks.STONE);
+        IAEItemStack catalyst = block(Blocks.DIRT);
+        IAEItemStack leaf = block(Blocks.SAND);
+        env.addPattern(new ProcessingPatternBuilder(root, catalyst).withPriority(10)
+                .addPreciseInput(1, catalyst).build());
+        ICraftingPatternDetails alternative = env.addPattern(new ProcessingPatternBuilder(root)
+                .addPreciseInput(3, leaf).build());
+        env.addStoredItem(mult(leaf, 3));
+        PlanView view = PlanView.of(env.runIm(root));
+        assertFalse(view.simulation());
+        assertEquals(1L, view.patternTimes().getOrDefault(alternative, 0L));
+        assertTrue(view.missingItems().isEmpty());
+    }
+
+    @Test
+    public void missingSeedOnlyChargesTheChosenAlternativeOnce() {
+        SimulationEnv env = new SimulationEnv();
+        IAEItemStack root = block(Blocks.STONE);
+        IAEItemStack a = block(Blocks.DIRT);
+        IAEItemStack b = block(Blocks.SAND);
+        env.addPattern(new ProcessingPatternBuilder(root, a).addPreciseInput(1, a).build());
+        env.addPattern(new ProcessingPatternBuilder(root, mult(b, 3)).addPreciseInput(3, b).build());
+        PlanView view = PlanView.of(env.runIm(mult(root, 7)));
+        assertTrue(view.simulation());
+        assertEquals(1, view.patternTimes().size());
+        assertEquals(1, view.missingItems().size());
+        assertEquals(1L, view.missingItems().getOrDefault(canon(a), 0L));
+    }
+
+    @Test
+    public void selfGrowthAlternativesSeparateProductionAndStartup() {
+        SimulationEnv env = new SimulationEnv();
+        IAEItemStack root = block(Blocks.STONE);
+        ICraftingPatternDetails cheaper = env.addPattern(new ProcessingPatternBuilder(mult(root, 2))
+                .addPreciseInput(1, root).build());
+        env.addPattern(new ProcessingPatternBuilder(mult(root, 3)).addPreciseInput(2, root).build());
+        PlanView view = PlanView.of(env.runIm(root));
+        assertTrue(view.simulation());
+        assertEquals(1L, view.patternTimes().getOrDefault(cheaper, 0L));
+        assertEquals(1L, view.missingItems().getOrDefault(canon(root), 0L));
+    }
+
+    @Test
+    public void alternativeWithPartialReturnStillNeedsLastInput() {
+        SimulationEnv env = new SimulationEnv();
+        IAEItemStack root = block(Blocks.STONE);
+        IAEItemStack raw = block(Blocks.DIRT);
+        env.addPattern(new ProcessingPatternBuilder(root, raw).addPreciseInput(4, raw).build());
+        env.addPattern(new ProcessingPatternBuilder(root).addPreciseInput(9, block(Blocks.SAND)).build());
+        env.addStoredItem(mult(raw, 3));
+        PlanView view = PlanView.of(env.runIm(root));
+        assertTrue(view.simulation());
+        assertEquals(1L, view.missingItems().getOrDefault(canon(raw), 0L));
+        assertEquals(4L, view.usedItems().getOrDefault(canon(raw), 0L));
+    }
+
+    @Test
+    public void unusedConsumerCannotBorrowTheLastReturn() {
+        SimulationEnv env = new SimulationEnv();
+        IAEItemStack root = block(Blocks.STONE);
+        IAEItemStack raw = block(Blocks.DIRT);
+        env.addPattern(new ProcessingPatternBuilder(root, raw).addPreciseInput(4, raw).build());
+        env.addPattern(new ProcessingPatternBuilder(root).addPreciseInput(9, raw).build());
+        env.addStoredItem(mult(raw, 3));
+        PlanView view = PlanView.of(env.runIm(root));
+        assertTrue(view.simulation());
+        assertEquals(1L, view.missingItems().getOrDefault(canon(raw), 0L));
+        assertEquals(4L, view.usedItems().getOrDefault(canon(raw), 0L));
+    }
+
+    @Test
+    public void shortageShowsOnlyTheRequiredRootSeed() {
+        SimulationEnv env = new SimulationEnv();
+        IAEItemStack root = block(Blocks.STONE);
+        env.addPattern(new ProcessingPatternBuilder(mult(root, 2)).addPreciseInput(1, root)
+                .addPreciseInput(1, block(Blocks.SAND)).build());
+        env.addStoredItem(mult(root, 10));
+        PlanView view = PlanView.of(env.runIm(root));
+        assertTrue(view.simulation());
+        assertEquals(1L, view.usedItems().getOrDefault(canon(root), 0L));
+    }
+
+    @Test
+    public void mixedBatchSizesMinimizeExpandedShortage() {
+        SimulationEnv env = new SimulationEnv();
+        IAEItemStack root = block(Blocks.STONE);
+        IAEItemStack a = block(Blocks.DIRT);
+        IAEItemStack b = block(Blocks.COBBLESTONE);
+        env.addPattern(new ProcessingPatternBuilder(mult(root, 2)).addPreciseInput(5, a).build());
+        env.addPattern(new ProcessingPatternBuilder(root).addPreciseInput(3, b).build());
+
+        PlanView view = PlanView.of(env.runIm(mult(root, 3)));
+        assertTrue(view.simulation());
+        assertEquals(2, view.patternTimes().size());
+        assertEquals(5L, view.missingItems().getOrDefault(canon(a), 0L));
+        assertEquals(3L, view.missingItems().getOrDefault(canon(b), 0L));
+    }
+
+    @Test
+    public void partialReturnIsOnlyAvailableAfterTheFirstCraft() {
+        SimulationEnv env = new SimulationEnv();
+        IAEItemStack root = block(Blocks.STONE);
+        IAEItemStack raw = block(Blocks.DIRT);
+        env.addPattern(new ProcessingPatternBuilder(root, raw).addPreciseInput(4, raw).build());
+        env.addStoredItem(mult(raw, 3));
+
+        PlanView view = PlanView.of(env.runIm(mult(root, 2)));
+        assertTrue(view.simulation());
+        assertEquals(4L, view.missingItems().getOrDefault(canon(raw), 0L));
+        assertEquals(7L, view.usedItems().getOrDefault(canon(raw), 0L));
+    }
+
+    @Test
+    public void costlyIntermediateShowsRemainingBatchesAndLeafDeficit() {
+        SimulationEnv env = new SimulationEnv();
+        IAEItemStack root = block(Blocks.STONE);
+        IAEItemStack mid = block(Blocks.COBBLESTONE);
+        IAEItemStack raw = block(Blocks.DIRT);
+        env.addPattern(new ProcessingPatternBuilder(root).addPreciseInput(5, mid).build());
+        ICraftingPatternDetails recipe = env.addPattern(new ProcessingPatternBuilder(mult(mid, 2))
+                .addPreciseInput(9, raw).build());
+        env.addStoredItem(mid);
+        env.addStoredItem(mult(raw, 9));
+
+        PlanView view = PlanView.of(env.runIm(root));
+        assertTrue(view.simulation());
+        assertEquals(2L, view.patternTimes().getOrDefault(recipe, 0L));
+        assertEquals(9L, view.missingItems().getOrDefault(canon(raw), 0L));
+        assertFalse(view.missingItems().containsKey(canon(mid)));
+    }
+
     /** 无种子自增环必须显示为缺 1 个种子，而不是“未解出但无缺料”。 */
     @Test
     public void noSeedDupIsInfeasibleWithMissingSeed() {
         SimulationEnv env = new SimulationEnv();
         IAEItemStack a = block(Blocks.STONE);
-        env.addPattern(new ProcessingPatternBuilder(mult(a, 2)).addPreciseInput(1, a).build());
+        ICraftingPatternDetails dup = env.addPattern(new ProcessingPatternBuilder(mult(a, 2))
+                .addPreciseInput(1, a).build());
         com.github.aeddddd.ae2enhanced.specialcrafting.ImCraftingJob job =
                 (com.github.aeddddd.ae2enhanced.specialcrafting.ImCraftingJob) env.runIm(mult(a, 10));
         assertEquals(com.github.aeddddd.ae2enhanced.im.IntegerPlan.Status.INFEASIBLE,
                 job.integerPlanForTest().status);
         assertTrue(PlanView.of(job).simulation());
         assertEquals(1L, PlanView.of(job).missingItems().getOrDefault(canon(a), 0L));
+        assertEquals(BigInteger.ONE, job.integerPlanForTest().rootDeficit);
+        assertEquals(10L, PlanView.of(job).patternTimes().getOrDefault(dup, 0L));
+        assertFalse(job.integerPlanForTest().materializable());
     }
 
     /** 有种子自增环:库存 A=1,请求 10 → 全额生产 dup=10, used=A×1(点火种子,期末返还),无缺失. */

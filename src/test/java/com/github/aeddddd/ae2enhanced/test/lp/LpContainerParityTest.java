@@ -191,6 +191,10 @@ public class LpContainerParityTest {
         assertThat(job.integerPlanForTest().status).isEqualTo(IntegerPlan.Status.INFEASIBLE);
         assertThat(job.integerPlanForTest().missing)
                 .containsKey(RecursiveCraftingHelper.canon(catalyst));
+        assertThat(primaryMap(plan)).containsEntry(RecursiveCraftingHelper.canon(high), 8L);
+        assertThat(plan.missingItems()).containsEntry(RecursiveCraftingHelper.canon(catalyst), 1L);
+        assertThat(plan.usedItems()).containsEntry(RecursiveCraftingHelper.canon(low), 32L);
+        assertThat(job.integerPlanForTest().materializable()).isFalse();
     }
 
     /**

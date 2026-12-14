@@ -18,13 +18,17 @@ public final class Facts {
         public final int line;
         public final List<Arg> args;
         public final String method;
+        public final int arity;
+        public final boolean local;
 
-        public Call(String name, String receiver, int line, List<Arg> args, String method) {
+        public Call(String name, String receiver, int line, List<Arg> args, String method, int arity, boolean local) {
             this.name = name;
             this.receiver = receiver;
             this.line = line;
             this.args = args;
             this.method = method;
+            this.arity = arity;
+            this.local = local;
         }
     }
 
@@ -181,18 +185,21 @@ public final class Facts {
         public final List<String> paramNames;
         public final String className;
         public final String classKind;
-        public final boolean interesting;
         public final Set<String> tagValues = new LinkedHashSet<>();
         public final List<Call> bodyCalls = new ArrayList<>();
         public final List<AssignmentFact> bodyAssignments = new ArrayList<>();
         public String normalizedBody = "";
         public boolean isSynchronized;
         public boolean assertionErrorNew;
+        public boolean varargs;
+
+        public boolean accepts(int arity) {
+            return varargs ? arity >= paramNames.size() - 1 : arity == paramNames.size();
+        }
 
         public MethodFact(String name, int line, Set<String> annotations, boolean isPublic, boolean isPrivate,
                           boolean isProtected, boolean isStatic, boolean isAbstract, boolean hasBody,
-                          boolean hasReturnType, List<String> paramNames, String className, String classKind,
-                          boolean interesting) {
+                          boolean hasReturnType, List<String> paramNames, String className, String classKind) {
             this.name = name;
             this.line = line;
             this.annotations = annotations;
@@ -206,7 +213,6 @@ public final class Facts {
             this.paramNames = paramNames;
             this.className = className;
             this.classKind = classKind;
-            this.interesting = interesting;
         }
     }
 
@@ -224,6 +230,11 @@ public final class Facts {
         public final Set<String> tagValues = new LinkedHashSet<>();
         public final List<MethodFact> methods = new ArrayList<>();
         public final Set<String> methodNames = new LinkedHashSet<>();
+        public final List<InjectionFact> injections = new ArrayList<>();
+        public final Set<String> mixinTargets = new LinkedHashSet<>();
+        public Integer mixinPriority;
+        public String priorityExpression;
+        public boolean mixinRemap = true;
 
         public ClassFact(String simpleName, int line, String kind, Set<String> annotations, boolean isPublic,
                          boolean isPrivate, boolean isProtected, boolean isAbstract, boolean nested,
@@ -285,8 +296,14 @@ public final class Facts {
 
     /** @Inject/@Redirect/@WrapOperation 注解：handler 是 Java 方法名，targets 是 method= 的值。 */
     public record InjectionFact(String annotation, String handler, int line, List<String> targets,
-                                String atValue, String atTarget, int require) {
+                                List<AtFact> points, int require, boolean remap) {
+        public boolean unshifted(String kind, String target) {
+            return points.size() == 1 && kind.equals(points.getFirst().value())
+                    && target.equals(points.getFirst().target()) && points.getFirst().shift().equals("NONE");
+        }
     }
+
+    public record AtFact(String value, String target, String shift, String opcode, String ordinal) {}
 
     /** 条件与：左侧点分链与右侧表达式文本（AST 派生，不含注释）。 */
     public record AndFact(String left, String right, int line) {

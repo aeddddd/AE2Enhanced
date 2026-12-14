@@ -313,6 +313,10 @@ public class ApproximatePlannerTest {
                 new SearchBudget(0, 2000000, 50000000, System.nanoTime() + 60000000000L));
         assertEquals(IntegerPlan.Status.UNRESOLVED, noWitness.status, noWitness.reason);
         assertNotNull(noWitness.reason);
+        assertEquals(huge, noWitness.missing.get(raw));
+        assertEquals(huge, noWitness.executions.get(0).count);
+        assertFalse(noWitness.materializable());
+        assertTrue(noWitness.initialExtractions.isEmpty());
         assertNull(noWitness.witness);
         assertNull(noWitness.partialWitness);
     }

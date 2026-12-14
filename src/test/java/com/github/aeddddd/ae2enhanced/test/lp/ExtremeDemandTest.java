@@ -163,7 +163,7 @@ public class ExtremeDemandTest {
         assertThat(plan.simulation()).as("原料不足须报缺料").isTrue();
         // 原料赤字上报(= 全量消耗 − 库存 1000);根键全额交付无记缺
         assertThat(((com.github.aeddddd.ae2enhanced.specialcrafting.ImCraftingJob) plan.job())
-                .resolvedPlan().missing().get(RecursiveCraftingHelper.canon(a)))
+                .resolvedPlan().missingForTest().get(RecursiveCraftingHelper.canon(a)))
                 .isCloseTo(2305843009213692952L, ulp);
         assertThat(plan.missingItems().get(RecursiveCraftingHelper.canon(c)))
                 .as("根键全额交付无记缺").isNull();

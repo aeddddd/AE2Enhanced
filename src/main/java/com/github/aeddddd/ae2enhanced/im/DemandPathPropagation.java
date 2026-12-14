@@ -166,9 +166,20 @@ final class DemandPathPropagation {
             outputs.add(effective);
             inputs.add(consumed);
         }
+        boolean[] needed = new boolean[source.keys.size()];
+        needed[targetRow] = true;
+        for (Map<Integer, BigInteger> consumed : inputs) {
+            for (int row : consumed.keySet()) {
+                needed[row] = true;
+            }
+        }
         Map<Integer, Integer> producer = new TreeMap<>();
         for (int index = 0; index < activities; index++) {
             for (int row : outputs.get(index).keySet()) {
+                // 不参与路径投入的链接副产物只在原模型结算，不构成生产者冲突。
+                if (!needed[row] && !source.columns.get(path[index]).containsKey(row)) {
+                    continue;
+                }
                 Integer previous = producer.put(row, index);
                 if (previous != null) {
                     return Candidate.rejected("路径存在重复生产者: 行 " + StableOrder.keyOf(source.keys.get(row)));
@@ -209,10 +220,7 @@ final class DemandPathPropagation {
                 if (required.signum() <= 0) {
                     continue;
                 }
-                BigInteger needed = ceilDivide(required, output.getValue());
-                if (needed.compareTo(count) > 0) {
-                    count = needed;
-                }
+                count = count.max(ceilDivide(required, output.getValue()));
             }
             counts[index] = count;
             if (count.signum() == 0) {

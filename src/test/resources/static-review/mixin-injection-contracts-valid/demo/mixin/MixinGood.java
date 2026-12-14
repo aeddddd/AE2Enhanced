@@ -17,3 +17,18 @@ public abstract class MixinGood {
     private void goodRedirect(Object call) {
     }
 }
+
+@Mixin(targets = "net.minecraft.entity.EntityLivingBase")
+class Mapped {
+    @Inject(method = "getHealth()F", at = @At("RETURN"))
+    void mod$health() {}
+
+    @Inject(method = {"setHealth(F)V", "func_70606_j(F)V"}, at = @At("HEAD"), remap = false)
+    void alias() {}
+}
+
+@Mixin(targets = {"demo.First", "demo.Second"}, remap = false)
+class Multiple {
+    @Inject(method = "work", at = {@At("HEAD"), @At("RETURN")})
+    void multi() {}
+}

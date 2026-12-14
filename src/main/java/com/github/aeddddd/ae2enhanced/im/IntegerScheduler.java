@@ -143,6 +143,9 @@ final class IntegerScheduler {
                         possible = available.divide(gross);
                     }
                     cap = cap.min(possible);
+                    if (cap.signum() == 0) {
+                        break;
+                    }
                 }
                 if (cap.signum() == 0) {
                     continue;
@@ -397,20 +400,15 @@ final class IntegerScheduler {
                 missing.put(key, deficit);
             }
         }
-        return new Partial(new ArrayList<>(steps), remainingExecutions, missing, used, emissions,
+        return new Partial(steps, remainingExecutions, missing, used, emissions,
                 finalStock(network, crafted), failure);
     }
 
     private static Map<IAEItemStack, BigInteger> finalStock(Map<IAEItemStack, BigInteger> network,
             Map<IAEItemStack, BigInteger> crafted) {
-        Map<IAEItemStack, BigInteger> finalStock = new LinkedHashMap<>();
-        for (IAEItemStack key : network.keySet()) {
-            finalStock.put(key, available(network, crafted, key));
-        }
-        for (IAEItemStack key : crafted.keySet()) {
-            finalStock.put(key, available(network, crafted, key));
-        }
-        return finalStock;
+        // 仅在尝试结束时合并；network 是本次调度或重放独占的库存副本。
+        crafted.forEach((key, amount) -> network.merge(key, amount, BigInteger::add));
+        return network;
     }
 
     /** 两种尝试都无完整见证时的确定性选择：前缀步数多者优先，其次剩余总量小者，最后 bulk 优先。 */
@@ -583,7 +581,7 @@ final class IntegerScheduler {
             this.missing = Collections.unmodifiableMap(new LinkedHashMap<>(missing));
             this.used = Collections.unmodifiableMap(new LinkedHashMap<>(used));
             this.emissions = Collections.unmodifiableMap(new LinkedHashMap<>(emissions));
-            this.finalStock = Collections.unmodifiableMap(new LinkedHashMap<>(finalStock));
+            this.finalStock = Collections.unmodifiableMap(finalStock);
             this.failure = failure;
         }
     }

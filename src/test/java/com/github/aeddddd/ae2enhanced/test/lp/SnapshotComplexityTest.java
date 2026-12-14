@@ -219,9 +219,9 @@ public class SnapshotComplexityTest {
                 assertNotNull(job.resolvedPlan(), "LP 不得静默回退原生计划");
                 com.github.aeddddd.ae2enhanced.test.support.PlanView plan =
                         com.github.aeddddd.ae2enhanced.test.support.PlanView.of(job);
-                assertEquals(missing, job.resolvedPlan().missing().getOrDefault(chain.raw, 0L),
+                assertEquals(missing, job.resolvedPlan().missingForTest().getOrDefault(chain.raw, 0L),
                         "真实快照 ResolvedPlan 缺料错误: " + StableOrder.keyOf(chain.raw)
-                                + " 全部缺料=" + job.resolvedPlan().missing());
+                                + " 全部缺料=" + job.resolvedPlan().missingForTest());
                 assertTrue(plan.simulation(), "缺料计划必须保持模拟态");
                 assertEquals(missing, plan.missingItems().getOrDefault(chain.raw, 0L),
                         "真实快照最终缺料错误: " + plan.missingItems());

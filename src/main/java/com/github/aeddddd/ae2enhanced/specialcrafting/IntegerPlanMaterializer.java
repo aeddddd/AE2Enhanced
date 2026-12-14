@@ -148,6 +148,9 @@ public final class IntegerPlanMaterializer {
         if (bytes != expectedBytes) {
             reasons.add("初始提取 bytes 不一致: plan=" + expectedBytes + ", tree=" + bytes);
         }
+        if (!plan.materializable()) {
+            reasons.add("整数计划没有可提交的完整调度见证");
+        }
         if (!plan.missingView().isEmpty()) {
             reasons.add("计划存在缺料");
         }
@@ -187,6 +190,11 @@ public final class IntegerPlanMaterializer {
                 }
             }
             for (CraftingTreeNode child : Ae2CraftingReflect.sortedProcessNodes(process)) {
+                for (IAEItemStack stack : Ae2CraftingReflect.getNodeUsed(child)) {
+                    if (stack.getStackSize() > 0) {
+                        reasons.add("子节点出现计划外初始提取: " + stack);
+                    }
+                }
                 collect(child, expectedProcesses, seen, executionsSeen, emitted, missing, reasons);
             }
         }

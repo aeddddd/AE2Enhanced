@@ -183,6 +183,16 @@ public final class IntegerModel {
         return this.b.clone();
     }
 
+    BigInteger shortageCost(BigInteger[] vector) {
+        BigInteger total = BigInteger.ZERO;
+        for (int col = 0; col < vector.length; col++) {
+            if (this.cost[col].signum() != 0 && vector[col].signum() > 0) {
+                total = total.add(this.cost[col].multiply(vector[col]));
+            }
+        }
+        return total;
+    }
+
     public BigInteger[] cost() {
         return this.cost.clone();
     }
@@ -218,6 +228,48 @@ public final class IntegerModel {
 
     /** 由主活动次数确定性恢复全部辅助列；每一行独立选择合法库存来源与缺料。 */
     public BigInteger[] complete(BigInteger[] executions) {
+        return complete(executions, false);
+    }
+
+    BigInteger[] seedRequirements(BigInteger[] counts) {
+        BigInteger[] required = new BigInteger[this.keys.size()];
+        for (SeedActivation seed : this.seedActivations) {
+            if (counts[seed.executionColumn].signum() > 0) {
+                int row = seed.resourceRow;
+                required[row] = required[row] == null ? seed.amount : required[row].add(seed.amount);
+            }
+        }
+        return required;
+    }
+
+    BigInteger partialReturn(ActivityLink link, int row) {
+        BigInteger returned = this.columns.get(link.outputColumn).get(row);
+        BigInteger input = this.columns.get(link.executionColumn).get(row);
+        if (input == null || input.add(returned).signum() >= 0 || this.b[row].signum() > 0) {
+            return BigInteger.ZERO;
+        }
+        return returned;
+    }
+
+    private BigInteger unusedReturn(ActivityLink link, int row, BigInteger[] counts) {
+        BigInteger remaining = partialReturn(link, row);
+        for (int col = 0; col < counts.length && remaining.signum() > 0; col++) {
+            if (col != link.executionColumn && counts[col].signum() > 0) {
+                BigInteger input = this.columns.get(col).getOrDefault(row, BigInteger.ZERO);
+                if (input.signum() < 0) {
+                    remaining = remaining.add(input.multiply(counts[col]));
+                }
+            }
+        }
+        return remaining.max(BigInteger.ZERO);
+    }
+
+    // 模拟时未备齐的种子只进入缺料，不能用当轮产出激活。
+    BigInteger[] previewDemand(BigInteger[] counts) {
+        return complete(counts, true);
+    }
+
+    private BigInteger[] complete(BigInteger[] executions, boolean preview) {
         if (executions.length != this.variables.size()) {
             throw new IllegalArgumentException("IM 主活动向量维度不一致");
         }
@@ -235,22 +287,29 @@ public final class IntegerModel {
         for (ActivityLink link : this.activityLinks) {
             result[link.outputColumn] = executions[link.executionColumn];
         }
+        BigInteger[] required = this.seedActivations.isEmpty() ? null : seedRequirements(executions);
         for (SeedActivation seed : this.seedActivations) {
-            result[seed.activationColumn] = executions[seed.executionColumn].signum() > 0 ? BigInteger.ONE
-                    : BigInteger.ZERO;
+            if (executions[seed.executionColumn].signum() > 0
+                    && (!preview || stockLimit(seed.resourceRow).compareTo(seed.amount) >= 0)) {
+                result[seed.activationColumn] = BigInteger.ONE;
+            }
         }
         BigInteger[] sums = activities(result);
+        if (preview) {
+            for (ActivityLink link : this.activityLinks) {
+                if (executions[link.executionColumn].signum() > 0) {
+                    for (int row : this.columns.get(link.outputColumn).keySet()) {
+                        sums[row] = sums[row].subtract(unusedReturn(link, row, executions));
+                    }
+                }
+            }
+        }
         for (int row = 0; row < this.keys.size(); row++) {
             if (this.infiniteSupply[row]) {
                 continue;
             }
             BigInteger activity = sums[row];
-            BigInteger seedRequirement = BigInteger.ZERO;
-            for (SeedActivation seed : this.seedActivations) {
-                if (seed.resourceRow == row) {
-                    seedRequirement = seedRequirement.add(seed.amount.multiply(result[seed.activationColumn]));
-                }
-            }
+            BigInteger seedRequirement = required == null || required[row] == null ? BigInteger.ZERO : required[row];
             int source = this.sourceCol[row];
             BigInteger limit = source < 0 ? BigInteger.ZERO : this.upper[source];
             if (limit == null) {

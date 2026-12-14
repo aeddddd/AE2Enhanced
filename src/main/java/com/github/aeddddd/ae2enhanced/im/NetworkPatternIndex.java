@@ -31,14 +31,20 @@ public final class NetworkPatternIndex {
     private final Map<IAEItemStack, Integer> sccId;
     /** canon 键 → 可请求主产物 SCC 编号，只用于需求传播。 */
     private final Map<IAEItemStack, Integer> requestSccId;
-    /** SCC 编号 → 键数(巨型分量识别:预检用其判定"蛛网子树"爆炸风险). */
-    private final Map<Integer, Integer> sccSizes;
-    /** SCC 编号 → 分量键集(只读;IM 模型构建器按分量收集键). */
-    private final Map<Integer, List<IAEItemStack>> sccKeys;
     private final Map<ICraftingPatternDetails, Boolean> cycleStepMemo = new ConcurrentHashMap<>();
-    /** 替代候选键 memo(样板 → canon 候选键集;P4 单元发现扩边用). */
+    private final Map<ICraftingPatternDetails, List<IAEItemStack>> inputSnapshot;
     /** 可请求单元缓存。 */
     private volatile RecipeUnitPartition requestUnitPartitionMemo;
+    private volatile IntegerCraftingPlanner.Closure lastClosure;
+
+    IntegerCraftingPlanner.Closure requestClosure(IAEItemStack root, SearchBudget budget) throws InterruptedException {
+        IntegerCraftingPlanner.Closure current = this.lastClosure;
+        if (current == null || !current.root.equals(root)) {
+            current = IntegerCraftingPlanner.closure(this, root, requestPartition(), budget);
+            this.lastClosure = current;
+        }
+        return current;
+    }
 
     /** 构建时的一致性样板快照(canon 键 → 主索引样板表),求解期 patternsFor 用. */
     private final Map<IAEItemStack, List<ICraftingPatternDetails>> patternSnapshot;
@@ -49,26 +55,14 @@ public final class NetworkPatternIndex {
             Map<IAEItemStack, List<ICraftingPatternDetails>> consumers,
             Map<IAEItemStack, Integer> sccId, Map<IAEItemStack, Integer> requestSccId,
             Map<IAEItemStack, List<ICraftingPatternDetails>> patternSnapshot,
-            CraftingGridAccess access) {
+            Map<ICraftingPatternDetails, List<IAEItemStack>> inputSnapshot, CraftingGridAccess access) {
+        this.inputSnapshot = inputSnapshot;
         this.byproduct = byproduct;
         this.consumers = consumers;
         this.sccId = sccId;
         this.requestSccId = requestSccId;
         this.patternSnapshot = patternSnapshot;
         this.access = access;
-        Map<Integer, Integer> sizes = new HashMap<>();
-        Map<Integer, List<IAEItemStack>> keys = new HashMap<>();
-        for (Map.Entry<IAEItemStack, Integer> entry : sccId.entrySet()) {
-            sizes.merge(entry.getValue(), 1, Integer::sum);
-            keys.computeIfAbsent(entry.getValue(), k -> new ArrayList<>()).add(entry.getKey());
-        }
-        // 分量键表按 canon 键升序(构建期一次排序:IM 模型构建器/键表消费方拿到确定序)
-        Map<Integer, List<IAEItemStack>> orderedKeys = new HashMap<>();
-        for (Map.Entry<Integer, List<IAEItemStack>> entry : keys.entrySet()) {
-            orderedKeys.put(entry.getKey(), StableOrder.sortedKeys(entry.getValue()));
-        }
-        this.sccSizes = sizes;
-        this.sccKeys = orderedKeys;
     }
 
     /**
@@ -103,14 +97,16 @@ public final class NetworkPatternIndex {
         Map<IAEItemStack, Set<ICraftingPatternDetails>> consumerSets = new HashMap<>();
         Map<IAEItemStack, Set<IAEItemStack>> adj = new LinkedHashMap<>();
         Map<IAEItemStack, Set<IAEItemStack>> requestAdj = new LinkedHashMap<>();
-        Set<ICraftingPatternDetails> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        Map<ICraftingPatternDetails, List<IAEItemStack>> inputsByPattern = new IdentityHashMap<>();
         for (Map.Entry<IAEItemStack, List<ICraftingPatternDetails>> snapshotEntry
                 : StableOrder.sortedEntries(snapshot)) {
             IAEItemStack craftableKey = snapshotEntry.getKey();
             for (ICraftingPatternDetails pattern : snapshotEntry.getValue()) {
-                if (seen.add(pattern)) {
-                    List<IAEItemStack> inputs = graphInputs(pattern);
-                    for (IAEItemStack output : graphOutputs(pattern)) {
+                List<IAEItemStack> outputs = graphOutputs(pattern);
+                if (!inputsByPattern.containsKey(pattern)) {
+                    List<IAEItemStack> inputs = Collections.unmodifiableList(graphInputs(pattern));
+                    inputsByPattern.put(pattern, inputs);
+                    for (IAEItemStack output : outputs) {
                         Set<IAEItemStack> targets = adj.computeIfAbsent(output, k -> new LinkedHashSet<>());
                         targets.addAll(inputs);
                     }
@@ -122,9 +118,9 @@ public final class NetworkPatternIndex {
                 IAEItemStack primary = pattern.getPrimaryOutput();
                 if (primary != null) {
                     requestAdj.computeIfAbsent(RecursiveCraftingHelper.canon(primary),
-                            ignored -> new LinkedHashSet<>()).addAll(graphInputs(pattern));
+                            ignored -> new LinkedHashSet<>()).addAll(inputsByPattern.get(pattern));
                 }
-                for (IAEItemStack outKey : graphOutputs(pattern)) {
+                for (IAEItemStack outKey : outputs) {
                     if (outKey.equals(craftableKey)) {
                         continue;
                     }
@@ -155,7 +151,11 @@ public final class NetworkPatternIndex {
         }
         assertNoSignatureTies(snapshot);
         return new NetworkPatternIndex(byproduct, consumers, tarjanScc(orderedAdj), tarjanScc(orderedRequestAdj),
-                snapshot, access);
+                snapshot, inputsByPattern, access);
+    }
+
+    List<IAEItemStack> inputsFor(ICraftingPatternDetails pattern) {
+        return this.inputSnapshot.get(pattern);
     }
 
     /** 完整配方图的输入：凝聚输入与所有替代候选。 */
@@ -358,7 +358,7 @@ public final class NetworkPatternIndex {
                 if (!patterns.add(pattern)) {
                     continue;
                 }
-                for (IAEItemStack input : graphInputs(pattern)) {
+                for (IAEItemStack input : inputsFor(pattern)) {
                     if (seen.add(input)) {
                         pending.add(input);
                     }

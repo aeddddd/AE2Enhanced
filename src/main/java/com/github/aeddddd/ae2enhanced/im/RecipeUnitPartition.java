@@ -75,7 +75,7 @@ public final class RecipeUnitPartition {
                     continue;
                 }
                 IAEItemStack source = rootOf(parent, RecursiveCraftingHelper.canon(primary));
-                for (IAEItemStack input : NetworkPatternIndex.graphInputs(pattern)) {
+                for (IAEItemStack input : index.inputsFor(pattern)) {
                     projected.computeIfAbsent(source, ignored -> new java.util.LinkedHashSet<>())
                             .add(rootOf(parent, input));
                 }

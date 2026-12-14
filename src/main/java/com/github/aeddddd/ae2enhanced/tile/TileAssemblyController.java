@@ -2169,21 +2169,6 @@ public class TileAssemblyController extends TileAENetworkBase implements ICrafti
         return requiredSlots >= 0 && pendingOutputs.size() <= MAX_PENDING_OUTPUTS - requiredSlots;
     }
 
-    /** 样板解码缓存条目: 以物品快照做命中校验(忽略数量),避免槽位内容变化后误用旧解码结果 */
-    private static final class PatternCacheEntry {
-        final ItemStack snapshot;
-        final ICraftingPatternDetails details;
-
-        PatternCacheEntry(ItemStack snapshot, ICraftingPatternDetails details) {
-            this.snapshot = snapshot;
-            this.details = details;
-        }
-    }
-
-    /**
-     * 获取槽位样板的解码结果,命中缓存(物品快照一致)则直接复用,
-     * 否则调用 {@link ICraftingPatternItem#getPatternForItem} 解码并写入缓存.
-     */
     /** long 数量拆成多个 int 堆；容量不足或数量非法时整批不入队。 */
     public boolean addPendingOutputs(Iterable<IAEItemStack> outputs) {
         if (!canAcceptPendingOutputs(outputs)) return false;

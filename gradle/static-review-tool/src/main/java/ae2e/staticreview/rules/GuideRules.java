@@ -44,7 +44,7 @@ public final class GuideRules {
                 }
                 listed.add(text);
                 if (!new File(guide, text).isFile()) {
-                    issues.add(Issue.error("pages.txt 指向不存在的页面: " + text));
+                    issues.add(Issue.error("R08-MISSING", "pages.txt 指向不存在的页面: " + text));
                 }
             }
             Set<String> english = new TreeSet<>();
@@ -59,22 +59,22 @@ public final class GuideRules {
             }
             for (String page : english) {
                 if (!listed.contains(page)) {
-                    issues.add(Issue.error("页面未登记到 pages.txt: " + page));
+                    issues.add(Issue.error("R08-UNLISTED", "页面未登记到 pages.txt: " + page));
                 }
             }
             for (String page : listed) {
                 if (!english.contains(page)) {
-                    issues.add(Issue.error("pages.txt 登记了非英文页面: " + page));
+                    issues.add(Issue.error("R08-NON-ENGLISH", "pages.txt 登记了非英文页面: " + page));
                 }
             }
             for (String page : english) {
                 if (!translated.contains(page)) {
-                    issues.add(Issue.error("缺少中文镜像: _zh_cn/" + page));
+                    issues.add(Issue.error("R08-TRANSLATION", "缺少中文镜像: _zh_cn/" + page));
                 }
             }
             for (String page : translated) {
                 if (!english.contains(page)) {
-                    issues.add(Issue.error("中文镜像无英文原页: _zh_cn/" + page));
+                    issues.add(Issue.error("R08-ORPHAN", "中文镜像无英文原页: _zh_cn/" + page));
                 }
             }
             return Result.of(english.size() + " 页（含中文镜像）", issues);
@@ -110,7 +110,7 @@ public final class GuideRules {
                             found = false;
                         }
                         if (!found) {
-                            issues.add(Issue.error(Util.rel(guide, page) + " 链接指向不存在的页面: " + raw));
+                            issues.add(Issue.error("R13-LINK", Util.rel(guide, page) + " 链接指向不存在的页面: " + raw));
                         }
                     }
                 }

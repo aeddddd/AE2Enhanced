@@ -517,10 +517,6 @@ final class RevisedDual {
         return ftran(input, budget, true);
     }
 
-    private Rational[] ftran(Rational[] input, SearchBudget budget) throws InterruptedException {
-        return ftran(input, budget, true);
-    }
-
     private Rational[] ftran(Rational[] input, SearchBudget budget, boolean recordProfile)
             throws InterruptedException {
         long started = 0L;
@@ -559,10 +555,6 @@ final class RevisedDual {
         return btran(input, budget, true);
     }
 
-    private Rational[] btran(Rational[] input, SearchBudget budget) throws InterruptedException {
-        return btran(input, budget, true);
-    }
-
     private Rational[] btran(Rational[] input, SearchBudget budget, boolean recordProfile)
             throws InterruptedException {
         long started = 0L;
@@ -591,10 +583,6 @@ final class RevisedDual {
             }
         } finally {
         }
-    }
-
-    private Rational[] applyInverse(Rational[] input, boolean transpose) throws InterruptedException {
-        return applyInverse(input, transpose, budget);
     }
 
     private Rational[] applyInverse(Rational[] input, boolean transpose, SearchBudget budget)

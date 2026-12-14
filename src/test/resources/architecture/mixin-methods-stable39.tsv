@@ -1,0 +1,24 @@
+# stable_39 methods.csv: SRG	MCP
+func_110143_aJ	getHealth
+func_146097_a	dropItem
+func_147347_a	processPlayer
+func_174888_l	clear
+func_180175_a	dropInventoryItems
+func_180438_a	getNightVisionBrightness
+func_180511_b	clickBlock
+func_180635_a	spawnAsEntity
+func_180784_a	onBlockClicked
+func_187227_b	set
+func_191948_b	renderHoveredToolTip
+func_70441_a	addItemStackToInventory
+func_70606_j	setHealth
+func_70634_a	setPositionAndUpdate
+func_70644_a	isPotionActive
+func_70645_a	onDeath
+func_70660_b	getActivePotionEffect
+func_70665_d	damageEntity
+func_70690_d	addPotionEffect
+func_71020_j	addExhaustion
+func_72838_d	spawnEntity
+func_73869_a	keyTyped
+func_73876_c	updateScreen

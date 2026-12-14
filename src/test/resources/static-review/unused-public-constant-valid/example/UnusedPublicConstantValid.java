@@ -7,4 +7,7 @@ class UnusedPublicConstantValid {
     int value() {
         return USED_PUBLIC_CONSTANT;
     }
+
+    public static final int REFLECTED = 1;
+    void lookup() throws Exception { UnusedPublicConstantValid.class.getField("REFLECTED"); }
 }

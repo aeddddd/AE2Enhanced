@@ -173,12 +173,10 @@ public final class MixinContractVerifier {
             if (line.trim().isEmpty()) {
                 continue;
             }
-            String[] columns = line.split("\\t", -1);
-            require(columns.length == 10, "manifest row must have 10 columns: " + line);
-            if (clientProfile != "client".equals(columns[8])) {
-                continue;
+            Contract contract = new Contract(line);
+            if (clientProfile == "client".equals(contract.required)) {
+                contracts.add(contract);
             }
-            contracts.add(new Contract(columns));
         }
     }
 
@@ -680,7 +678,7 @@ public final class MixinContractVerifier {
     }
 
     private static boolean isHandlerMethod(String actualName, String contractName) {
-        return actualName.equals(contractName) || actualName.endsWith("$" + contractName);
+        return MixinContractRow.isHandlerMethod(actualName, contractName);
     }
 
     private static int countCalls(MethodNode method, String handler) {
@@ -948,29 +946,9 @@ public final class MixinContractVerifier {
         }
     }
 
-    private static final class Contract {
-        final String profile;
-        final String config;
-        final String mixin;
-        final String targetClass;
-        final String targetMethod;
-        final String injectionType;
-        final String at;
-        final String handler;
-        final String required;
-        final String order;
-
-        Contract(String[] columns) {
-            profile = columns[0];
-            config = columns[1];
-            mixin = columns[2];
-            targetClass = columns[3];
-            targetMethod = columns[4];
-            injectionType = columns[5];
-            at = columns[6];
-            handler = columns[7];
-            required = columns[8];
-            order = columns[9];
+    private static final class Contract extends MixinContractRow {
+        Contract(String line) {
+            super(line);
         }
 
         String id() {

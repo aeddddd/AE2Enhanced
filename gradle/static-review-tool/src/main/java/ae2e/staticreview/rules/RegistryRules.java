@@ -99,18 +99,19 @@ public final class RegistryRules {
             Expectations expectations = expectations(context);
             if (expectations.counts().isEmpty() || expectations.total() < 0 || expectations.conditional() < 0
                     || expectations.aliasHolder() == null || expectations.aliasName() == null) {
-                issues.add(Issue.error("registry-v1.tsv 必须完整声明 expected-counts/expected-total/"
+                issues.add(Issue.error("R17-EXPECTED", "registry-v1.tsv 必须完整声明 expected-counts/expected-total/"
                         + "expected-conditional/required-alias"));
+                return Result.of("注册基线缺少预期值", issues);
             }
             for (Map.Entry<String, Integer> entry : expectations.counts().entrySet()) {
                 int actual = counts.getOrDefault(entry.getKey(), 0);
                 if (actual != entry.getValue()) {
-                    issues.add(Issue.error("registry-v1.tsv " + entry.getKey() + " 数必须为 "
+                    issues.add(Issue.error("R17-COUNT", "registry-v1.tsv " + entry.getKey() + " 数必须为 "
                             + entry.getValue() + "，实际 " + actual));
                 }
             }
             if (rows.size() != expectations.total()) {
-                issues.add(Issue.error("registry-v1.tsv 必须为 " + expectations.total()
+                issues.add(Issue.error("R17-TOTAL", "registry-v1.tsv 必须为 " + expectations.total()
                         + " 行，实际 " + rows.size()));
             }
             int conditional = 0;
@@ -120,7 +121,7 @@ public final class RegistryRules {
                 }
             }
             if (conditional != expectations.conditional()) {
-                issues.add(Issue.error("registry-v1.tsv 条件注册必须为 " + expectations.conditional()
+                issues.add(Issue.error("R17-CONDITIONAL", "registry-v1.tsv 条件注册必须为 " + expectations.conditional()
                         + "，实际 " + conditional));
             }
 
@@ -149,7 +150,7 @@ public final class RegistryRules {
                     }
                     String holder = classArg.exprText == null ? "" : Util.lastSegment(classArg.exprText);
                     if (tiles.containsKey(holder)) {
-                        issues.add(Issue.error("ContentDefinition 重复 tile: " + holder));
+                        issues.add(Issue.error("R17-DUP-TILE", "ContentDefinition 重复 tile: " + holder));
                     }
                     tiles.put(holder, "ae2enhanced:" + name);
                     continue;
@@ -169,7 +170,7 @@ public final class RegistryRules {
                     continue;
                 }
                 if (definitions.containsKey(holder)) {
-                    issues.add(Issue.error("ContentDefinition 重复声明: " + holder));
+                    issues.add(Issue.error("R17-DUP-HOLDER", "ContentDefinition 重复声明: " + holder));
                 }
                 definitions.put(holder, "ae2enhanced:" + name);
             }
@@ -191,17 +192,17 @@ public final class RegistryRules {
                 }
                 for (String holder : expected.keySet()) {
                     if (!actual.containsKey(holder)) {
-                        issues.add(Issue.error(kind + " 缺少声明: " + holder));
+                        issues.add(Issue.error("R17-MISSING", kind + " 缺少声明: " + holder));
                     }
                 }
                 for (String holder : actual.keySet()) {
                     if (!expected.containsKey(holder)) {
-                        issues.add(Issue.error(kind + " 新增未登记声明: " + holder));
+                        issues.add(Issue.error("R17-EXTRA", kind + " 新增未登记声明: " + holder));
                     }
                 }
                 for (String holder : expected.keySet()) {
                     if (actual.containsKey(holder) && !expected.get(holder).equals(actual.get(holder))) {
-                        issues.add(Issue.error(holder + " 注册名不一致: " + actual.get(holder)
+                        issues.add(Issue.error("R17-NAME", holder + " 注册名不一致: " + actual.get(holder)
                                 + " vs " + expected.get(holder)));
                     }
                 }
@@ -215,17 +216,17 @@ public final class RegistryRules {
             }
             for (String holder : expectedTiles.keySet()) {
                 if (!tiles.containsKey(holder)) {
-                    issues.add(Issue.error("tile 缺少声明: " + holder));
+                    issues.add(Issue.error("R17-MISSING-TILE", "tile 缺少声明: " + holder));
                 }
             }
             for (String holder : tiles.keySet()) {
                 if (!expectedTiles.containsKey(holder)) {
-                    issues.add(Issue.error("tile 新增未登记: " + holder));
+                    issues.add(Issue.error("R17-EXTRA-TILE", "tile 新增未登记: " + holder));
                 }
             }
             for (String holder : expectedTiles.keySet()) {
                 if (tiles.containsKey(holder) && !expectedTiles.get(holder).equals(tiles.get(holder))) {
-                    issues.add(Issue.error(holder + " 注册名不一致: " + tiles.get(holder)
+                    issues.add(Issue.error("R17-TILE-NAME", holder + " 注册名不一致: " + tiles.get(holder)
                             + " vs " + expectedTiles.get(holder)));
                 }
             }
@@ -248,7 +249,7 @@ public final class RegistryRules {
                     missing.removeAll(actualFields);
                     Set<String> extra = new LinkedHashSet<>(actualFields);
                     extra.removeAll(expectedShort);
-                    issues.add(Issue.error(registryClass + " 字段与 registry-v1.tsv 不一致: 缺 "
+                    issues.add(Issue.error("R17-FIELDS", registryClass + " 字段与 registry-v1.tsv 不一致: 缺 "
                             + missing + ", 多 " + extra));
                 }
             }
@@ -258,7 +259,7 @@ public final class RegistryRules {
                 String manager = Util.readText(managerFile);
                 if (!manager.contains("ContentDefinition.BLOCKS") || !manager.contains("ContentDefinition.TILES")
                         || !manager.contains("ContentDefinition.ITEMS")) {
-                    issues.add(Issue.error("GameRegistryManager 必须通过 ContentDefinition 注册 block/tile/item"));
+                    issues.add(Issue.error("R17-REGISTRATION", "GameRegistryManager 必须通过 ContentDefinition 注册 block/tile/item"));
                 }
             }
             File clientFile = new File(context.srcRoot(), "proxy/ClientProxy.java");
@@ -267,7 +268,7 @@ public final class RegistryRules {
                 if (!client.contains("ContentDefinition.BLOCKS") || !client.contains("ContentDefinition.ITEMS")
                         || !client.contains("partModels().registerModels(definition.partModels.get())")
                         || client.contains("registerItemModel(PartRegistry.")) {
-                    issues.add(Issue.error("ClientProxy 必须通过 ContentDefinition 注册模型，不得直接注册 Part 模型"));
+                    issues.add(Issue.error("R17-MODEL", "ClientProxy 必须通过 ContentDefinition 注册模型，不得直接注册 Part 模型"));
                 }
             }
 
@@ -285,7 +286,7 @@ public final class RegistryRules {
                 }
             }
             if (!alias) {
-                issues.add(Issue.error("缺少基线要求的迁移别名 " + expectations.aliasName()
+                issues.add(Issue.error("R17-ALIAS", "缺少基线要求的迁移别名 " + expectations.aliasName()
                         + " -> " + expectations.aliasHolder()));
             }
             return Result.of(rows.size() + " 条注册", issues);

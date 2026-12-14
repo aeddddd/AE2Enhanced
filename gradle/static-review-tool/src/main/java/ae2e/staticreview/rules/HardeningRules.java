@@ -62,63 +62,18 @@ public final class HardeningRules {
         @Override
         public Result run(Context context) {
             List<Issue> issues = new ArrayList<>();
-            List<FileFacts> sources = context.filesUnder(context.srcRoot());
-            Map<String, Set<String>> packageReads = new HashMap<>();
-            for (FileFacts facts : sources) {
-                Set<String> reads = packageReads.computeIfAbsent(facts.packageName,
-                        ignored -> new HashSet<>());
-                reads.addAll(facts.readIdentifiers);
-                reads.addAll(facts.readMembers);
-            }
+            var index = DeadCodeRules.memberIndex(context);
             int checked = 0;
-            for (FileFacts facts : sources) {
-                if (facts.rel.contains("/mixin/") || facts.rel.contains("/api/")) {
-                    continue;
-                }
-                for (Facts.VarFact field : facts.vars) {
-                    if (!field.parentIsClass || field.isPublic || field.isProtected || field.isFinal
-                            || isFrameworkField(field)) {
-                        continue;
-                    }
-                    if (field.name.equals("serialVersionUID") || field.name.equals("serialPersistentFields")) {
-                        continue;
-                    }
-                    checked++;
-                    boolean read = facts.readIdentifiers.contains(field.name)
-                            || facts.readMembers.contains(field.name)
-                            || isReflectionFieldRead(facts, field.name)
-                            || (!field.isPrivate && packageReads.get(facts.packageName).contains(field.name));
-                    if (read) {
-                        continue;
-                    }
-                    int writes = 0;
-                    for (Facts.AssignmentFact assignment : facts.assignments) {
-                        if (lastSegment(assignment.target()).equals(field.name)) {
-                            writes++;
-                        }
-                    }
-                    if (writes > 0) {
-                        issues.add(Issue.error(facts.rel + ":" + field.line + " " + field.name
-                                + " 只被赋值、没有任何读取方；删除或补读取（只写字段通常是漏用）"));
-                    }
+            for (var field : index.fields) {
+                if (field.isFinal()) continue;
+                checked++;
+                if (index.written(field) && !index.used(field)) {
+                    issues.add(Issue.error("R41-WRITE-ONLY", field.name(), field.file().rel + ":" + field.line()
+                            + " " + field.name() + " 只被赋值、没有任何读取方；删除或补读取"));
                 }
             }
             return Result.of(checked + " 个私有/包级可变字段", issues);
         }
-    }
-
-    private static boolean isReflectionFieldRead(FileFacts facts, String fieldName) {
-        for (Facts.Call call : facts.calls) {
-            if (!call.name.equals("getDeclaredField") && !call.name.equals("getField") || call.args == null) {
-                continue;
-            }
-            for (Facts.Arg argument : call.args) {
-                if (argument.kind == Facts.ArgKind.STRING && fieldName.equals(argument.stringValue)) {
-                    return true;
-                }
-            }
-        }
-        return false;
     }
 
     private record MethodBody(FileFacts file, String className, String name, int line, String body,
@@ -178,7 +133,7 @@ public final class HardeningRules {
                             peers.add(peer.className + "." + peer.name + ":" + peer.line);
                         }
                     }
-                    issues.add(Issue.error(body.file.rel + ":" + body.line + " " + body.className + "."
+                    issues.add(Issue.error("R42-DUPLICATE", body.file.rel + ":" + body.line + " " + body.className + "."
                             + body.name + " 的方法体与 " + String.join(", ", peers)
                             + " 归一化后完全相同；抽公共方法，不要复制实现"));
                 }
@@ -226,7 +181,7 @@ public final class HardeningRules {
                         prechecks++;
                         continue;
                     }
-                    issues.add(Issue.error(facts.rel + ":" + call.line() + " Math." + call.name()
+                    issues.add(Issue.error("R43-DISCARDED", facts.rel + ":" + call.line() + " Math." + call.name()
                             + " 的结果被丢弃，外层也没有捕获 ArithmeticException；"
                             + "要么把结果用于计算，要么放进 try/catch (ArithmeticException) 明确作为预检"));
                 }
@@ -305,7 +260,7 @@ public final class HardeningRules {
                     for (SyncField field : fieldsByClass.getOrDefault(current.simpleName, List.of())) {
                         SyncField previous = seen.putIfAbsent(field.channel, field);
                         if (previous != null) {
-                            issues.add(Issue.error(field.className + "." + field.name + " (line " + field.line
+                            issues.add(Issue.error("R44-CHANNEL", field.className + "." + field.name + " (line " + field.line
                                     + ") 的 @GuiSync(" + field.channel + ") 与 " + previous.className + "."
                                     + previous.name + " (line " + previous.line
                                     + ") 冲突；继承链上同一通道会覆盖父类同步字段"));
@@ -369,7 +324,7 @@ public final class HardeningRules {
                     }
                     guards++;
                     if (!guard.hasRemoval() && !guard.hasExit()) {
-                        issues.add(Issue.error(facts.rel + ":" + guard.line() + " " + guard.collection()
+                        issues.add(Issue.error("R45-LIMIT", facts.rel + ":" + guard.line() + " " + guard.collection()
                                 + ".size() 已达到上限 " + guard.constant()
                                 + "，但守卫体既不淘汰也不提前退出；插入前没有真正阻止增长"));
                         continue;
@@ -380,7 +335,7 @@ public final class HardeningRules {
                             continue;
                         }
                         if (call.line < guard.line()) {
-                            issues.add(Issue.error(facts.rel + ":" + call.line + " 先向 " + guard.collection()
+                            issues.add(Issue.error("R45-EVICTION", facts.rel + ":" + call.line + " 先向 " + guard.collection()
                                     + " 插入，再在 line " + guard.line() + " 检查上限 " + guard.constant()
                                     + "；上限必须在下一次插入前生效"));
                             break;
@@ -434,7 +389,7 @@ public final class HardeningRules {
                         }
                     }
                     if (monitors.size() > 1) {
-                        issues.add(Issue.error(facts.rel + ":" + field.line + " " + field.name
+                        issues.add(Issue.error("R46-MONITOR", facts.rel + ":" + field.line + " " + field.name
                                 + " 的写点使用了不同监视器 " + monitors
                                 + "；同一可变 int 字段的全部写点必须使用同一监视器"));
                     }
@@ -459,14 +414,14 @@ public final class HardeningRules {
                 literals.addAll(facts.stringLiterals);
                 alwaysTrueAssertions(facts, issues);
                 for (Facts.EmptyCatchFact emptyCatch : facts.emptyCatches) {
-                    issues.add(Issue.error(facts.rel + ":" + emptyCatch.line() + " catch ("
+                    issues.add(Issue.error("R47-CATCH", facts.rel + ":" + emptyCatch.line() + " catch ("
                             + emptyCatch.caughtType() + ") 为空；至少记录或重新抛出，不能静默吞掉"));
                 }
                 for (Facts.WritePathFact write : facts.writePaths) {
                     if (insideAllowedWriteTarget(write.value())) {
                         continue;
                     }
-                    issues.add(Issue.error(facts.rel + ":" + write.line() + " 测试直接写入仓库内路径 "
+                    issues.add(Issue.error("R47-WRITE", facts.rel + ":" + write.line() + " 测试直接写入仓库内路径 "
                             + write.value() + "；写到 build/ 或 @TempDir 下"));
                 }
                 testFactories(facts, issues);
@@ -531,7 +486,7 @@ public final class HardeningRules {
                     }
                 }
                 if (!referenced) {
-                    issues.add(Issue.error(rel + " 没有任何测试源码字面量读取；删除或补读取方"));
+                    issues.add(Issue.error("R47-RESOURCE", rel + " 没有任何测试源码字面量读取；删除或补读取方"));
                 }
             }
         }
@@ -559,7 +514,7 @@ public final class HardeningRules {
                     }
                 }
                 if (constant) {
-                    issues.add(Issue.error(facts.rel + ":" + assertion.line() + " " + assertion.name()
+                    issues.add(Issue.error("R47-ASSERTION", facts.rel + ":" + assertion.line() + " " + assertion.name()
                             + " 的参数恒真/恒假，断言没有验证任何行为"));
                 }
             }
@@ -599,28 +554,14 @@ public final class HardeningRules {
                             break;
                         }
                     }
-                    if (!diagnostic && !asserted(method, cls.methodNames)) {
-                        issues.add(Issue.error(facts.rel + ":" + method.line + " @TestFactory " + method.name
-                                + " 没有断言/验证，也没有调用同测试类 helper"));
+                    if (!diagnostic && !TestRules.asserted(method, cls, new LinkedHashSet<>())) {
+                        issues.add(Issue.error("R47-FACTORY", facts.rel + ":" + method.line + " @TestFactory " + method.name
+                                + " 没有可追踪到的断言/验证"));
                     }
                 }
             }
         }
 
-        private static boolean asserted(Facts.MethodFact method, Set<String> methodNames) {
-            if (method.assertionErrorNew) {
-                return true;
-            }
-            for (Facts.Call call : method.bodyCalls) {
-                String name = call.name;
-                if (name.equals("fail") || name.startsWith("assert") || name.startsWith("verify")) {
-                    return true;
-                }
-                if (methodNames.contains(name) && !name.equals(method.name)) {
-                    return true;
-                }
-            }
-            return false;
-        }
+
     }
 }

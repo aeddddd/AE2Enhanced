@@ -45,15 +45,22 @@ public final class DeadCodeRules {
     }
 
     /** 按声明类归属的字段；references 用外围类与限定符还原真实读取方。 */
-    record FieldDeclaration(FileFacts file, String className, String name, int line) {
+    record FieldDeclaration(FileFacts file, String className, String name, int line, boolean isPrivate, boolean isFinal) {
+    }
+
+    private record MethodDeclaration(FileFacts file, Facts.MethodFact method) {
+        boolean called(Map<String, Set<Integer>> calls) {
+            Set<Integer> arities = calls.getOrDefault(method.name, Set.of());
+            return arities.contains(-1) || arities.stream().anyMatch(method::accepts);
+        }
     }
 
     static final class MethodIndex {
-        final Map<String, Integer> mainCalls = new HashMap<>();
-        final Map<String, Integer> testCalls = new HashMap<>();
+        final Map<String, Set<Integer>> mainCalls = new HashMap<>();
+        final Map<String, Set<Integer>> testCalls = new HashMap<>();
         final Set<String> reflected = new HashSet<>();
         final Set<String> overridden = new HashSet<>();
-        final List<Declaration> declarations = new ArrayList<>();
+        final List<MethodDeclaration> declarations = new ArrayList<>();
     }
 
     static MethodIndex methodIndex(Context context) {
@@ -96,14 +103,14 @@ public final class DeadCodeRules {
                     if (framework) {
                         continue;
                     }
-                    index.declarations.add(new Declaration(facts, method.name, method.line));
+                    index.declarations.add(new MethodDeclaration(facts, method));
                 }
             }
         }
         return index;
     }
 
-    private static void collectCalls(Context context, File root, Map<String, Integer> counts,
+    private static void collectCalls(Context context, File root, Map<String, Set<Integer>> counts,
                                      Set<String> reflected) {
         if (root == null) {
             return;
@@ -111,10 +118,9 @@ public final class DeadCodeRules {
         for (FileFacts facts : context.filesUnder(root)) {
             for (Facts.Call call : facts.calls) {
                 if (!call.name.isEmpty()) {
-                    counts.merge(call.name, 1, Integer::sum);
+                    counts.computeIfAbsent(call.name, ignored -> new HashSet<>()).add(call.arity);
                 }
-                if ((call.name.equals("getMethod") || call.name.equals("getDeclaredMethod")
-                        || call.name.equals("getField") || call.name.equals("getDeclaredField"))
+                if ((call.name.equals("getMethod") || call.name.equals("getDeclaredMethod"))
                         && call.args != null && !call.args.isEmpty()
                         && call.args.get(0).kind == Facts.ArgKind.STRING) {
                     reflected.add(call.args.get(0).stringValue);
@@ -122,7 +128,7 @@ public final class DeadCodeRules {
             }
             for (String name : facts.memberRefs) {
                 if (!name.isEmpty()) {
-                    counts.merge(name, 1, Integer::sum);
+                    counts.computeIfAbsent(name, ignored -> new HashSet<>()).add(-1);
                 }
             }
         }
@@ -143,17 +149,23 @@ public final class DeadCodeRules {
             MethodIndex index = methodIndex(context);
             List<Issue> issues = new ArrayList<>();
             int zeroCalls = 0;
-            for (Declaration declaration : index.declarations) {
-                if (declaration.file.rel.contains("/api/") || index.overridden.contains(declaration.name)) {
+            for (MethodDeclaration declaration : index.declarations) {
+                if (declaration.file.rel.contains("/api/") || index.overridden.contains(declaration.method.name)) {
                     continue;
                 }
-                if (index.mainCalls.getOrDefault(declaration.name, 0) > 0
-                        || index.testCalls.getOrDefault(declaration.name, 0) > 0
-                        || index.reflected.contains(declaration.name)) {
+                if (declaration.called(index.mainCalls)
+                        || declaration.called(index.testCalls)
+                        || index.reflected.contains(declaration.method.name)) {
+                    continue;
+                }
+                if (!declaration.method.isPrivate && (index.mainCalls.containsKey(declaration.method.name)
+                        || index.testCalls.containsKey(declaration.method.name))) {
+                    issues.add(Issue.warn("R25-ARITY", declaration.method.name, declaration.file.rel + ":" + declaration.method.line
+                            + " " + declaration.method.name + " 仅发现其他参数个数的同名调用，需核实外部入口"));
                     continue;
                 }
                 zeroCalls++;
-                issues.add(Issue.error(declaration.file.rel + ":" + declaration.line + " " + declaration.name
+                issues.add(Issue.error("R25-UNUSED", declaration.method.name, declaration.file.rel + ":" + declaration.method.line + " " + declaration.method.name
                         + " 在 main/test 中均无调用；删除或补调用/测试"));
             }
             return Result.of(index.declarations.size() + " 个方法，" + zeroCalls + " 个零调用", issues);
@@ -170,18 +182,23 @@ public final class DeadCodeRules {
             MethodIndex index = methodIndex(context);
             List<Issue> issues = new ArrayList<>();
             int testOnly = 0;
-            for (Declaration declaration : index.declarations) {
-                if (declaration.file.rel.contains("/api/") || isTestSeamName(declaration.name)
-                        || index.overridden.contains(declaration.name)) {
+            for (MethodDeclaration declaration : index.declarations) {
+                if (declaration.file.rel.contains("/api/") || isTestSeamName(declaration.method.name)
+                        || index.overridden.contains(declaration.method.name)) {
                     continue;
                 }
-                if (index.mainCalls.getOrDefault(declaration.name, 0) > 0
-                        || index.testCalls.getOrDefault(declaration.name, 0) == 0
-                        || index.reflected.contains(declaration.name)) {
+                if (declaration.called(index.mainCalls)
+                        || !declaration.called(index.testCalls)
+                        || index.reflected.contains(declaration.method.name)) {
+                    continue;
+                }
+                if (!declaration.method.isPrivate && index.mainCalls.containsKey(declaration.method.name)) {
+                    issues.add(Issue.warn("R26-ARITY", declaration.method.name, declaration.file.rel + ":" + declaration.method.line
+                            + " " + declaration.method.name + " 仅测试调用参数个数匹配，需核实外部入口"));
                     continue;
                 }
                 testOnly++;
-                issues.add(Issue.error(declaration.file.rel + ":" + declaration.line + " " + declaration.name
+                issues.add(Issue.error("R26-TEST-ONLY", declaration.method.name, declaration.file.rel + ":" + declaration.method.line + " " + declaration.method.name
                         + " 只被测试调用；生产代码没有调用方"));
             }
             return Result.of(index.declarations.size() + " 个方法，" + testOnly + " 个 test-only", issues);
@@ -189,29 +206,36 @@ public final class DeadCodeRules {
     }
 
     static final class MemberIndex {
-        final Map<String, Integer> raw = new HashMap<>();
+        final Set<String> nestedReferences = new HashSet<>();
         final List<FieldDeclaration> fields = new ArrayList<>();
         final List<FieldDeclaration> publicConstants = new ArrayList<>();
         final List<Declaration> nestedClasses = new ArrayList<>();
-        final List<Facts.ReferenceFact> references = new ArrayList<>();
+        record Usage(FileFacts file, Facts.ReferenceFact reference) {}
+        final Map<String, List<Usage>> reads = new HashMap<>();
+        final Map<String, List<Usage>> writes = new HashMap<>();
         final Set<String> knownClasses = new HashSet<>();
         final Map<String, Set<String>> fieldNamesByClass = new HashMap<>();
         final Set<String> backgroundNames = new HashSet<>();
-        final Set<String> writtenNames = new HashSet<>();
-
-        int count(String token) {
-            return raw.getOrDefault(token, 0);
-        }
+        final Map<String, List<Usage>> reflectedFields = new HashMap<>();
 
         boolean used(FieldDeclaration field) {
-            if (backgroundNames.contains(field.name)) {
-                return true;
+            for (Usage usage : reflectedFields.getOrDefault(field.name, List.of())) {
+                String owner = usage.reference.qualifier();
+                if (owner == null ? usage.file == field.file : owner.equals(field.className)) return true;
             }
+            return backgroundNames.contains(field.name) || matches(field, reads);
+        }
+
+        boolean written(FieldDeclaration field) {
+            return matches(field, writes);
+        }
+
+        private boolean matches(FieldDeclaration field, Map<String, List<Usage>> index) {
             Set<String> declaringClasses = fieldNamesByClass.getOrDefault(field.name, Set.of());
-            for (Facts.ReferenceFact reference : references) {
-                if (!reference.name().equals(field.name)) {
-                    continue;
-                }
+            for (Usage usage : index.getOrDefault(field.name, List.of())) {
+                if (field.isPrivate && usage.file != field.file) continue;
+                if (!field.isPrivate && !field.file.packageName.equals(usage.file.packageName) && !field.isFinal) continue;
+                Facts.ReferenceFact reference = usage.reference;
                 String qualifier = reference.qualifier();
                 if (qualifier != null && knownClasses.contains(qualifier)) {
                     if (qualifier.equals(field.className)) {
@@ -219,6 +243,8 @@ public final class DeadCodeRules {
                     }
                     continue;
                 }
+                if (qualifier != null && !qualifier.equals("this")) return true;
+                if ("this".equals(qualifier) && !reference.owners().contains(field.className)) continue;
                 if (declaringClasses.stream().anyMatch(reference.owners()::contains)) {
                     if (reference.owners().contains(field.className)) {
                         return true;
@@ -242,9 +268,6 @@ public final class DeadCodeRules {
         File mainRoot = context.fixture() ? context.srcRoot() : context.mainRoot();
         File testRoot = context.fixture() ? null : context.testRoot();
         File verifyRoot = context.fixture() ? null : context.verifyRoot();
-        addRaw(context, mainRoot, index.raw);
-        addRaw(context, testRoot, index.raw);
-        addRaw(context, verifyRoot, index.raw);
         File resources = context.dataFile("src/main/resources");
         if (resources.exists()) {
             for (File file : Util.files(resources, "")) {
@@ -252,7 +275,7 @@ public final class DeadCodeRules {
                     continue;
                 }
                 String text = Util.readText(file);
-                addRawTokens(text, index.raw);
+                addTokens(text, index.nestedReferences);
                 if (file.getName().endsWith(".lang")) {
                     for (String line : text.split("\\R")) {
                         int separator = line.indexOf('=');
@@ -271,11 +294,6 @@ public final class DeadCodeRules {
         for (FileFacts facts : context.filesUnder(mainRoot)) {
             if (facts.rel.contains("/mixin/") || facts.rel.contains("/api/")) {
                 continue;
-            }
-            for (Facts.AssignmentFact assignment : facts.assignments) {
-                int separator = assignment.target().lastIndexOf('.');
-                index.writtenNames.add(separator < 0 ? assignment.target()
-                        : assignment.target().substring(separator + 1));
             }
             for (Facts.ClassFact cls : facts.classes) {
                 boolean frameworkClass = false;
@@ -307,7 +325,7 @@ public final class DeadCodeRules {
                     continue;
                 }
                 FieldDeclaration field = new FieldDeclaration(facts, variable.className, variable.name,
-                        variable.line);
+                        variable.line, variable.isPrivate, variable.isFinal);
                 if (!variable.isPublic && !variable.isProtected) {
                     index.fields.add(field);
                     index.fieldNamesByClass.computeIfAbsent(variable.name, ignored -> new HashSet<>())
@@ -331,7 +349,19 @@ public final class DeadCodeRules {
             for (Facts.ClassFact cls : facts.classes) {
                 index.knownClasses.add(cls.simpleName);
             }
-            index.references.addAll(facts.references);
+            index.nestedReferences.addAll(facts.usedIdentifiers);
+            index.nestedReferences.addAll(facts.memberSelectNames);
+            for (String literal : facts.stringLiterals) addTokens(literal, index.nestedReferences);
+            for (var reference : facts.reflectedFields) {
+                index.reflectedFields.computeIfAbsent(reference.name(), ignored -> new ArrayList<>())
+                        .add(new MemberIndex.Usage(facts, reference));
+            }
+            for (var reference : facts.references) {
+                index.reads.computeIfAbsent(reference.name(), ignored -> new ArrayList<>()).add(new MemberIndex.Usage(facts, reference));
+            }
+            for (var reference : facts.writes) {
+                index.writes.computeIfAbsent(reference.name(), ignored -> new ArrayList<>()).add(new MemberIndex.Usage(facts, reference));
+            }
         }
     }
 
@@ -349,22 +379,6 @@ public final class DeadCodeRules {
         }
     }
 
-    private static void addRaw(Context context, File root, Map<String, Integer> raw) {
-        if (root == null) {
-            return;
-        }
-        for (FileFacts facts : context.filesUnder(root)) {
-            addRawTokens(Util.readText(facts.file), raw);
-        }
-    }
-
-    private static void addRawTokens(String text, Map<String, Integer> raw) {
-        Matcher matcher = TOKEN.matcher(text);
-        while (matcher.find()) {
-            raw.merge(matcher.group(), 1, Integer::sum);
-        }
-    }
-
     private static final class UnusedFields extends Rule {
         UnusedFields() {
             super("R29", "unused-field");
@@ -375,8 +389,8 @@ public final class DeadCodeRules {
             MemberIndex index = memberIndex(context);
             List<Issue> issues = new ArrayList<>();
             for (FieldDeclaration field : index.fields) {
-                if (!index.used(field) && !index.writtenNames.contains(field.name)) {
-                    issues.add(Issue.error(field.file.rel + ":" + field.line + " " + field.name
+                if (!index.used(field) && (field.isFinal || !index.written(field))) {
+                    issues.add(Issue.error("R29-UNUSED", field.className + "." + field.name, field.file.rel + ":" + field.line + " " + field.name
                             + " 是私有/包级字段但没有任何读取方；删除或补使用"));
                 }
             }
@@ -395,7 +409,7 @@ public final class DeadCodeRules {
             List<Issue> issues = new ArrayList<>();
             for (FieldDeclaration field : index.publicConstants) {
                 if (!index.used(field)) {
-                    issues.add(Issue.error(field.file.rel + ":" + field.line + " " + field.name
+                    issues.add(Issue.error("R48-UNUSED", field.name, field.file.rel + ":" + field.line + " " + field.name
                             + " 是 public static final 常量但项目内没有读取方；删除、降级可见性或补使用"));
                 }
             }
@@ -413,8 +427,8 @@ public final class DeadCodeRules {
             MemberIndex index = memberIndex(context);
             List<Issue> issues = new ArrayList<>();
             for (Declaration nested : index.nestedClasses) {
-                if (index.count(nested.name) <= 1) {
-                    issues.add(Issue.error(nested.file.rel + ":" + nested.line + " " + nested.name
+                if (!index.nestedReferences.contains(nested.name)) {
+                    issues.add(Issue.error("R30-UNUSED", nested.name, nested.file.rel + ":" + nested.line + " " + nested.name
                             + " 是私有/包级嵌套类但没有任何类型引用；删除或补使用"));
                 }
             }

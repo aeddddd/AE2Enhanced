@@ -153,6 +153,9 @@ public final class CraftingGridService {
 
     public static RouteResult routeSpecial(CraftingGridExecutionContext context, IGrid grid, ICraftingJob job,
             ICraftingRequester requester, ICraftingCPU target, IActionSource source) {
+        if (!SpecialCraftingPorts.get().validateSubmission(job)) {
+            return RouteResult.handled(null);
+        }
         if (!SpecialCraftingPorts.get().isEnabled() || !SpecialCraftingPorts.get().isSpecial(job)) {
             return RouteResult.pass();
         }
@@ -182,7 +185,7 @@ public final class CraftingGridService {
     public static RouteResult submitFallback(CraftingGridExecutionContext context, IGrid grid,
             ICraftingLink current, ICraftingJob job, ICraftingRequester requester, ICraftingCPU target,
             IActionSource source) {
-        if (current != null || job == null || job.isSimulation()) {
+        if (current != null || job == null || job.isSimulation() || !SpecialCraftingPorts.get().validateSubmission(job)) {
             return RouteResult.pass();
         }
         for (TileComputationCore core : context.computationCores()) {

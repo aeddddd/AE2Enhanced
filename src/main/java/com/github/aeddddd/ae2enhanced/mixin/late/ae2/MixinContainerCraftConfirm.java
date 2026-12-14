@@ -2,6 +2,9 @@ package com.github.aeddddd.ae2enhanced.mixin.late.ae2;
 
 import appeng.api.networking.crafting.ICraftingJob;
 import appeng.api.storage.data.IAEItemStack;
+import appeng.api.storage.data.IAEStack;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import appeng.container.AEBaseContainer;
 import appeng.crafting.CraftingJob;
 import appeng.container.guisync.GuiSync;
@@ -43,6 +46,16 @@ public abstract class MixinContainerCraftConfirm implements PlanStatsAccess {
     @Unique
     @GuiSync(96)
     public int ae2e$unresolvedUnits;
+
+    // AE2-UEL 0.56.7 第四次写入是模拟提取后的缺料数，前三次是库存、合成及空提取。
+    @WrapOperation(method = "func_75142_b", at = @At(value = "INVOKE", ordinal = 3,
+            target = "Lappeng/api/storage/data/IAEItemStack;setStackSize(J)Lappeng/api/storage/data/IAEStack;"))
+    private IAEStack<IAEItemStack> ae2e$projectShortage(IAEItemStack key, long missing,
+            Operation<IAEStack<IAEItemStack>> original) {
+        long projected = result instanceof ImCraftingJob
+                ? ((ImCraftingJob) result).displayShortage(key, missing) : missing;
+        return original.call(key, projected);
+    }
 
     @Inject(method = "func_75142_b", at = @At("HEAD"))
     private void ae2e$syncPlanStats(CallbackInfo ci) {

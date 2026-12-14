@@ -169,7 +169,15 @@ final class ExecutionAssignment {
         return result;
     }
 
+    Result evaluatePreview() {
+        return recover(true);
+    }
+
     private Result recover() {
+        return recover(false);
+    }
+
+    private Result recover(boolean preview) {
         BigInteger[] executions = new BigInteger[this.source.variables.size()];
         Arrays.fill(executions, ZERO);
         for (int index = 0; index < this.columns.size(); index++) {
@@ -177,7 +185,7 @@ final class ExecutionAssignment {
         }
         BigInteger[] vector;
         try {
-            vector = this.source.complete(executions);
+            vector = preview ? this.source.previewDemand(executions) : this.source.complete(executions);
         } catch (ArithmeticException e) {
             return Result.rejected("原模型恢复失败: " + e.getMessage());
         }

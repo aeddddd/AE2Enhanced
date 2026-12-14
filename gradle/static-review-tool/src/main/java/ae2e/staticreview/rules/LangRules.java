@@ -60,19 +60,19 @@ public final class LangRules {
             LangKeys en = parseKeys(new File(langDir, "en_us.lang"));
             LangKeys zh = parseKeys(new File(langDir, "zh_cn.lang"));
             for (String key : en.duplicates) {
-                issues.add(Issue.error("en_us.lang 重复键: " + key));
+                issues.add(Issue.error("R07-DUP-EN", "en_us.lang 重复键: " + key));
             }
             for (String key : zh.duplicates) {
-                issues.add(Issue.error("zh_cn.lang 重复键: " + key));
+                issues.add(Issue.error("R07-DUP-ZH", "zh_cn.lang 重复键: " + key));
             }
             for (String key : en.keys) {
                 if (!zh.keys.contains(key)) {
-                    issues.add(Issue.error("zh_cn.lang 缺少键: " + key));
+                    issues.add(Issue.error("R07-MISSING-ZH", "zh_cn.lang 缺少键: " + key));
                 }
             }
             for (String key : zh.keys) {
                 if (!en.keys.contains(key)) {
-                    issues.add(Issue.error("en_us.lang 缺少键: " + key));
+                    issues.add(Issue.error("R07-MISSING-EN", "en_us.lang 缺少键: " + key));
                 }
             }
             int checked = 0;
@@ -84,10 +84,10 @@ public final class LangRules {
                     }
                     checked++;
                     if (!en.keys.contains(key)) {
-                        issues.add(Issue.error(facts.rel + ":" + call.line + " 缺少 en_us 键: " + key));
+                        issues.add(Issue.error("R07-CALL-EN", facts.rel + ":" + call.line + " 缺少 en_us 键: " + key));
                     }
                     if (!zh.keys.contains(key)) {
-                        issues.add(Issue.error(facts.rel + ":" + call.line + " 缺少 zh_cn 键: " + key));
+                        issues.add(Issue.error("R07-CALL-ZH", facts.rel + ":" + call.line + " 缺少 zh_cn 键: " + key));
                     }
                 }
                 for (Facts.NewClassFact newClass : facts.newClasses) {
@@ -105,10 +105,10 @@ public final class LangRules {
                     }
                     checked++;
                     if (!en.keys.contains(key)) {
-                        issues.add(Issue.error(facts.rel + ":" + newClass.line + " 缺少 en_us 键: " + key));
+                        issues.add(Issue.error("R07-TRANSLATION-EN", facts.rel + ":" + newClass.line + " 缺少 en_us 键: " + key));
                     }
                     if (!zh.keys.contains(key)) {
-                        issues.add(Issue.error(facts.rel + ":" + newClass.line + " 缺少 zh_cn 键: " + key));
+                        issues.add(Issue.error("R07-TRANSLATION-ZH", facts.rel + ":" + newClass.line + " 缺少 zh_cn 键: " + key));
                     }
                 }
             }
@@ -153,10 +153,10 @@ public final class LangRules {
                 String enValue = entry.getValue();
                 String zhValue = zh.get(key);
                 if (enValue.isEmpty() || zhValue.isEmpty()) {
-                    issues.add(Issue.error(key + " 的 en_us/zh_cn 值为空"));
+                    issues.add(Issue.error("R18-EMPTY", key + " 的 en_us/zh_cn 值为空"));
                 }
                 if (!tokens(enValue).equals(tokens(zhValue))) {
-                    issues.add(Issue.error(key + " 格式符不一致: en=" + tokens(enValue)
+                    issues.add(Issue.error("R18-FORMAT", key + " 格式符不一致: en=" + tokens(enValue)
                             + " zh=" + tokens(zhValue)));
                 }
             }

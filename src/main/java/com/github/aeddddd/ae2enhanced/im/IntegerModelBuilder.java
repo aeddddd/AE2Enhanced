@@ -285,6 +285,7 @@ public final class IntegerModelBuilder {
             lower.add(BigInteger.ZERO);
             upper.add(infiniteSupply[row] ? BigInteger.ZERO : null);
         }
+        List<ResourceKey> resources = IntegerModel.resourceSnapshots(allKeys);
         Map<ResourceKey, Integer> depth = depths(patterns, variantsByPattern, demands.keySet());
         int maxDepth = 0;
         for (int value : depth.values()) {
@@ -294,13 +295,12 @@ public final class IntegerModelBuilder {
         java.util.Arrays.fill(cost, BigInteger.ZERO);
         for (int row = 0; row < deficitCol.length; row++) {
             if (!infiniteSupply[row]) {
-                ResourceKey key = ResourceKey.from(allKeys.get(row));
-                int value = key == null ? maxDepth : depth.getOrDefault(key, maxDepth);
+                int value = depth.getOrDefault(resources.get(row), maxDepth);
                 int weight = maxDepth - value + 1;
                 cost[deficitCol[row]] = BigInteger.valueOf(Math.max(1, weight));
             }
         }
-        return new IntegerModel(IntegerModel.resourceSnapshots(allKeys), allKeys, variables, structural, kindArray,
+        return new IntegerModel(resources, allKeys, variables, structural, kindArray,
                 columns, links, seeds, auxiliary, b, cost, lower.toArray(new BigInteger[0]),
                 upper.toArray(new BigInteger[0]), deficitCol, sourceColumns, infiniteSupply, internalRaw.size());
     }
@@ -313,16 +313,19 @@ public final class IntegerModelBuilder {
         for (ICraftingPatternDetails pattern : patterns) {
             IAEItemStack[] outputs = pattern.getCondensedOutputs();
             if (outputs == null) continue;
-            for (Map<IAEItemStack, Long> variant : variantsByPattern.getOrDefault(pattern,
-                    Collections.<Map<IAEItemStack, Long>>emptyList())) {
+            List<Set<ResourceKey>> inputsByOutput = new ArrayList<>(outputs.length);
+            for (IAEItemStack output : outputs) {
+                ResourceKey to = ResourceKey.from(output);
+                if (to != null) {
+                    inputsByOutput.add(edges.computeIfAbsent(to, ignored -> new java.util.LinkedHashSet<>()));
+                }
+            }
+            for (Map<IAEItemStack, Long> variant : variantsByPattern.get(pattern)) {
                 for (IAEItemStack input : RecipeMathematics.condensedInputs(pattern, variant).keySet()) {
                     ResourceKey from = ResourceKey.from(input);
                     if (from == null) continue;
-                    for (IAEItemStack output : outputs) {
-                        ResourceKey to = ResourceKey.from(output);
-                        if (to != null) {
-                            edges.computeIfAbsent(to, ignored -> new java.util.LinkedHashSet<>()).add(from);
-                        }
+                    for (Set<ResourceKey> inputs : inputsByOutput) {
+                        inputs.add(from);
                     }
                 }
             }

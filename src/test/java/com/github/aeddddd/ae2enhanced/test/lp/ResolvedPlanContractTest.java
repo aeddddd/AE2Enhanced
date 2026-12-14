@@ -1,6 +1,9 @@
 package com.github.aeddddd.ae2enhanced.test.lp;
 
+import appeng.api.AEApi;
+import appeng.api.storage.channels.IItemStorageChannel;
 import appeng.api.storage.data.IAEItemStack;
+import appeng.api.storage.data.IItemList;
 import appeng.crafting.CraftingTreeNode;
 import appeng.crafting.CraftingTreeProcess;
 import com.github.aeddddd.ae2enhanced.diag.metrics.MetricsRegistry;
@@ -37,13 +40,81 @@ public class ResolvedPlanContractTest {
         assertThat(plan.executions().get(0).longCount()).isEqualTo(10L);
         assertThatThrownBy(() -> plan.executions().clear()).isInstanceOf(UnsupportedOperationException.class);
         assertThatThrownBy(() -> plan.initialExtractionsForTest().clear()).isInstanceOf(UnsupportedOperationException.class);
-        assertThatThrownBy(() -> plan.missing().clear()).isInstanceOf(UnsupportedOperationException.class);
+        assertThatThrownBy(() -> plan.missingForTest().clear()).isInstanceOf(UnsupportedOperationException.class);
         Map<IAEItemStack, Long> detached = plan.initialExtractionsForTest();
         detached.keySet().iterator().next().setStackSize(999);
         assertThat(plan.initialExtractionsForTest().get(detached.keySet().iterator().next())).isEqualTo(10L);
         IAEItemStack root = plan.rootDemand();
         root.setStackSize(1);
         assertThat(plan.rootDemand().getStackSize()).isEqualTo(10L);
+    }
+
+    @Test
+    public void displaySurvivesMissingTreeButValidationRejectsIt() {
+        SimulationEnv env = new SimulationEnv();
+        IAEItemStack raw = block(Blocks.STONE);
+        IAEItemStack root = block(Blocks.DIRT);
+        IAEItemStack other = block(Blocks.SAND);
+        env.addPattern(new ProcessingPatternBuilder(root, mult(other, 2)).addPreciseInput(3, raw).build());
+        env.addStoredItem(mult(raw, 6));
+        ImCraftingJob job = (ImCraftingJob) env.runIm(mult(root, 2));
+        assertThat(job.materializationReport().committable()).isTrue();
+        assertThat(new SpecialCraftingPortImpl().validateSubmission(job)).isTrue();
+        Ae2CraftingReflect.getNodeProcesses(job.getTree()).clear();
+        Ae2CraftingReflect.getNodeUsed(job.getTree()).resetStatus();
+        assertThat(new SpecialCraftingPortImpl().validateSubmission(job)).isFalse();
+        assertThat(job.isSimulation()).isTrue();
+        assertThat(job.materializationReport().committable()).isFalse();
+        assertThat(SpecialPlanInfo.patternTypeCount(job)).isOne();
+        assertThat(SpecialPlanInfo.compute(job).callCounts).containsEntry(root, 2L);
+        for (int i = 0; i < 2; i++) {
+            IItemList<IAEItemStack> list = AEApi.instance().storage().getStorageChannel(IItemStorageChannel.class)
+                    .createList();
+            job.populatePlan(list);
+            assertThat(list.findPrecise(root).getCountRequestable()).isEqualTo(2L);
+            assertThat(list.findPrecise(other).getCountRequestable()).isEqualTo(4L);
+            assertThat(list.findPrecise(raw).getStackSize()).isEqualTo(6L);
+        }
+    }
+
+    @Test
+    public void overflowPreviewIncludesAllOutputsAndMissingWithoutNativeProcesses() {
+        SimulationEnv env = new SimulationEnv();
+        IAEItemStack raw = block(Blocks.STONE);
+        IAEItemStack root = block(Blocks.DIRT);
+        IAEItemStack byproduct = block(Blocks.SAND);
+        env.addPattern(new ProcessingPatternBuilder(root, mult(byproduct, 3)).addPreciseInput(2, raw).build());
+        env.addStoredItem(raw);
+        ImCraftingJob job = (ImCraftingJob) env.runIm(mult(root, Long.MAX_VALUE));
+        assertThat(job.isSimulation()).isTrue();
+        assertThat(job.resolvedPlan().longProjectionAvailable()).isFalse();
+        assertThat(job.resolvedPlan().missingHuge().get(raw).exceedsLong()).isTrue();
+        assertThat(job.materializationReport()).isNull();
+        assertThat(SpecialPlanInfo.patternTypeCount(job)).isOne();
+        IItemList<IAEItemStack> list = AEApi.instance().storage().getStorageChannel(IItemStorageChannel.class)
+                .createList();
+        job.populatePlan(list);
+        assertThat(list.findPrecise(root).getCountRequestable()).isEqualTo(Long.MAX_VALUE);
+        assertThat(list.findPrecise(byproduct).getCountRequestable()).isEqualTo(Long.MAX_VALUE);
+        assertThat(list.findPrecise(raw).getStackSize()).isEqualTo(Long.MAX_VALUE);
+        assertThat(job.displayShortage(list.findPrecise(raw), Long.MAX_VALUE - 1)).isEqualTo(Long.MAX_VALUE);
+        assertThat(job.displayShortage(raw, 1)).isEqualTo(1L);
+    }
+
+    @Test
+    public void childExtractionIsRejectedAtSubmission() {
+        SimulationEnv env = new SimulationEnv();
+        IAEItemStack raw = block(Blocks.STONE);
+        IAEItemStack root = block(Blocks.DIRT);
+        env.addPattern(new ProcessingPatternBuilder(root).addPreciseInput(1, raw).build());
+        env.addStoredItem(mult(raw, 2));
+        ImCraftingJob job = (ImCraftingJob) env.runIm(root);
+        assertThat(job.isSimulation()).isFalse();
+        CraftingTreeProcess process = Ae2CraftingReflect.getNodeProcesses(job.getTree()).get(0);
+        Ae2CraftingReflect.getNodeUsed(Ae2CraftingReflect.sortedProcessNodes(process).get(0)).add(raw.copy());
+        assertThat(new SpecialCraftingPortImpl().validateSubmission(job)).isFalse();
+        assertThat(job.isSimulation()).isTrue();
+        assertThat(PlanView.of(job).usedItems()).containsEntry(raw, 1L);
     }
 
     @Test

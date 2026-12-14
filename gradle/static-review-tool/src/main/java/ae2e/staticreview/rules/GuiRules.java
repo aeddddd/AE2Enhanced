@@ -59,7 +59,7 @@ public final class GuiRules {
                 if (!text.isEmpty() && !text.startsWith("#") && !text.startsWith("name\t")) {
                     String[] columns = text.split("\t");
                     if (columns.length != 2) {
-                        issues.add(Issue.error("gui-ids-v1.tsv 非法行: " + text));
+                        issues.add(Issue.error("R06-ROW", "gui-ids-v1.tsv 非法行: " + text));
                     } else {
                         expected.put(columns[0], Integer.parseInt(columns[1]));
                     }
@@ -70,7 +70,7 @@ public final class GuiRules {
             names.addAll(expected.keySet());
             for (String name : names) {
                 if (!java.util.Objects.equals(actual.get(name), expected.get(name))) {
-                    issues.add(Issue.error("GuiCatalog." + name + "=" + actual.get(name)
+                    issues.add(Issue.error("R06-ID", "GuiCatalog." + name + "=" + actual.get(name)
                             + " 与基线 " + expected.get(name) + " 不一致"));
                 }
             }
@@ -80,12 +80,12 @@ public final class GuiRules {
                     continue;
                 }
                 if (variable.initKind == Facts.InitKind.INT) {
-                    issues.add(Issue.error(Util.rel(context.projectRoot(), handlerFile) + " " + variable.name
+                    issues.add(Issue.error("R06-LITERAL", Util.rel(context.projectRoot(), handlerFile) + " " + variable.name
                             + " 必须别名 GuiCatalog，不得写死数值"));
                 } else if (variable.initKind == Facts.InitKind.SELECT) {
                     if (!variable.selectExprIsIdent || !"GuiCatalog".equals(variable.selectExprSimple)
                             || !variable.name.equals(variable.selectIdent)) {
-                        issues.add(Issue.error(Util.rel(context.projectRoot(), handlerFile) + " " + variable.name
+                        issues.add(Issue.error("R06-ALIAS", Util.rel(context.projectRoot(), handlerFile) + " " + variable.name
                                 + " 别名必须指向同名 GuiCatalog 常量"));
                     }
                 }
@@ -110,7 +110,7 @@ public final class GuiRules {
             File clientFile = new File(root, "client/gui/GuiClientEndpoint.java");
             if (!catalogFile.isFile() || !serverFile.isFile() || !clientFile.isFile()) {
                 return Result.of("GUI 路由文件缺失",
-                        List.of(Issue.error("GuiCatalog/GuiServerEndpoint/GuiClientEndpoint 不完整")));
+                        List.of(Issue.error("R24-SOURCE", "GuiCatalog/GuiServerEndpoint/GuiClientEndpoint 不完整")));
             }
             List<Issue> issues = new ArrayList<>();
             Map<String, Integer> catalog = guiCatalog(context, root);
@@ -129,18 +129,18 @@ public final class GuiRules {
                 Set<String> serverContainers = filter(server.get(id), "Container");
                 Set<String> clientGuis = filter(client.get(id), "Gui");
                 if (serverContainers.isEmpty()) {
-                    issues.add(Issue.error(Util.rel(context.projectRoot(), serverFile) + " " + id
+                    issues.add(Issue.error("R24-SERVER", Util.rel(context.projectRoot(), serverFile) + " " + id
                             + " 没有服务端容器分支"));
                 }
                 if (clientGuis.isEmpty()) {
-                    issues.add(Issue.error(Util.rel(context.projectRoot(), clientFile) + " " + id
+                    issues.add(Issue.error("R24-CLIENT", Util.rel(context.projectRoot(), clientFile) + " " + id
                             + " 没有客户端 GUI 分支"));
                 }
                 boolean idPaired = false;
                 Set<String> clientContainers = filter(client.get(id), "Container");
                 if (!clientContainers.isEmpty()) {
                     if (intersect(clientContainers, serverContainers).isEmpty()) {
-                        issues.add(Issue.error(id + " 的客户端分支直接构造 " + clientContainers
+                        issues.add(Issue.error("R24-CONTAINER", id + " 的客户端分支直接构造 " + clientContainers
                                 + "，服务端返回 " + serverContainers));
                     } else {
                         idPaired = true;
@@ -152,7 +152,7 @@ public final class GuiRules {
                         continue;
                     }
                     if (intersect(containers, serverContainers).isEmpty()) {
-                        issues.add(Issue.error(id + " 的客户端 " + gui + " 使用 " + containers
+                        issues.add(Issue.error("R24-GUI", id + " 的客户端 " + gui + " 使用 " + containers
                                 + "，服务端返回 " + serverContainers));
                     } else {
                         idPaired = true;

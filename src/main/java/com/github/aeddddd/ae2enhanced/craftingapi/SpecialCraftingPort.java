@@ -25,6 +25,7 @@ public interface SpecialCraftingPort {
     IAEItemStack canon(IAEItemStack stack);
     Object buildPatternIndex(ICraftingGrid grid);
     boolean isSpecial(ICraftingJob job);
+    boolean validateSubmission(ICraftingJob job);
     void onJobComputed(CraftingJob job, long elapsedNanos);
     void checkDeadline(CraftingJob job) throws InterruptedException;
     void snapshot(CraftingCpuState context, Map<ICraftingPatternDetails, Long> totals);

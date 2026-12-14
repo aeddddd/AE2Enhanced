@@ -12,7 +12,6 @@ import appeng.api.storage.data.IAEItemStack;
 import appeng.api.storage.data.IItemList;
 import appeng.crafting.CraftingJob;
 import appeng.crafting.CraftingTreeNode;
-import appeng.crafting.CraftingTreeProcess;
 import appeng.crafting.MECraftingInventory;
 import appeng.hooks.TickHandler;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
@@ -30,7 +29,7 @@ import net.minecraft.world.World;
 
 import javax.annotation.Nullable;
 import java.math.BigInteger;
-import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -92,18 +91,9 @@ public class ImCraftingJob extends CraftingJob
         return stock;
     }
 
-    private static void collectMissingNodes(CraftingTreeNode node, List<CraftingTreeNode> out) {
-        if (node == null) {
-            return;
-        }
-        if (Ae2CraftingReflect.getNodeMissing(node) > 0) {
-            out.add(node);
-        }
-        for (CraftingTreeProcess process : Ae2CraftingReflect.getNodeProcesses(node)) {
-            for (CraftingTreeNode child : Ae2CraftingReflect.sortedProcessNodes(process)) {
-                collectMissingNodes(child, out);
-            }
-        }
+    @Nullable
+    IntegerPlan displayPlan() {
+        return this.integerPlan;
     }
 
     public int unresolvedUnits() {
@@ -178,11 +168,21 @@ public class ImCraftingJob extends CraftingJob
             SpecialLog.info("[IM计划] 计算被取消");
             Ae2CraftingReflect.finish(this);
         } catch (Throwable t) {
+            this.integerPlan = null;
             AE2Enhanced.LOGGER.warn("IM 计划异常，标记未解决", t);
             markUnresolved("exception", planStart);
         } finally {
             PlanObservationFactory.onJobComputed(this, System.nanoTime() - planStart);
         }
+    }
+
+    final boolean validateSubmission() {
+        if (this.isSimulation() || this.materializationReport == null || this.resolvedPlan == null
+                || !this.resolvedPlan.materializable()) {
+            return false;
+        }
+        revalidateMaterialization(getTree());
+        return this.materializationReport.committable();
     }
 
     protected final void revalidateMaterialization(CraftingTreeNode root) {
@@ -294,55 +294,50 @@ public class ImCraftingJob extends CraftingJob
         return root;
     }
 
-    @Override
-    public void populatePlan(IItemList<IAEItemStack> plan) {
-        List<CraftingTreeNode> missingNodes = new ArrayList<>();
-        collectMissingNodes(this.getTree(), missingNodes);
-        if (missingNodes.isEmpty()) {
-            super.populatePlan(plan);
-            appendInitialExtractions(plan);
-            return;
+    public long displayShortage(IAEItemStack key, long nativeShortage) {
+        IntegerPlan view = displayPlan();
+        if (view == null || key.getStackSize() != Long.MAX_VALUE) {
+            return nativeShortage;
         }
-        List<Long> saved = new ArrayList<>(missingNodes.size());
-        for (CraftingTreeNode node : missingNodes) {
-            saved.add(Ae2CraftingReflect.getNodeMissing(node));
-            Ae2CraftingReflect.setNodeMissing(node, 0L);
+        BigInteger total = view.simulatedExtractions.getOrDefault(key, BigInteger.ZERO)
+                .add(view.missing.getOrDefault(key, BigInteger.ZERO));
+        if (total.bitLength() <= 63) {
+            return nativeShortage;
         }
-        try {
-            super.populatePlan(plan);
-        } finally {
-            for (int i = 0; i < missingNodes.size(); i++) {
-                Ae2CraftingReflect.setNodeMissing(missingNodes.get(i), saved.get(i));
-            }
+        // 原生提取达到 long 上限时无法判断剩余库存，按原始精确快照投影缺口。
+        if (nativeShortage == 0) {
+            return HugeCount.of(view.missing.getOrDefault(key, BigInteger.ZERO)).toLongSaturated();
         }
-        for (int i = 0; i < missingNodes.size(); i++) {
-            IAEItemStack output = Ae2CraftingReflect.getNodeWhat(missingNodes.get(i)).copy();
-            output.setStackSize(saved.get(i));
-            plan.add(output);
-        }
-        appendInitialExtractions(plan);
+        return HugeCount.of(total.subtract(BigInteger.valueOf(Long.MAX_VALUE - nativeShortage))).toLongSaturated();
     }
 
-    /**
-     * 超 long 计划不物化原生树，确认界面因此看不到自动提取的种子。
-     * 把计划权威视图里的初始提取并入“已使用”列表，GUI 可直接显示和悬停。
-     */
-    private void appendInitialExtractions(IItemList<IAEItemStack> plan) {
-        ResolvedPlan planView = this.resolvedPlan;
-        if (planView == null || planView.longProjectionAvailable()) {
+    @Override
+    public void populatePlan(IItemList<IAEItemStack> plan) {
+        IntegerPlan view = displayPlan();
+        if (view == null) {
             return;
         }
-        for (Map.Entry<IAEItemStack, HugeCount> entry : planView.initialExtractionsHuge().entrySet()) {
-            IAEItemStack stack = entry.getKey().copy();
-            IAEItemStack existing = plan.findPrecise(stack);
-            long already = existing == null ? 0L : existing.getStackSize();
-            long amount = entry.getValue().toLongSaturated();
-            if (amount <= already) {
-                continue;
-            }
-            stack.setStackSize(amount - already);
-            stack.setCountRequestable(0L);
+        // AE2 按总需求模拟提取；库存与缺料先精确合并，再投影到原生 long 列表。
+        Map<IAEItemStack, BigInteger> required = new LinkedHashMap<>(view.simulatedExtractions);
+        view.missing.forEach((key, amount) -> required.merge(key, amount, BigInteger::add));
+        required.forEach((key, amount) -> {
+            IAEItemStack stack = RecursiveCraftingHelper.canon(key);
+            stack.setStackSize(HugeCount.of(amount).toLongSaturated());
             plan.add(stack);
+        });
+        Map<IAEItemStack, BigInteger> produced = new LinkedHashMap<>(view.simulatedEmissions);
+        for (IntegerPlan.Execution execution : view.executions) {
+            for (IAEItemStack output : execution.pattern.getOutputs()) {
+                if (output != null && output.getStackSize() > 0) {
+                    produced.merge(output, execution.count.multiply(BigInteger.valueOf(output.getStackSize())),
+                            BigInteger::add);
+                }
+            }
         }
+        produced.forEach((key, amount) -> {
+            IAEItemStack stack = RecursiveCraftingHelper.canon(key);
+            stack.setCountRequestable(HugeCount.of(amount).toLongSaturated());
+            plan.addRequestable(stack);
+        });
     }
 }

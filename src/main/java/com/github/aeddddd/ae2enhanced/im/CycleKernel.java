@@ -544,7 +544,9 @@ public final class CycleKernel {
             return Resolution.rejected(this.reason);
         }
         Objects.requireNonNull(budget, "搜索预算");
-        IntegerSolver.Result result = IntegerSolver.solve(this.model, this.demandRows, budget);
+        IntegerSolver.Result result = this.modelDemandsIncludeStock
+                ? IntegerSolver.solveProduction(this.model, this.demandRows, budget)
+                : IntegerSolver.solve(this.model, this.demandRows, budget);
         if (result.status != IntegerSolver.Status.OPTIMAL) {
             String detail = result.reason == null ? "" : " (" + result.reason + ")";
             return Resolution.unresolved("局部模型未闭合: " + result.status + detail);

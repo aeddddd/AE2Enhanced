@@ -3,11 +3,9 @@ package com.github.aeddddd.ae2enhanced.runtime;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
 
 /** 客户端连接会话；布局偏好的存储与服务器生命周期无关。 */
 public final class ClientSessionScope implements AutoCloseable {
-    private final UUID sessionId = UUID.randomUUID();
     private final Map<String, String> layoutPreferences;
     private final Map<String, Object> transientState = new HashMap<>();
     private boolean closed;

@@ -63,6 +63,7 @@ public final class Main {
         long indexMillis = (System.nanoTime() - indexStart) / 1_000_000L;
         Context context = new Context(root, null, index);
         List<Rule> rules = RuleRegistry.all();
+        RuleRegistry.verifyInventory(root, rules);
 
         ExecutorService pool = Executors.newFixedThreadPool(Math.max(1, Math.min(threads, rules.size())),
                 named("sr-rule"));
@@ -110,7 +111,8 @@ public final class Main {
             String level = hasError ? "FAIL" : (issues.isEmpty() ? "PASS" : "WARN");
             report.append(level).append(' ').append(rule.label()).append(": ").append(result.detail).append('\n');
             for (Issue issue : issues) {
-                report.append(issue.error() ? "  ERROR " : "  WARN  ").append(issue.message()).append('\n');
+                report.append(issue.error() ? "  ERROR " : "  WARN  ").append('[').append(issue.code())
+                        .append("] ").append(issue.message()).append('\n');
                 if (issue.error()) {
                     errors++;
                 } else {

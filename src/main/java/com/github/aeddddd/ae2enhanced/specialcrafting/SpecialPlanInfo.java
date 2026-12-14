@@ -1,12 +1,16 @@
 package com.github.aeddddd.ae2enhanced.specialcrafting;
 
+import com.github.aeddddd.ae2enhanced.im.IntegerPlan;
 import com.github.aeddddd.ae2enhanced.im.RecursiveCraftingHelper;
+import com.github.aeddddd.ae2enhanced.storage.HugeCount;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
 import javax.annotation.Nullable;
 
+import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.storage.data.IAEItemStack;
+import appeng.crafting.CraftingJob;
 
 /**
  * 特殊计划显示信息(服务端计算 → 客户端渲染).
@@ -88,42 +92,57 @@ public final class SpecialPlanInfo {
     }
 
     /** 计划涉及的**不同样板种类数**（服务端计算，用于计划统计面板）。 */
-    public static int patternTypeCount(appeng.crafting.CraftingJob job) {
+    public static int patternTypeCount(CraftingJob job) {
         if (job == null) {
             return -1;
         }
-        Map<appeng.api.networking.crafting.ICraftingPatternDetails, Long> patternTimes = new LinkedHashMap<>();
-        Map<IAEItemStack, Long> usedItems = new LinkedHashMap<>();
-        collectFromTree(job.getTree(), patternTimes, usedItems);
+        if (job instanceof ImCraftingJob) {
+            IntegerPlan plan = ((ImCraftingJob) job).displayPlan();
+            return plan == null ? 0 : (int) plan.executions.stream().map(e -> e.pattern).distinct().count();
+        }
+        Map<ICraftingPatternDetails, Long> patternTimes = new LinkedHashMap<>();
+        collectFromTree(job.getTree(), patternTimes, new LinkedHashMap<>());
         return patternTimes.size();
     }
 
-    /**
-     * 从合成树恢复显示信息(纯函数,服务端调用).
-     * <p>1.12.2 无独立计划对象,树即计划:patternTimes 遍历树收集,usedItems 取
-     * "有数量且非可请求"的条目.自增殖样板经 {@link RecursiveCraftingHelper#isNetPositiveSelfRef}
-     * 识别;循环链(含催化环)复用 {@link RoundQuotaScheduler#deriveQuota} 的闭包 + GCD 轮次推导.</p>
-     */
-    public static SpecialPlanInfo compute(appeng.crafting.CraftingJob job) {
+    private static void collectPlan(CraftingJob job,
+            Map<ICraftingPatternDetails, Long> patternTimes,
+            Map<IAEItemStack, Long> usedItems) {
+        if (!(job instanceof ImCraftingJob)) {
+            collectFromTree(job.getTree(), patternTimes, usedItems);
+            return;
+        }
+        IntegerPlan plan = ((ImCraftingJob) job).displayPlan();
+        if (plan != null) {
+            for (IntegerPlan.Execution execution : plan.executions) {
+                patternTimes.merge(execution.pattern, HugeCount.of(execution.count).toLongSaturated(),
+                        SaturatedMath::add);
+            }
+            plan.simulatedExtractions.forEach((key, amount) -> usedItems.put(key,
+                    HugeCount.of(amount).toLongSaturated()));
+        }
+    }
+
+    public static SpecialPlanInfo compute(CraftingJob job) {
         int unresolved = job instanceof ImCraftingJob ? ((ImCraftingJob) job).unresolvedUnits() : 0;
         Map<IAEItemStack, Entry> entries = new LinkedHashMap<>();
         IAEItemStack finalWhat = RecursiveCraftingHelper.canon(job.getOutput());
-        Map<appeng.api.networking.crafting.ICraftingPatternDetails, Long> patternTimes = new LinkedHashMap<>();
+        Map<ICraftingPatternDetails, Long> patternTimes = new LinkedHashMap<>();
         Map<IAEItemStack, Long> usedItems = new LinkedHashMap<>();
-        collectFromTree(job.getTree(), patternTimes, usedItems);
+        collectPlan(job, patternTimes, usedItems);
 
         // 全计划通用:各主产出键的样板调用次数(普通计划也显示)
         Map<IAEItemStack, Long> callCounts = new LinkedHashMap<>();
-        for (Map.Entry<appeng.api.networking.crafting.ICraftingPatternDetails, Long> e : patternTimes.entrySet()) {
+        for (Map.Entry<ICraftingPatternDetails, Long> e : patternTimes.entrySet()) {
             IAEItemStack primary = e.getKey().getPrimaryOutput();
             if (primary != null) {
-                callCounts.merge(RecursiveCraftingHelper.canon(primary), e.getValue(), Long::sum);
+                callCounts.merge(RecursiveCraftingHelper.canon(primary), e.getValue(), SaturatedMath::add);
             }
         }
 
         // 自增殖样板(与求解器阶段 1 一致,优先于循环链)
-        for (Map.Entry<appeng.api.networking.crafting.ICraftingPatternDetails, Long> e : patternTimes.entrySet()) {
-            appeng.api.networking.crafting.ICraftingPatternDetails pattern = e.getKey();
+        for (Map.Entry<ICraftingPatternDetails, Long> e : patternTimes.entrySet()) {
+            ICraftingPatternDetails pattern = e.getKey();
             if (RecursiveCraftingHelper.isNetPositiveSelfRef(pattern, finalWhat)) {
                 long inPer = RecursiveCraftingHelper.selfInputPerCraft(pattern, finalWhat);
                 long outPer = RecursiveCraftingHelper.selfOutputPerCraft(pattern, finalWhat);
@@ -134,6 +153,12 @@ public final class SpecialPlanInfo {
         }
 
         // 循环链(闭包 + GCD 轮次;催化环的环外副产物输出也会出现在 perRound 中)
+        if (job instanceof ImCraftingJob) {
+            ResolvedPlan plan = ((ImCraftingJob) job).resolvedPlan();
+            if (plan == null || !plan.longProjectionAvailable()) {
+                return new SpecialPlanInfo(entries, callCounts, unresolved);
+            }
+        }
         RoundQuotaScheduler.Quota quota = RoundQuotaScheduler.deriveQuota(patternTimes, finalWhat);
         if (quota == null) {
             return new SpecialPlanInfo(entries, callCounts, unresolved);
@@ -141,18 +166,18 @@ public final class SpecialPlanInfo {
         // 轮次直读配额推导结果(旧实现取 perRound 首条目反推:依赖遍历序且被 Math.max(1,…) 钳位)
         long rounds = quota.rounds;
         Map<IAEItemStack, long[]> perRound = new LinkedHashMap<>(); // [consume, produce]
-        for (Map.Entry<appeng.api.networking.crafting.ICraftingPatternDetails, Long> e : quota.perRound.entrySet()) {
+        for (Map.Entry<ICraftingPatternDetails, Long> e : quota.perRound.entrySet()) {
             long t = e.getValue();
             for (IAEItemStack input : e.getKey().getCondensedInputs()) {
                 if (input != null) {
-                    perRound.computeIfAbsent(RecursiveCraftingHelper.canon(input), k -> new long[2])[0] +=
-                            input.getStackSize() * t;
+                    long[] amounts = perRound.computeIfAbsent(RecursiveCraftingHelper.canon(input), k -> new long[2]);
+                    amounts[0] = SaturatedMath.add(amounts[0], SaturatedMath.multiply(input.getStackSize(), t));
                 }
             }
             for (IAEItemStack output : e.getKey().getCondensedOutputs()) {
                 if (output != null) {
-                    perRound.computeIfAbsent(RecursiveCraftingHelper.canon(output), k -> new long[2])[1] +=
-                            output.getStackSize() * t;
+                    long[] amounts = perRound.computeIfAbsent(RecursiveCraftingHelper.canon(output), k -> new long[2]);
+                    amounts[1] = SaturatedMath.add(amounts[1], SaturatedMath.multiply(output.getStackSize(), t));
                 }
             }
         }
@@ -169,7 +194,7 @@ public final class SpecialPlanInfo {
      * requestable 条目按类型合并成同一条记录,无法还原.</p>
      */
     private static void collectFromTree(appeng.crafting.CraftingTreeNode node,
-            Map<appeng.api.networking.crafting.ICraftingPatternDetails, Long> patternTimes,
+            Map<ICraftingPatternDetails, Long> patternTimes,
             Map<IAEItemStack, Long> usedItems) {
         if (node == null) {
             return;

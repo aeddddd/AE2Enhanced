@@ -8,3 +8,7 @@ class RealTest {
         org.junit.jupiter.api.Assertions.assertTrue(true);
     }
 }
+
+class FactoryTest {
+    @org.junit.jupiter.api.TestFactory Object factories() { return null; }
+}

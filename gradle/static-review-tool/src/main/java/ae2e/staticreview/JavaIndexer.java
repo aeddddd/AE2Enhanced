@@ -5,6 +5,7 @@ import com.sun.source.util.JavacTask;
 import com.sun.source.util.SourcePositions;
 import com.sun.source.util.Trees;
 
+import javax.tools.Diagnostic;
 import javax.tools.DiagnosticCollector;
 import javax.tools.JavaCompiler;
 import javax.tools.JavaFileObject;
@@ -95,6 +96,12 @@ public final class JavaIndexer {
             parsed = task.parse();
         } catch (IOException exception) {
             throw new IllegalStateException("javac 解析失败: " + file, exception);
+        }
+        for (var diagnostic : diagnostics.getDiagnostics()) {
+            if (diagnostic.getKind() == Diagnostic.Kind.ERROR) {
+                throw new IllegalStateException(Util.rel(projectRoot, file) + ":" + diagnostic.getLineNumber()
+                        + ":" + diagnostic.getColumnNumber() + " javac 解析失败: " + diagnostic.getMessage(Locale.ROOT));
+            }
         }
         var iterator = parsed.iterator();
         if (!iterator.hasNext()) {

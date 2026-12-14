@@ -112,13 +112,13 @@ public final class EngineeringRules {
             List<Issue> issues = new ArrayList<>();
             FileFacts catalog = context.index().byFile(catalogFile(context));
             if (catalog == null) {
-                issues.add(Issue.error("缺少 " + Util.rel(context.projectRoot(), catalogFile(context))
+                issues.add(Issue.error("R35-CATALOG", "缺少 " + Util.rel(context.projectRoot(), catalogFile(context))
                         + "；无法核对 discriminator 构造点"));
                 return Result.of("PacketCatalog 缺失", issues);
             }
             List<PacketDeclaration> declarations = packetDeclarations(context);
             if (declarations.isEmpty()) {
-                issues.add(Issue.error(catalog.rel + " 中没有可解析的 packet(...) 声明"));
+                issues.add(Issue.error("R35-EMPTY", catalog.rel + " 中没有可解析的 packet(...) 声明"));
                 return Result.of("0 个 discriminator", issues);
             }
             Set<String> constructed = new HashSet<>();
@@ -139,7 +139,7 @@ public final class EngineeringRules {
                     continue;
                 }
                 missing++;
-                issues.add(Issue.error(catalog.rel + ":" + declaration.line + " discriminator "
+                issues.add(Issue.error("R35-CONSTRUCTOR", catalog.rel + ":" + declaration.line + " discriminator "
                         + declaration.id + " 的 " + declaration.packetClass
                         + " 在 src/main 中没有任何构造点；补 new " + declaration.packetClass
                         + "(...) 或从 PacketCatalog 移除该条目"));
@@ -158,12 +158,12 @@ public final class EngineeringRules {
             List<Issue> issues = new ArrayList<>();
             FileFacts wire = findByName(context, context.testRoot(), "PacketWireCases.java");
             if (wire == null) {
-                issues.add(Issue.error("缺少 test/PacketWireCases.java；无法核对线上样本覆盖"));
+                issues.add(Issue.error("R36-MISSING", "缺少 test/PacketWireCases.java；无法核对线上样本覆盖"));
                 return Result.of("PacketWireCases 缺失", issues);
             }
             List<PacketDeclaration> declarations = packetDeclarations(context);
             if (declarations.isEmpty()) {
-                issues.add(Issue.error("PacketCatalog 缺失或没有可解析的 packet(...) 声明"));
+                issues.add(Issue.error("R36-CATALOG", "PacketCatalog 缺失或没有可解析的 packet(...) 声明"));
                 return Result.of("PacketCatalog 缺失", issues);
             }
             Map<Integer, String> catalog = new LinkedHashMap<>();
@@ -180,7 +180,7 @@ public final class EngineeringRules {
                 }
                 int id = call.args.get(0).intValue.intValue();
                 if (wireIds.containsKey(id)) {
-                    issues.add(Issue.error(wire.rel + ":" + call.line + " discriminator " + id
+                    issues.add(Issue.error("R36-DUPLICATE", wire.rel + ":" + call.line + " discriminator " + id
                             + " 在 PacketWireCases 中重复"));
                 }
                 wireIds.put(id, call.args.get(1).text);
@@ -195,13 +195,13 @@ public final class EngineeringRules {
                 }
             }
             if (wireIds.isEmpty()) {
-                issues.add(Issue.error(wire.rel + " 中没有可解析的 cases.put(discriminator, ...) 样本"));
+                issues.add(Issue.error("R36-EMPTY", wire.rel + " 中没有可解析的 cases.put(discriminator, ...) 样本"));
             }
             int missing = 0;
             for (Map.Entry<Integer, String> entry : catalog.entrySet()) {
                 if (!wireIds.containsKey(entry.getKey())) {
                     missing++;
-                    issues.add(Issue.error(wire.rel + ":" + createAllLine + " 缺少 discriminator "
+                    issues.add(Issue.error("R36-ABSENT", wire.rel + ":" + createAllLine + " 缺少 discriminator "
                             + entry.getKey() + " (" + entry.getValue() + ")；补 cases.put(" + entry.getKey()
                             + ", new " + entry.getValue() + "(...))"));
                 }
@@ -210,7 +210,7 @@ public final class EngineeringRules {
             for (Integer id : wireIds.keySet()) {
                 if (!catalog.containsKey(id)) {
                     extra++;
-                    issues.add(Issue.error(wire.rel + ":" + wireLines.get(id) + " 多出 discriminator "
+                    issues.add(Issue.error("R36-EXTRA", wire.rel + ":" + wireLines.get(id) + " 多出 discriminator "
                             + id + "；PacketCatalog 未声明，删除样本或补目录"));
                 }
             }
@@ -259,7 +259,7 @@ public final class EngineeringRules {
                     missing.add("zh_cn");
                 }
                 if (!missing.isEmpty()) {
-                    issues.add(Issue.error(location.rel() + ":" + location.line() + " " + key
+                    issues.add(Issue.error("R37-KEY", location.rel() + ":" + location.line() + " " + key
                             + " 缺少 " + String.join("/", missing)
                             + " 键；补 lang 或删除引用"));
                 }
@@ -288,7 +288,7 @@ public final class EngineeringRules {
                         continue;
                     }
                     writes++;
-                    issues.add(Issue.error(facts.rel + ":" + assignment.line()
+                    issues.add(Issue.error("R38-WRITE", facts.rel + ":" + assignment.line()
                             + " config/ 包外不得直接给 " + target
                             + " 赋值；在 config 包提供 setter 并走 ServerConfig.publish()"));
                 }
@@ -326,7 +326,7 @@ public final class EngineeringRules {
                                     || referencedInJavadoc(facts.file, simple);
                     if (!used) {
                         unused++;
-                        issues.add(Issue.error(facts.rel + ":" + importFact.line() + " 未使用的 "
+                        issues.add(Issue.error("R39-UNUSED", facts.rel + ":" + importFact.line() + " 未使用的 "
                                 + (importFact.staticImport() ? "静态 " : "") + "import: " + qualified
                                 + "；删除该导入"));
                     }

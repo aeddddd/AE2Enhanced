@@ -56,7 +56,7 @@ public class NbtShortageTest {
 
         ImCraftingJob job = (ImCraftingJob) env.runIm(SimulationEnv.mult(root, 100));
         assertEquals(IntegerPlan.Status.INFEASIBLE, job.integerPlanForTest().status);
-        assertEquals(missing, job.resolvedPlan().missing().getOrDefault(waterKey, 0L));
+        assertEquals(missing, job.resolvedPlan().missingForTest().getOrDefault(waterKey, 0L));
         PlanView plan = PlanView.of(job);
         assertTrue(plan.simulation());
         assertEquals(1, plan.missingItems().size());

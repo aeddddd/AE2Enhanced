@@ -146,6 +146,57 @@ public class IntegerCraftingPlannerTest {
     }
 
     @Test
+    public void repeatedRequestsRecomputeStockAndDoNotMixRoots() throws Exception {
+        SimulationEnv env = new SimulationEnv();
+        IAEItemStack a = SimulationEnv.block(Blocks.STONE);
+        IAEItemStack b = SimulationEnv.block(Blocks.DIRT);
+        IAEItemStack raw = SimulationEnv.block(Blocks.SAND);
+        env.addPattern(new ProcessingPatternBuilder(a).addPreciseInput(2, raw).build());
+        env.addPattern(new ProcessingPatternBuilder(b).addPreciseInput(1, a).build());
+        NetworkPatternIndex index = NetworkPatternIndex.of(env.craftingGrid());
+        Map<IAEItemStack, BigInteger> stock = new HashMap<>();
+        assertEquals(BigInteger.valueOf(2), IntegerCraftingPlanner.solve(index, a, BigInteger.ONE, stock,
+                new SearchBudget(100, 100, 10000, Long.MAX_VALUE)).missing.get(raw));
+        stock.put(RecursiveCraftingHelper.canon(raw), BigInteger.valueOf(4));
+        assertTrue(IntegerCraftingPlanner.solve(index, a, BigInteger.valueOf(2), stock,
+                new SearchBudget(100, 100, 10000, Long.MAX_VALUE)).materializable());
+        IntegerPlan changed = IntegerCraftingPlanner.solve(index, b, BigInteger.valueOf(3), stock,
+                new SearchBudget(100, 100, 10000, Long.MAX_VALUE));
+        assertEquals(2, changed.executions.size());
+        assertEquals(BigInteger.valueOf(2), changed.missing.get(raw));
+    }
+
+    @Test
+    public void exhaustedBudgetDoesNotReportAnOptionalSeed() throws Exception {
+        SimulationEnv env = new SimulationEnv();
+        IAEItemStack a = SimulationEnv.block(Blocks.STONE);
+        IAEItemStack b = SimulationEnv.block(Blocks.DIRT);
+        env.addPattern(new ProcessingPatternBuilder(SimulationEnv.mult(a, 2)).withPriority(10)
+                .addPreciseInput(1, a).build());
+        env.addPattern(new ProcessingPatternBuilder(a).addPreciseInput(1, b).build());
+        Map<IAEItemStack, BigInteger> stock = new HashMap<>();
+        stock.put(RecursiveCraftingHelper.canon(b), BigInteger.ONE);
+        IntegerPlan plan = IntegerCraftingPlanner.solve(NetworkPatternIndex.of(env.craftingGrid()), a,
+                BigInteger.ONE, stock, new SearchBudget(0, 0, 1, Long.MAX_VALUE));
+        assertTrue(plan.status == IntegerPlan.Status.UNRESOLVED || plan.materializable(), plan.reason);
+        assertTrue(plan.missing.isEmpty());
+    }
+
+    @Test
+    public void unrelatedSeedCannotExplainAStalledCycle() throws Exception {
+        SimulationEnv env = new SimulationEnv();
+        IAEItemStack a = SimulationEnv.block(Blocks.STONE);
+        IAEItemStack b = SimulationEnv.block(Blocks.DIRT);
+        IAEItemStack unused = SimulationEnv.block(Blocks.SAND);
+        env.addPattern(new ProcessingPatternBuilder(SimulationEnv.mult(b, 2)).addPreciseInput(1, a).build());
+        env.addPattern(new ProcessingPatternBuilder(a).addPreciseInput(1, b).build());
+        env.addPattern(new ProcessingPatternBuilder(a, unused).addPreciseInput(1, unused).build());
+        IntegerPlan plan = solve(env, a, 8);
+        assertEquals(IntegerPlan.Status.UNRESOLVED, plan.status, plan.reason);
+        assertTrue(plan.missing.isEmpty());
+    }
+
+    @Test
     public void selfGrowthUsesBatchedWitnessForHugeCount() throws Exception {
         SimulationEnv env = new SimulationEnv();
         IAEItemStack a = SimulationEnv.block(Blocks.STONE);

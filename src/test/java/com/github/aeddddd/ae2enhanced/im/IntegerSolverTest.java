@@ -150,6 +150,34 @@ public class IntegerSolverTest {
     }
 
     @Test
+    public void productionCutsMatchExhaustiveBatchMixes() throws Exception {
+        Random random = new Random(20261214L);
+        boolean[] demand = { true, false, false };
+        for (int trial = 0; trial < 64; trial++) {
+            int amount = 1 + random.nextInt(12);
+            BigInteger[][] a = {
+                    { BigInteger.valueOf(1 + random.nextInt(7)), BigInteger.valueOf(1 + random.nextInt(7)) },
+                    { BigInteger.valueOf(-1 - random.nextInt(8)), ZERO },
+                    { ZERO, BigInteger.valueOf(-1 - random.nextInt(8)) } };
+            BigInteger[] b = { BigInteger.valueOf(amount), ZERO, ZERO };
+            List<BigInteger> best = null;
+            for (int x = 0; x <= amount; x++) {
+                for (int y = 0; y <= amount; y++) {
+                    BigInteger[] counts = { BigInteger.valueOf(x), BigInteger.valueOf(y) };
+                    List<BigInteger> candidate = evaluate(a, b, demand, counts);
+                    if (candidate.get(1).signum() == 0 && (best == null || compare(candidate, best) < 0)) {
+                        best = candidate;
+                    }
+                }
+            }
+            IntegerSolver.Result actual = IntegerSolver.solveProduction(model(a, b, demand, null),
+                    Collections.singletonList(0), budget());
+            assertEquals(IntegerSolver.Status.OPTIMAL, actual.status, actual.reason);
+            assertEquals(best, actual.objectives, "trial=" + trial);
+        }
+    }
+
+    @Test
     public void arbitraryScaleUsesExactCeilingWithoutDoubleProjection() throws Exception {
         BigInteger demand = ONE.shiftLeft(53).add(ONE);
         IntegerModel model = model(new BigInteger[][] { { BigInteger.valueOf(4) } },

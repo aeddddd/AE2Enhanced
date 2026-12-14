@@ -30,26 +30,20 @@ public class EnderIOMachineHandler implements IMemoryCardHandler {
     private static final Class<?> ABSTRACT_INVENTORY_MACHINE_ENTITY_CLASS;
     private static final Class<?> SLOT_DEFINITION_CLASS;
 
-    private static final Field REDSTONE_CONTROL_MODE_FIELD;
-    private static final Field FACING_FIELD;
     private static final Field FACE_MODES_FIELD;
     private static final Field INVENTORY_FIELD;
-    private static final Field SLOT_DEFINITION_FIELD;
 
     private static final Method GET_REDSTONE_CONTROL_MODE;
     private static final Method SET_REDSTONE_CONTROL_MODE;
     private static final Method GET_FACING;
     private static final Method SET_FACING;
-    private static final Method GET_IO_MODE;
     private static final Method SET_IO_MODE;
     private static final Method GET_SLOT_DEFINITION;
     private static final Method GET_MACHINE_NAME;
     private static final Method SET_INVENTORY_SLOT_CONTENTS;
 
-    private static final Class<?> REDSTONE_CONTROL_MODE_CLASS;
     private static final Object[] REDSTONE_CONTROL_MODE_VALUES;
 
-    private static final Class<?> IO_MODE_CLASS;
     private static final Object[] IO_MODE_VALUES;
 
     static {
@@ -125,26 +119,20 @@ public class EnderIOMachineHandler implements IMemoryCardHandler {
         ABSTRACT_INVENTORY_MACHINE_ENTITY_CLASS = abstractInventoryMachineEntityClass;
         SLOT_DEFINITION_CLASS = slotDefinitionClass;
 
-        REDSTONE_CONTROL_MODE_FIELD = redstoneControlModeField;
-        FACING_FIELD = facingField;
         FACE_MODES_FIELD = faceModesField;
         INVENTORY_FIELD = inventoryField;
-        SLOT_DEFINITION_FIELD = slotDefinitionField;
 
         GET_REDSTONE_CONTROL_MODE = getRedstoneControlMode;
         SET_REDSTONE_CONTROL_MODE = setRedstoneControlMode;
         GET_FACING = getFacing;
         SET_FACING = setFacing;
-        GET_IO_MODE = getIoMode;
         SET_IO_MODE = setIoMode;
         GET_SLOT_DEFINITION = getSlotDefinition;
         GET_MACHINE_NAME = getMachineName;
         SET_INVENTORY_SLOT_CONTENTS = setInventorySlotContents;
 
-        REDSTONE_CONTROL_MODE_CLASS = redstoneControlModeClass;
         REDSTONE_CONTROL_MODE_VALUES = redstoneControlModeValues;
 
-        IO_MODE_CLASS = ioModeClass;
         IO_MODE_VALUES = ioModeValues;
     }
 

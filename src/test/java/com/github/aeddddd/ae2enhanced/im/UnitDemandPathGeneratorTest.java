@@ -492,6 +492,31 @@ public class UnitDemandPathGeneratorTest {
     }
 
     @Test
+    public void successfulPathCannotHideAnotherBlockedDemand() {
+        BigInteger[][] a = new BigInteger[4][4];
+        for (BigInteger[] row : a) {
+            Arrays.fill(row, ZERO);
+        }
+        a[0][0] = ONE;
+        a[1][1] = ONE;
+        a[2][1] = ONE.negate();
+        a[2][2] = ONE;
+        a[3][2] = ONE.negate();
+        a[3][3] = ONE;
+        a[2][3] = ONE.negate();
+        IntegerModel model = matrix(a, new BigInteger[] { ONE, ONE, ZERO, ZERO });
+        UnitDemandPathGenerator.Result result = UnitDemandPathGenerator.generate(model, NO_EMITTER);
+        assertTrue(result.ready(), result.reason);
+        assertEquals(2, result.paths.size());
+        assertEquals(ONE, result.assignment.countOf(0));
+        assertEquals(ONE, result.assignment.countOf(1));
+        assertEquals(ONE, result.assignment.countOf(2));
+        assertEquals(ONE, result.assignment.countOf(3));
+        assertEquals(Collections.singletonMap(2, ONE), result.recovery.deficits);
+        assertArrayEquals(model.complete(executions(result.assignment, model)), result.recovery.vector);
+    }
+
+    @Test
     public void mergesMultipleDemandsAndSettlesOnce() throws Exception {
         BigInteger[][] a = new BigInteger[3][3];
         for (int row = 0; row < 3; row++) {

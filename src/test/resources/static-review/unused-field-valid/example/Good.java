@@ -22,4 +22,7 @@ class PanelPeerValid {
     int height() {
         return SLOT_SIZE;
     }
+
+    private int reflected;
+    void access() throws Exception { PanelPeerValid.class.getDeclaredField("reflected"); }
 }

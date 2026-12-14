@@ -1,2 +1,8 @@
 profile	config	mixin	targetClass	targetMethod+desc	injectionType	at	handler	required	order
 server	mixins.ae2enhanced.test.json	demo.mixin.MixinGood	demo/Target	run()V	INJECT	HEAD	goodInject	required	1
+client	mixins.ae2enhanced.test.json	demo.mixin.MixinGood	demo/Target	run()V	INJECT	TAIL	removedHandler	client	1
+server	mixins.ae2enhanced.test.json	demo.mixin.MixinGood	demo/Target	run()V	INJECT	HEAD	retired$goodInject	required	1
+server	mixins.ae2enhanced.test.json	demo.mixin.MixinGood	demo/Target	obsolete()V	INJECT	HEAD	goodInject	required	1
+server	mixins.ae2enhanced.test.json	demo.mixin.MixinGood	demo/Target	run()V	INJECT	TAIL	goodInject	required	1
+server	mixins.ae2enhanced.test.json	demo.mixin.MixinGood	demo/Other	run()V	INJECT	HEAD	goodInject	required	1
+server	mixins.ae2enhanced.test.json	demo.mixin.MixinGood	demo/Target	run()V	REDIRECT	INVOKE:Ldemo/Call;y()V	goodRedirect	required	1

@@ -38,7 +38,7 @@ public final class BuildRules {
             Map<String, String> properties = Util.readProperties(context.dataFile("gradle.properties"));
             String modVersion = properties.get("mod_version");
             if (modVersion == null || modVersion.isEmpty()) {
-                issues.add(Issue.error("gradle.properties 缺少 mod_version"));
+                issues.add(Issue.error("R01-PROPERTY", "gradle.properties 缺少 mod_version"));
             }
             FileFacts main = context.index().byFile(new File(context.srcRoot(), "AE2Enhanced.java"));
             String version = null;
@@ -50,13 +50,13 @@ public final class BuildRules {
                 }
             }
             if (version == null) {
-                issues.add(Issue.error("AE2Enhanced.java 缺少字符串常量 VERSION"));
+                issues.add(Issue.error("R01-VERSION", "AE2Enhanced.java 缺少字符串常量 VERSION"));
             } else if (modVersion != null && !modVersion.isEmpty() && !version.equals(modVersion)) {
-                issues.add(Issue.error("AE2Enhanced.VERSION=" + version + " 与 mod_version=" + modVersion + " 不一致"));
+                issues.add(Issue.error("R01-MISMATCH", "AE2Enhanced.VERSION=" + version + " 与 mod_version=" + modVersion + " 不一致"));
             }
             String buildText = Util.readText(context.dataFile("build.gradle"));
             if (!VERSION_LINE.matcher(buildText).find()) {
-                issues.add(Issue.error("build.gradle 未使用 version = project.mod_version"));
+                issues.add(Issue.error("R01-GRADLE", "build.gradle 未使用 version = project.mod_version"));
             }
             return Result.of("mod_version=" + (modVersion == null ? "?" : modVersion), issues);
         }
@@ -82,9 +82,9 @@ public final class BuildRules {
                 }
             }
             if (limit == null) {
-                issues.add(Issue.error("缺少 PacketOmniPageRequest.MAX_LIMIT"));
+                issues.add(Issue.error("R09-MISSING", "缺少 PacketOmniPageRequest.MAX_LIMIT"));
             } else if (!limit.equals("135")) {
-                issues.add(Issue.error("MAX_LIMIT 必须保持 135，实际 " + limit));
+                issues.add(Issue.error("R09-LIMIT", "MAX_LIMIT 必须保持 135，实际 " + limit));
             }
             return Result.of("MAX_LIMIT=" + (limit == null ? "?" : limit), issues);
         }

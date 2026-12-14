@@ -6,7 +6,7 @@
 //   - 解析与规则结果写入 build/static-review/report.txt；输入未变时 Gradle 直接 UP-TO-DATE。
 //
 // 任务：
-//   staticReview            聚合全部 33 条规则（并依赖 staticReviewSelfTest，保持原有语义）
+//   staticReview            聚合 RuleRegistry 中的全部规则并依赖 staticReviewSelfTest
 //   staticReviewSelfTest    invalid/valid fixture 自证
 //   staticReviewAnalysis    只跑规则（可缓存）
 //   staticReviewSelfTestAnalysis 只跑自证（可缓存）
@@ -36,6 +36,7 @@ def compileStaticReviewTool = tasks.register('compileStaticReviewTool', JavaComp
     description = 'Compiles the Java static review tool (JDK 25, not part of the mod classpath).'
     javaCompiler.set(srJdk25Compiler)
     source = fileTree(srToolSource) { include '**/*.java' }
+    source 'src/verification/java/com/github/aeddddd/ae2enhanced/verification/scenario/MixinContractRow.java'
     classpath = files()
     destinationDirectory.set(srToolClasses)
     options.encoding = 'UTF-8'

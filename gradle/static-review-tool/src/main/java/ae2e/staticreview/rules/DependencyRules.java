@@ -78,7 +78,7 @@ public final class DependencyRules {
             List<Issue> issues = new ArrayList<>();
             for (String edge : actual) {
                 if (!baseline.contains(edge)) {
-                    issues.add(Issue.error("新增跨包依赖 " + edge + "；先复算 SCC 并更新 package-dependencies.tsv"));
+                    issues.add(Issue.error("R02-EDGE", "新增跨包依赖 " + edge + "；先复算 SCC 并更新 package-dependencies.tsv"));
                 }
             }
             return Result.of(actual.size() + " 条边（基线 " + baseline.size() + "）", issues);
@@ -106,7 +106,7 @@ public final class DependencyRules {
             for (Set<String> component : cyclicComponents(nodes, edges)) {
                 List<String> sorted = new ArrayList<>(component);
                 sorted.sort(String::compareTo);
-                issues.add(Issue.error("包依赖环: " + String.join(" <-> ", sorted)));
+                issues.add(Issue.error("R03-CYCLE", "包依赖环: " + String.join(" <-> ", sorted)));
             }
             int edgeCount = 0;
             for (Set<String> targets : edges.values()) {
@@ -139,7 +139,7 @@ public final class DependencyRules {
             List<Issue> issues = new ArrayList<>();
             for (String edge : FORBIDDEN) {
                 if (actual.contains(edge)) {
-                    issues.add(Issue.error("禁止恢复的依赖边: " + edge));
+                    issues.add(Issue.error("R04-FORBIDDEN", "禁止恢复的依赖边: " + edge));
                 }
             }
             return Result.of(FORBIDDEN.size() + " 条禁止边", issues);

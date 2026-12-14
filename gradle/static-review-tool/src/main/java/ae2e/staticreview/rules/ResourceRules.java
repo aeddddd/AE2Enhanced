@@ -41,7 +41,7 @@ public final class ResourceRules {
                     String serviceName = file.getName();
                     File serviceSource = context.dataFile("src/main/java/" + serviceName.replace('.', '/') + ".java");
                     if (!serviceSource.isFile()) {
-                        issues.add(Issue.error("服务接口无源码: " + serviceName));
+                        issues.add(Issue.error("R19-SERVICE", "服务接口无源码: " + serviceName));
                     }
                     for (String line : Util.readLines(file)) {
                         String text = line.trim();
@@ -51,7 +51,7 @@ public final class ResourceRules {
                         providers++;
                         File providerSource = context.dataFile("src/main/java/" + text.replace('.', '/') + ".java");
                         if (!providerSource.isFile()) {
-                            issues.add(Issue.error("ServiceLoader provider 无源码: " + text));
+                            issues.add(Issue.error("R19-PROVIDER", "ServiceLoader provider 无源码: " + text));
                         }
                     }
                 }
@@ -78,7 +78,7 @@ public final class ResourceRules {
                 try {
                     data = Json.parse(Util.readText(file));
                 } catch (RuntimeException exception) {
-                    issues.add(Issue.error(Util.rel(context.projectRoot(), file)
+                    issues.add(Issue.error("R20-MODEL-JSON", Util.rel(context.projectRoot(), file)
                             + " JSON 无法解析: " + exception.getMessage()));
                     continue;
                 }
@@ -89,7 +89,7 @@ public final class ResourceRules {
                 if (parent instanceof String text && text.startsWith("ae2enhanced:")) {
                     String name = text.substring(text.lastIndexOf(':') + 1);
                     if (!new File(models, name + ".json").isFile()) {
-                        issues.add(Issue.error(Util.rel(context.projectRoot(), file) + " parent 不存在: " + text));
+                        issues.add(Issue.error("R20-PARENT", Util.rel(context.projectRoot(), file) + " parent 不存在: " + text));
                     }
                 }
                 Object textureMap = map.get("textures");
@@ -104,7 +104,7 @@ public final class ResourceRules {
                             name = name.substring(0, name.length() - 4);
                         }
                         if (!new File(textures, name + ".png").isFile()) {
-                            issues.add(Issue.error(Util.rel(context.projectRoot(), file)
+                            issues.add(Issue.error("R20-TEXTURE", Util.rel(context.projectRoot(), file)
                                     + " 纹理不存在: " + text));
                         }
                     }
@@ -117,7 +117,7 @@ public final class ResourceRules {
                 try {
                     data = Json.parse(Util.readText(file));
                 } catch (RuntimeException exception) {
-                    issues.add(Issue.error(Util.rel(context.projectRoot(), file)
+                    issues.add(Issue.error("R20-BLOCKSTATE-JSON", Util.rel(context.projectRoot(), file)
                             + " JSON 无法解析: " + exception.getMessage()));
                     continue;
                 }
@@ -142,7 +142,7 @@ public final class ResourceRules {
                 try {
                     data = Json.parse(Util.readText(file));
                 } catch (RuntimeException exception) {
-                    issues.add(Issue.error(Util.rel(context.projectRoot(), file)
+                    issues.add(Issue.error("R20-RECIPE-JSON", Util.rel(context.projectRoot(), file)
                             + " JSON 无法解析: " + exception.getMessage()));
                     continue;
                 }
@@ -174,7 +174,7 @@ public final class ResourceRules {
                                 || new File(models, "block/" + name + ".json").isFile()
                                 || new File(models, "item/" + name + ".json").isFile();
                         if (!found) {
-                            issues.add(Issue.error(Util.rel(context.projectRoot(), file)
+                            issues.add(Issue.error("R20-MODEL", Util.rel(context.projectRoot(), file)
                                     + " model 不存在: " + text));
                         }
                     } else {
@@ -192,7 +192,7 @@ public final class ResourceRules {
                                       List<Issue> issues) {
             if (node instanceof String text) {
                 if (text.startsWith("ae2enhanced:") && !registryNames.contains(text)) {
-                    issues.add(Issue.error(Util.rel(context.projectRoot(), file)
+                    issues.add(Issue.error("R20-RECIPE", Util.rel(context.projectRoot(), file)
                             + " 配方引用未注册: " + text));
                 }
             } else if (node instanceof Map<?, ?> map) {

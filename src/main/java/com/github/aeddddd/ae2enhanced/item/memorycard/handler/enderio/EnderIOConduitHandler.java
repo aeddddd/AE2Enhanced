@@ -23,7 +23,6 @@ public class EnderIOConduitHandler implements IMemoryCardHandler {
     private static final Method GET_SERVER_CONDUITS;
     private static final Method BUNDLE_DIRTY;
 
-    private static final Class<?> SERVER_CONDUIT_CLASS;
     private static final Method WRITE_CONNECTION_SETTINGS;
     private static final Method READ_CONDUIT_SETTINGS;
 
@@ -58,7 +57,6 @@ public class EnderIOConduitHandler implements IMemoryCardHandler {
         GET_SERVER_CONDUITS = getServerConduits;
         BUNDLE_DIRTY = bundleDirty;
 
-        SERVER_CONDUIT_CLASS = serverConduitClass;
         WRITE_CONNECTION_SETTINGS = writeConnectionSettings;
         READ_CONDUIT_SETTINGS = readConduitSettings;
     }

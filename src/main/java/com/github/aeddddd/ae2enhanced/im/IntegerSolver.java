@@ -151,16 +151,12 @@ public final class IntegerSolver {
     }
 
     static List<BigInteger> evaluateObjectives(IntegerModel model, boolean[] demand, BigInteger[] vector) {
-        BigInteger[] cost = model.cost();
         int[] deficitColumns = model.deficitCol();
-        BigInteger total = BigInteger.ZERO;
+        BigInteger total = model.shortageCost(vector);
         BigInteger root = BigInteger.ZERO;
         BigInteger executionCount = BigInteger.ZERO;
         BigInteger rank = BigInteger.ZERO;
         BigInteger variants = BigInteger.ZERO;
-        for (int col = 0; col < model.structuralColumns; col++) {
-            total = total.add(cost[col].multiply(vector[col]));
-        }
         for (int col = 0; col < model.variables.size(); col++) {
             BigInteger count = vector[col];
             executionCount = executionCount.add(count);
@@ -170,10 +166,8 @@ public final class IntegerSolver {
             }
         }
         for (int row = 0; row < demand.length; row++) {
-            BigInteger deficit = vector[deficitColumns[row]];
-            total = total.add(cost[deficitColumns[row]].multiply(deficit));
             if (demand[row]) {
-                root = root.add(deficit);
+                root = root.add(vector[deficitColumns[row]]);
             }
         }
         return objectives(total, root, executionCount, rank, variants);
@@ -208,7 +202,8 @@ public final class IntegerSolver {
         if (model.structuralColumns == 1) {
             return singleVariable(model, demandRows, budget, startNodes, startPivots);
         }
-        return branchStages(model, demandRows, budget, startNodes, startPivots, allowTearing, structuralBranching);
+        return branchStages(model, demandRows, budget, startNodes, startPivots, allowTearing, structuralBranching,
+                Collections.emptyList());
     }
 
     private static boolean hasStructuralCost(IntegerModel model) {
@@ -277,9 +272,38 @@ public final class IntegerSolver {
                 budget.pivots() - startPivots, true);
     }
 
-    private static Result branchStages(IntegerModel model, List<Integer> demandRows, SearchBudget budget,
-            int startNodes, int startPivots, boolean allowTearing, boolean structuralBranching)
+    static Result solveProduction(IntegerModel model, List<Integer> demandRows, SearchBudget budget)
             throws InterruptedException {
+        budget.check();
+        List<Integer> production = new ArrayList<>();
+        for (int row : demandRows) {
+            for (int col = 0; col < model.variables.size(); col++) {
+                if (model.columns.get(col).getOrDefault(row, BigInteger.ZERO).signum() > 0) {
+                    production.add(row);
+                    break;
+                }
+            }
+        }
+        if (production.isEmpty()) {
+            return solve(model, demandRows, budget);
+        }
+        if (model.variables.size() == 1) {
+            BigInteger count = BigInteger.ZERO;
+            for (int row : production) {
+                BigInteger need = model.rhs(row).subtract(model.stockLimit(row)).max(BigInteger.ZERO);
+                BigInteger output = model.columns.get(0).get(row);
+                count = count.max(need.add(output).subtract(BigInteger.ONE).divide(output));
+            }
+            BigInteger[] vector = model.previewDemand(new BigInteger[] { count });
+            List<BigInteger> objectives = evaluateObjectives(model, demandFlags(model, demandRows), vector);
+            return result(model, vector, objectives, objectives, 0, 0, true);
+        }
+        return branchStages(model, demandRows, budget, budget.nodes(), budget.pivots(), false, false, production);
+    }
+
+    private static Result branchStages(IntegerModel model, List<Integer> demandRows, SearchBudget budget,
+            int startNodes, int startPivots, boolean allowTearing, boolean structuralBranching,
+            List<Integer> productionRows) throws InterruptedException {
         BigInteger[] hubCandidate = null;
         List<Integer> branchOrder = structuralBranching ? Collections.emptyList() : null;
         if (allowTearing) {
@@ -295,13 +319,31 @@ public final class IntegerSolver {
             hubCandidate = hubResult.vector;
         }
         Problem fullProblem = null;
-        Problem reducedProblem = null;
         List<Objective> fixed = new ArrayList<>();
+        List<Integer> ordinary = new ArrayList<>(productionRows);
+        boolean[] startup = new boolean[model.variables.size()];
+        boolean planStartup = false;
+        if (!productionRows.isEmpty()) {
+            for (IntegerModel.SeedActivation seed : model.seedActivations) {
+                ordinary.remove(Integer.valueOf(seed.resourceRow));
+                startup[seed.executionColumn] = true;
+                planStartup = true;
+            }
+            for (IntegerModel.ActivityLink link : model.activityLinks) {
+                for (int row : model.columns.get(link.outputColumn).keySet()) {
+                    if (model.partialReturn(link, row).signum() > 0) {
+                        startup[link.executionColumn] = true;
+                        planStartup = true;
+                    }
+                }
+            }
+            fixed.add(new Objective(stageCost(model, ordinary, 1), BigInteger.ZERO));
+        }
         List<BigInteger> objectiveValues = new ArrayList<>();
         SearchResult search = null;
         for (int stage = 0; stage < 5; stage++) {
             BigInteger[] cost = stageCost(model, demandRows, stage);
-            if (allZero(cost)) {
+            if ((stage == 1 && ordinary.size() == demandRows.size()) || allZero(cost)) {
                 objectiveValues.add(BigInteger.ZERO);
                 continue;
             }
@@ -312,41 +354,35 @@ public final class IntegerSolver {
             }
             boolean reducedDeficits = stage == 0 && fixed.isEmpty();
             Problem problem;
-            long problemStarted = 0L;
-            try {
-                if (reducedDeficits) {
-                    if (reducedProblem == null) {
-                        reducedProblem = implicitProblem(model);
+            if (reducedDeficits) {
+                problem = implicitProblem(model);
+            } else {
+                if (fullProblem == null) {
+                    fullProblem = baseProblem(model);
+                    for (int row : productionRows) {
+                        appendProductionCover(model, fullProblem, row, !ordinary.contains(row));
                     }
-                    problem = reducedProblem;
-                } else {
-                    if (fullProblem == null) {
-                        fullProblem = baseProblem(model);
-                    }
-                    problem = fullProblem;
                 }
-            } finally {
+                problem = fullProblem;
             }
-            try {
-                search = search(model, problem, cost, fixed, budget,
-                        stage == 0 && fixed.isEmpty() ? hubCandidate : null, branchOrder);
-                if (search.status != Status.OPTIMAL) {
-                    Status exposed = search.status == Status.FEASIBLE ? Status.UNRESOLVED : search.status;
-                    return Result.failure(exposed, "整数候选未闭合最优证书: " + search.reason,
-                            budget.nodes() - startNodes, budget.pivots() - startPivots);
-                }
-                objectiveValues.add(search.objective);
-                fixed.add(new Objective(cost, search.objective));
-            } finally {
+            search = search(model, problem, cost, fixed, budget,
+                    reducedDeficits ? hubCandidate : null, branchOrder, planStartup ? startup : null);
+            if (search.status != Status.OPTIMAL) {
+                Status exposed = search.status == Status.FEASIBLE ? Status.UNRESOLVED : search.status;
+                return Result.failure(exposed, "整数候选未闭合最优证书: " + search.reason,
+                        budget.nodes() - startNodes, budget.pivots() - startPivots);
             }
+            objectiveValues.add(search.objective);
+            fixed.add(new Objective(cost, search.objective));
         }
         if (search == null) {
             return zeroStructural(model, demandRows, budget, startNodes, startPivots);
         }
-        long verifyStarted = 0L;
-        try {
-            model.verify(search.vector);
-        } finally {
+        model.verify(search.vector);
+        for (Objective objective : fixed) {
+            if (!dot(objective.cost, search.vector).equals(objective.value)) {
+                throw new ArithmeticException("整数计划与固定目标不一致");
+            }
         }
         return result(model, search.vector, objectiveValues, objectiveValues, budget.nodes() - startNodes,
                 budget.pivots() - startPivots, false);
@@ -517,9 +553,100 @@ public final class IntegerSolver {
         }
     }
 
+    private static Rational[] resourceCover(IntegerModel model, int row) {
+        Rational[] cover = zeroes(model.columns.size());
+        for (int col = 0; col < model.structuralColumns; col++) {
+            BigInteger coefficient = model.columns.get(col).get(row);
+            if (coefficient != null) {
+                cover[col] = Rational.of(coefficient);
+            }
+        }
+        return cover;
+    }
+
+    private static void appendProductionCover(IntegerModel model, Problem problem, int row, boolean seed) {
+        BigInteger need = model.rhs(row).subtract(model.stockLimit(row));
+        BigInteger gcd = BigInteger.ZERO;
+        BigInteger largest = BigInteger.ZERO;
+        for (int col = 0; col < model.structuralColumns; col++) {
+            if (model.kind(col) != IntegerModel.ActivityKind.INVENTORY_SOURCE) {
+                BigInteger coefficient = model.columns.get(col).getOrDefault(row, BigInteger.ZERO);
+                gcd = gcd.gcd(coefficient);
+                largest = largest.max(coefficient);
+            }
+        }
+        // 库存最多为 S，非库存列的整数净产量只能落在系数公约数的倍数上。
+        BigInteger rounded = need.add(need.negate().mod(gcd));
+        if (seed || !rounded.equals(need)) {
+            Rational[] cover = resourceCover(model, row);
+            for (int col = 0; col < model.structuralColumns; col++) {
+                if (model.kind(col) == IntegerModel.ActivityKind.INVENTORY_SOURCE) {
+                    cover[col] = Rational.ZERO;
+                }
+            }
+            problem.rows.add(cover);
+            problem.rhs.add(Rational.of(rounded));
+        }
+        if (need.signum() > 0 && !largest.equals(gcd)) {
+            Rational[] batches = zeroes(model.columns.size());
+            for (int col = 0; col < model.structuralColumns; col++) {
+                if (model.kind(col) != IntegerModel.ActivityKind.INVENTORY_SOURCE
+                        && model.columns.get(col).getOrDefault(row, BigInteger.ZERO).signum() > 0) {
+                    batches[col] = Rational.ONE;
+                }
+            }
+            problem.rows.add(batches);
+            problem.rhs.add(Rational.of(rounded.add(largest).subtract(BigInteger.ONE).divide(largest)));
+        }
+    }
+
+    private static ExactRelaxation.Result enforceStartup(IntegerModel model, Bounds bounds,
+            ExactRelaxation.Result relaxation, SearchBudget budget) throws InterruptedException {
+        List<Rational[]> rows = new ArrayList<>();
+        List<Rational> rhs = new ArrayList<>();
+        int[] deficits = model.deficitCol();
+        BigInteger[] required = model.seedRequirements(bounds.lower);
+        for (int row = 0; row < required.length; row++) {
+            if (required[row] == null) {
+                continue;
+            }
+            BigInteger shortfall = required[row].subtract(model.stockLimit(row));
+            int col = deficits[row];
+            if (shortfall.compareTo(bounds.lower[col]) > 0) {
+                Rational[] cover = zeroes(model.columns.size());
+                cover[col] = Rational.ONE;
+                bounds.lower[col] = shortfall;
+                rows.add(cover);
+                rhs.add(Rational.of(shortfall));
+            }
+        }
+        for (IntegerModel.ActivityLink link : model.activityLinks) {
+            if (link.executionColumn != bounds.branchColumn) {
+                continue;
+            }
+            for (int row : model.columns.get(link.outputColumn).keySet()) {
+                BigInteger returned = model.partialReturn(link, row);
+                if (returned.signum() > 0) {
+                    Rational[] cover = resourceCover(model, row);
+                    // 其他已执行活动的投入能消化末轮返还，未选路线不能抵扣。
+                    for (int col = 0; col < model.variables.size(); col++) {
+                        if (col != link.executionColumn && cover[col].signum() < 0) {
+                            cover[col] = Rational.ZERO;
+                        }
+                    }
+                    cover[deficits[row]] = Rational.ONE;
+                    rows.add(cover);
+                    rhs.add(Rational.of(model.rhs(row).add(returned)));
+                }
+            }
+        }
+        return rows.isEmpty() ? relaxation : ExactRelaxation.reoptimize(relaxation.reoptimization,
+                rows.toArray(new Rational[0][]), rhs.toArray(new Rational[0]), budget);
+    }
+
     private static SearchResult search(IntegerModel model, Problem base, BigInteger[] integerCost,
             List<Objective> fixed, SearchBudget budget, BigInteger[] hubCandidate,
-            List<Integer> branchOrder) throws InterruptedException {
+            List<Integer> branchOrder, boolean[] startup) throws InterruptedException {
         int width = base.variables;
         base.verifyElasticCosts(integerCost);
         Rational[] cost = new Rational[width];
@@ -606,6 +733,10 @@ public final class IntegerSolver {
                             new Rational[][] { bounds.appendedRow }, new Rational[] { bounds.appendedRhs }, budget);
                 }
                 expandImplicit(base, relaxation);
+                if (startup != null && bounds.parent != null && startup[bounds.branchColumn]
+                        && bounds.appendedRhs.compareTo(Rational.ONE) == 0 && relaxation.status == ExactRelaxation.Status.OPTIMAL) {
+                    relaxation = enforceStartup(model, bounds, relaxation, budget);
+                }
             } finally {
             }
             if (relaxation.status == ExactRelaxation.Status.INFEASIBLE) {
@@ -643,7 +774,7 @@ public final class IntegerSolver {
                 }
                 continue;
             }
-            if (bounds.parent == null) {
+            if (startup == null && bounds.parent == null) {
                 long candidateStarted = 0L;
                 BigInteger[] candidate;
                 try {
@@ -658,7 +789,7 @@ public final class IntegerSolver {
                     }
                 }
             }
-            if (incumbentCost != null && relaxation.reducedCosts != null) {
+            if (startup == null && incumbentCost != null && relaxation.reducedCosts != null) {
                 boolean[] basicVariables = new boolean[relaxation.vector.length];
                 for (int variable : relaxation.basic) {
                     if (variable < basicVariables.length) {
@@ -724,13 +855,28 @@ public final class IntegerSolver {
             if (incumbentCost != null && effectiveLower.ceil().compareTo(incumbentCost) >= 0) {
                 continue;
             }
+            // 无需 Big-M：首次使用的样板分成 x=0 与 x≥1 两支，正支才承担一次启动缺口。
+            if (startup != null) {
+                int optional = -1;
+                for (int col = 0; col < startup.length; col++) {
+                    if (startup[col] && bounds.lower[col].signum() == 0 && relaxation.vector[col].signum() > 0) {
+                        optional = col;
+                        break;
+                    }
+                }
+                if (optional >= 0) {
+                    pending.push(branchBound(bounds, relaxation, optional, BigInteger.ONE, false, width));
+                    pending.push(branchBound(bounds, relaxation, optional, BigInteger.ZERO, true, width));
+                    continue;
+                }
+            }
             int fractional = fractionalDecision(model, relaxation.vector, branchOrder);
             if (fractional < 0) {
                 BigInteger[] executions = new BigInteger[model.variables.size()];
                 for (int col = 0; col < executions.length; col++) {
                     executions[col] = relaxation.vector[col].integerExact();
                 }
-                BigInteger[] vector = model.complete(executions);
+                BigInteger[] vector = startup != null ? model.previewDemand(executions) : model.complete(executions);
                 BigInteger objective = dot(integerCost, vector);
                 if (incumbentCost == null || objective.compareTo(incumbentCost) < 0) {
                     incumbent = vector;
@@ -1063,60 +1209,6 @@ public final class IntegerSolver {
         static Result failure(Status status, String reason, int nodes, int pivots) {
             return new Result(status, reason, null, null, null, Collections.emptyList(), Collections.emptyList(), nodes,
                     pivots, false);
-        }
-    }
-
-    static final class ContinuousObjective {
-        final Rational[] cost;
-        final Rational value;
-
-        ContinuousObjective(Rational[] cost, Rational value) {
-            this.cost = cost;
-            this.value = value;
-        }
-    }
-
-    static final class ContinuousStage {
-        final ExactRelaxation.Status status;
-        final Rational objective;
-        final Rational[] vector;
-        final Rational[] dual;
-        final Rational[] farkas;
-        final Rational dualObjective;
-        final String reason;
-
-        ContinuousStage(ExactRelaxation.Result result, List<Rational> dualRhs) {
-            this.status = result.status;
-            this.objective = result.objective;
-            this.vector = result.vector;
-            this.dual = result.dual;
-            this.farkas = result.farkas;
-            Rational[] witness = this.farkas != null ? this.farkas : this.dual;
-            Rational objective = Rational.ZERO;
-            if (witness != null) {
-                for (int row = 0; row < witness.length; row++) {
-                    objective = objective.add(dualRhs.get(row).multiply(witness[row]));
-                }
-            }
-            this.dualObjective = objective;
-            this.reason = result.reason;
-        }
-    }
-
-    static final class ContinuousResult {
-        final ExactRelaxation.Status status;
-        final String reason;
-        final Rational[] vector;
-        final List<Rational> objectives;
-        final List<Rational[]> duals;
-
-        ContinuousResult(ExactRelaxation.Status status, String reason, Rational[] vector, List<Rational> objectives,
-                List<Rational[]> duals) {
-            this.status = status;
-            this.reason = reason;
-            this.vector = vector;
-            this.objectives = objectives;
-            this.duals = duals;
         }
     }
 

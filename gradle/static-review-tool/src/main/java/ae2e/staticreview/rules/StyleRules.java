@@ -53,15 +53,15 @@ public final class StyleRules {
                 }
             }
             if (baseline.isEmpty()) {
-                issues.add(Issue.warn("缺少 fqn-baseline.tsv；先运行 ./gradlew updateFqnBaseline"));
+                issues.add(Issue.warn("R16-BASELINE", "fqn-baseline.tsv", "缺少 fqn-baseline.tsv；先运行 ./gradlew updateFqnBaseline"));
             } else {
                 for (Map.Entry<String, Integer> entry : counts.entrySet()) {
                     Integer allowed = baseline.get(entry.getKey());
                     if (allowed == null) {
-                        issues.add(Issue.error(entry.getKey() + " 新增全限定名引用（" + entry.getValue()
+                        issues.add(Issue.error("R16-NEW", entry.getKey() + " 新增全限定名引用（" + entry.getValue()
                                 + " 处）;优先 import 确有必要再更新基线"));
                     } else if (entry.getValue() > allowed) {
-                        issues.add(Issue.error(entry.getKey() + " 全限定名引用从 " + allowed + " 增至 "
+                        issues.add(Issue.error("R16-INCREASE", entry.getKey() + " 全限定名引用从 " + allowed + " 增至 "
                                 + entry.getValue() + ";优先 import 或说明必要性"));
                     }
                 }

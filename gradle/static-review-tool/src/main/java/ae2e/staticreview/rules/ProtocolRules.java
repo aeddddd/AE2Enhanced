@@ -58,7 +58,7 @@ public final class ProtocolRules {
                 } else if (!line.trim().isEmpty() && !line.startsWith("#") && !line.startsWith("id\t")) {
                     String[] columns = line.split("\t");
                     if (columns.length != 4) {
-                        issues.add(Issue.error("protocol-v1.tsv 非法行: " + line));
+                        issues.add(Issue.error("R05-ROW", "protocol-v1.tsv 非法行: " + line));
                     } else {
                         expected.put(Integer.parseInt(columns[0]), new String[] {columns[1], columns[2]});
                     }
@@ -93,7 +93,7 @@ public final class ProtocolRules {
                     }
                     int id = idArg.intValue.intValue();
                     if (actual.containsKey(id)) {
-                        issues.add(Issue.error("重复 discriminator " + id));
+                        issues.add(Issue.error("R05-DUPLICATE", "重复 discriminator " + id));
                     }
                     actual.put(id, new String[] {direction, classArg.exprSimple});
                 }
@@ -102,24 +102,24 @@ public final class ProtocolRules {
             allIds.addAll(expected.keySet());
             for (int id : allIds) {
                 if (!same(actual.get(id), expected.get(id))) {
-                    issues.add(Issue.error("discriminator " + id + " 目录不一致: PacketCatalog="
+                    issues.add(Issue.error("R05-MISMATCH", "discriminator " + id + " 目录不一致: PacketCatalog="
                             + render(actual.get(id)) + " baseline=" + render(expected.get(id))));
                 }
             }
             if (catalogNext != nextId) {
-                issues.add(Issue.error("PacketCatalog.NEXT_DISCRIMINATOR=" + catalogNext
+                issues.add(Issue.error("R05-NEXT", "PacketCatalog.NEXT_DISCRIMINATOR=" + catalogNext
                         + " 与 protocol-v1.tsv next=" + nextId + " 不一致"));
             }
             if (expectedCount < 0 || maxDiscriminator < 0) {
-                issues.add(Issue.error("protocol-v1.tsv 必须声明 expected-count 与 max-discriminator"));
+                issues.add(Issue.error("R05-EXPECTED", "protocol-v1.tsv 必须声明 expected-count 与 max-discriminator"));
             }
             if (expected.size() != expectedCount) {
-                issues.add(Issue.error("protocol-v1.tsv 有效条目必须为 " + expectedCount
+                issues.add(Issue.error("R05-COUNT", "protocol-v1.tsv 有效条目必须为 " + expectedCount
                         + "，实际 " + expected.size()));
             }
             for (int id : holes) {
                 if (actual.containsKey(id)) {
-                    issues.add(Issue.error("协议空号不得复用: " + id));
+                    issues.add(Issue.error("R05-RETIRED", "协议空号不得复用: " + id));
                 }
             }
             Set<Integer> coverage = new java.util.HashSet<>();
@@ -129,7 +129,7 @@ public final class ProtocolRules {
                 }
             }
             if (!coverage.equals(expected.keySet())) {
-                issues.add(Issue.error("协议 ID 必须覆盖 0.." + maxDiscriminator
+                issues.add(Issue.error("R05-RANGE", "协议 ID 必须覆盖 0.." + maxDiscriminator
                         + " 且仅保留基线声明的空洞 " + holes));
             }
             return Result.of(actual.size() + " 个有效 discriminator，next=" + catalogNext, issues);

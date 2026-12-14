@@ -53,6 +53,11 @@ public final class SpecialCraftingPortImpl implements SpecialCraftingPort {
     }
 
     @Override
+    public boolean validateSubmission(ICraftingJob job) {
+        return !(job instanceof ImCraftingJob) || ((ImCraftingJob) job).validateSubmission();
+    }
+
+    @Override
     public void onJobComputed(CraftingJob job, long elapsedNanos) {
         SpecialPlanDisplayHook.sendCallCounts(job);
         PlanObservationFactory.onJobComputed(job, elapsedNanos);
