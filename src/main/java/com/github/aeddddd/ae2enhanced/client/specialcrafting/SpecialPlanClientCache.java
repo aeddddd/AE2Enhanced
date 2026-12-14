@@ -1,32 +1,122 @@
 package com.github.aeddddd.ae2enhanced.client.specialcrafting;
 
-import javax.annotation.Nullable;
-
-import net.minecraft.item.ItemStack;
-
 import appeng.api.storage.data.IAEItemStack;
 import appeng.util.item.AEItemStack;
-
+import com.github.aeddddd.ae2enhanced.specialcrafting.SpecialPlanExactInfo;
 import com.github.aeddddd.ae2enhanced.specialcrafting.SpecialPlanInfo;
+import com.github.aeddddd.ae2enhanced.specialcrafting.packet.PacketSpecialPlanExact;
+import com.github.aeddddd.ae2enhanced.specialcrafting.packet.SpecialPlanExactAssembler;
+import com.github.aeddddd.ae2enhanced.storage.HugeCount;
+import net.minecraft.client.Minecraft;
+import net.minecraft.item.ItemStack;
+
+import javax.annotation.Nullable;
+import java.lang.ref.WeakReference;
+import java.util.Objects;
 
 /**
  * 客户端特殊计划显示信息缓存.
- * <p>保存最近一次合成计算的结果,供 GuiCraftConfirm 的 tooltip mixin 查询.
- * 合成确认界面一次只对应一个计算结果,因此只缓存最新一条.</p>
+ *
+ * <p>48 号包继续提供结构/调用次数的 long 投影；78 号附加包按当前合成确认窗口的
+ * windowId 缓存精确数量。旧窗口或旧计划的分片不会覆盖当前窗口。</p>
  */
 public final class SpecialPlanClientCache {
 
     private static SpecialPlanInfo info = SpecialPlanInfo.EMPTY;
+    private static final SpecialPlanExactAssembler ASSEMBLER = new SpecialPlanExactAssembler();
+    @Nullable
+    private static SpecialPlanExactInfo exact;
+    private static int activeWindowId = -1;
+    @Nullable
+    private static IAEItemStack activeOutput;
+    @Nullable
+    private static IAEItemStack pendingOutput;
+    @Nullable
+    private static SpecialPlanInfo pendingInfo;
+    private static WeakReference<Object> activeScreen = new WeakReference<>(null);
 
     private SpecialPlanClientCache() {
     }
 
-    public static void update(SpecialPlanInfo newInfo) {
-        info = newInfo != null ? newInfo : SpecialPlanInfo.EMPTY;
+    /**
+     * 确认窗口初始化/重建时绑定窗口。
+     *
+     * <p>windowId 会在 1..100 之间复用，不能单独当会话令牌；同时比较 GUI 实例，
+     * 新窗口清空旧缓存，同一窗口的尺寸重建保留已收到的计划。</p>
+     */
+    public static void beginWindow(Object screen, int windowId, @Nullable IAEItemStack output) {
+        Object current = activeScreen.get();
+        if (screen != current || windowId != activeWindowId) {
+            // 48 号计划包可先于 OpenContainer 到达；保留最新的结构信息，
+            // 只丢弃窗口绑定的精确分片，避免丢包或把旧 Huge 列表带入新窗口。
+            exact = null;
+            ASSEMBLER.reset();
+            activeScreen = new WeakReference<>(screen);
+            activeWindowId = windowId;
+            activeOutput = null;
+            info = SpecialPlanInfo.EMPTY;
+        }
+        bindOutput(output);
+    }
+
+    /** 兼容未能读取服务端 result 的确认窗口测试/旧入口。 */
+    public static void beginWindow(Object screen, int windowId) {
+        beginWindow(screen, windowId, null);
+    }
+
+    private static void bindOutput(@Nullable IAEItemStack output) {
+        IAEItemStack next = canonical(output);
+        if (Objects.equals(next, activeOutput)) return;
+        activeOutput = next;
+        info = pendingInfo != null && Objects.equals(pendingOutput, next) ? pendingInfo : SpecialPlanInfo.EMPTY;
+        pendingOutput = null;
+        pendingInfo = null;
+        exact = null;
+        ASSEMBLER.reset();
+    }
+
+    /** 48 号包可早于 OpenContainer 到达；按根输出暂存，只能覆盖同一确认订单。 */
+    public static void update(@Nullable IAEItemStack output, SpecialPlanInfo newInfo) {
+        IAEItemStack key = canonical(output);
+        SpecialPlanInfo value = newInfo == null ? SpecialPlanInfo.EMPTY : newInfo;
+        if (activeWindowId >= 0 && Minecraft.getMinecraft().currentScreen == activeScreen.get()
+                && Objects.equals(activeOutput, key)) {
+            info = value;
+        } else {
+            pendingOutput = key;
+            pendingInfo = value;
+        }
+    }
+
+    @Nullable
+    private static IAEItemStack canonical(@Nullable IAEItemStack stack) {
+        if (stack == null) return null;
+        IAEItemStack copy = stack.copy();
+        copy.reset();
+        return copy;
+    }
+
+    /** 接收一个精确计划分片；仅在当前窗口组装完成时替换缓存。 */
+    public static void acceptExact(PacketSpecialPlanExact packet) {
+        if (packet == null || activeWindowId < 0 || packet.getWindowId() != activeWindowId) {
+            return;
+        }
+        SpecialPlanExactInfo assembled = ASSEMBLER.accept(packet.getWindowId(), packet.getPlanId(),
+                packet.getChunkIndex(), packet.getChunkCount(), packet.getPayload());
+        if (assembled != null) {
+            exact = assembled.requiresTransfer() ? assembled : null;
+        }
     }
 
     public static void clear() {
         info = SpecialPlanInfo.EMPTY;
+        exact = null;
+        ASSEMBLER.reset();
+        activeWindowId = -1;
+        activeScreen.clear();
+        activeOutput = null;
+        pendingOutput = null;
+        pendingInfo = null;
     }
 
     /** 当前缓存计划的未解出单元数(无缓存/无未解为 0). */
@@ -40,5 +130,15 @@ public final class SpecialPlanClientCache {
             return null;
         }
         return info.entryFor(ae) != null || info.callCountOf(ae) > 0 ? info : null;
+    }
+
+    @Nullable
+    public static SpecialPlanExactInfo exactInfo() {
+        return exact;
+    }
+
+    @Nullable
+    public static HugeCount exactAmount(IAEItemStack key, SpecialPlanExactInfo.Kind kind) {
+        return exact == null ? null : exact.amountFor(key, kind);
     }
 }

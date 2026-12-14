@@ -14,7 +14,12 @@ import com.github.aeddddd.ae2enhanced.client.gui.planview.PlanStatsAccess;
 import com.github.aeddddd.ae2enhanced.client.gui.planview.PlanViewHelper;
 import com.github.aeddddd.ae2enhanced.client.specialcrafting.SpecialPlanClientCache;
 import com.github.aeddddd.ae2enhanced.client.specialcrafting.SpecialPlanTooltip;
+import com.github.aeddddd.ae2enhanced.specialcrafting.SpecialPlanExactInfo;
 import com.github.aeddddd.ae2enhanced.specialcrafting.SpecialPlanInfo;
+import com.github.aeddddd.ae2enhanced.storage.HugeCount;
+import com.github.aeddddd.ae2enhanced.storage.QuantityFormatter;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.gui.Gui;
@@ -28,13 +33,11 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 
 import java.util.Collections;
+import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.List;
 
 /**
  * 合成确认界面(GuiCraftConfirm)显示增强.
@@ -86,20 +89,36 @@ public abstract class MixinGuiCraftConfirm implements IPlanViewHost {
     private boolean ae2enhanced$planTimed;
     @Unique
     private long ae2enhanced$planElapsedNanos = -1L;
+    @Unique
+    private HugeCount ae2enhanced$storedTotal = HugeCount.ZERO;
+    @Unique
+    private HugeCount ae2enhanced$pendingTotal = HugeCount.ZERO;
+    @Unique
+    private HugeCount ae2enhanced$missingTotal = HugeCount.ZERO;
+    @Unique
+    private int ae2enhanced$planWindowId = -1;
+    @Unique
+    private int ae2enhanced$panelX = -1;
+    @Unique
+    private int ae2enhanced$panelY;
 
     // ==================== 列表重建(排序 + 搜索过滤) ====================
 
     @Inject(method = "postUpdate", at = @At("HEAD"))
     private void ae2enhanced$capturePlanTime(List<IAEItemStack> list, byte ref, CallbackInfo ci) {
+        SpecialPlanClientCache.beginWindow(this, this.ccc.windowId,
+                ((PlanStatsAccess) this.ccc).ae2e$targetStackValue());
         if (!this.ae2enhanced$planTimed && this.ae2enhanced$planStartNanos > 0L) {
             this.ae2enhanced$planTimed = true;
-            this.ae2enhanced$planElapsedNanos =
-                    Math.max(0L, System.nanoTime() - this.ae2enhanced$planStartNanos);
+            this.ae2enhanced$planElapsedNanos = Math.max(0L, System.nanoTime() - this.ae2enhanced$planStartNanos);
         }
     }
 
     @Inject(method = "postUpdate", at = @At("TAIL"))
     private void ae2enhanced$onPostUpdate(List<IAEItemStack> list, byte ref, CallbackInfo ci) {
+        this.ae2enhanced$storedTotal = PlanViewHelper.totalCount(this.storage);
+        this.ae2enhanced$pendingTotal = PlanViewHelper.totalCount(this.pending);
+        this.ae2enhanced$missingTotal = PlanViewHelper.totalCount(this.missing);
         ae2enhanced$refreshView();
     }
 
@@ -121,9 +140,17 @@ public abstract class MixinGuiCraftConfirm implements IPlanViewHost {
         // 以未初始化状态留在屏幕上, 并在下一帧渲染时崩溃.
         try {
             GuiContainer self = (GuiContainer) (Object) this;
-            this.ae2enhanced$planStartNanos = System.nanoTime();
-            this.ae2enhanced$planTimed = false;
-            this.ae2enhanced$planElapsedNanos = -1L;
+            if (self.inventorySlots != null) {
+                int windowId = self.inventorySlots.windowId;
+                if (this.ae2enhanced$planWindowId != windowId) {
+                    this.ae2enhanced$planWindowId = windowId;
+                    this.ae2enhanced$planStartNanos = System.nanoTime();
+                    this.ae2enhanced$planTimed = false;
+                    this.ae2enhanced$planElapsedNanos = -1L;
+                }
+                SpecialPlanClientCache.beginWindow(this, windowId,
+                        ((PlanStatsAccess) this.ccc).ae2e$targetStackValue());
+            }
             int guiLeft = self.getGuiLeft();
             int guiTop = self.getGuiTop();
             // 底部按钮行空位(Cancel 与 Start 之间)
@@ -177,6 +204,14 @@ public abstract class MixinGuiCraftConfirm implements IPlanViewHost {
             this.ae2enhanced$search.draw();
         }
         GuiScreen self = (GuiScreen) (Object) this;
+        SpecialPlanExactInfo exact = SpecialPlanClientCache.exactInfo();
+        if (exact != null && ae2enhanced$panelX >= 0
+                && ae2enhanced$isHover(ae2enhanced$panelX, ae2enhanced$panelY, 88, 30, mouseX, mouseY)) {
+            int row = (mouseY - ae2enhanced$panelY) / 10;
+            HugeCount total = row == 0 ? exact.storedTotal : row == 1 ? exact.pendingTotal : exact.missingTotal;
+            self.drawHoveringText(Collections.singletonList(QuantityFormatter.format(total)), mouseX, mouseY);
+            return;
+        }
         if (this.ae2enhanced$sortButton != null && ae2enhanced$isHover(this.ae2enhanced$sortButton.x,
                 this.ae2enhanced$sortButton.y, this.ae2enhanced$sortButton.width,
                 this.ae2enhanced$sortButton.height, mouseX, mouseY)) {
@@ -290,6 +325,7 @@ public abstract class MixinGuiCraftConfirm implements IPlanViewHost {
     @Inject(method = "drawFG", at = @At("TAIL"))
     private void ae2enhanced$drawPlanStats(int offsetX, int offsetY, int mouseX, int mouseY,
             CallbackInfo ci) {
+        ae2enhanced$panelX = -1;
         try {
             GuiContainer self = (GuiContainer) (Object) this;
             FontRenderer font = Minecraft.getMinecraft().fontRenderer;
@@ -336,22 +372,34 @@ public abstract class MixinGuiCraftConfirm implements IPlanViewHost {
             Gui.drawRect(left + 4, top + 15,
                     left + panelWidth - 4, top + 16, 0xFF8B8B8B);
             int y = top + 19;
-            font.drawString(I18n.format("gui.ae2enhanced.plan.stats.bytes",
-                    PlanViewHelper.formatBytes(this.ccc.getUsedBytes())), left + 5, y, 0xFF404040, false);
+            SpecialPlanExactInfo exact = SpecialPlanClientCache.exactInfo();
+            String bytesText = exact != null && !exact.bytesAvailable
+                    ? I18n.format("gui.ae2enhanced.plan.stats.unavailable")
+                    : PlanViewHelper.formatBytes(this.ccc.getUsedBytes());
+            font.drawString(I18n.format("gui.ae2enhanced.plan.stats.bytes", bytesText),
+                    left + 5, y, 0xFF404040, false);
             y += 10;
             String time = this.ae2enhanced$planElapsedNanos >= 0L
                     ? ae2enhanced$formatPlanTime() : "-";
             font.drawString(I18n.format("gui.ae2enhanced.plan.stats.time", time),
                     left + 5, y, 0xFF404040, false);
             y += 10;
+            ae2enhanced$panelX = screenLeft;
+            ae2enhanced$panelY = offsetY + y;
             font.drawString(I18n.format("gui.ae2enhanced.plan.stats.stored",
-                    PlanViewHelper.formatCount(PlanViewHelper.totalCount(this.storage))), left + 5, y, 0xFF404040, false);
+                    exact != null ? PlanViewHelper.formatCount(exact.storedTotal)
+                            : PlanViewHelper.formatCount(ae2enhanced$storedTotal)),
+                    left + 5, y, 0xFF404040, false);
             y += 10;
             font.drawString(I18n.format("gui.ae2enhanced.plan.stats.crafting",
-                    PlanViewHelper.formatCount(PlanViewHelper.totalCount(this.pending))), left + 5, y, 0xFF404040, false);
+                    exact != null ? PlanViewHelper.formatCount(exact.pendingTotal)
+                            : PlanViewHelper.formatCount(ae2enhanced$pendingTotal)),
+                    left + 5, y, 0xFF404040, false);
             y += 10;
             font.drawString(I18n.format("gui.ae2enhanced.plan.stats.missing",
-                    PlanViewHelper.formatCount(PlanViewHelper.totalCount(this.missing))), left + 5, y, 0xFF404040, false);
+                    exact != null ? PlanViewHelper.formatCount(exact.missingTotal)
+                            : PlanViewHelper.formatCount(ae2enhanced$missingTotal)),
+                    left + 5, y, 0xFF404040, false);
             y += 10;
             PlanStatsAccess access = (PlanStatsAccess) this.ccc;
             int unresolved = access.ae2e$unresolvedUnitsValue();
@@ -363,7 +411,7 @@ public abstract class MixinGuiCraftConfirm implements IPlanViewHost {
                 String patternLine = patterns >= 0
                         ? I18n.format("gui.ae2enhanced.plan.stats.patterns", patterns)
                         : I18n.format("gui.ae2enhanced.plan.stats.types",
-                                PlanViewHelper.countTypes(this.pending));
+                                ae2enhanced$stats.second);
                 font.drawString(patternLine, left + 5, y, 0xFF404040, false);
             }
             y += 10;
@@ -392,8 +440,11 @@ public abstract class MixinGuiCraftConfirm implements IPlanViewHost {
     private String ae2enhanced$rewriteText(String text) {
         // 标题行: 字节数缩写 + 截断为搜索框留位
         if (text.startsWith(GuiText.CraftingPlan.getLocal() + " - ")) {
-            String rewritten = ae2enhanced$abbreviateBytes(text);
-            String revised;
+            SpecialPlanExactInfo exact = SpecialPlanClientCache.exactInfo();
+            String rewritten = exact != null && !exact.bytesAvailable
+                    ? GuiText.CraftingPlan.getLocal() + " - "
+                            + I18n.format("gui.ae2enhanced.plan.stats.unavailable")
+                    : ae2enhanced$abbreviateBytes(text);
             if (this.ae2enhanced$planElapsedNanos >= 0L) {
                 String suffix = " · " + ae2enhanced$formatPlanTime();
                 int suffixWidth = Minecraft.getMinecraft()
@@ -406,18 +457,26 @@ public abstract class MixinGuiCraftConfirm implements IPlanViewHost {
         // 计数行(库存/缺料/待合成): 原生 >= 10M 封顶为 m, 扩展为完整 K/M/G/T/P/E 缩写
         String prefix;
         IItemList<IAEItemStack> list;
+        SpecialPlanExactInfo.Kind kind;
         if (text.startsWith(prefix = GuiText.FromStorage.getLocal() + ": ")) {
             list = this.storage;
+            kind = SpecialPlanExactInfo.Kind.STORED;
         } else if (text.startsWith(prefix = GuiText.Missing.getLocal() + ": ")) {
             list = this.missing;
+            kind = SpecialPlanExactInfo.Kind.MISSING;
         } else if (text.startsWith(prefix = GuiText.ToCraft.getLocal() + ": ")) {
             list = this.pending;
+            kind = SpecialPlanExactInfo.Kind.PENDING;
         } else {
             return text;
         }
         IAEItemStack cell = this.ae2enhanced$cellStack;
         if (cell == null || list == null) {
             return text;
+        }
+        HugeCount exactAmount = SpecialPlanClientCache.exactAmount(cell, kind);
+        if (exactAmount != null && exactAmount.exceedsLong()) {
+            return prefix + QuantityFormatter.compact(exactAmount);
         }
         IAEItemStack stack = list.findPrecise(cell);
         if (stack == null || stack.getStackSize() < 10_000_000L) {
@@ -453,26 +512,55 @@ public abstract class MixinGuiCraftConfirm implements IPlanViewHost {
                 return message;
             }
             SpecialPlanInfo info = SpecialPlanClientCache.infoFor(hovered.asItemStackRepresentation());
-            if (info == null) {
+            SpecialPlanExactInfo exact = SpecialPlanClientCache.exactInfo();
+            if (info == null && exact == null) {
                 return message;
             }
             StringBuilder sb = new StringBuilder(message);
-            SpecialPlanInfo.Entry entry = info.entryFor(hovered);
-            if (entry != null) {
-                for (String line : SpecialPlanTooltip
-                        .tooltipLines(hovered, entry)) {
-                    sb.append('\n').append(line);
+            if (info != null) {
+                SpecialPlanInfo.Entry entry = info.entryFor(hovered);
+                if (entry != null) {
+                    for (String line : SpecialPlanTooltip
+                            .tooltipLines(hovered, entry)) {
+                        sb.append('\n').append(line);
+                    }
+                } else {
+                    long calls = info.callCountOf(hovered);
+                    if (calls > 0 && (exact == null || exact.callCountOf(hovered) == null)) {
+                        sb.append('\n').append(SpecialPlanTooltip
+                                .normalDescriptionLine(calls));
+                    }
                 }
-            } else {
-                long calls = info.callCountOf(hovered);
-                if (calls > 0) {
-                    sb.append('\n').append(SpecialPlanTooltip
-                            .normalDescriptionLine(calls));
+            }
+            if (exact != null) {
+                ae2enhanced$appendExactAmount(sb, "gui.ae2enhanced.plan.exact.stored",
+                        exact.amountFor(hovered, SpecialPlanExactInfo.Kind.STORED));
+                ae2enhanced$appendExactAmount(sb, "gui.ae2enhanced.plan.exact.crafting",
+                        exact.amountFor(hovered, SpecialPlanExactInfo.Kind.PENDING));
+                ae2enhanced$appendExactAmount(sb, "gui.ae2enhanced.plan.exact.missing",
+                        exact.amountFor(hovered, SpecialPlanExactInfo.Kind.MISSING));
+                ae2enhanced$appendExactAmount(sb, "gui.ae2enhanced.plan.exact.calls",
+                        exact.callCountOf(hovered));
+                if (!exact.bytesAvailable) {
+                    sb.append('\n').append("\u00a7c")
+                            .append(I18n.format("gui.ae2enhanced.plan.exact.bytes_unavailable"));
+                }
+                if (exact.truncated) {
+                    sb.append('\n').append("\u00a7c")
+                            .append(I18n.format("gui.ae2enhanced.plan.exact.truncated"));
                 }
             }
             return sb.toString();
         } catch (Throwable t) {
             return message;
+        }
+    }
+
+    @Unique
+    private void ae2enhanced$appendExactAmount(StringBuilder sb, String langKey, HugeCount amount) {
+        if (amount != null && amount.exceedsLong()) {
+            sb.append('\n').append("\u00a77")
+                    .append(I18n.format(langKey, QuantityFormatter.format(amount)));
         }
     }
 

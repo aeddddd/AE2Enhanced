@@ -2,20 +2,28 @@ package com.github.aeddddd.ae2enhanced.tile;
 
 import appeng.api.AEApi;
 import appeng.api.config.Actionable;
+import appeng.api.networking.IGrid;
+import appeng.api.networking.IGridNode;
+import appeng.api.networking.events.MENetworkBootingStatusChange;
+import appeng.api.networking.events.MENetworkCellArrayUpdate;
 import appeng.api.networking.security.IActionSource;
+import appeng.api.networking.storage.IStorageGrid;
 import appeng.api.storage.channels.IFluidStorageChannel;
 import appeng.api.storage.channels.IItemStorageChannel;
 import appeng.api.storage.data.IAEFluidStack;
 import appeng.api.storage.data.IAEItemStack;
-import com.github.aeddddd.ae2enhanced.storage.AttachmentToken;
-import com.github.aeddddd.ae2enhanced.storage.HyperdimensionalStorageFile;
-import com.github.aeddddd.ae2enhanced.storage.HyperdimensionalStorageManager;
-import com.github.aeddddd.ae2enhanced.storage.ItemStorageAdapter;
+import appeng.me.GridAccessException;
+import appeng.me.cache.GridStorageCache;
+import appeng.me.helpers.AENetworkProxy;
+import com.github.aeddddd.ae2enhanced.storage.*;
 import com.github.aeddddd.ae2enhanced.storage.energy.EnergyStorageChannel;
 import com.github.aeddddd.ae2enhanced.storage.energy.IEnergyStorageChannel;
 import com.github.aeddddd.ae2enhanced.test.util.AE2TestBootstrap;
+import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 import net.minecraft.world.storage.ISaveHandler;
 import net.minecraftforge.fluids.FluidRegistry;
@@ -36,8 +44,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
 
 class TileHyperdimensionalControllerAttachmentTest {
 
@@ -134,6 +142,154 @@ class TileHyperdimensionalControllerAttachmentTest {
     @AfterEach
     void closeSessions() {
         HyperdimensionalStorageManager.closeAll();
+    }
+
+    private TileHyperdimensionalController restoredController() {
+        World world = mock(World.class);
+        ISaveHandler saves = mock(ISaveHandler.class);
+        when(world.getSaveHandler()).thenReturn(saves);
+        when(saves.getWorldDirectory()).thenReturn(tempDir.toFile());
+        when(world.getBlockState(any(BlockPos.class))).thenReturn(Blocks.STONE.getDefaultState());
+        when(world.getTotalWorldTime()).thenReturn(1L);
+        TileHyperdimensionalController tile = new TileHyperdimensionalController();
+        tile.setWorld(world);
+        tile.proxy = mock(AENetworkProxy.class);
+        NBTTagCompound data = new NBTTagCompound();
+        data.setBoolean("formed", true);
+        data.setUniqueId("nexusId", UUID.randomUUID());
+        tile.readFromNBT(data);
+        tile.validate();
+        return tile;
+    }
+
+    @Test
+    void storageFirstAttachesWhenNodeBecomesActiveAfterRetryWindowWithoutAnotherEvent() throws Exception {
+        TileHyperdimensionalController tile = restoredController();
+        IGrid grid = mock(IGrid.class);
+        IStorageGrid storage = mock(IStorageGrid.class);
+        when(tile.proxy.getGrid()).thenThrow(new GridAccessException()).thenReturn(grid);
+        when(grid.getCache(IStorageGrid.class)).thenReturn(null).thenReturn(storage);
+        try {
+            tile.update();
+            verify(tile.proxy).onReady();
+            injectItem(tile.getItemAdapter());
+            tile.update();
+            tile.onBootingStateChange(new MENetworkBootingStatusChange());
+            when(tile.getWorld().getTotalWorldTime()).thenReturn(3601L);
+            tile.update();
+            verify(grid, never()).postEvent(any(MENetworkCellArrayUpdate.class));
+            assertThat(HugeStockViews.snapshot(grid).isEmpty()).isTrue();
+
+            when(tile.proxy.isActive()).thenReturn(true);
+            tile.update();
+            tile.update();
+            verify(grid).postEvent(any(MENetworkCellArrayUpdate.class));
+            ResourceKey dye = ResourceKey.of(new ItemStack(Items.DYE, 1, 4));
+            assertThat(HugeStockViews.snapshot(grid).get(dye)).isEqualTo(HugeCount.of(1L));
+            verify(storage, never()).postAlterationOfStoredItems(any(), any(), any());
+            injectItem(tile.getItemAdapter());
+            tile.update();
+            verify(storage).postAlterationOfStoredItems(any(), any(), any());
+            when(tile.getWorld().getTotalWorldTime()).thenReturn(3701L);
+            tile.update();
+            when(tile.getWorld().getTotalWorldTime()).thenReturn(6001L);
+            tile.update();
+            verify(grid, times(2)).postEvent(any(MENetworkCellArrayUpdate.class));
+        } finally {
+            tile.onChunkUnload();
+        }
+        assertThat(HugeStockViews.snapshot(grid).isEmpty()).isTrue();
+    }
+
+    @Test
+    void openTerminalRecoversFromEmptySnapshotAndCountsPreActivationInsertOnlyOnce() throws Exception {
+        TileHyperdimensionalController tile = restoredController();
+        IGrid grid = mock(IGrid.class);
+        IGridNode node = mock(IGridNode.class);
+        GridStorageCache storage = new GridStorageCache(grid);
+        when(grid.getCache(IStorageGrid.class)).thenReturn(storage);
+        when(grid.postEvent(any(MENetworkCellArrayUpdate.class))).thenAnswer(call -> {
+            MENetworkCellArrayUpdate event = call.getArgument(0);
+            storage.cellUpdate(event);
+            return event;
+        });
+        when(tile.proxy.getGrid()).thenReturn(grid);
+        when(tile.proxy.getNode()).thenReturn(node);
+        when(tile.proxy.isActive()).thenAnswer(call -> node.isActive());
+        IItemStorageChannel items = AEApi.instance().storage().getStorageChannel(IItemStorageChannel.class);
+        TerminalQueryService terminal = new TerminalQueryService(storage.getInventory(items));
+        TerminalQueryService.Query page = new TerminalQueryService.Query("", (byte) 0, (byte) 0,
+                (byte) 0, (byte) 0, 0, 45, null, null);
+        try {
+            tile.update();
+            storage.addNode(node, tile);
+            storage.onUpdateTick();
+            assertThat(terminal.query(page).items).isEmpty();
+
+            // 两次控制器 tick 之间先入库再通电。AE2 挂载时已向监听器发布整个库存。
+            injectItem(tile.getItemAdapter());
+            when(node.isActive()).thenReturn(true);
+            tile.update();
+            assertThat(terminal.query(page).items).extracting(IAEItemStack::getStackSize).containsExactly(1L);
+            storage.onUpdateTick();
+            assertThat(terminal.query(page).items).extracting(IAEItemStack::getStackSize).containsExactly(1L);
+
+            when(node.isActive()).thenReturn(false);
+            tile.update();
+            storage.onUpdateTick();
+            assertThat(terminal.query(page).items).isEmpty();
+            when(node.isActive()).thenReturn(true);
+            tile.update();
+            storage.onUpdateTick();
+            assertThat(terminal.query(page).items).extracting(IAEItemStack::getStackSize).containsExactly(1L);
+            injectItem(tile.getItemAdapter());
+            tile.update();
+            storage.onUpdateTick();
+            assertThat(terminal.query(page).items).extracting(IAEItemStack::getStackSize).containsExactly(2L);
+        } finally {
+            terminal.close();
+            tile.invalidate();
+        }
+    }
+
+    @Test
+    void gridFirstRegistersOnFirstTickAndFollowsDirectGridSwitchAndPowerCycle() throws Exception {
+        TileHyperdimensionalController tile = restoredController();
+        IGrid first = mock(IGrid.class);
+        IGrid second = mock(IGrid.class);
+        when(first.getCache(IStorageGrid.class)).thenReturn(mock(IStorageGrid.class));
+        IStorageGrid secondStorage = mock(IStorageGrid.class);
+        when(second.getCache(IStorageGrid.class)).thenReturn(secondStorage);
+        when(tile.proxy.getGrid()).thenReturn(first);
+        when(tile.proxy.isActive()).thenReturn(true);
+        try {
+            tile.update();
+            injectItem(tile.getItemAdapter());
+            assertThat(HugeStockViews.snapshot(first).size()).isEqualTo(1);
+            verify(first).postEvent(any(MENetworkCellArrayUpdate.class));
+
+            when(tile.proxy.getGrid()).thenReturn(second);
+            tile.update();
+            assertThat(HugeStockViews.snapshot(first).isEmpty()).isTrue();
+            assertThat(HugeStockViews.snapshot(second).size()).isEqualTo(1);
+            verify(second).postEvent(any(MENetworkCellArrayUpdate.class));
+            verify(secondStorage, never()).postAlterationOfStoredItems(any(), any(), any());
+
+            when(tile.proxy.isActive()).thenReturn(false);
+            tile.update();
+            tile.update();
+            assertThat(HugeStockViews.snapshot(second).isEmpty()).isTrue();
+            verify(second, times(2)).postEvent(any(MENetworkCellArrayUpdate.class));
+            when(tile.proxy.isActive()).thenReturn(true);
+            tile.gridChanged();
+            tile.onBootingStateChange(new MENetworkBootingStatusChange());
+            tile.update();
+            assertThat(HugeStockViews.snapshot(second).size()).isEqualTo(1);
+            verify(second, times(3)).postEvent(any(MENetworkCellArrayUpdate.class));
+        } finally {
+            tile.invalidate();
+        }
+        assertThat(HugeStockViews.snapshot(second).isEmpty()).isTrue();
     }
 
     @Test

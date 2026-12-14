@@ -64,8 +64,25 @@ public class ItemStorageAdapter extends AbstractStorageAdapter<IAEItemStack, Ite
     @Override
     public HugeStock snapshot() {
         if (file != null) file.awaitLoaded();
+        try {
+            return readSnapshot(() -> {});
+        } catch (InterruptedException impossible) {
+            throw new AssertionError(impossible);
+        }
+    }
+
+    @Override
+    public HugeStock snapshot(Checkpoint checkpoint) throws InterruptedException {
+        if (checkpoint == null) return snapshot();
+        if (file != null) file.awaitLoaded(checkpoint);
+        return readSnapshot(checkpoint);
+    }
+
+    private HugeStock readSnapshot(Checkpoint checkpoint) throws InterruptedException {
         HugeStock.Builder builder = HugeStock.builder();
+        int visited = 0;
         for (Map.Entry<Object, HugeCount> entry : rawEntries()) {
+            if ((visited++ & 255) == 0) checkpoint.check();
             if (!(entry.getKey() instanceof ItemDescriptor)) {
                 continue;
             }

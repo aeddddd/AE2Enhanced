@@ -1,16 +1,13 @@
 package com.github.aeddddd.ae2enhanced.container;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.JsonToNBT;
 import net.minecraft.nbt.NBTTagCompound;
-
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * 阶段 4a：布局在终端物品 NBT 上的读写。
@@ -33,6 +30,37 @@ class OmniTerminalLayoutNbtTest {
         ItemStack stack = new ItemStack(Items.STICK);
         assertTrue(OmniTerminalLayoutNbt.write(stack, JSON));
         assertEquals(JSON, OmniTerminalLayoutNbt.read(stack));
+    }
+
+    @Test
+    void layoutFitsOneBookmarkLineAndPreservesEscapedText() throws Exception {
+        String layout = "{\r\n  \"name\": \"a\\nb & <test>\",\n  \"roots\": []\n}";
+        ItemStack stack = new ItemStack(Items.STICK);
+        assertTrue(OmniTerminalLayoutNbt.write(stack, layout));
+        String bookmark = stack.writeToNBT(new NBTTagCompound()).toString();
+        assertFalse(bookmark.contains("\n"));
+        assertFalse(bookmark.contains("\r"));
+        ItemStack restored = new ItemStack(JsonToNBT.getTagFromJson(bookmark));
+        com.google.gson.JsonParser parser = new com.google.gson.JsonParser();
+        assertEquals(parser.parse(layout), parser.parse(OmniTerminalLayoutNbt.read(restored)));
+    }
+
+    @Test
+    void legacyLayoutMigrationRequiresValidLayoutAndPreservesOtherTags() {
+        ItemStack stack = new ItemStack(Items.STICK);
+        NBTTagCompound tag = new NBTTagCompound();
+        stack.setTagCompound(tag);
+        tag.setInteger("omni_scroll_offset", 5);
+        tag.setString(OmniTerminalLayoutNbt.KEY_LAYOUT, "{\n  \"version\": 2,\n  \"roots\": []\n}");
+        OmniTerminalLayoutNbt.migrateMultilineLayout(stack);
+        String migrated = OmniTerminalLayoutNbt.read(stack);
+        assertFalse(migrated.contains("\n"));
+        assertTrue(SplicedTermLayoutValidator.isValid(migrated));
+        assertEquals(5, tag.getInteger("omni_scroll_offset"));
+        String broken = "{\n  \"version\": 2,";
+        tag.setString(OmniTerminalLayoutNbt.KEY_LAYOUT, broken);
+        OmniTerminalLayoutNbt.migrateMultilineLayout(stack);
+        assertEquals(broken, OmniTerminalLayoutNbt.read(stack));
     }
 
     @Test

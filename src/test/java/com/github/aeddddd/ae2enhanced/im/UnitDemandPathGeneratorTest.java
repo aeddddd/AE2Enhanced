@@ -1,39 +1,21 @@
 package com.github.aeddddd.ae2enhanced.im;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
-import java.math.BigInteger;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Random;
-import java.util.TreeMap;
-import java.util.function.Predicate;
-
-import org.junit.jupiter.api.Test;
-import org.mockito.Mockito;
-
+import appeng.api.networking.crafting.ICraftingPatternDetails;
+import appeng.api.storage.data.IAEItemStack;
+import appeng.util.item.AEItemStack;
+import com.github.aeddddd.ae2enhanced.test.support.SimulationEnv;
 import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 
-import appeng.api.networking.crafting.ICraftingPatternDetails;
-import appeng.api.storage.data.IAEItemStack;
-import appeng.util.item.AEItemStack;
+import java.math.BigInteger;
+import java.util.*;
+import java.util.function.Predicate;
 
-import com.github.aeddddd.ae2enhanced.im.RecursiveCraftingHelper;
-import com.github.aeddddd.ae2enhanced.im.StableOrder;
-import com.github.aeddddd.ae2enhanced.test.support.SimulationEnv;
+import static org.junit.jupiter.api.Assertions.*;
 
 /** 单元需求路径生成：生产者表、拓扑、首←末反馈、多需求一次结算与外部边界。 */
 public class UnitDemandPathGeneratorTest {
@@ -424,6 +406,112 @@ public class UnitDemandPathGeneratorTest {
     }
 
     @Test
+    public void expandsCraftableDeficitLeftByAStockBoundary() throws Exception {
+        BigInteger[][] a = {
+                { ONE, ZERO, ZERO },
+                { value(-2), value(2), ONE.negate() },
+                { ZERO, ONE.negate(), ONE }
+        };
+        IntegerModel model = stockMatrix(a, new BigInteger[] { ONE, ZERO, ZERO },
+                Collections.singletonMap(1, ONE));
+        NetworkPatternIndex index = NetworkPatternIndex.of(new SimulationEnv().craftingGrid());
+        UnitDemandPathGenerator.Result result = UnitDemandPathGenerator.generate(model, index,
+                new SearchBudget(0, 0, 1, Long.MAX_VALUE));
+
+        assertTrue(result.ready(), result.reason);
+        assertTrue(result.recovery.deficits.isEmpty());
+        assertEquals(ONE, result.assignment.countOf(0));
+        assertEquals(ONE, result.assignment.countOf(1));
+        assertEquals(ONE, result.assignment.countOf(2));
+        assertArrayEquals(model.complete(executions(result.assignment, model)), result.recovery.vector);
+    }
+
+    @Test
+    public void reversibleExchangeUsesOnlyAvailableStock() throws Exception {
+        IntegerModel model = ring(ONE, 5, Collections.singletonMap(2, value(3)));
+        NetworkPatternIndex index = NetworkPatternIndex.of(new SimulationEnv().craftingGrid());
+        UnitDemandPathGenerator.Result result = UnitDemandPathGenerator.generate(model, index,
+                new SearchBudget(0, 0, 1, Long.MAX_VALUE));
+        assertTrue(result.ready(), result.reason);
+        assertEquals(value(3), result.assignment.countOf(1));
+        assertEquals(ZERO, result.assignment.countOf(2));
+        assertEquals(Collections.singletonMap(1, value(2)), result.recovery.deficits);
+    }
+
+    @Test
+    public void scaledExchangeUsesIndependentSourceAndPreservesPackingCost() throws Exception {
+        BigInteger[][] a = {
+                { value(32000), value(-1000), ZERO },
+                { value(-32), ONE, ONE }
+        };
+        IAEItemStack empty = canon(3);
+        BigInteger huge = BigInteger.TEN.pow(32);
+        BigInteger[] demand = { value(32000).multiply(huge), value(2) };
+        NetworkPatternIndex index = NetworkPatternIndex.of(new SimulationEnv().craftingGrid());
+        Map<Integer, Map<IAEItemStack, BigInteger>> cost = Collections.singletonMap(1,
+                Collections.singletonMap(empty, ONE));
+        IntegerModel model = model(Arrays.asList(canon(0), canon(1)), a, demand, cost, null, Collections.emptyMap());
+        UnitDemandPathGenerator.Result result = UnitDemandPathGenerator.generate(model, index,
+                new SearchBudget(0, 0, 1, Long.MAX_VALUE));
+        assertTrue(result.ready(), result.reason);
+        assertEquals(huge, result.assignment.countOf(0));
+        assertEquals(ZERO, result.assignment.countOf(1));
+        assertEquals(huge.multiply(value(32)).add(value(2)), result.assignment.countOf(2));
+        assertTrue(result.externalBoundary.isEmpty());
+        assertTrue(result.recovery.deficitFree);
+
+        // 没有环外路线时，用真实流体库存灌装，并且仍然要支付空容器。
+        BigInteger[][] pair = { { value(32000), value(-1000) }, { value(-32), ONE } };
+        IntegerModel packed = model(Arrays.asList(canon(0), canon(1)), pair, new BigInteger[] { ZERO, value(2) },
+                cost, null, Collections.singletonMap(0, value(2000)));
+        result = UnitDemandPathGenerator.generate(packed, index, new SearchBudget(0, 0, 1, Long.MAX_VALUE));
+        assertTrue(result.ready(), result.reason);
+        assertEquals(value(2), result.externalBoundary.get(empty));
+        assertEquals(ZERO, result.assignment.countOf(0));
+    }
+
+    @Test
+    public void stalledJointInputSwitchesRouteWithoutLosingIndependentDemand() throws Exception {
+        // A <- B + C, B <- A；替代 A <- D。撤回失败路线时 C 消耗必须一起归零。
+        BigInteger[][] a = {
+                { ONE, ONE.negate(), ONE, ZERO },
+                { ONE.negate(), ONE, ZERO, ZERO },
+                { ONE.negate(), ZERO, ZERO, ZERO },
+                { ZERO, ZERO, ONE.negate(), ONE.negate() },
+                { ZERO, ZERO, ZERO, ONE }
+        };
+        IntegerModel model = stockMatrix(a, new BigInteger[] { ONE, ZERO, ZERO, ZERO, ONE },
+                Collections.singletonMap(3, value(2)));
+        NetworkPatternIndex index = NetworkPatternIndex.of(new SimulationEnv().craftingGrid());
+        UnitDemandPathGenerator.Result result = UnitDemandPathGenerator.generate(model, index,
+                new SearchBudget(0, 0, 1, Long.MAX_VALUE));
+        assertTrue(result.ready(), result.reason);
+        assertTrue(result.recovery.deficitFree);
+        assertEquals(Arrays.asList(2, 3), result.assignment.columns());
+        assertEquals(value(2), result.recovery.vector[model.sourceCol()[3]]);
+        assertArrayEquals(result.recovery.vector, UnitDemandPathGenerator.generate(model, index).recovery.vector);
+    }
+
+    @Test
+    public void threeWayExchangeUsesWholeBatchesAcrossTwoEdges() throws Exception {
+        BigInteger[][] a = {
+                { ONE, ZERO, ZERO, ZERO },
+                { value(-5), ONE, ZERO, value(-3) },
+                { ZERO, value(-2), value(2), ZERO },
+                { ZERO, ZERO, ONE.negate(), value(3) }
+        };
+        IntegerModel model = stockMatrix(a, new BigInteger[] { ONE, ZERO, ZERO, ZERO },
+                Collections.singletonMap(3, value(3)));
+        UnitDemandPathGenerator.Result result = UnitDemandPathGenerator.generate(model,
+                NetworkPatternIndex.of(new SimulationEnv().craftingGrid()), new SearchBudget(0, 0, 1, Long.MAX_VALUE));
+        assertTrue(result.ready(), result.reason);
+        assertEquals(value(3), result.assignment.countOf(1));
+        assertEquals(value(3), result.assignment.countOf(2));
+        assertEquals(ZERO, result.assignment.countOf(3));
+        assertEquals(Collections.singletonMap(1, value(2)), result.recovery.deficits);
+    }
+
+    @Test
     public void keepsOriginalRingFailureWithoutStock() throws Exception {
         IntegerModel model = ring(ONE, 1, Collections.emptyMap());
         UnitDemandPathGenerator.Result result = UnitDemandPathGenerator.generate(model, NO_EMITTER);
@@ -510,8 +598,8 @@ public class UnitDemandPathGeneratorTest {
         assertEquals(2, result.paths.size());
         assertEquals(ONE, result.assignment.countOf(0));
         assertEquals(ONE, result.assignment.countOf(1));
-        assertEquals(ONE, result.assignment.countOf(2));
-        assertEquals(ONE, result.assignment.countOf(3));
+        assertEquals(ZERO, result.assignment.countOf(2), "无结余时不能虚构一圈互转");
+        assertEquals(ZERO, result.assignment.countOf(3));
         assertEquals(Collections.singletonMap(2, ONE), result.recovery.deficits);
         assertArrayEquals(model.complete(executions(result.assignment, model)), result.recovery.vector);
     }

@@ -1,6 +1,5 @@
 package com.github.aeddddd.ae2enhanced.specialcrafting;
 
-import com.github.aeddddd.ae2enhanced.im.RecursiveCraftingHelper;
 import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.networking.security.IActionSource;
 import appeng.api.storage.data.IAEItemStack;
@@ -8,12 +7,14 @@ import appeng.crafting.CraftingJob;
 import appeng.crafting.CraftingTreeNode;
 import appeng.crafting.CraftingTreeProcess;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
+import com.github.aeddddd.ae2enhanced.im.RecursiveCraftingHelper;
 import com.github.aeddddd.ae2enhanced.specialcrafting.packet.PacketSpecialPlanInfo;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 普通计划的调用次数显示钩子.
@@ -23,13 +24,20 @@ import java.util.Map;
  */
 public final class SpecialPlanDisplayHook {
 
+    private static final AtomicLong PLAN_IDS = new AtomicLong();
+
     private SpecialPlanDisplayHook() {
+    }
+
+    /** 精确计划附加包的唯一计划号；由确认窗口发送时取用。 */
+    public static long nextPlanId() {
+        return PLAN_IDS.incrementAndGet();
     }
 
     /**
      * 计算完成后发送显示信息（仅玩家发起的请求）.
-     * <p>统一经 {@link SpecialPlanInfo#compute} 从树自恢复:特殊/DAG 计划含结构标注,
-     * 普通计划含调用次数;空信息也发送以清空客户端上一次计划的缓存.</p>
+     * <p>48 号包保持既有行为与 wire format；超 long 计划的 78 号精确附加包
+     * 由 {@code MixinContainerCraftConfirm} 在绑定 result 后按窗口发送。</p>
      */
     public static void sendPlanInfo(CraftingJob job) {
         try {

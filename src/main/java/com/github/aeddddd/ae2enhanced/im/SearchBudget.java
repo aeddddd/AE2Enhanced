@@ -8,6 +8,10 @@ public final class SearchBudget {
     private final long deadlineNanos;
     private int nodes;
     private int pivots;
+    private long closureNanos;
+    private long modelNanos;
+    private long solveNanos;
+    private long scheduleNanos;
 
     public SearchBudget(int maxNodes, int maxPivots, long maxTableauCells, long deadlineNanos) {
         this.maxNodes = Math.max(0, maxNodes);
@@ -51,6 +55,33 @@ public final class SearchBudget {
         return this.nodes < this.maxNodes;
     }
 
+    boolean canRefine(IntegerModel model) {
+        return canRefine(model.keys.size(), model.columns.size());
+    }
+
+    boolean canRefine(int rows, int columns) {
+        return canEnterNode() && this.pivots < this.maxPivots
+                && (rows + 2L) * (columns + 2L) <= this.maxTableauCells;
+    }
+
+    void recordClosure(long start) {
+        closureNanos += System.nanoTime() - start;
+    }
+
+    void recordUnit(long start, long built) {
+        modelNanos += built - start;
+        solveNanos += System.nanoTime() - built;
+    }
+
+    void recordSchedule(long start) {
+        scheduleNanos += System.nanoTime() - start;
+    }
+
+    public String phaseMillis() {
+        return "closure=" + closureNanos / 1000000L + " model=" + modelNanos / 1000000L
+                + " solve=" + solveNanos / 1000000L + " schedule=" + scheduleNanos / 1000000L;
+    }
+
     public int nodes() {
         return this.nodes;
     }
@@ -59,7 +90,7 @@ public final class SearchBudget {
         return this.pivots;
     }
 
-    static final class BudgetException extends RuntimeException {
+    public static final class BudgetException extends RuntimeException {
         BudgetException(String message) {
             super(message, null, false, false);
         }

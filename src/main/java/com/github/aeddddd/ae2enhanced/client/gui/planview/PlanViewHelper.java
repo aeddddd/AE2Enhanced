@@ -5,7 +5,10 @@ import appeng.api.storage.data.IItemList;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import com.github.aeddddd.ae2enhanced.client.specialcrafting.SpecialPlanClientCache;
 import com.github.aeddddd.ae2enhanced.config.ClientPreferences;
+import com.github.aeddddd.ae2enhanced.specialcrafting.SpecialPlanExactInfo;
 import com.github.aeddddd.ae2enhanced.specialcrafting.SpecialPlanInfo;
+import com.github.aeddddd.ae2enhanced.storage.HugeCount;
+import com.github.aeddddd.ae2enhanced.storage.QuantityFormatter;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.item.Item;
@@ -100,7 +103,7 @@ public final class PlanViewHelper {
             IItemList<IAEItemStack> pending, IItemList<IAEItemStack> missing,
             String filter, PlanSortMode mode, ViewStats stats) {
         collect(visual, storage, pending, missing, filter, stats);
-        visual.sort(confirmComparator(mode, visual, missing, pending));
+        visual.sort(confirmComparator(mode, visual, storage, missing, pending));
     }
 
     /** CPU 状态界面: 从 storage/active/pending 重建 visual 并排序, 顺带统计. */
@@ -156,19 +159,33 @@ public final class PlanViewHelper {
     // ==================== 混合排序比较器 ====================
 
     private static Comparator<IAEItemStack> confirmComparator(PlanSortMode mode, List<IAEItemStack> visual,
-            IItemList<IAEItemStack> missing, IItemList<IAEItemStack> pending) {
+            IItemList<IAEItemStack> storage, IItemList<IAEItemStack> missing, IItemList<IAEItemStack> pending) {
         NameCache names = new NameCache();
+        SpecialPlanExactInfo exact = SpecialPlanClientCache.exactInfo();
+        Comparator<IAEItemStack> total = Comparator.comparingLong(IAEItemStack::getStackSize).reversed();
+        Comparator<IAEItemStack> crafting = Comparator.<IAEItemStack>comparingLong(s -> countOf(pending, s)).reversed();
+        if (exact != null) {
+            // 只有截顶的条目需要补回高位，排序时避免为每次比较重算整张表。
+            Map<IAEItemStack, HugeCount> totals = new IdentityHashMap<>();
+            Map<IAEItemStack, HugeCount> produced = new IdentityHashMap<>();
+            for (IAEItemStack stack : visual) {
+                HugeCount output = exact.pending.getOrDefault(stack, HugeCount.of(countOf(pending, stack)));
+                produced.put(stack, output);
+                totals.put(stack, output.add(exact.stored.getOrDefault(stack, HugeCount.of(countOf(storage, stack))))
+                        .add(exact.missing.getOrDefault(stack, HugeCount.of(countOf(missing, stack)))));
+            }
+            total = Comparator.comparing(totals::get, Comparator.reverseOrder());
+            crafting = Comparator.comparing(produced::get, Comparator.reverseOrder());
+        }
         switch (mode) {
             case TOTAL_DESC:
-                return Comparator.comparingLong(IAEItemStack::getStackSize).reversed().thenComparing(names);
+                return total.thenComparing(names);
             case TO_CRAFT_DESC:
-                return Comparator.<IAEItemStack> comparingLong(s -> countOf(pending, s)).reversed()
-                        .thenComparing(Comparator.comparingLong(IAEItemStack::getStackSize).reversed())
-                        .thenComparing(names);
+                return crafting.thenComparing(total).thenComparing(names);
             case SPECIAL_FIRST: {
                 // 预计算: 0=特殊计划(自增殖/循环链), 1=有调用次数的普通样板, 2=其余
                 Map<String, Integer> groups = new HashMap<>();
-                Map<String, Long> metrics = new HashMap<>();
+                Map<String, HugeCount> metrics = new HashMap<>();
                 for (IAEItemStack s : visual) {
                     int group = 2;
                     long metric = s.getStackSize();
@@ -186,17 +203,18 @@ public final class PlanViewHelper {
                             }
                         }
                     }
-                    groups.put(keyOf(s), group);
-                    metrics.put(keyOf(s), metric);
+                    HugeCount calls = exact == null ? null : exact.callCountOf(s);
+                    groups.put(keyOf(s), calls == null ? group : Math.min(1, group));
+                    metrics.put(keyOf(s), calls == null ? HugeCount.of(metric) : calls);
                 }
                 return Comparator.<IAEItemStack> comparingInt(s -> groups.get(keyOf(s)))
-                        .thenComparing(Comparator.<IAEItemStack> comparingLong(s -> metrics.get(keyOf(s))).reversed())
+                        .thenComparing(s -> metrics.get(keyOf(s)), Comparator.reverseOrder())
                         .thenComparing(names);
             }
             case MISSING_FIRST:
             default:
                 return Comparator.<IAEItemStack> comparingInt(s -> countOf(missing, s) > 0 ? 0 : 1)
-                        .thenComparing(Comparator.comparingLong(IAEItemStack::getStackSize).reversed())
+                        .thenComparing(total)
                         .thenComparing(names);
         }
     }
@@ -253,20 +271,20 @@ public final class PlanViewHelper {
                 value >= 100.0D ? "%.0f%s" : "%.1f%s", value, units[unit]);
     }
 
-    /** 数量缩写（库存/请求/缺料），与字节数同一套 K/M/G/T/P/E。 */
-    public static String formatCount(long value) {
-        return formatBytes(value);
+    /** HugeCount 版本：超过 long 时继续使用同一条整数缩写链，不经过 double。 */
+    public static String formatCount(HugeCount value) {
+        return value == null ? "0" : QuantityFormatter.compact(value);
     }
 
     /** 三张计划表的数量总和（忽略 <=0 的条目）。 */
-    public static long totalCount(IItemList<IAEItemStack> list) {
+    public static HugeCount totalCount(IItemList<IAEItemStack> list) {
         if (list == null) {
-            return 0L;
+            return HugeCount.ZERO;
         }
-        long total = 0L;
+        HugeCount total = HugeCount.ZERO;
         for (IAEItemStack stack : list) {
             if (stack != null && stack.getStackSize() > 0L) {
-                total = addSaturated(total, stack.getStackSize());
+                total = total.add(stack.getStackSize());
             }
         }
         return total;
@@ -278,20 +296,6 @@ public final class PlanViewHelper {
             return left < 0L ? Long.MIN_VALUE : Long.MAX_VALUE;
         }
         return sum;
-    }
-
-    /** 计划列表里数量 >0 的物品种类数。 */
-    public static long countTypes(IItemList<IAEItemStack> list) {
-        if (list == null) {
-            return 0L;
-        }
-        long types = 0L;
-        for (IAEItemStack stack : list) {
-            if (stack != null && stack.getStackSize() > 0L) {
-                types++;
-            }
-        }
-        return types;
     }
 
     /** 计划列表里第一条待合成物品的显示名（用于统计面板的“合成目标”）。 */

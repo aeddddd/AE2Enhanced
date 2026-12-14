@@ -3,13 +3,7 @@ package com.github.aeddddd.ae2enhanced.storage;
 import appeng.api.networking.IGrid;
 import appeng.api.networking.security.IActionSource;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.IdentityHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.WeakHashMap;
+import java.util.*;
 
 /** 服务器主线程上的精确库存视图注册表；规划器不直接依赖 integration/tile。 */
 public final class HugeStockViews {
@@ -72,6 +66,15 @@ public final class HugeStockViews {
 
     /** 合并所有已注册来源；同一 view 只计一次。 */
     public static HugeStock snapshot(IGrid grid) {
+        try {
+            return snapshot(grid, null);
+        } catch (InterruptedException impossible) {
+            throw new AssertionError(impossible);
+        }
+    }
+
+    public static HugeStock snapshot(IGrid grid, HugeStockView.Checkpoint checkpoint) throws InterruptedException {
+        if (checkpoint != null) checkpoint.check();
         if (grid == null) {
             return HugeStock.EMPTY;
         }
@@ -80,13 +83,20 @@ public final class HugeStockViews {
             Set<HugeStockView> registered = VIEWS.get(grid);
             views = registered == null ? Collections.emptyList() : new ArrayList<>(registered);
         }
-        HugeStock result = HugeStock.EMPTY;
+        HugeStock.Builder result = HugeStock.builder();
         Set<HugeStockView> seen = Collections.newSetFromMap(new IdentityHashMap<>());
         for (HugeStockView view : views) {
             if (seen.add(view)) {
-                result = result.merge(view.snapshot());
+                HugeStock snapshot = checkpoint == null ? view.snapshot() : view.snapshot(checkpoint);
+                if (snapshot == null) continue;
+                int visited = 0;
+                for (Map.Entry<ResourceKey, HugeCount> entry : snapshot.asMap().entrySet()) {
+                    if (checkpoint != null && (visited++ & 255) == 0) checkpoint.check();
+                    result.add(entry.getKey(), entry.getValue());
+                }
             }
         }
-        return result;
+        if (checkpoint != null) checkpoint.check();
+        return result.build();
     }
 }

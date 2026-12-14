@@ -1,15 +1,18 @@
 package com.github.aeddddd.ae2enhanced.client.network;
 
+import appeng.client.gui.implementations.GuiCraftConfirm;
 import com.github.aeddddd.ae2enhanced.chamber.packet.PacketChamberSync;
 import com.github.aeddddd.ae2enhanced.client.ClientPersonalDimensionRules;
-import com.github.aeddddd.ae2enhanced.dimension.PrivateDimensionTeamInfo;
 import com.github.aeddddd.ae2enhanced.client.gui.GuiSingularityChamber;
+import com.github.aeddddd.ae2enhanced.client.gui.planview.PlanStatsAccess;
 import com.github.aeddddd.ae2enhanced.client.render.ChunkPowerHighlightRenderer;
 import com.github.aeddddd.ae2enhanced.client.specialcrafting.SpecialPlanClientCache;
 import com.github.aeddddd.ae2enhanced.clientapi.ClientPacketHandlers;
 import com.github.aeddddd.ae2enhanced.dimension.PersonalDimensionRules;
+import com.github.aeddddd.ae2enhanced.dimension.PrivateDimensionTeamInfo;
 import com.github.aeddddd.ae2enhanced.display.packet.PacketDisplayTick;
 import com.github.aeddddd.ae2enhanced.network.packet.PacketChunkPowerHighlight;
+import com.github.aeddddd.ae2enhanced.specialcrafting.packet.PacketSpecialPlanExact;
 import com.github.aeddddd.ae2enhanced.specialcrafting.packet.PacketSpecialPlanInfo;
 import com.github.aeddddd.ae2enhanced.tile.TileDisplayPanel;
 import com.github.aeddddd.ae2enhanced.tile.TileSingularityChamber;
@@ -65,9 +68,21 @@ public final class ClientPacketHandlerRegistration {
             Minecraft.getMinecraft().addScheduledTask(() ->
                     ClientPersonalDimensionRules.updateLayout(message.layout()));
         });
-        ClientPacketHandlers.register(ClientPacketHandlers.SPECIAL_PLAN, value ->
-                Minecraft.getMinecraft().addScheduledTask(() ->
-                        SpecialPlanClientCache.update(((PacketSpecialPlanInfo) value).getInfo())));
+        ClientPacketHandlers.register(ClientPacketHandlers.SPECIAL_PLAN, value -> {
+            PacketSpecialPlanInfo message = (PacketSpecialPlanInfo) value;
+            Minecraft.getMinecraft().addScheduledTask(() ->
+                    SpecialPlanClientCache.update(message.getOutput(), message.getInfo()));
+        });
+        ClientPacketHandlers.register(ClientPacketHandlers.SPECIAL_PLAN_EXACT, value ->
+                Minecraft.getMinecraft().addScheduledTask(() -> {
+                    GuiScreen screen = Minecraft.getMinecraft().currentScreen;
+                    if (screen instanceof GuiCraftConfirm) {
+                        SpecialPlanClientCache.beginWindow(screen, ((GuiCraftConfirm) screen).inventorySlots.windowId,
+                                ((PlanStatsAccess) ((GuiCraftConfirm) screen).inventorySlots)
+                                        .ae2e$targetStackValue());
+                        SpecialPlanClientCache.acceptExact((PacketSpecialPlanExact) value);
+                    }
+                }));
         ClientPacketHandlers.register(ClientPacketHandlers.CRAFTING_RESOURCES, value ->
                 Minecraft.getMinecraft().addScheduledTask(() -> {
                     if (Minecraft.getMinecraft().currentScreen instanceof net.minecraft.client.gui.inventory.GuiContainer

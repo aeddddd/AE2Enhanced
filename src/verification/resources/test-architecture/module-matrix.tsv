@@ -1,6 +1,6 @@
 module_id	group	name	paths	main_files	test_files	current_tiers	target_tiers	manual	perf	priority	notes
 C01	core	storage	storage/（不含 starlight） collector/ integration/storage/	87	26	T0,T1,T2	T0,T1,T2,T5	-	required	P0	base+WAL、Huge、外部通道；storage/starlight 归 I23；试点 storage-channel-a1b-a2
-C02	core	crafting	crafting/ craftingapi/ specialcrafting/ gridcrafting/	147	65	T0,T1,T2,T5(partial)	T0,T1,T2,T5	-	partial	P0	IM/规划器/CPU；已有 PlannerBenchmark、SnapshotComplexity、ExtremeDemand；integrationTest 为双 JVM；WP5B 入口阻断
+C02	core	crafting	crafting/ craftingapi/ im/ specialcrafting/ gridcrafting/	147	65	T0,T1,T2,T5(partial)	T0,T1,T2,T5	-	partial	P0	IM/规划器/CPU；已有 PlannerBenchmark、SnapshotComplexity、ExtremeDemand；integrationTest 为双 JVM；WP5B 入口阻断
 C03	core	central	centralinterface/（不含 handler/） pathing/ structure/ structureapi/	63	41	T0,T1,T2	T0,T1,T2,T5	-	required	P0	scope chain A1/B/A2；centralinterface/handler/* 逐个归集成模块；机器视图与寻路需要性能场景
 C04	core	terminal-gui	terminal/ gui/ container/ client/ dock/ display/	231	57	T0,T1,T2,T3(partial)	T0,T1,T2,T3,T4,T5	visual,input,client	required	P0	widget 树/坐标/tooltip/framebuffer 可进 T3；真实 IME 与拖拽保留 T4；display/terminal 目前零测试
 C05	core	network	network/	79	13	T0,T1,T2	T0,T1,T2,T5	-	required	P1	PacketCatalog 与 wire golden；需要编解码与批量包性能场景

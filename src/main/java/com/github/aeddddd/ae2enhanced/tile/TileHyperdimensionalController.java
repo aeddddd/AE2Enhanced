@@ -1,19 +1,21 @@
 package com.github.aeddddd.ae2enhanced.tile;
 
 import appeng.api.AEApi;
+import appeng.api.networking.IGrid;
 import appeng.api.networking.IGridNode;
+import appeng.api.networking.events.MENetworkCellArrayUpdate;
+import appeng.api.networking.storage.IStorageGrid;
 import appeng.api.storage.ICellContainer;
 import appeng.api.storage.ICellInventory;
 import appeng.api.storage.IMEInventoryHandler;
 import appeng.api.util.AECableType;
 import appeng.api.util.AEPartLocation;
+import appeng.me.GridAccessException;
 import appeng.me.helpers.AENetworkProxy;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import com.github.aeddddd.ae2enhanced.observation.Observations;
-import appeng.api.networking.IGrid;
-import appeng.me.GridAccessException;
-import com.github.aeddddd.ae2enhanced.storage.access.mixin.INetworkMonitorAccessor;
 import com.github.aeddddd.ae2enhanced.storage.*;
+import com.github.aeddddd.ae2enhanced.storage.access.mixin.INetworkMonitorAccessor;
 import com.github.aeddddd.ae2enhanced.storage.channel.ChannelRegistrationManager;
 import com.github.aeddddd.ae2enhanced.storage.energy.EnergyChannelResolver;
 import com.github.aeddddd.ae2enhanced.storage.mana.ManaChannelResolver;
@@ -44,7 +46,9 @@ public class TileHyperdimensionalController extends TileAENetworkBase implements
     /** 服务器级常驻会话（文件+adapter+索引），attach/detach 时镜像到下方字段 */
     private com.github.aeddddd.ae2enhanced.storage.HyperdimensionalStorageManager.NexusSession session;
     private ItemStorageAdapter itemAdapter;
-    private IGrid hugeStockGrid;
+    /** 激活后限时重扫，覆盖 ME 接口区块晚加载和网络重组。 */
+    private static final long CELL_ARRAY_NOTIFY_WINDOW_TICKS = 20L * 120;
+    private IGrid attachedGrid;
     private FluidStorageAdapter fluidAdapter;
     private IStorageAdapter energyAdapter;
     private IStorageAdapter manaAdapter;
@@ -58,23 +62,14 @@ public class TileHyperdimensionalController extends TileAENetworkBase implements
     private boolean networkPowered = false;
     private boolean clientSafeMode = false;
     private int tickCounter = 0;
-    private int cellArrayRetry = 0;
+    private ItemStorageAdapter attachedAdapter;
     private int delayedNotifyTick = 0;
-
-    /**
-     * CellArrayUpdate 重发窗口长度（2 分钟）.
-     * 成型/网络启动/频道变化后低频重发 CellArrayUpdate，覆盖 ME 接口 chunk 晚加载等
-     * 时序竞争；窗口外不再重发，避免永久每秒触发 GridStorageCache 全量重建存储视图
-     * （大仓库下是可观的主线程开销，且扰动网络监听者，如 AE2-PowerTools 缓存指令器）。
-     */
-    private static final long CELL_ARRAY_NOTIFY_WINDOW_TICKS = 20L * 120;
-    /** 窗口内重发间隔（5 秒）：每次重发都会引发全网络存储视图重建，不宜过密 */
+    private boolean cellArrayUpdatePending;
     private static final long CELL_ARRAY_NOTIFY_INTERVAL_TICKS = 100L;
     /** 有存储但持续无网格超过该时长时输出一次诊断警告。 */
     private static final long STORAGE_GRID_MISSING_WARN_TICKS = 200L;
     private long cellArrayNotifyDeadline = Long.MIN_VALUE;
-    private long lastCellArrayNotifyTick = Long.MIN_VALUE;
-    private boolean storageGridAttached = false;
+    private long nextCellArrayNotifyTick;
     private long storageGridMissingSinceTick = -1L;
     private boolean storageGridMissingWarned = false;
 
@@ -222,14 +217,17 @@ public class TileHyperdimensionalController extends TileAENetworkBase implements
             if (world != null && !world.isRemote) {
                 world.notifyBlockUpdate(pos, world.getBlockState(pos), world.getBlockState(pos), 2);
             }
-            getProxy().onReady();
-            cellArrayRetry = 5;
-            notifyMeInterfacesOfStateChange();
-            updateCableConnections();
-            // 强制触发 GridStorageCache 重新扫描 handlers,确保物品/流体都被正确注册
-            postCellArrayUpdate();
-            armCellArrayNotify();
+            readyNetwork();
         }
+    }
+
+    private void readyNetwork() {
+        needsReady = false;
+        getProxy().onReady();
+        notifyMeInterfacesOfStateChange();
+        updateCableConnections();
+        delayedNotifyTick = 5;
+        cellArrayUpdatePending = true;
     }
 
     public void disassemble() {
@@ -372,6 +370,7 @@ public class TileHyperdimensionalController extends TileAENetworkBase implements
         EnumFacing facing = TileBlockStates.facing(controllerState);
         for (net.minecraft.util.math.BlockPos rel : com.github.aeddddd.ae2enhanced.block.HyperdimensionalStructure.ME_INTERFACE_SET) {
             net.minecraft.util.math.BlockPos actual = pos.add(com.github.aeddddd.ae2enhanced.block.HyperdimensionalStructure.rotate(rel, facing));
+            if (!world.isBlockLoaded(actual)) continue;
             IBlockState state = world.getBlockState(actual);
             world.notifyBlockUpdate(actual, state, state, 2);
             world.notifyNeighborsOfStateChange(actual, state.getBlock(), false);
@@ -414,13 +413,8 @@ public class TileHyperdimensionalController extends TileAENetworkBase implements
      * 作为安全网纠正极端边缘场景(chunk 加载竞争、网络分裂等)下可能产生的
      * 缓存漂移.日常高频读写不会调用它.</p>
      */
-    private void refreshNetworkMonitor() {
+    private void refreshNetworkMonitor(IStorageGrid storageGrid) {
         try {
-            appeng.api.networking.IGrid grid = getProxy().getGrid();
-            if (grid == null) return;
-            appeng.api.networking.storage.IStorageGrid storageGrid = grid.getCache(appeng.api.networking.storage.IStorageGrid.class);
-            if (storageGrid == null) return;
-
             refreshSingleMonitor(storageGrid.getInventory(
                 appeng.api.AEApi.instance().storage().getStorageChannel(appeng.api.storage.channels.IItemStorageChannel.class)
             ));
@@ -442,7 +436,7 @@ public class TileHyperdimensionalController extends TileAENetworkBase implements
                 refreshOptionalMonitor(storageGrid, optionalStorage.getEssentiaAdapter(),
                         "thaumicenergistics.api.storage.IEssentiaStorageChannel", "essentia");
             }
-        } catch (RuntimeException | appeng.me.GridAccessException e) {
+        } catch (RuntimeException e) {
             AE2Enhanced.LOGGER.warn("[AE2E] Failed to refresh NetworkMonitor cache", e);
         }
     }
@@ -540,25 +534,24 @@ public class TileHyperdimensionalController extends TileAENetworkBase implements
      * 使用 MachineSource 替代原始 src，避免 CELLS Subnet Proxy 因 origin grid 判定而过滤通知.
      */
     @SuppressWarnings({"unchecked", "rawtypes"})
-    private void flushPendingAlterations() {
+    private void flushPendingAlterations(@Nullable IStorageGrid storageGrid) {
         // 在锁内原子交换 map,冲刷期间新入队的通知落到下一 tick,既不丢通知也不会 CME
         java.util.Map<Object, java.util.List<Object>> batch;
         synchronized (alterationLock) {
             if (pendingAlterations.isEmpty()) return;
+            // 离线期间的变更已在 adapter 中，重新挂载时由 AE2 全量扫描，不能再回放增量。
+            if (storageGrid == null) {
+                pendingAlterations.clear();
+                return;
+            }
             batch = pendingAlterations;
             pendingAlterations = new java.util.LinkedHashMap<>();
         }
         try {
-            appeng.api.networking.IGrid grid = getProxy().getGrid();
-            if (grid != null) {
-                appeng.api.networking.storage.IStorageGrid storageGrid = grid.getCache(appeng.api.networking.storage.IStorageGrid.class);
-                if (storageGrid != null) {
-                    for (java.util.Map.Entry<Object, java.util.List<Object>> entry : batch.entrySet()) {
-                        storageGrid.postAlterationOfStoredItems(
-                            (appeng.api.storage.IStorageChannel) entry.getKey(),
-                            (Iterable) entry.getValue(), machineSource);
-                    }
-                }
+            for (java.util.Map.Entry<Object, java.util.List<Object>> entry : batch.entrySet()) {
+                storageGrid.postAlterationOfStoredItems(
+                    (appeng.api.storage.IStorageChannel) entry.getKey(),
+                    (Iterable) entry.getValue(), machineSource);
             }
         } catch (Exception e) {
             com.github.aeddddd.ae2enhanced.AE2Enhanced.LOGGER.warn("[AE2E] Failed to post batched alterations", e);
@@ -577,8 +570,10 @@ public class TileHyperdimensionalController extends TileAENetworkBase implements
         EnumFacing facing = TileBlockStates.facing(controllerState);
         for (net.minecraft.util.math.BlockPos rel : com.github.aeddddd.ae2enhanced.block.HyperdimensionalStructure.ME_INTERFACE_SET) {
             net.minecraft.util.math.BlockPos actual = pos.add(com.github.aeddddd.ae2enhanced.block.HyperdimensionalStructure.rotate(rel, facing));
+            if (!world.isBlockLoaded(actual)) continue;
             for (EnumFacing dir : EnumFacing.values()) {
                 net.minecraft.util.math.BlockPos neighborPos = actual.offset(dir);
+                if (!world.isBlockLoaded(neighborPos)) continue;
                 net.minecraft.tileentity.TileEntity te = world.getTileEntity(neighborPos);
                 if (te instanceof appeng.tile.networking.TileCableBus) {
                     appeng.parts.CableBusContainer cbc = ((appeng.tile.networking.TileCableBus) te).getCableBus();
@@ -621,8 +616,6 @@ public class TileHyperdimensionalController extends TileAENetworkBase implements
             return;
         }
 
-        syncHugeStockRegistration();
-
         // 性能埋点：采样率 1/20,总开关 /ae2e debug perf off
         Observations.Timer perfTimer = null;
         long perfStart = 0L;
@@ -636,40 +629,20 @@ public class TileHyperdimensionalController extends TileAENetworkBase implements
         }
 
         if (needsReady && formed) {
-            needsReady = false;
-            storageGridAttached = false;
-            storageGridMissingSinceTick = -1L;
-            storageGridMissingWarned = false;
             initStorage();
             if (session == null) {
                 AE2Enhanced.LOGGER.warn("[AE2E] 超维度仓储控制器已成型但存储会话为空: nexus={}, pos={}",
                         nexusId, pos);
             }
-            getProxy().onReady();
-            cellArrayRetry = 5; // 5 秒内重试发送 CellArrayUpdate
-            armCellArrayNotify();
-            notifyMeInterfacesOfStateChange();
+            readyNetwork();
+        } else if (formed && world.getTotalWorldTime() % 20 == 0) {
             updateCableConnections();
-            delayedNotifyTick = 5;
         }
 
         if (delayedNotifyTick > 0) {
             delayedNotifyTick--;
             if (delayedNotifyTick == 0 && formed) {
                 notifyMeInterfacesOfStateChange();
-            }
-        }
-
-        if (cellArrayRetry > 0) {
-            cellArrayRetry--;
-            try {
-                appeng.api.networking.IGrid grid = getProxy().getGrid();
-                if (grid != null) {
-                    grid.postEvent(new appeng.api.networking.events.MENetworkCellArrayUpdate());
-                    cellArrayRetry = 0;
-                }
-            } catch (appeng.me.GridAccessException e) {
-                // 网格尚未就绪,继续重试
             }
         }
 
@@ -681,25 +654,15 @@ public class TileHyperdimensionalController extends TileAENetworkBase implements
         }
 
         // 冲刷本 tick 累积的存储变更通知(按通道合并,替代每次存取单独通知)
-        flushPendingAlterations();
+        IStorageGrid storageGrid = tickStorageGridAttachment();
+        flushPendingAlterations(storageGrid);
 
         // 兜底全量扫描：由配置控制间隔,日常高频读写不会触发
-        if (formed && com.github.aeddddd.ae2enhanced.config.ServerConfig.current().storage.monitorFullScanIntervalTicks > 0
+        if (storageGrid != null && com.github.aeddddd.ae2enhanced.config.ServerConfig.current().storage.monitorFullScanIntervalTicks > 0
                 && tickCounter % com.github.aeddddd.ae2enhanced.config.ServerConfig.current().storage.monitorFullScanIntervalTicks == 0) {
-            refreshNetworkMonitor();
+            refreshNetworkMonitor(storageGrid);
         }
 
-        if (formed && world.getTotalWorldTime() % 20 == 0) {
-            updateCableConnections();
-            // CellArrayUpdate 重发窗口：仅在成型/网络事件后的一小段时间内低频重发，
-            // 窗口外不再触发 GridStorageCache 全量重建（避免每秒重建整网存储视图）
-            long now = world.getTotalWorldTime();
-            if (now < cellArrayNotifyDeadline && now - lastCellArrayNotifyTick >= CELL_ARRAY_NOTIFY_INTERVAL_TICKS) {
-                lastCellArrayNotifyTick = now;
-                postCellArrayUpdate();
-            }
-            tickStorageGridAttachment(now);
-        }
         if (tickCounter % 20 == 0) {
             boolean newActive = false;
             boolean newPowered = false;
@@ -759,56 +722,43 @@ public class TileHyperdimensionalController extends TileAENetworkBase implements
         }
     }
 
-    /**
-     * 通知 AE2 重新扫描本控制器提供的存储元件（成型/网络拓扑变化后调用）.
-     * 会触发 GridStorageCache 全量重建存储视图，属于重操作，调用频率由
-     * {@link #armCellArrayNotify()} 的重发窗口约束。
-     */
-    private void postCellArrayUpdate() {
-        if (itemAdapter == null) return;
-        try {
-            appeng.api.networking.IGrid grid = getProxy().getGrid();
-            if (grid != null) {
-                grid.postEvent(new appeng.api.networking.events.MENetworkCellArrayUpdate());
-            }
-        } catch (appeng.me.GridAccessException e) {
-            // 网格尚未就绪，由重发窗口内的下一次重发覆盖
-        }
+    // AE2 重建拓扑时可能在同一 tick 内多次回调，等到服务端 tick 再统一刷新。
+    @Override
+    public void gridChanged() {
+        cellArrayUpdatePending = true;
     }
 
-    /** 开启 CellArrayUpdate 重发窗口（成型/网络启动/频道变化后调用）. */
-    private void armCellArrayNotify() {
-        if (world != null && !world.isRemote) {
-            cellArrayNotifyDeadline = world.getTotalWorldTime() + CELL_ARRAY_NOTIFY_WINDOW_TICKS;
-        }
-    }
-
-    // 网络启动/频道变化后重新武装重发窗口，覆盖网格重组导致的时序竞争
     @appeng.api.networking.events.MENetworkEventSubscribe
     public void onBootingStateChange(appeng.api.networking.events.MENetworkBootingStatusChange event) {
-        armCellArrayNotify();
+        cellArrayUpdatePending = true;
     }
 
     @appeng.api.networking.events.MENetworkEventSubscribe
     public void onChannelStateChange(appeng.api.networking.events.MENetworkChannelsChanged event) {
-        armCellArrayNotify();
+        cellArrayUpdatePending = true;
     }
 
     /**
-     * 诊断并补发一次网格注册：存档重载时接口方块/cable 可能晚于控制器加载，
-     * 此时启动事件已经错过。网格首次可用时主动 post 一次 CellArrayUpdate。
+     * 控制器先加载时可能已有临时网格。与 AE2 的 GridStorageCache 一样，以节点激活为准，
+     * 即使错过启动事件或直接从一个网格并入另一个网格，也能在下一 tick 挂载。
      */
-    private void tickStorageGridAttachment(long now) {
-        if (itemAdapter == null) {
-            return;
+    @Nullable
+    private IStorageGrid tickStorageGridAttachment() {
+        if (!formed || itemAdapter == null) {
+            unregisterHugeStock();
+            return null;
         }
+        AENetworkProxy network = getProxy();
         IGrid grid = null;
         try {
-            grid = getProxy().getGrid();
+            grid = network.getGrid();
         } catch (GridAccessException ignored) {
+            // 节点尚未入网。
         }
-        if (grid == null) {
-            storageGridAttached = false;
+        IStorageGrid storage = grid == null ? null : grid.getCache(IStorageGrid.class);
+        if (storage == null) {
+            unregisterHugeStock();
+            long now = world.getTotalWorldTime();
             if (storageGridMissingSinceTick < 0L) {
                 storageGridMissingSinceTick = now;
             } else if (!storageGridMissingWarned
@@ -818,19 +768,46 @@ public class TileHyperdimensionalController extends TileAENetworkBase implements
                         "[AE2E] 超维度仓储已挂载但控制器在 {} tick 内没有加入网格: formed={}, nexus={}, pos={}",
                         STORAGE_GRID_MISSING_WARN_TICKS, formed, nexusId, pos);
             }
-            return;
+            return null;
         }
         storageGridMissingSinceTick = -1L;
         storageGridMissingWarned = false;
-        if (!storageGridAttached) {
-            storageGridAttached = true;
-            postCellArrayUpdate();
-            armCellArrayNotify();
+        if (!network.isActive()) {
+            boolean wasActive = grid == attachedGrid;
+            unregisterHugeStock();
+            if (wasActive) grid.postEvent(new MENetworkCellArrayUpdate());
+            return null;
         }
+        boolean newAttachment = grid != attachedGrid || itemAdapter != attachedAdapter;
+        if (newAttachment) {
+            unregisterHugeStock();
+            // AE2 挂载时会读取完整库存。先清除旧网格和离线期间的增量，保留挂载回调中新产生的变更。
+            synchronized (alterationLock) {
+                pendingAlterations.clear();
+            }
+            HugeStockViews.register(grid, itemAdapter);
+            attachedGrid = grid;
+            attachedAdapter = itemAdapter;
+        }
+        long now = world.getTotalWorldTime();
+        if (newAttachment || cellArrayUpdatePending) {
+            cellArrayUpdatePending = false;
+            cellArrayNotifyDeadline = now + CELL_ARRAY_NOTIFY_WINDOW_TICKS;
+        } else if (now >= cellArrayNotifyDeadline || now < nextCellArrayNotifyTick) {
+            return storage;
+        }
+        nextCellArrayNotifyTick = now + CELL_ARRAY_NOTIFY_INTERVAL_TICKS;
+        grid.postEvent(new MENetworkCellArrayUpdate());
+        return storage;
     }
 
     private void closeStorage() {
-        storageGridAttached = false;
+        cellArrayUpdatePending = false;
+        cellArrayNotifyDeadline = Long.MIN_VALUE;
+        nextCellArrayNotifyTick = 0L;
+        delayedNotifyTick = 0;
+        storageGridMissingSinceTick = -1L;
+        storageGridMissingWarned = false;
         unregisterHugeStock();
         if (session != null) {
             detachSession();
@@ -839,31 +816,12 @@ public class TileHyperdimensionalController extends TileAENetworkBase implements
         }
     }
 
-    private void syncHugeStockRegistration() {
-        if (world == null || world.isRemote) {
-            return;
-        }
-        IGrid grid;
-        try {
-            grid = proxy == null ? null : proxy.getGrid();
-        } catch (GridAccessException exception) {
-            grid = null;
-        }
-        if (grid == hugeStockGrid) {
-            return;
-        }
-        unregisterHugeStock();
-        hugeStockGrid = grid;
-        if (grid != null && itemAdapter != null) {
-            HugeStockViews.register(grid, itemAdapter);
-        }
-    }
-
     private void unregisterHugeStock() {
-        if (hugeStockGrid != null && itemAdapter != null) {
-            HugeStockViews.unregister(hugeStockGrid, itemAdapter);
+        if (attachedGrid != null) {
+            HugeStockViews.unregister(attachedGrid, attachedAdapter);
+            attachedGrid = null;
+            attachedAdapter = null;
         }
-        hugeStockGrid = null;
     }
 
     @Override

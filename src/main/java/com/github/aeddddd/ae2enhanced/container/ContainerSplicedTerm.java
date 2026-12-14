@@ -130,6 +130,9 @@ public class ContainerSplicedTerm extends ContainerOmniTerm {
         this.interfaceLocate = new InterfaceLocateService(this);
         applyPanelMaskToPolicy();
         loadPatternRoutingFromItemNbt();
+        if (Platform.isServer()) {
+            OmniTerminalLayoutNbt.migrateMultilineLayout(getTerminalItemStack());
+        }
         Slot initialInput = getPatternSlotIn();
         this.blankSlotWasEmpty = initialInput == null || initialInput.getStack().isEmpty();
     }

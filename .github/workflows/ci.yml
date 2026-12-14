@@ -3,22 +3,56 @@ name: Build
 on:
   push:
     branches: [ master ]
+    tags: [ 'v*' ]
   workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    outputs:
+      release-version: ${{ steps.release-version.outputs.version }}
+      release-commit: ${{ steps.release-version.outputs.commit }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Select release version
+        id: release-version
+        if: github.event_name == 'push'
+        shell: bash
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          git_version() {
+            sed -nE 's/^[[:space:]]*mod_version[[:space:]]*=[[:space:]]*([^[:space:]]+)[[:space:]]*$/\1/p'
+          }
+          current=$(git_version < gradle.properties)
+          if [[ ! "$current" =~ ^[0-9]+(\.[0-9]+)+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]]; then
+            echo '::error::gradle.properties must contain one valid mod_version.'
+            exit 1
+          fi
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            if [[ "$GITHUB_REF_NAME" != "v$current" ]] || ! git merge-base --is-ancestor HEAD origin/master; then
+              echo '::error::The release tag must match mod_version and point to a commit on master.'
+              exit 1
+            fi
+          elif [[ "$GITHUB_REF" == refs/heads/master ]]; then
+            if [[ "$BEFORE" == 0000000000000000000000000000000000000000 ]]; then
+              exit 0
+            fi
+            previous=$(git show "$BEFORE:gradle.properties" | git_version)
+            [[ "$current" != "$previous" ]] || exit 0
+          else
+            exit 0
+          fi
+          printf 'version=%s\ncommit=%s\n' "$current" "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Set up JDK 25
         uses: actions/setup-java@v4
@@ -86,3 +120,57 @@ jobs:
           path: build/libs/*.jar
           retention-days: 7
           if-no-files-found: ignore
+
+      - name: Upload release jar
+        if: steps.release-version.outputs.version != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-jar
+          path: build/libs/AE2Enhanced-${{ steps.release-version.outputs.version }}.jar
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: needs.build.outputs.release-version != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: release-${{ needs.build.outputs.release-version }}
+      cancel-in-progress: false
+    steps:
+      - name: Download release jar
+        uses: actions/download-artifact@v4
+        with:
+          name: release-jar
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.release-version }}
+          RELEASE_SHA: ${{ needs.build.outputs.release-commit }}
+        run: |
+          tag="v$VERSION"
+          jar="AE2Enhanced-$VERSION.jar"
+          test -s "$jar"
+          args=(--target "$RELEASE_SHA" --title "$tag" --generate-notes)
+          if [[ "$VERSION" == *-* ]]; then
+            args+=(--prerelease)
+          fi
+          refs=$(git ls-remote "$GITHUB_SERVER_URL/$GH_REPO.git" "refs/tags/$tag" "refs/tags/$tag^{}")
+          if [[ -n "$refs" ]]; then
+            actual=$(awk 'END {print $1}' <<< "$refs")
+            if [[ "$actual" != "$RELEASE_SHA" ]]; then
+              echo "::error::Tag $tag already points to $actual, not $RELEASE_SHA."
+              exit 1
+            fi
+            args+=(--verify-tag)
+            if gh release view "$tag" --json isDraft,assets --jq ".isDraft == false and any(.assets[]; .name == \"$jar\")" | grep -qx true; then
+              gh release view "$tag" --json url --jq .url
+              exit 0
+            fi
+          fi
+          gh release create "$tag" "$jar" "${args[@]}"

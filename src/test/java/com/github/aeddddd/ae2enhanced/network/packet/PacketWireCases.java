@@ -8,19 +8,15 @@ import com.github.aeddddd.ae2enhanced.chamber.packet.PacketChamberSync;
 import com.github.aeddddd.ae2enhanced.container.CraftingStatus;
 import com.github.aeddddd.ae2enhanced.crafting.BlockReason;
 import com.github.aeddddd.ae2enhanced.crafting.CraftingResourceStatus;
-import com.github.aeddddd.ae2enhanced.dimension.DimensionOwner;
-import com.github.aeddddd.ae2enhanced.dimension.DimensionPreference;
-import com.github.aeddddd.ae2enhanced.dimension.FloorDefinition;
-import com.github.aeddddd.ae2enhanced.dimension.PersonalDimFloorLayout;
-import com.github.aeddddd.ae2enhanced.dimension.PrivateDimensionInfo;
-import com.github.aeddddd.ae2enhanced.dimension.PersonalDimensionRules;
+import com.github.aeddddd.ae2enhanced.dimension.*;
 import com.github.aeddddd.ae2enhanced.display.packet.PacketDisplayAction;
 import com.github.aeddddd.ae2enhanced.display.packet.PacketDisplayTick;
 import com.github.aeddddd.ae2enhanced.item.packet.PacketUMCAction;
 import com.github.aeddddd.ae2enhanced.recycler.packet.PacketRecyclerSync;
 import com.github.aeddddd.ae2enhanced.specialcrafting.SpecialPlanInfo;
-import com.github.aeddddd.ae2enhanced.storage.HugeCount;
+import com.github.aeddddd.ae2enhanced.specialcrafting.packet.PacketSpecialPlanExact;
 import com.github.aeddddd.ae2enhanced.specialcrafting.packet.PacketSpecialPlanInfo;
+import com.github.aeddddd.ae2enhanced.storage.HugeCount;
 import com.github.aeddddd.ae2enhanced.storage.ItemDescriptor;
 import com.github.aeddddd.ae2enhanced.storage.ResourceKey;
 import com.github.aeddddd.ae2enhanced.terminal.packet.PacketMEMonitorableAction;
@@ -200,6 +196,8 @@ final class PacketWireCases {
         cases.put(74, new PacketAssemblyWindow(3, "gui.ae2enhanced.assembly.status.found\u00003"));
         cases.put(77, new PacketPrivateDimensionTeamInfo(
                 new com.github.aeddddd.ae2enhanced.dimension.PrivateDimensionTeamInfo("Team Ω", 7, true, false)));
+        cases.put(78, new PacketSpecialPlanExact(0x01020304, 0x0102030405060708L, 1, 3,
+                new byte[] { 1, 2, 3 }));
         return Collections.unmodifiableMap(cases);
     }
 

@@ -218,6 +218,33 @@ public class ResolvedPlanContractTest {
         assertThat(PlanView.of(job).patternTimes()).isEmpty();
         assertThat(job.isSimulation()).isFalse();
         assertThat(job.materializationReport()).isNull();
+        assertThat(job.unresolvedUnits()).isZero();
+        assertThat(new SpecialCraftingPortImpl().validateSubmission(job)).isFalse();
+    }
+
+    @Test
+    public void cancellationAfterMaterializationRevokesSubmission() {
+        SimulationEnv env = new SimulationEnv();
+        IAEItemStack input = block(Blocks.STONE);
+        IAEItemStack output = block(Blocks.DIRT);
+        env.addPattern(new ProcessingPatternBuilder(output).addPreciseInput(1, input).build());
+        env.addStoredItem(mult(input, 20));
+        ImCraftingJob job = new ImCraftingJob(env.world(), env.grid(), env.actionSource(), mult(output, 10), null) {
+            @Override
+            protected CraftingTreeNode computeImPlan(RequestConfigSnapshot config) throws InterruptedException {
+                super.computeImPlan(config);
+                if (materializationReport() == null || !materializationReport().committable()) {
+                    throw new IllegalStateException("test must reach a committable plan before cancellation");
+                }
+                throw new InterruptedException("late cancel");
+            }
+        };
+        env.runJobTimed(job, 10, TimeUnit.SECONDS);
+        assertThat(job.unresolvedReasonForTest()).isEqualTo("cancelled");
+        assertThat(job.resolvedPlan()).isNull();
+        assertThat(job.integerPlanForTest()).isNull();
+        assertThat(job.materializationReport()).isNull();
+        assertThat(new SpecialCraftingPortImpl().validateSubmission(job)).isFalse();
     }
 
     @Test

@@ -1,20 +1,11 @@
 package com.github.aeddddd.ae2enhanced.im;
 
-import java.math.BigInteger;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.TreeMap;
-
 import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.storage.data.IAEItemStack;
-
 import com.github.aeddddd.ae2enhanced.storage.ResourceKey;
+
+import java.math.BigInteger;
+import java.util.*;
 
 /**
  * 带库存来源的 Leontief 整数模型。
@@ -24,6 +15,7 @@ import com.github.aeddddd.ae2enhanced.storage.ResourceKey;
  * {@code Σa[i,j]·x[j] + d[i] + u[i] ≥ D[i]}。辅助行只包含结构列，不生成缺料。</p>
  */
 public final class IntegerModel {
+    private static final int[] EMPTY_ROUNDS = new int[0];
     public final List<ResourceKey> resources;
     public final List<IAEItemStack> keys;
     public final List<Variable> variables;
@@ -41,6 +33,10 @@ public final class IntegerModel {
     private final int[] deficitCol;
     private final int[] sourceCol;
     private final boolean[] infiniteSupply;
+    /** 活动列可启动的依赖层；-1 表示在无库存/无前序供种时不可启动。 */
+    private final int[] startRounds;
+    /** 资源行 -> 已可启动活动列 -> 每次执行对该行的净产出。 */
+    private final Map<Integer, Map<Integer, BigInteger>> startableOutputs;
     IntegerModel(List<ResourceKey> resources, List<IAEItemStack> keys, List<Variable> variables,
             int structuralColumns, ActivityKind[] kinds, List<Map<Integer, BigInteger>> columns,
             List<ActivityLink> activityLinks, List<SeedActivation> seedActivations, List<CoverRow> auxiliaryRows,
@@ -64,6 +60,22 @@ public final class IntegerModel {
         this.infiniteSupply = infiniteSupply.clone();
         this.rawRows = rawRows;
         validate();
+        if (this.seedActivations.isEmpty()) {
+            // 常见 DAG 没有自增殖种子，不做提供者建图，也不产生额外数组。
+            this.startRounds = EMPTY_ROUNDS;
+            this.startableOutputs = Collections.emptyMap();
+        } else {
+            Map<Integer, Map<Integer, BigInteger>> outputs = executionOutputs();
+            this.startRounds = computeStartRounds(outputs);
+            this.startableOutputs = collectStartableOutputs(outputs);
+            // 没有库存也没有普通配方供种时，保持原先“激活恒为零”的硬约束。
+            for (SeedActivation seed : this.seedActivations) {
+                if (this.sourceCol[seed.resourceRow] < 0
+                        && seedProviders(seed.resourceRow, startRounds[seed.executionColumn]).isEmpty()) {
+                    this.upper[seed.activationColumn] = BigInteger.ZERO;
+                }
+            }
+        }
     }
 
     private static void verifyCover(Map<Integer, BigInteger> coefficients, BigInteger rhs, BigInteger[] vector) {
@@ -231,15 +243,166 @@ public final class IntegerModel {
         return complete(executions, false);
     }
 
-    BigInteger[] seedRequirements(BigInteger[] counts) {
-        BigInteger[] required = new BigInteger[this.keys.size()];
-        for (SeedActivation seed : this.seedActivations) {
-            if (counts[seed.executionColumn].signum() > 0) {
-                int row = seed.resourceRow;
-                required[row] = required[row] == null ? seed.amount : required[row].add(seed.amount);
+    private static BigInteger providerSupply(Map<Integer, BigInteger> providers, BigInteger[] counts) {
+        BigInteger supply = BigInteger.ZERO;
+        for (Map.Entry<Integer, BigInteger> provider : providers.entrySet()) {
+            BigInteger count = counts[provider.getKey()];
+            if (count.signum() > 0) {
+                supply = supply.add(provider.getValue().multiply(count));
             }
         }
-        return required;
+        return supply;
+    }
+
+    /** 活动列的启动轮次；-1 表示当前库存与更早活动无法启动它。 */
+    int startRound(int column) {
+        return column >= 0 && column < this.startRounds.length ? this.startRounds[column] : -1;
+    }
+
+    /** 只有严格早于使用者的活动可供种；同一层的自增活动不能彼此垫资。 */
+    Map<Integer, BigInteger> seedProviders(int row, int roundLimit) {
+        if (roundLimit <= 0) {
+            return Collections.emptyMap();
+        }
+        Map<Integer, BigInteger> providers = this.startableOutputs.get(row);
+        if (providers == null) {
+            return Collections.emptyMap();
+        }
+        Map<Integer, BigInteger> result = null;
+        for (Map.Entry<Integer, BigInteger> provider : providers.entrySet()) {
+            int round = this.startRounds[provider.getKey()];
+            if (round > 0 && round < roundLimit) {
+                if (result == null) {
+                    result = new TreeMap<>();
+                }
+                result.put(provider.getKey(), provider.getValue());
+            }
+        }
+        return result == null ? Collections.<Integer, BigInteger>emptyMap() : result;
+    }
+
+    /** 是否存在可由外部普通配方提供的自增殖启动种子。 */
+    boolean hasOrdinarySeedProvider() {
+        if (this.seedActivations.isEmpty()) {
+            return false;
+        }
+        for (SeedActivation seed : this.seedActivations) {
+            if (stockLimit(seed.resourceRow).compareTo(seed.amount) >= 0) {
+                continue;
+            }
+            int round = this.startRounds[seed.executionColumn];
+            if (round > 0 && !seedProviders(seed.resourceRow, round).isEmpty()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 每层先穷尽普通生产链，再同时启用能由前层供种的活动。层级只表示候选依赖，
+     * 不把“可达”当作“足量”；实际供种数量由已选批次计算，最终仍须调度重放。
+     */
+    private int[] computeStartRounds(Map<Integer, Map<Integer, BigInteger>> outputs) {
+        int variables = this.variables.size();
+        int[] rounds = new int[variables];
+        Arrays.fill(rounds, -1);
+        Map<Integer, List<SeedActivation>> seedsByColumn = new HashMap<>();
+        for (SeedActivation seed : this.seedActivations) {
+            seedsByColumn.computeIfAbsent(seed.executionColumn, ignored -> new ArrayList<>()).add(seed);
+        }
+        boolean[] available = new boolean[this.keys.size()];
+        boolean[] produced = new boolean[this.keys.size()];
+        boolean[] hasProducer = new boolean[this.keys.size()];
+        for (Map<Integer, BigInteger> output : outputs.values()) {
+            for (int row : output.keySet()) hasProducer[row] = true;
+        }
+        for (int row = 0; row < available.length; row++) {
+            available[row] = this.infiniteSupply[row] || stockLimit(row).signum() > 0 || !hasProducer[row];
+        }
+        for (int round = 1; ; round += 2) {
+            boolean progress;
+            do {
+                progress = false;
+                // 普通配方先建立这一层的供种源；每种配方的批次数量由完整整数模型决定。
+                for (int col = 0; col < variables; col++) {
+                    if (rounds[col] >= 0 || seedsByColumn.containsKey(col)) continue;
+                    if (!inputsReachable(col, available)) continue;
+                    rounds[col] = round;
+                    progress = true;
+                    for (int output : outputs.get(col).keySet()) {
+                        available[output] = true;
+                        produced[output] = true;
+                    }
+                }
+            } while (progress);
+            List<Integer> seedWave = new ArrayList<>();
+            for (int col = 0; col < variables; col++) {
+                List<SeedActivation> seeds = seedsByColumn.get(col);
+                if (rounds[col] >= 0 || seeds == null || !inputsReachable(col, available)) continue;
+                boolean ready = true;
+                for (SeedActivation seed : seeds) {
+                    if (!produced[seed.resourceRow] && stockLimit(seed.resourceRow).compareTo(seed.amount) < 0) {
+                        ready = false;
+                        break;
+                    }
+                }
+                if (ready) {
+                    rounds[col] = round + 1;
+                    seedWave.add(col);
+                    progress = true;
+                }
+            }
+            if (!progress) break;
+            // Seed 同一波不能互相供种；只有前一波产物可用后，下一轮才继续固定点。
+            for (int col : seedWave) {
+                for (int output : outputs.get(col).keySet()) {
+                    available[output] = true;
+                    produced[output] = true;
+                }
+            }
+        }
+        return rounds;
+    }
+
+    private boolean inputsReachable(int col, boolean[] available) {
+        for (Map.Entry<Integer, BigInteger> input : this.columns.get(col).entrySet()) {
+            if (input.getValue().signum() < 0 && !available[input.getKey()]) return false;
+        }
+        return true;
+    }
+
+    private Map<Integer, Map<Integer, BigInteger>> executionOutputs() {
+        Map<Integer, Map<Integer, BigInteger>> result = new HashMap<>();
+        for (int col = 0; col < this.variables.size(); col++) {
+            result.put(col, new TreeMap<>(this.columns.get(col)));
+        }
+        for (ActivityLink link : this.activityLinks) {
+            Map<Integer, BigInteger> net = result.get(link.executionColumn);
+            for (Map.Entry<Integer, BigInteger> output : this.columns.get(link.outputColumn).entrySet()) {
+                net.merge(output.getKey(), output.getValue(), BigInteger::add);
+            }
+        }
+        for (Map<Integer, BigInteger> net : result.values()) {
+            net.values().removeIf(amount -> amount.signum() <= 0);
+        }
+        return result;
+    }
+
+    private Map<Integer, Map<Integer, BigInteger>> collectStartableOutputs(
+            Map<Integer, Map<Integer, BigInteger>> outputs) {
+        Map<Integer, Map<Integer, BigInteger>> result = new HashMap<>();
+        for (int col = 0; col < this.variables.size(); col++) {
+            if (this.startRounds[col] <= 0) {
+                continue;
+            }
+            for (Map.Entry<Integer, BigInteger> entry : outputs.get(col).entrySet()) {
+                if (entry.getValue().signum() > 0) {
+                    result.computeIfAbsent(entry.getKey(), ignored -> new TreeMap<>())
+                            .put(col, entry.getValue());
+                }
+            }
+        }
+        return result;
     }
 
     BigInteger partialReturn(ActivityLink link, int row) {
@@ -287,11 +450,39 @@ public final class IntegerModel {
         for (ActivityLink link : this.activityLinks) {
             result[link.outputColumn] = executions[link.executionColumn];
         }
-        BigInteger[] required = this.seedActivations.isEmpty() ? null : seedRequirements(executions);
-        for (SeedActivation seed : this.seedActivations) {
-            if (executions[seed.executionColumn].signum() > 0
-                    && (!preview || stockLimit(seed.resourceRow).compareTo(seed.amount) >= 0)) {
-                result[seed.activationColumn] = BigInteger.ONE;
+        BigInteger[] seedNeedByRow = null;
+        if (!this.seedActivations.isEmpty()) {
+            seedNeedByRow = new BigInteger[this.keys.size()];
+            BigInteger[] seedNeedMax = new BigInteger[this.keys.size()];
+            boolean[] providerRow = new boolean[this.keys.size()];
+            Arrays.fill(seedNeedByRow, BigInteger.ZERO);
+            Arrays.fill(seedNeedMax, BigInteger.ZERO);
+            for (SeedActivation seed : this.seedActivations) {
+                if (executions[seed.executionColumn].signum() <= 0) {
+                    continue;
+                }
+                int row = seed.resourceRow;
+                // 每个种子只需在它自己的启动轮次前有库存或更早活动供种。
+                Map<Integer, BigInteger> providers = seedProviders(row, startRounds[seed.executionColumn]);
+                BigInteger supply = providerSupply(providers, executions);
+                BigInteger need = seed.amount.subtract(supply).max(BigInteger.ZERO);
+                boolean covered = stockLimit(row).compareTo(need) >= 0;
+                // 非模拟路径必须证明种子真实可启动；模拟路径只把未覆盖部分记入缺料。
+                if (!preview && !covered) {
+                    throw new ArithmeticException("IM 种子启动资源不足: " + row);
+                }
+                if (covered) {
+                    result[seed.activationColumn] = BigInteger.ONE;
+                }
+                // 无外供时沿用旧的按行汇总缺料；有外供时多个种子可顺序复用同一份种子。
+                seedNeedByRow[row] = seedNeedByRow[row].add(need);
+                seedNeedMax[row] = seedNeedMax[row].max(need);
+                providerRow[row] |= !providers.isEmpty();
+            }
+            for (int row = 0; row < seedNeedByRow.length; row++) {
+                if (providerRow[row]) {
+                    seedNeedByRow[row] = seedNeedMax[row];
+                }
             }
         }
         BigInteger[] sums = activities(result);
@@ -309,16 +500,16 @@ public final class IntegerModel {
                 continue;
             }
             BigInteger activity = sums[row];
-            BigInteger seedRequirement = required == null || required[row] == null ? BigInteger.ZERO : required[row];
+            BigInteger seedNeed = seedNeedByRow == null ? BigInteger.ZERO : seedNeedByRow[row];
             int source = this.sourceCol[row];
             BigInteger limit = source < 0 ? BigInteger.ZERO : this.upper[source];
             if (limit == null) {
                 limit = BigInteger.ZERO;
             }
-            BigInteger available = this.b[row].subtract(activity).max(seedRequirement)
+            BigInteger available = this.b[row].subtract(activity).max(seedNeed)
                     .max(BigInteger.ZERO).min(limit);
-            // 种子不是凭空可用：库存上限不足时显式记缺料，不能把 seedRequirement 当成库存。
-            BigInteger seedDeficit = seedRequirement.subtract(limit).max(BigInteger.ZERO);
+            // 普通配方产出先抵扣启动种子；库存不足的部分仍显式记缺料。
+            BigInteger seedDeficit = seedNeed.subtract(limit).max(BigInteger.ZERO);
             if (source >= 0) {
                 result[source] = available;
             }
@@ -369,6 +560,16 @@ public final class IntegerModel {
             BigInteger z = vector[seed.activationColumn];
             if (!BigInteger.ZERO.equals(z) && !BigInteger.ONE.equals(z) || x.compareTo(z) < 0) {
                 throw new ArithmeticException("IM 种子激活链接不可行");
+            }
+            if (z.signum() <= 0) {
+                continue;
+            }
+            int row = seed.resourceRow;
+            BigInteger supply = providerSupply(seedProviders(row, startRounds[seed.executionColumn]), vector);
+            int source = this.sourceCol[row];
+            BigInteger stock = source < 0 ? BigInteger.ZERO : vector[source];
+            if (stock.add(supply).compareTo(seed.amount) < 0) {
+                throw new ArithmeticException("IM 种子启动资源不可行: " + row);
             }
         }
     }
@@ -485,7 +686,7 @@ public final class IntegerModel {
         }
     }
 
-    /** 首次激活从库存提取一次种子；{@code z≤x} 禁止零执行提取，库存约束另行给出。 */
+    /** 首次激活从库存或可启动的普通配方提取一次种子；{@code z≤x} 禁止零执行提取。 */
     public static final class SeedActivation {
         public final int executionColumn;
         public final int activationColumn;

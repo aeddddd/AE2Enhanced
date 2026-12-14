@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import java.util.Collections;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -28,20 +29,35 @@ class HugeStockViewsTest {
         HugeStockView first = mock(HugeStockView.class);
         when(first.snapshot()).thenReturn(HugeStock.of(Collections.singletonMap(iron, HugeCount.of(10L))));
         HugeStockView second = mock(HugeStockView.class);
-        when(second.snapshot()).thenReturn(HugeStock.of(Collections.singletonMap(gold, HugeCount.of(20L))));
+        when(second.snapshot()).thenReturn(HugeStock.builder().add(gold, HugeCount.of(20L))
+                .add(iron, HugeCount.of(20L)).build());
 
         HugeStockViews.register(grid, first);
         HugeStockViews.register(grid, first);
         HugeStockViews.register(grid, second);
 
         HugeStock snapshot = HugeStockViews.snapshot(grid);
-        assertThat(snapshot.get(iron)).isEqualTo(HugeCount.of(10L));
+        assertThat(snapshot.get(iron)).isEqualTo(HugeCount.of(30L));
         assertThat(snapshot.get(gold)).isEqualTo(HugeCount.of(20L));
         assertThat(snapshot.size()).isEqualTo(2);
 
         HugeStockViews.unregister(grid, first);
-        assertThat(HugeStockViews.snapshot(grid).contains(iron)).isFalse();
+        assertThat(HugeStockViews.snapshot(grid).get(iron)).isEqualTo(HugeCount.of(20L));
         assertThat(HugeStockViews.snapshot(grid).contains(gold)).isTrue();
+    }
+
+    @Test
+    void stoppedPlannerNeverPublishesAnIncompleteSnapshot() throws Exception {
+        IGrid grid = mock(IGrid.class);
+        HugeStockView view = mock(HugeStockView.class);
+        HugeStockView.Checkpoint checkpoint = () -> {};
+        when(view.snapshot(checkpoint)).thenThrow(new InterruptedException("cancelled"));
+        HugeStockViews.register(grid, view);
+        try {
+            assertThrows(InterruptedException.class, () -> HugeStockViews.snapshot(grid, checkpoint));
+        } finally {
+            HugeStockViews.unregister(grid, view);
+        }
     }
 
     @Test

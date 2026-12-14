@@ -4,7 +4,7 @@ AE2Enhanced 是 **AE2 Unofficial Extended Life (AE2-UEL)** 的终局扩展模组
 
 模组反馈和交流QQ群:529037440
 
-*当前测试版本:1.8.0.4-beta*
+*当前测试版本:1.8.0.5*
 
 ## 文档
 

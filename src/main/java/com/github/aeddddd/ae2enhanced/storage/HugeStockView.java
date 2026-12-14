@@ -16,4 +16,18 @@ public interface HugeStockView {
     HugeCount inject(ResourceKey key, HugeCount amount, IActionSource source);
 
     HugeStock snapshot();
+
+    /** 兼容已有来源：调用前后检查取消，长时间等待的来源另在等待期间检查。 */
+    default HugeStock snapshot(Checkpoint checkpoint) throws InterruptedException {
+        if (checkpoint == null) return snapshot();
+        checkpoint.check();
+        HugeStock result = snapshot();
+        checkpoint.check();
+        return result;
+    }
+
+    @FunctionalInterface
+    interface Checkpoint {
+        void check() throws InterruptedException;
+    }
 }

@@ -64,8 +64,8 @@ public class SingleResourceList<T extends IAEStack<T>> implements IItemList<T> {
 
     @Override
     public void resetStatus() {
-        this.stack.setCountRequestable(0);
-        this.stack.setCraftable(false);
+        // AE2 在全量重扫前复用同一列表，旧库存也必须清零。
+        this.stack.reset();
     }
 
     @Override

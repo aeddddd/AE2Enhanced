@@ -4,7 +4,7 @@ navigation:
   parent: tools.md
   position: 10
   icon: omni_wireless_terminal_ii
-item_ids: [omni_wireless_terminal, omni_wireless_terminal_ii, omni_upgrade_card]
+item_ids: [omni_wireless_terminal_ii, omni_upgrade_card]
 ---
 
 # Omni Terminal II

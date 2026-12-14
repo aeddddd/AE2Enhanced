@@ -1,19 +1,10 @@
 package com.github.aeddddd.ae2enhanced.im;
 
-import java.math.BigInteger;
-import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.PriorityQueue;
-import java.util.Set;
-import java.util.TreeMap;
-import java.util.TreeSet;
-import java.util.function.Predicate;
-
 import appeng.api.storage.data.IAEItemStack;
+
+import java.math.BigInteger;
+import java.util.*;
+import java.util.function.Predicate;
 
 
 /**
@@ -104,10 +95,15 @@ final class UnitDemandPathGenerator {
         if (index == null) {
             return Result.rejected("样板索引为空", Collections.emptyList(), 0);
         }
-        return generate(unitModel, index::canEmit);
+        try {
+            return generate(unitModel, index, null);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("无预算生成被中断", e);
+        }
     }
 
-    /** 显式发射判定；返回 true 的键不进入外部边界（由发射台/调度负责）。 */
+    /** 纯路径诊断：输入模型未补回目标库存，保留逐需求拓扑与拒绝原因。 */
     static Result generate(IntegerModel unitModel, Predicate<IAEItemStack> emitter) {
         try {
             return generateInternal(unitModel, emitter, null);
@@ -123,7 +119,16 @@ final class UnitDemandPathGenerator {
         if (index == null) {
             return Result.rejected("样板索引为空", Collections.emptyList(), 0);
         }
-        return generateInternal(unitModel, index::canEmit, budget);
+        if (unitModel == null) {
+            return Result.rejected("单元模型为空", Collections.emptyList(), 0);
+        }
+        checkBudget(budget);
+        List<List<Integer>> producers = producers(unitModel, budget);
+        Result stocked = stockCandidate(unitModel, producers, index::canEmit, budget);
+        if (stocked != null) {
+            return stocked;
+        }
+        return generatePaths(unitModel, producers, index::canEmit, budget);
     }
 
     /** 带预算的显式发射判定版本。 */
@@ -141,7 +146,144 @@ final class UnitDemandPathGenerator {
             return Result.rejected("发射判定为空", Collections.emptyList(), 0);
         }
         checkBudget(budget);
-        List<List<Integer>> producers = producers(unitModel, budget);
+        return generatePaths(unitModel, producers(unitModel, budget), emitter, budget);
+    }
+
+    // 生产模型的根需求已补回原库存。按净余额排队，避免把库存已覆盖的上游环也展开。
+    private static Result stockCandidate(IntegerModel model, List<List<Integer>> producers,
+            Predicate<IAEItemStack> emitter, SearchBudget budget) throws InterruptedException {
+        int rows = model.keys.size();
+        BigInteger[] remaining = model.b();
+        int[] owners = new int[rows];
+        boolean[] queued = new boolean[rows];
+        boolean[] infinite = model.infiniteSupply();
+        ArrayDeque<Integer> queue = new ArrayDeque<>();
+        int alternatives = 0;
+        for (int row = 0; row < rows; row++) {
+            remaining[row] = remaining[row].subtract(model.stockLimit(row));
+            owners[row] = infinite[row] ? -1 : primaryProducer(model, producers, row);
+            if (owners[row] >= 0 && remaining[row].signum() > 0) {
+                queue.add(row);
+                queued[row] = true;
+            }
+            if (producers.get(row).size() > 1) {
+                alternatives++;
+            }
+        }
+        Map<Integer, List<Integer>> links = new TreeMap<>();
+        for (IntegerModel.ActivityLink link : model.activityLinks) {
+            links.computeIfAbsent(link.executionColumn, ignored -> new ArrayList<>()).add(link.outputColumn);
+        }
+        int[] exchange = ExchangeRoutes.select(model, owners, producers, links, budget);
+        TreeMap<Integer, BigInteger> counts = new TreeMap<>();
+        int[] visits = new int[rows];
+        boolean[] rerouted = new boolean[rows];
+        while (!queue.isEmpty()) {
+            checkBudget(budget);
+            int row = queue.removeFirst();
+            queued[row] = false;
+            if (remaining[row].signum() <= 0) {
+                continue;
+            }
+            int col = owners[row];
+            BigInteger output = model.columns.get(col).get(row);
+            BigInteger count = remaining[row].add(output).subtract(BigInteger.ONE).divide(output);
+            int other = exchange[row];
+            if (other >= 0) {
+                // 直接交付仍须展开到配方输入；回流消耗不能再被当成新的交付义务。
+                BigInteger direct = model.rhs(row).subtract(model.stockLimit(row)).max(ZERO)
+                        .add(output).subtract(BigInteger.ONE).divide(output).subtract(counts.getOrDefault(col, ZERO));
+                count = count.min(direct.max(ExchangeRoutes.availableBatches(model, owners, exchange, remaining, row)));
+                if (count.signum() <= 0) {
+                    continue;
+                }
+            }
+            if (++visits[row] > rows) {
+                // 多输入回边不能按互转消去。只撤回受影响的生产链，独立需求保留；
+                // 含链接产出、共享输入的列也必须恢复到同一份 remaining 后才能换路。
+                if (!rerouted[row] && ExchangeRoutes.reopen(model, row, producers, owners, exchange,
+                        counts, links, remaining, budget)) {
+                    rerouted[row] = true;
+                    for (int i = 0; i < rows; i++) {
+                        visits[i] = 0;
+                        if (!queued[i] && owners[i] >= 0 && remaining[i].signum() > 0) {
+                            queue.addLast(i);
+                            queued[i] = true;
+                        }
+                    }
+                    continue;
+                }
+                return null;
+            }
+            counts.merge(col, count, BigInteger::add);
+            applyColumn(model, col, count, remaining);
+            for (int linked : links.getOrDefault(col, Collections.emptyList())) {
+                applyColumn(model, linked, count, remaining);
+            }
+            for (int input : model.columns.get(col).keySet()) {
+                if (!queued[input] && owners[input] >= 0 && remaining[input].signum() > 0) {
+                    queued[input] = true;
+                    queue.addLast(input);
+                }
+            }
+        }
+        if (!links.isEmpty()) {
+            trimSurplus(model, counts, links, remaining, budget);
+        }
+        ExecutionAssignment assignment = ExecutionAssignment.of(model,
+                counts.keySet().stream().mapToInt(Integer::intValue).toArray(), counts.values().toArray(new BigInteger[0]));
+        ExecutionAssignment.Result recovery = assignment.evaluatePreview();
+        checkBudget(budget);
+        if (recovery.reason != null || assignment.isEmpty() && !recovery.deficitFree) {
+            return null;
+        }
+        // 可再生产的中间行不能仅因断开了库存边界就成为缺料。仅允许缺种子、
+        // 无净来源或首次投入后的返还差额；主路线漏算则交回通用路径。
+        for (int row : recovery.deficits.keySet()) {
+            if (owners[row] >= 0 && exchange[row] < 0 && remaining[row].signum() > 0) {
+                return null;
+            }
+        }
+        return Result.ready(assignment, recovery, externalBoundary(model, assignment, emitter),
+                activationBoundary(model, assignment, emitter), Collections.emptyList(), alternatives);
+    }
+
+    // 晚到的副产物可能覆盖先前批次。撤销前必须同时保住该批次的所有净产出。
+    private static void trimSurplus(IntegerModel model, TreeMap<Integer, BigInteger> counts,
+            Map<Integer, List<Integer>> links, BigInteger[] remaining, SearchBudget budget) throws InterruptedException {
+        for (Map.Entry<Integer, BigInteger> batch : counts.descendingMap().entrySet()) {
+            checkBudget(budget);
+            int col = batch.getKey();
+            Map<Integer, BigInteger> net = model.columns.get(col);
+            if (links.containsKey(col)) {
+                net = new TreeMap<>(net);
+                for (int linked : links.get(col)) {
+                    for (Map.Entry<Integer, BigInteger> term : model.columns.get(linked).entrySet()) {
+                        net.merge(term.getKey(), term.getValue(), BigInteger::add);
+                    }
+                }
+            }
+            BigInteger remove = batch.getValue();
+            for (Map.Entry<Integer, BigInteger> term : net.entrySet()) {
+                if (term.getValue().signum() > 0) {
+                    remove = remove.min(remaining[term.getKey()].negate().divide(term.getValue()));
+                    if (remove.signum() <= 0) {
+                        break;
+                    }
+                }
+            }
+            if (remove.signum() > 0) {
+                batch.setValue(batch.getValue().subtract(remove));
+                for (Map.Entry<Integer, BigInteger> term : net.entrySet()) {
+                    int row = term.getKey();
+                    remaining[row] = remaining[row].add(term.getValue().multiply(remove));
+                }
+            }
+        }
+    }
+
+    private static Result generatePaths(IntegerModel unitModel, List<List<Integer>> producers,
+            Predicate<IAEItemStack> emitter, SearchBudget budget) throws InterruptedException {
         List<PathDiagnostic> diagnostics = new ArrayList<>();
         List<ExecutionAssignment> assignments = new ArrayList<>();
         boolean hasStock = false;
@@ -184,10 +326,14 @@ final class UnitDemandPathGenerator {
         checkBudget(budget);
         if (recovery.reason == null && !recovery.deficitFree) {
             List<Integer> blocked = new ArrayList<>();
+            boolean[] delivered = new boolean[unitModel.keys.size()];
             for (PathDiagnostic path : diagnostics) {
-                if (path.reason != null && recovery.deficits.containsKey(path.demandRow)
-                        && primaryProducer(unitModel, producers, path.demandRow) >= 0) {
-                    blocked.add(path.demandRow);
+                delivered[path.demandRow] = path.reason == null;
+            }
+            for (int row : recovery.deficits.keySet()) {
+                // 已覆盖的直接需求若因首尾反馈缺种，不能将该缺口再作为新交付展开。
+                if (!delivered[row] && primaryProducer(unitModel, producers, row) >= 0) {
+                    blocked.add(row);
                 }
             }
             if (!blocked.isEmpty()) {
@@ -238,17 +384,19 @@ final class UnitDemandPathGenerator {
         for (int row = 0; row < remaining.length; row++) {
             remaining[row] = remaining[row].subtract(model.stockLimit(row));
         }
-        List<List<Integer>> links = new ArrayList<>(model.variables.size());
-        for (int col = 0; col < model.variables.size(); col++) {
-            links.add(new ArrayList<>());
-        }
+        Map<Integer, List<Integer>> links = new TreeMap<>();
         for (IntegerModel.ActivityLink link : model.activityLinks) {
-            links.get(link.executionColumn).add(link.outputColumn);
+            links.computeIfAbsent(link.executionColumn, ignored -> new ArrayList<>()).add(link.outputColumn);
         }
+        int[] owners = new int[remaining.length];
+        for (int row = 0; row < remaining.length; row++) {
+            owners[row] = primaryProducer(model, producers, row);
+        }
+        int[] exchange = ExchangeRoutes.select(model, owners, producers, links, budget);
         for (int col : assignment.columns()) {
             BigInteger count = assignment.countOf(col);
             applyColumn(model, col, count, remaining);
-            for (int linked : links.get(col)) {
+            for (int linked : links.getOrDefault(col, Collections.emptyList())) {
                 applyColumn(model, linked, count, remaining);
             }
         }
@@ -262,15 +410,21 @@ final class UnitDemandPathGenerator {
                 continue;
             }
             expanded[row] = true;
-            int col = primaryProducer(model, producers, row);
+            int col = owners[row];
             if (col < 0) {
                 continue;
             }
             BigInteger output = model.columns.get(col).get(row);
             BigInteger count = remaining[row].add(output).subtract(BigInteger.ONE).divide(output);
+            if (exchange[row] >= 0 && model.rhs(row).signum() == 0) {
+                count = count.min(ExchangeRoutes.availableBatches(model, owners, exchange, remaining, row));
+                if (count.signum() <= 0) {
+                    continue;
+                }
+            }
             extra.merge(col, count, BigInteger::add);
             applyColumn(model, col, count, remaining);
-            for (int linked : links.get(col)) {
+            for (int linked : links.getOrDefault(col, Collections.emptyList())) {
                 applyColumn(model, linked, count, remaining);
             }
             for (Map.Entry<Integer, BigInteger> input : model.columns.get(col).entrySet()) {
@@ -304,6 +458,10 @@ final class UnitDemandPathGenerator {
         for (int row = 0; row < rows; row++) {
             table.add(new TreeSet<>());
         }
+        Map<Integer, List<Integer>> linksByColumn = new TreeMap<>();
+        for (IntegerModel.ActivityLink link : model.activityLinks) {
+            linksByColumn.computeIfAbsent(link.executionColumn, ignored -> new ArrayList<>()).add(link.outputColumn);
+        }
         for (int column = 0; column < model.variables.size(); column++) {
             if ((column & 63) == 0) {
                 checkBudget(budget);
@@ -312,11 +470,8 @@ final class UnitDemandPathGenerator {
             for (Map.Entry<Integer, BigInteger> entry : model.columns.get(column).entrySet()) {
                 signed.merge(entry.getKey(), entry.getValue(), BigInteger::add);
             }
-            for (IntegerModel.ActivityLink link : model.activityLinks) {
-                if (link.executionColumn != column) {
-                    continue;
-                }
-                for (Map.Entry<Integer, BigInteger> entry : model.columns.get(link.outputColumn).entrySet()) {
+            for (int output : linksByColumn.getOrDefault(column, Collections.emptyList())) {
+                for (Map.Entry<Integer, BigInteger> entry : model.columns.get(output).entrySet()) {
                     signed.merge(entry.getKey(), entry.getValue(), BigInteger::add);
                 }
             }

@@ -246,6 +246,7 @@ ring	omnitool
 ring	storage
 ring	util
 specialcrafting	AE2Enhanced
+specialcrafting	clientapi
 specialcrafting	config
 specialcrafting	craftingapi
 specialcrafting	im

@@ -1,28 +1,19 @@
 package com.github.aeddddd.ae2enhanced.im;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
-import java.math.BigInteger;
-
-import java.util.HashMap;
-import java.util.Map;
-
-import org.junit.jupiter.api.Test;
-
-import net.minecraft.init.Blocks;
-
 import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.storage.data.IAEItemStack;
-
-import com.github.aeddddd.ae2enhanced.im.NetworkPatternIndex;
-import com.github.aeddddd.ae2enhanced.im.RecursiveCraftingHelper;
 import com.github.aeddddd.ae2enhanced.test.support.ImTestSupport;
 import com.github.aeddddd.ae2enhanced.test.support.ProcessingPatternBuilder;
 import com.github.aeddddd.ae2enhanced.test.support.ReusePatternBuilder;
 import com.github.aeddddd.ae2enhanced.test.support.SimulationEnv;
+import net.minecraft.init.Blocks;
+import org.junit.jupiter.api.Test;
+
+import java.math.BigInteger;
+import java.util.HashMap;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
 
 public class IntegerCraftingPlannerTest {
     private static IntegerPlan solve(SimulationEnv env, IAEItemStack root, long target) throws Exception {
@@ -84,6 +75,33 @@ public class IntegerCraftingPlannerTest {
         assertTrue(plan.missing.isEmpty());
         assertNotNull(plan.witness);
         assertEquals(1, plan.witness.steps.size());
+    }
+
+    @Test
+    public void crossingLongMaxRequiresOneMoreBatchAndElevenMoreInputs() throws Exception {
+        SimulationEnv env = new SimulationEnv();
+        IAEItemStack input = SimulationEnv.block(Blocks.STONE);
+        IAEItemStack output = SimulationEnv.block(Blocks.DIRT);
+        ICraftingPatternDetails pattern = env.addPattern(new ProcessingPatternBuilder(SimulationEnv.mult(output, 7))
+                .addPreciseInput(11, input).build());
+        NetworkPatternIndex index = NetworkPatternIndex.of(env.craftingGrid());
+        BigInteger max = BigInteger.valueOf(Long.MAX_VALUE);
+        // 2^63 - 1 恰好被 7 整除，增加一份请求应整批多取 11 件原料。
+        BigInteger full = max.divide(BigInteger.valueOf(7));
+        for (int extra = 0; extra <= 1; extra++) {
+            BigInteger batches = full.add(BigInteger.valueOf(extra));
+            BigInteger required = batches.multiply(BigInteger.valueOf(11));
+            Map<IAEItemStack, BigInteger> stock = new HashMap<>();
+            stock.put(RecursiveCraftingHelper.canon(input), required);
+            IntegerPlan plan = IntegerCraftingPlanner.solve(index, output, max.add(BigInteger.valueOf(extra)),
+                    stock, new SearchBudget(20000, 200000, 1000000, Long.MAX_VALUE));
+            assertTrue(plan.materializable(), plan.reason);
+            assertEquals(batches, count(plan, pattern));
+            assertEquals(required, plan.initialExtractions.get(input));
+            assertEquals(1, plan.witness.steps.size());
+            assertEquals(batches, plan.witness.steps.get(0).count);
+            assertEquals(batches.multiply(BigInteger.valueOf(7)), plan.witness.finalStock.get(output));
+        }
     }
 
     @Test
@@ -241,6 +259,26 @@ public class IntegerCraftingPlannerTest {
         assertEquals(IntegerPlan.Status.INFEASIBLE, plan.status, plan.reason + " missing=" + plan.missing + " executions=" + plan.executions.size());
         assertEquals(BigInteger.ZERO, count(plan, byproduct));
         assertEquals(BigInteger.valueOf(5), plan.missing.get(RecursiveCraftingHelper.canon(bucket)));
+    }
+
+    @Test
+    public void lateCoProductCancelsUnnecessaryBatch() throws Exception {
+        SimulationEnv env = new SimulationEnv();
+        IAEItemStack root = SimulationEnv.block(Blocks.STONE);
+        IAEItemStack early = SimulationEnv.block(Blocks.COBBLESTONE);
+        IAEItemStack late = SimulationEnv.block(Blocks.DIRT);
+        IAEItemStack raw = SimulationEnv.block(Blocks.GRAVEL);
+        env.addPattern(new ProcessingPatternBuilder(root).addPreciseInput(1, early).addPreciseInput(1, late).build());
+        env.addPattern(new ProcessingPatternBuilder(late, early).addPreciseInput(1, raw).build());
+        env.addPattern(new ProcessingPatternBuilder(early).withPriority(10)
+                .addPreciseInput(1, SimulationEnv.block(Blocks.SAND)).build());
+        env.addPattern(new ProcessingPatternBuilder(early).addPreciseInput(1, root).build());
+        env.addPattern(new ProcessingPatternBuilder(early).addPreciseInput(1, SimulationEnv.block(Blocks.CLAY)).build());
+        env.addStoredItem(raw);
+        IntegerPlan plan = solve(env, root, 1);
+        assertTrue(plan.materializable(), plan.reason + " " + plan.missing);
+        assertEquals(2, plan.executions.size());
+        assertEquals(BigInteger.ONE, plan.initialExtractions.get(raw));
     }
 
     @Test

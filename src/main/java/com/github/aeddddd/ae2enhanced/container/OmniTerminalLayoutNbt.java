@@ -68,8 +68,18 @@ public final class OmniTerminalLayoutNbt {
             tag = new NBTTagCompound();
             stack.setTagCompound(tag);
         }
-        tag.setString(KEY_LAYOUT, json);
+        // JEI 按行读取收藏，SNBT 会原样保留换行。只替换 JSON 排版空白，不改字符串里的转义序列。
+        tag.setString(KEY_LAYOUT, json.replace('\r', ' ').replace('\n', ' '));
         return true;
+    }
+
+    /** 服务端打开旧终端时迁移一次，损坏的布局交给原有恢复流程。 */
+    static void migrateMultilineLayout(ItemStack stack) {
+        String json = read(stack);
+        if (json != null && (json.indexOf('\n') >= 0 || json.indexOf('\r') >= 0)
+                && SplicedTermLayoutValidator.isValid(json)) {
+            write(stack, json);
+        }
     }
 
     /** 载荷是否可接受（非空且 UTF-8 字节数不超过 {@link #MAX_LAYOUT_BYTES}）。 */

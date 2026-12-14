@@ -21,8 +21,8 @@ import java.nio.file.StandardOpenOption;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Supplier;
 import java.util.zip.CRC32;
 
@@ -482,6 +482,14 @@ public class HyperdimensionalStorageFile {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    void awaitLoaded(HugeStockView.Checkpoint checkpoint) throws InterruptedException {
+        checkpoint.check();
+        while (!loadFinished && !loadLatch.await(50, TimeUnit.MILLISECONDS)) {
+            checkpoint.check();
+        }
+        checkpoint.check();
     }
 
     private void doLoadSection(SectionIO section, Map<Object, HugeCount> rawTarget) {

@@ -2,7 +2,7 @@
 
 AE2Enhanced is a late-game addon for **AE2 Unofficial Extended Life (AE2-UEL)** that introduces multiple massive multiblock structures, a powerful central automation interface, and a series of utility items for the endgame.
 
-*Current version: 1.8.0.4-beta*
+*Current version: 1.8.0.5*
 
 [中文版本 (Chinese)](/README_zh.md)
 

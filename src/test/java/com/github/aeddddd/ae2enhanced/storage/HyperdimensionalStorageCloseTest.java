@@ -1,9 +1,5 @@
 package com.github.aeddddd.ae2enhanced.storage;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
-
 import appeng.api.AEApi;
 import appeng.api.config.Actionable;
 import appeng.api.storage.channels.IItemStorageChannel;
@@ -31,16 +27,15 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.ScheduledThreadPoolExecutor;
-import java.util.concurrent.ThreadFactory;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class HyperdimensionalStorageCloseTest {
 
@@ -141,6 +136,29 @@ class HyperdimensionalStorageCloseTest {
         } finally {
             fixture.faults.releaseWal.countDown();
             closer.shutdownNow();
+        }
+    }
+
+    @Test
+    void planningCanCancelWhileWaitingForInitialLoad() throws Exception {
+        TestExecutor executor = executor();
+        executor.gateFirstTask = true;
+        HyperdimensionalStorageFile file = new HyperdimensionalStorageFile(
+                tempDir.toFile(), UUID.randomUUID(), executor, new Faults(), 5000L);
+        ItemStorageAdapter adapter = new ItemStorageAdapter(file);
+        file.setStorageRef(adapter.getStorageMap());
+        file.beginLoad();
+        try {
+            assertThat(executor.firstTaskEntered.await(5, TimeUnit.SECONDS)).isTrue();
+            AtomicInteger checks = new AtomicInteger();
+            assertThrows(InterruptedException.class, () -> adapter.snapshot(() -> {
+                if (checks.incrementAndGet() > 1) throw new InterruptedException("cancelled during load");
+            }));
+            assertThat(checks.get()).isEqualTo(2);
+        } finally {
+            executor.firstTaskRelease.countDown();
+            file.awaitLoaded();
+            assertThat(file.close().isSuccess()).isTrue();
         }
     }
 

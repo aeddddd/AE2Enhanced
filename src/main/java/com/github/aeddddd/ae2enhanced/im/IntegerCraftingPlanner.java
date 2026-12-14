@@ -1,19 +1,10 @@
 package com.github.aeddddd.ae2enhanced.im;
 
-import java.math.BigInteger;
-import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.IdentityHashMap;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-
 import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.storage.data.IAEItemStack;
+
+import java.math.BigInteger;
+import java.util.*;
 
 
 /** 全整数拓扑规划器；连续松弛只辅助整数搜索，最终计划与最优性均须由整数模型和调度见证复核。 */
@@ -33,6 +24,7 @@ public final class IntegerCraftingPlanner {
             budget.check();
             RecipeUnitPartition partition = index.requestPartition();
             Closure closure = index.requestClosure(rootKey, budget);
+            budget.recordClosure(started);
             Map<IAEItemStack, BigInteger> initialStock = new LinkedHashMap<>(stock);
             Map<IAEItemStack, Map<IAEItemStack, BigInteger>> demands = new HashMap<>();
             BigInteger rootStock = stock.getOrDefault(rootKey, BigInteger.ZERO);
@@ -43,6 +35,7 @@ public final class IntegerCraftingPlanner {
             Map<IAEItemStack, BigInteger> used = new LinkedHashMap<>();
             Map<IAEItemStack, BigInteger> derivedStock = new LinkedHashMap<>();
             boolean approximate = false;
+            boolean externalAlternative = false;
             BigInteger totalObjective = BigInteger.ZERO;
             for (IAEItemStack unit : closure.order) {
                 budget.check();
@@ -55,6 +48,7 @@ public final class IntegerCraftingPlanner {
                     solveRawUnit(index, unitDemand, stock, derivedStock, missing, used);
                     continue;
                 }
+                long modelStart = System.nanoTime();
                 IntegerModel model = IntegerModelBuilder.build(index, closure.unitKeys.get(unit), stock,
                         unitDemand, Collections.emptySet(), closure.eligible);
                 List<Integer> demandRows = new ArrayList<>();
@@ -63,7 +57,9 @@ public final class IntegerCraftingPlanner {
                         demandRows.add(row);
                     }
                 }
+                long built = System.nanoTime();
                 UnitChoice choice = solveUnit(index, unit, model, demandRows, unitDemand, stock, budget);
+                budget.recordUnit(modelStart, built);
                 approximate |= choice.approximate;
                 totalObjective = totalObjective.add(model.shortageCost(choice.vector));
                 for (int col = 0; col < choice.executions.length; col++) {
@@ -88,6 +84,7 @@ public final class IntegerCraftingPlanner {
                     external.keySet().removeIf(index::canEmit);
                 }
                 if (!external.isEmpty()) {
+                    externalAlternative |= model.hasOrdinarySeedProvider();
                     String problem = forwardCandidateBoundary(external, unit, partition::find, demands);
                     if (problem != null) {
                         return IntegerPlan.unresolved(root, target, problem, unitsSeen, budget.nodes(),
@@ -100,10 +97,18 @@ public final class IntegerCraftingPlanner {
                         budget.pivots(), started);
             }
             BigInteger rootDeficit = missing.getOrDefault(rootKey, BigInteger.ZERO);
+            if (externalAlternative && !missing.isEmpty()) {
+                IntegerPlan repaired = tryJointProduction(index, closure, initialStock, rootKey, target, budget, started);
+                if (repaired != null) {
+                    return repaired;
+                }
+            }
+            long scheduleStart = System.nanoTime();
             if (!missing.isEmpty()) {
                 IntegerScheduler.Result partialSchedule = approximate
                         ? IntegerScheduler.schedulePrefix(index, executions, initialStock, rootKey, target, budget)
                         : IntegerScheduler.schedulePartial(index, executions, initialStock, rootKey, target, budget);
+                budget.recordSchedule(scheduleStart);
                 Map<IAEItemStack, BigInteger> simulatedUsed = new LinkedHashMap<>(used);
                 Map<IAEItemStack, BigInteger> simulatedEmissions = new LinkedHashMap<>();
                 collectSimulationUse(index, executions, initialStock, rootKey, simulatedUsed, simulatedEmissions);
@@ -140,6 +145,7 @@ public final class IntegerCraftingPlanner {
             IntegerScheduler.Result scheduled = approximate
                     ? IntegerScheduler.schedulePartial(index, executions, initialStock, rootKey, target, budget)
                     : IntegerScheduler.schedule(index, executions, initialStock, rootKey, target, budget);
+            budget.recordSchedule(scheduleStart);
             budget.check();
             if (scheduled.witness == null) {
                 Map<IAEItemStack, BigInteger> simulatedEmissions = new LinkedHashMap<>();
@@ -162,6 +168,59 @@ public final class IntegerCraftingPlanner {
 
     private static long elapsedMs(long started) {
         return (System.nanoTime() - started) / 1_000_000L;
+    }
+
+    /** 局部同成本的普通生产可能耗尽上游原料。仅在预算足够时合并原闭包，
+     * 用同一库存、种子和交付约束寻找可完整重放的替代方案。 */
+    private static IntegerPlan tryJointProduction(NetworkPatternIndex index, Closure closure,
+            Map<IAEItemStack, BigInteger> stock, IAEItemStack root, BigInteger target,
+            SearchBudget budget, long started) throws InterruptedException {
+        int size = closure.unitKeys.values().stream().mapToInt(List::size).sum();
+        if (closure.order.size() <= 1 || !budget.canRefine(size, size + closure.eligible.size())) {
+            return null;
+        }
+        long begin = System.nanoTime();
+        List<IAEItemStack> keys = new ArrayList<>(size);
+        for (IAEItemStack unit : closure.order) {
+            keys.addAll(closure.unitKeys.get(unit));
+        }
+        BigInteger demand = target.add(stock.getOrDefault(root, BigInteger.ZERO));
+        IntegerModel joint = IntegerModelBuilder.build(index, keys, stock, Collections.singletonMap(root, demand),
+                Collections.emptySet(), closure.eligible);
+        if (!budget.canRefine(joint)) {
+            return null;
+        }
+        long built = System.nanoTime();
+        try {
+            IntegerSolver.Result solution = IntegerSolver.solveProduction(joint,
+                    Collections.singletonList(joint.keys.indexOf(root)), budget);
+            budget.recordUnit(begin, built);
+            if (solution.status != IntegerSolver.Status.OPTIMAL && solution.status != IntegerSolver.Status.FEASIBLE) {
+                return null;
+            }
+            for (int deficit : joint.deficitCol()) {
+                if (solution.vector[deficit].signum() != 0) return null;
+            }
+            List<IntegerPlan.Execution> jobs = new ArrayList<>();
+            for (int col = 0; col < solution.executions.length; col++) {
+                if (solution.executions[col].signum() > 0) {
+                    IntegerModel.Variable variable = joint.variables.get(col);
+                    jobs.add(new IntegerPlan.Execution(variable.pattern, variable.variantInputs, solution.executions[col]));
+                }
+            }
+            long schedule = System.nanoTime();
+            IntegerScheduler.Result result = IntegerScheduler.schedule(index, jobs, stock, root, target, budget);
+            budget.recordSchedule(schedule);
+            if (result.witness == null) return null;
+            boolean approximate = solution.status != IntegerSolver.Status.OPTIMAL;
+            return new IntegerPlan(approximate ? IntegerPlan.Status.FEASIBLE : IntegerPlan.Status.OPTIMAL,
+                    null, root, target, jobs, Collections.emptyMap(), result.used, result.emissions, result.witness,
+                    BigInteger.ZERO, closure.order.size(), budget.nodes(), budget.pivots(), elapsedMs(started),
+                    approximate, null, approximate ? BigInteger.ZERO : null, null);
+        } catch (SearchBudget.BudgetException exhausted) {
+            budget.check();
+            return null;
+        }
     }
 
     private static void solveRawUnit(NetworkPatternIndex index, Map<IAEItemStack, BigInteger> demands,
@@ -406,7 +465,8 @@ public final class IntegerCraftingPlanner {
         UnitDemandPathGenerator.Result candidate = null;
         if (shape.candidateFirst && (model.variables.size() > 4 || !budget.canEnterNode())) {
             candidate = UnitDemandPathGenerator.generate(model, index, budget);
-            if (candidate.ready()) {
+            // 可恢复的缺料向量不是“无解”证明；有预算时让整数求解比较其余路线。
+            if (candidate.ready() && (candidate.recovery.deficitFree || !budget.canRefine(model))) {
                 return candidateChoice(model, candidate);
             }
         }

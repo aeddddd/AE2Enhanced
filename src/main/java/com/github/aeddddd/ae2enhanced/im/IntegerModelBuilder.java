@@ -259,16 +259,8 @@ public final class IntegerModelBuilder {
             lower.add(BigInteger.ZERO);
             upper.add(limit);
         }
-        for (IntegerModel.SeedActivation seed : seeds) {
-            if (sourceColumns[seed.resourceRow] < 0) {
-                upper.set(seed.activationColumn, BigInteger.ZERO);
-                continue;
-            }
-            Map<Integer, BigInteger> stockLink = new TreeMap<>();
-            stockLink.put(sourceColumns[seed.resourceRow], BigInteger.ONE);
-            stockLink.put(seed.activationColumn, seed.amount.negate());
-            auxiliary.add(new IntegerModel.CoverRow(stockLink, BigInteger.ZERO));
-        }
+        // 启动种子可由库存或外部普通配方提供；覆盖关系在恢复和求解时按模型列推导，
+        // 不能在这里固定成“库存 >= 种子”，否则普通配方永远无法为自增殖活动提供首启。
         int structural = columns.size();
         IntegerModel.ActivityKind[] kindArray = kinds.toArray(new IntegerModel.ActivityKind[0]);
         BigInteger[] b = new BigInteger[allKeys.size()];

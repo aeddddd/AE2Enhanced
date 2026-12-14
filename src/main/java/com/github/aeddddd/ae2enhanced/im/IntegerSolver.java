@@ -1,14 +1,7 @@
 package com.github.aeddddd.ae2enhanced.im;
 
 import java.math.BigInteger;
-import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.Deque;
-import java.util.List;
-import java.util.Map;
-import java.util.TreeSet;
+import java.util.*;
 
 /** 精确整数分支定界；只有主活动与种子激活需要分支，其余列由完整约束恢复。 */
 public final class IntegerSolver {
@@ -33,7 +26,8 @@ public final class IntegerSolver {
         long substitutionStarted = 0L;
         ZeroDeficitSubstitution.Transformation substitution = ZeroDeficitSubstitution.apply(working, budget);
         if (substitution != null) {
-            IntegerModel stocked = StockSourceElimination.apply(substitution.model);
+            // 普通配方要能为自增殖活动提供首启，库存来源不能先被折进右端。
+            IntegerModel stocked = eliminateStock(substitution.model);
             IntegerModel substituted = LinkedOutputElimination.apply(stocked);
             List<Integer> substitutionDemands = workingDemands;
             ExternalDeficitElimination.Transformation secondExternal = ExternalDeficitElimination.apply(substituted,
@@ -55,7 +49,7 @@ public final class IntegerSolver {
                         candidate.closedForm);
             }
         }
-        IntegerModel stocked = StockSourceElimination.apply(working);
+        IntegerModel stocked = eliminateStock(working);
         IntegerModel reduced = LinkedOutputElimination.apply(stocked);
         ExternalDeficitElimination.Transformation secondExternal = ExternalDeficitElimination.apply(reduced,
                 workingDemands, budget);
@@ -70,6 +64,10 @@ public final class IntegerSolver {
         }
         Result direct = solveTransformed(working, workingDemands, budget, allowTearing, structuralBranching);
         return external == null ? direct : restoreOriginal(model, direct, demandRows);
+    }
+
+    private static IntegerModel eliminateStock(IntegerModel model) {
+        return model.hasOrdinarySeedProvider() ? model : StockSourceElimination.apply(model);
     }
 
     static Result restoreOriginal(IntegerModel model, Result transformed, List<Integer> demandRows) {
@@ -188,7 +186,8 @@ public final class IntegerSolver {
             int startNodes, int startPivots, boolean allowTearing, boolean structuralBranching)
             throws InterruptedException {
         LeontiefStructure.Summary structure = LeontiefStructure.analyze(model);
-        if (structure.isDag() && !hasStructuralCost(model)) {
+        // 外部普通配方供种需要整数资源行与启动覆盖行共同参与，不能走只按库存核种子的 DAG 闭式。
+        if (structure.isDag() && !hasStructuralCost(model) && !model.hasOrdinarySeedProvider()) {
             BigInteger[] vector = LeontiefDag.solve(model, budget);
             if (vector != null) {
                 List<BigInteger> objectives = evaluateObjectives(model, demandFlags(model, demandRows), vector);
@@ -605,19 +604,55 @@ public final class IntegerSolver {
         List<Rational[]> rows = new ArrayList<>();
         List<Rational> rhs = new ArrayList<>();
         int[] deficits = model.deficitCol();
-        BigInteger[] required = model.seedRequirements(bounds.lower);
-        for (int row = 0; row < required.length; row++) {
-            if (required[row] == null) {
-                continue;
+        if (!model.seedActivations.isEmpty()) {
+            boolean[] providerRow = new boolean[model.keys.size()];
+            for (IntegerModel.SeedActivation seed : model.seedActivations) {
+                if (bounds.lower[seed.executionColumn].signum() <= 0) {
+                    continue;
+                }
+                providerRow[seed.resourceRow] |= !model.seedProviders(seed.resourceRow,
+                        model.startRound(seed.executionColumn)).isEmpty();
             }
-            BigInteger shortfall = required[row].subtract(model.stockLimit(row));
-            int col = deficits[row];
-            if (shortfall.compareTo(bounds.lower[col]) > 0) {
+            BigInteger[] legacyShortfall = new BigInteger[model.keys.size()];
+            Arrays.fill(legacyShortfall, BigInteger.ZERO);
+            for (IntegerModel.SeedActivation seed : model.seedActivations) {
+                if (bounds.lower[seed.executionColumn].signum() <= 0) {
+                    continue;
+                }
+                int row = seed.resourceRow;
+                BigInteger shortfall = seed.amount.subtract(model.stockLimit(row));
+                if (shortfall.signum() <= 0) {
+                    continue;
+                }
+                int col = deficits[row];
+                if (!providerRow[row]) {
+                    // 无外供时保持旧的按行汇总缺料下界。
+                    legacyShortfall[row] = legacyShortfall[row].add(shortfall);
+                    continue;
+                }
+                Map<Integer, BigInteger> providers = model.seedProviders(row,
+                        model.startRound(seed.executionColumn));
+                // 外部普通配方每执行一次的净产出直接抵扣首启缺口；剩余部分才由缺料承担。
                 Rational[] cover = zeroes(model.columns.size());
+                for (Map.Entry<Integer, BigInteger> provider : providers.entrySet()) {
+                    cover[provider.getKey()] = Rational.of(provider.getValue());
+                }
                 cover[col] = Rational.ONE;
-                bounds.lower[col] = shortfall;
                 rows.add(cover);
                 rhs.add(Rational.of(shortfall));
+            }
+            for (int row = 0; row < legacyShortfall.length; row++) {
+                if (legacyShortfall[row].signum() <= 0) {
+                    continue;
+                }
+                int col = deficits[row];
+                if (legacyShortfall[row].compareTo(bounds.lower[col]) > 0) {
+                    Rational[] cover = zeroes(model.columns.size());
+                    cover[col] = Rational.ONE;
+                    bounds.lower[col] = legacyShortfall[row];
+                    rows.add(cover);
+                    rhs.add(Rational.of(legacyShortfall[row]));
+                }
             }
         }
         for (IntegerModel.ActivityLink link : model.activityLinks) {
@@ -1015,6 +1050,10 @@ public final class IntegerSolver {
                     return null;
                 }
             }
+        }
+        if (model.hasOrdinarySeedProvider()) {
+            // 增量修复仍按“种子只来自库存”估算；有普通配方供种时以完整模型恢复结果为准。
+            return best;
         }
         BigInteger[][] fixedCosts = new BigInteger[fixed.size()][];
         BigInteger[] fixedValues = new BigInteger[fixed.size()];

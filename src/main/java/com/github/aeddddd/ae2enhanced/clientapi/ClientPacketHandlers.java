@@ -11,6 +11,7 @@ public final class ClientPacketHandlers {
     public static final String CHUNK_POWER_HIGHLIGHT = "chunkPowerHighlight";
     public static final String DIMENSION_RULES = "dimensionRules";
     public static final String SPECIAL_PLAN = "specialPlan";
+    public static final String SPECIAL_PLAN_EXACT = "specialPlanExact";
     public static final String DISPLAY_TICK = "displayTick";
     public static final String GUIDE_SYNC = "guideSync";
     public static final String DIMENSION_INFO = "dimensionInfo";

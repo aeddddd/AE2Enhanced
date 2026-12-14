@@ -2,6 +2,7 @@ package com.github.aeddddd.ae2enhanced.specialcrafting.packet;
 
 import appeng.api.storage.data.IAEItemStack;
 import appeng.util.item.AEItemStack;
+import com.github.aeddddd.ae2enhanced.clientapi.ClientPacketHandlers;
 import com.github.aeddddd.ae2enhanced.specialcrafting.SpecialPlanInfo;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.item.ItemStack;
@@ -32,6 +33,10 @@ public class PacketSpecialPlanInfo implements IMessage {
 
     public SpecialPlanInfo getInfo() {
         return info;
+    }
+
+    public IAEItemStack getOutput() {
+        return output == null ? null : output.copy();
     }
 
     @Override
@@ -82,8 +87,7 @@ public class PacketSpecialPlanInfo implements IMessage {
     public static class Handler implements IMessageHandler<PacketSpecialPlanInfo, IMessage> {
         @Override
         public IMessage onMessage(PacketSpecialPlanInfo message, MessageContext ctx) {
-            com.github.aeddddd.ae2enhanced.clientapi.ClientPacketHandlers.accept(
-                    com.github.aeddddd.ae2enhanced.clientapi.ClientPacketHandlers.SPECIAL_PLAN, message);
+            ClientPacketHandlers.accept(ClientPacketHandlers.SPECIAL_PLAN, message);
             return null;
         }
     }
