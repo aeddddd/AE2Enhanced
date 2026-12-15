@@ -105,6 +105,47 @@ class PatternWindowHandlerContractTest {
         assertThat(tile.getPatternSlotStack(0).isEmpty()).isTrue();
     }
 
+    private static TileAssemblyController clientTile() {
+        World world = mock(World.class);
+        try {
+            java.lang.reflect.Field remote = World.class.getDeclaredField("isRemote");
+            remote.setAccessible(true);
+            remote.setBoolean(world, true);
+        } catch (ReflectiveOperationException exception) {
+            throw new IllegalStateException("could not mark mock world as remote", exception);
+        }
+        TileAssemblyController tile = new TileAssemblyController();
+        tile.setWorld(world);
+        return tile;
+    }
+
+    @Test
+    void clientFilterSummaryControlsScrollRangeAndSlotVisibility() {
+        TileAssemblyController tile = clientTile();
+        PatternWindowHandler handler = new PatternWindowHandler(tile);
+        handler.setStackInSlot(0, pattern("visible"));
+        handler.setStackInSlot(2, pattern("hidden"));
+
+        // 两个命中：第 0/1 格可见，第 2 格即使有客户端缓存也不可见。
+        handler.setClientFilterSummary(2, 0b11L);
+        assertThat(handler.hasSlot(0)).isTrue();
+        assertThat(handler.hasSlot(1)).isTrue();
+        assertThat(handler.hasSlot(2)).isFalse();
+        assertThat(handler.getStackInSlot(0).isEmpty()).isFalse();
+        assertThat(handler.clientFilterMaxBaseRow()).isZero();
+
+        assertThat(handler.getStackInSlot(2).isEmpty()).isTrue();
+
+        // 63 个命中 = 7 行，可见 6 行 → 最多滚 1 行。
+        handler.setClientFilterSummary(63, 0L);
+        assertThat(handler.clientFilterMaxBaseRow()).isEqualTo(1);
+
+        // 清空过滤后恢复常规映射与行数回退。
+        handler.setClientFilterSummary(-1, 0L);
+        assertThat(handler.clientFilterMaxBaseRow()).isEqualTo(-1);
+        assertThat(handler.hasSlot(2)).isTrue();
+    }
+
     @Test
     void serverWindowReadsAndClearsTheControllerIndexAtBaseSlot() {
         TileAssemblyController tile = serverTile();

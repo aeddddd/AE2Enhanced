@@ -74,9 +74,33 @@ public final class HugeStockViews {
     }
 
     public static HugeStock snapshot(IGrid grid, HugeStockView.Checkpoint checkpoint) throws InterruptedException {
+        return capture(grid, checkpoint).stock;
+    }
+
+    /** 同一次采集的精确量与上报损失。未完成采集时两者都不得发布。 */
+    public static final class Snapshot {
+        public final HugeStock stock;
+        private final HugeStock unreported;
+
+        private Snapshot(HugeStock stock, HugeStock unreported) {
+            this.stock = stock;
+            this.unreported = unreported;
+        }
+
+        /** AE 汇总包含中枢的逐来源投影。只替换这部分，保留普通元件、EMC 等来源的余量。 */
+        public HugeCount networkAmount(ResourceKey key, HugeCount aggregate) {
+            HugeCount registered = stock.getOrDefault(key);
+            HugeCount loss = unreported.getOrDefault(key);
+            HugeCount projected = registered.subtract(loss);
+            if (aggregate.compareTo(projected) <= 0) return registered;
+            return aggregate.add(loss);
+        }
+    }
+
+    public static Snapshot capture(IGrid grid, HugeStockView.Checkpoint checkpoint) throws InterruptedException {
         if (checkpoint != null) checkpoint.check();
         if (grid == null) {
-            return HugeStock.EMPTY;
+            return new Snapshot(HugeStock.EMPTY, HugeStock.EMPTY);
         }
         List<HugeStockView> views;
         synchronized (LOCK) {
@@ -84,6 +108,7 @@ public final class HugeStockViews {
             views = registered == null ? Collections.emptyList() : new ArrayList<>(registered);
         }
         HugeStock.Builder result = HugeStock.builder();
+        HugeStock.Builder unreported = HugeStock.builder();
         Set<HugeStockView> seen = Collections.newSetFromMap(new IdentityHashMap<>());
         for (HugeStockView view : views) {
             if (seen.add(view)) {
@@ -93,10 +118,14 @@ public final class HugeStockViews {
                 for (Map.Entry<ResourceKey, HugeCount> entry : snapshot.asMap().entrySet()) {
                     if (checkpoint != null && (visited++ & 255) == 0) checkpoint.check();
                     result.add(entry.getKey(), entry.getValue());
+                    // 必须逐来源计算，两个未截断的 long 相加也可能超过 long。
+                    if (entry.getValue().exceedsLong()) {
+                        unreported.add(entry.getKey(), entry.getValue().subtract(entry.getValue().toLongViewCapped()));
+                    }
                 }
             }
         }
         if (checkpoint != null) checkpoint.check();
-        return result.build();
+        return new Snapshot(result.build(), unreported.build());
     }
 }

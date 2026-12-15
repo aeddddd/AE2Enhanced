@@ -2,7 +2,9 @@ package com.github.aeddddd.ae2enhanced.im;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -98,18 +100,21 @@ final class IntegerScheduler {
         }
         Map<IAEItemStack, BigInteger> reserve = fair ? reserveTotals(model) : null;
         List<ScheduleWitness.Step> steps = new ArrayList<>();
+        // 只等第一个不足的输入。该键的可用量增加前，重复检查其他输入不会让样板可执行。
+        BitSet ready = new BitSet(executions.size());
+        ready.set(0, executions.size());
+        Map<IAEItemStack, List<Integer>> waiting = new HashMap<>();
+        int unfinished = executions.size();
         BigInteger fairBatch = BigInteger.ONE;
         boolean progress = true;
         while (progress) {
             budget.check();
             progress = false;
-            int active = 0;
+            int active = unfinished;
             int progressed = 0;
-            for (int executionIndex = executions.size() - 1; executionIndex >= 0; executionIndex--) {
-                if (remaining[executionIndex].signum() == 0) {
-                    continue;
-                }
-                active++;
+            // 保持原来的倒序扫描。唤醒已扫过的高下标只会在下一轮生效。
+            for (int executionIndex = ready.length() - 1; executionIndex >= 0;
+                    executionIndex = ready.previousSetBit(executionIndex - 1)) {
                 IntegerPlan.Execution execution = executions.get(executionIndex);
                 BigInteger cap = remaining[executionIndex];
                 for (Map.Entry<IAEItemStack, Long> input : model.inputs.get(executionIndex).entrySet()) {
@@ -144,6 +149,8 @@ final class IntegerScheduler {
                     }
                     cap = cap.min(possible);
                     if (cap.signum() == 0) {
+                        ready.clear(executionIndex);
+                        waiting.computeIfAbsent(key, ignored -> new ArrayList<>()).add(executionIndex);
                         break;
                     }
                 }
@@ -161,8 +168,22 @@ final class IntegerScheduler {
                     throw e;
                 }
                 remaining[executionIndex] = remaining[executionIndex].subtract(cap);
-                if (fair && remaining[executionIndex].signum() == 0) {
-                    retireReserve(model, reserve, executionIndex);
+                if (remaining[executionIndex].signum() == 0) {
+                    ready.clear(executionIndex);
+                    unfinished--;
+                    if (fair) {
+                        retireReserve(model, reserve, executionIndex);
+                    }
+                }
+                // 净增键包含共产、返还和全部 reserve 释放键。被唤醒者仍按实时前缀库存复核。
+                if (!waiting.isEmpty()) {
+                    for (Map.Entry<IAEItemStack, BigInteger> change : model.netChanges.get(executionIndex).entrySet()) {
+                        if (change.getValue().signum() <= 0) continue;
+                        List<Integer> blocked = waiting.remove(change.getKey());
+                        if (blocked != null) {
+                            for (int consumer : blocked) ready.set(consumer);
+                        }
+                    }
                 }
                 steps.add(new ScheduleWitness.Step(execution, cap));
                 progress = true;

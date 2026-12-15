@@ -47,6 +47,33 @@ class HugeStockViewsTest {
     }
 
     @Test
+    void onlyRestoresOverflowLostByIndividualSources() throws Exception {
+        IGrid grid = mock(IGrid.class);
+        ResourceKey iron = ResourceKey.of(new ItemStack(Items.IRON_INGOT));
+        ResourceKey gold = ResourceKey.of(new ItemStack(Items.GOLD_INGOT));
+        HugeCount cap = HugeCount.of(Long.MAX_VALUE);
+        HugeStockView first = mock(HugeStockView.class);
+        HugeStockView second = mock(HugeStockView.class);
+        when(first.snapshot()).thenReturn(HugeStock.builder().add(iron, cap.add(7)).add(gold, cap).build());
+        when(second.snapshot()).thenReturn(HugeStock.builder().add(iron, cap.add(11)).add(gold, cap).build());
+        HugeStockViews.register(grid, first);
+        HugeStockViews.register(grid, first);
+        HugeStockViews.register(grid, second);
+        try {
+            HugeStockViews.Snapshot snapshot = HugeStockViews.capture(grid, null);
+            HugeCount projected = cap.add(cap);
+            // 两份截顶的中枢与独立来源。汇总载体已含两个投影，不能再加一次。
+            assertThat(snapshot.networkAmount(iron, projected.add(9))).isEqualTo(projected.add(27));
+            assertThat(snapshot.networkAmount(gold, projected.add(9))).isEqualTo(projected.add(9));
+            assertThat(snapshot.networkAmount(iron, cap)).isEqualTo(projected.add(18));
+            assertThat(snapshot.networkAmount(gold, HugeCount.ZERO)).isEqualTo(projected);
+        } finally {
+            HugeStockViews.unregister(grid, first);
+            HugeStockViews.unregister(grid, second);
+        }
+    }
+
+    @Test
     void stoppedPlannerNeverPublishesAnIncompleteSnapshot() throws Exception {
         IGrid grid = mock(IGrid.class);
         HugeStockView view = mock(HugeStockView.class);

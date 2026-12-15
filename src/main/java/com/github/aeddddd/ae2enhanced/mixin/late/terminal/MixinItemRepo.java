@@ -12,8 +12,6 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import java.util.Arrays;
-import java.util.Comparator;
 import java.util.List;
 import java.util.regex.Pattern;
 
@@ -21,7 +19,11 @@ import java.util.regex.Pattern;
  * 优化 ItemRepo：
  * 1. addIAE() 空搜索快速路径：在方法 HEAD 注入,跳过 getDisplayName / Pattern.compile / 字符串匹配等过滤逻辑
  * 2. Pattern.compile 缓存：通过 Redirect 替换调用,按正则字符串跨 tick 缓存编译结果
- * 3. updateView() 并行排序：用 Arrays.parallelSort 替代 ArrayList.sort,加速 50 万+ 物品的排序
+ *
+ * <p><b>兼容性约束（2026-12-15）</b>：这里不能再 @Redirect {@code updateView()} 里的
+ * {@code List.sort}。RandomComplement 的合成置顶用同一个 Redirect 把正在合成的物品排到首行；
+ * 两个 Redirect 争用同一指令时只有一个能应用，AE2E 的并行排序会把它的置顶排序顶掉，表现为
+ * “普通终端里合成置顶失效”。排序优化让位给兼容性，保留 AE2/第三方混入的原始排序路径。</p>
  *
  * <p><b>关键兼容性说明</b>：不得使用 @Overwrite 重写 addIAE(),因为 jecharacters(拼音搜索模组)
  * 通过 ASM 修改了原生 addIAE() 中的 String.contains 调用,将其替换为支持拼音搜索的实现.
@@ -94,22 +96,5 @@ public class MixinItemRepo {
         ae2enhanced$cachedPatternString = regex;
         ae2enhanced$cachedPattern = p;
         return p;
-    }
-
-    /**
-     * 用并行排序替代 ArrayList.sort,加速 50 万+ 物品的排序.
-     * view 在 updateView() 中会被完全替换,因此使用 Arrays.asList 包装排序后的数组是安全的.
-     */
-    @Redirect(
-            method = "updateView",
-            at = @At(
-                    value = "INVOKE",
-                    target = "Ljava/util/List;sort(Ljava/util/Comparator;)V"
-            )
-    )
-    private void ae2enhanced$parallelSort(List<IAEItemStack> list, Comparator<IAEItemStack> c) {
-        IAEItemStack[] array = list.toArray(new IAEItemStack[0]);
-        Arrays.parallelSort(array, c);
-        this.view = Arrays.asList(array);
     }
 }

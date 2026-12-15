@@ -202,25 +202,16 @@ public final class IntegerPlanMaterializer {
 
     private static void compareAmounts(String label, Map<IAEItemStack, Long> expected,
             Map<IAEItemStack, Long> actual, List<String> reasons) {
-        Set<IAEItemStack> keys = new HashSet<>();
-        keys.addAll(expected.keySet());
+        // 两侧均按 AE 物品身份聚合，逐键查表，避免大计划对每项反复遍历两张表。
+        Set<IAEItemStack> keys = new LinkedHashSet<>(expected.keySet());
         keys.addAll(actual.keySet());
         for (IAEItemStack key : keys) {
-            long expectedAmount = amountOf(expected, key);
-            long actualAmount = amountOf(actual, key);
+            long expectedAmount = expected.getOrDefault(key, 0L);
+            long actualAmount = actual.getOrDefault(key, 0L);
             if (expectedAmount != actualAmount) {
                 reasons.add(label + "不一致: " + key + " plan=" + expectedAmount + ", tree=" + actualAmount);
             }
         }
-    }
-
-    private static long amountOf(Map<IAEItemStack, Long> amounts, IAEItemStack key) {
-        for (Map.Entry<IAEItemStack, Long> entry : amounts.entrySet()) {
-            if (entry.getKey().equals(key)) {
-                return entry.getValue();
-            }
-        }
-        return 0L;
     }
 
     private static void addProcessInputs(ICraftingGrid cc, CraftingJob job, CraftingTreeProcess process,

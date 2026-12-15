@@ -8,6 +8,7 @@ import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.storage.ITerminalHost;
 import appeng.api.storage.channels.IItemStorageChannel;
 import appeng.api.storage.data.IAEItemStack;
+import appeng.api.storage.data.IItemList;
 import appeng.api.util.AEPartLocation;
 import appeng.container.ContainerNull;
 import appeng.container.ContainerOpenContext;
@@ -1698,7 +1699,7 @@ public class ContainerOmniTerm extends ContainerMEMonitorable
         // 合并 active + completed 发送给客户端
         List<CraftingStatus> current = new ArrayList<>(currentActive);
         for (IAEItemStack completed : this.completedCraftingCache) {
-            current.add(new CraftingStatus(completed, 0, 0));
+            current.add(new CraftingStatus(this.withNetworkStock(completed), 0, 0));
         }
 
         if (!this.isCraftingListEqual(this.activeCraftingCache, current)) {
@@ -1728,12 +1729,34 @@ public class ContainerOmniTerm extends ContainerMEMonitorable
             if (output != null && output.getStackSize() > 0) {
                 long remaining = cpu.getRemainingItemCount();
                 long start = cpu.getStartItemCount();
-                result.add(new CraftingStatus(output, remaining, start));
+                // 合成置顶行展示的是“网络当前库存”，不是本次请求量；请求量只属于 CPU 任务本身。
+                result.add(new CraftingStatus(this.withNetworkStock(output), remaining, start));
                 // 该物品正在重新合成,从已完成缓存中移除
                 this.completedCraftingCache.removeIf(c -> c.equals(output));
             }
         }
         return result;
+    }
+
+    /**
+     * 把合成输出的展示数量替换为 ME 网络当前库存（保留物品/NBT 身份和可合成标记）。
+     * CPU 的 {@code getFinalOutput()} 数量是请求量，直接画到置顶行会显示成错误的数量。
+     */
+    private IAEItemStack withNetworkStock(IAEItemStack output) {
+        IAEItemStack display = output.copy();
+        long stored = 0L;
+        if (this.omniMonitor != null) {
+            IItemList<IAEItemStack> storage = this.omniMonitor.getStorageList();
+            IAEItemStack found = storage == null ? null : storage.findPrecise(output);
+            if (found != null) {
+                display = found.copy();
+                stored = found.getStackSize();
+            }
+        }
+        display.setStackSize(stored);
+        // 正在合成的输出一定可合成；库存为 0 时让 AE2 的 StackSizeRenderer 画 Craft 标记。
+        display.setCraftable(true);
+        return display;
     }
 
     private boolean isCraftingListEqual(List<CraftingStatus> a, List<CraftingStatus> b) {
@@ -1744,6 +1767,8 @@ public class ContainerOmniTerm extends ContainerMEMonitorable
             if (sa == null || sb == null) return false;
             if (!sa.output.equals(sb.output)) return false;
             if (sa.remaining != sb.remaining) return false;
+            // 库存变化时也要推送，否则置顶行会停在旧数量。
+            if (sa.output.getStackSize() != sb.output.getStackSize()) return false;
         }
         return true;
     }

@@ -1,5 +1,6 @@
 package com.github.aeddddd.ae2enhanced.specialcrafting;
 
+import com.github.aeddddd.ae2enhanced.im.NetworkPatternIndex;
 import com.github.aeddddd.ae2enhanced.im.RecursiveCraftingHelper;
 import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.storage.data.IAEItemStack;
@@ -111,30 +112,23 @@ public final class RoundQuotaScheduler {
         if (produced.isEmpty()) {
             return null; // 非自消耗 job
         }
-        // 真环判定:候选键 K 成环 ⟺ 从消费 K 的样板出发,沿"样板→产出候选键→
-        // 消费该键的样板"能回到产出 K 的样板(自增殖 = 单样板自环)
-        Map<IAEItemStack, java.util.List<ICraftingPatternDetails>> consumersOf = new LinkedHashMap<>();
-        Map<IAEItemStack, java.util.List<ICraftingPatternDetails>> producersOf = new LinkedHashMap<>();
+        // 仅使用本单实际样板的凝聚输入→产出。一次 SCC 代替按每个中间物分别遍历下游。
+        Map<IAEItemStack, Set<IAEItemStack>> edges = new LinkedHashMap<>();
         for (ICraftingPatternDetails pattern : totals.keySet()) {
+            List<IAEItemStack> outputs = new ArrayList<>();
             for (IAEItemStack output : pattern.getCondensedOutputs()) {
-                if (output != null && produced.contains(RecursiveCraftingHelper.canon(output))) {
-                    producersOf.computeIfAbsent(RecursiveCraftingHelper.canon(output),
-                            k -> new java.util.ArrayList<>()).add(pattern);
-                }
+                if (output == null) continue;
+                IAEItemStack key = RecursiveCraftingHelper.canon(output);
+                if (produced.contains(key)) outputs.add(key);
             }
+            if (outputs.isEmpty()) continue;
             for (IAEItemStack input : pattern.getCondensedInputs()) {
-                if (input != null && produced.contains(RecursiveCraftingHelper.canon(input))) {
-                    consumersOf.computeIfAbsent(RecursiveCraftingHelper.canon(input),
-                            k -> new java.util.ArrayList<>()).add(pattern);
-                }
+                if (input == null) continue;
+                IAEItemStack key = RecursiveCraftingHelper.canon(input);
+                if (produced.contains(key)) edges.computeIfAbsent(key, k -> new LinkedHashSet<>()).addAll(outputs);
             }
         }
-        Set<IAEItemStack> cyclicKeys = new HashSet<>();
-        for (IAEItemStack key : produced) {
-            if (isCyclicKey(key, produced, consumersOf, producersOf)) {
-                cyclicKeys.add(key);
-            }
-        }
+        Set<IAEItemStack> cyclicKeys = NetworkPatternIndex.cyclicKeys(edges);
         if (cyclicKeys.isEmpty()) {
             return null; // 线性副产物复用,不成环,不调度
         }
@@ -163,36 +157,6 @@ public final class RoundQuotaScheduler {
             perRound.put(entry.getKey(), Math.max(1L, entry.getValue() / rounds));
         }
         return new Quota(perRound, rounds);
-    }
-
-    /**
-     * 键 K 是否成环:从消费 K 的样板出发,沿"样板产出候选键 → 消费该键的样板"
-     * 可达产出 K 的样板(自增殖样板一步即成环).
-     */
-    private static boolean isCyclicKey(IAEItemStack key, Set<IAEItemStack> candidates,
-            Map<IAEItemStack, java.util.List<ICraftingPatternDetails>> consumersOf,
-            Map<IAEItemStack, java.util.List<ICraftingPatternDetails>> producersOf) {
-        java.util.List<ICraftingPatternDetails> producers = producersOf.getOrDefault(key,
-                java.util.Collections.emptyList());
-        Set<ICraftingPatternDetails> visited = new HashSet<>();
-        java.util.ArrayDeque<ICraftingPatternDetails> stack = new java.util.ArrayDeque<>(
-                consumersOf.getOrDefault(key, java.util.Collections.emptyList()));
-        while (!stack.isEmpty()) {
-            ICraftingPatternDetails pattern = stack.pop();
-            if (!visited.add(pattern)) {
-                continue;
-            }
-            if (producers.contains(pattern)) {
-                return true;
-            }
-            for (IAEItemStack output : pattern.getCondensedOutputs()) {
-                if (output != null && candidates.contains(RecursiveCraftingHelper.canon(output))) {
-                    stack.addAll(consumersOf.getOrDefault(RecursiveCraftingHelper.canon(output),
-                            java.util.Collections.emptyList()));
-                }
-            }
-        }
-        return false;
     }
 
     /**

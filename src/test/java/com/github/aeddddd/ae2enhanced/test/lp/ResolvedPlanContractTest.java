@@ -8,22 +8,161 @@ import appeng.crafting.CraftingTreeNode;
 import appeng.crafting.CraftingTreeProcess;
 import com.github.aeddddd.ae2enhanced.diag.metrics.MetricsRegistry;
 import com.github.aeddddd.ae2enhanced.specialcrafting.*;
+import com.github.aeddddd.ae2enhanced.storage.HugeCount;
+import com.github.aeddddd.ae2enhanced.storage.HugeStock;
+import com.github.aeddddd.ae2enhanced.storage.HugeStockView;
+import com.github.aeddddd.ae2enhanced.storage.HugeStockViews;
+import com.github.aeddddd.ae2enhanced.storage.ResourceKey;
 import com.github.aeddddd.ae2enhanced.test.support.PlanView;
 import com.github.aeddddd.ae2enhanced.test.support.ProcessingPatternBuilder;
 import com.github.aeddddd.ae2enhanced.test.support.ReusePatternBuilder;
 import com.github.aeddddd.ae2enhanced.test.support.SimulationEnv;
 import net.minecraft.init.Blocks;
+import net.minecraft.init.Items;
+import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigInteger;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 import static com.github.aeddddd.ae2enhanced.test.support.SimulationEnv.block;
+import static com.github.aeddddd.ae2enhanced.test.support.SimulationEnv.item;
 import static com.github.aeddddd.ae2enhanced.test.support.SimulationEnv.mult;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 public class ResolvedPlanContractTest {
+
+    private static HugeStockView registerStock(SimulationEnv env, IAEItemStack key, HugeCount amount)
+            throws InterruptedException {
+        HugeStockView view = mock(HugeStockView.class);
+        when(view.snapshot(any())).thenReturn(HugeStock.builder().add(ResourceKey.from(key), amount).build());
+        HugeStockViews.register(env.grid(), view);
+        return view;
+    }
+
+    @Test
+    public void saturatedNetworkProjectionRestoresJustTheRegisteredExcess() throws Exception {
+        SimulationEnv env = new SimulationEnv();
+        IAEItemStack raw = block(Blocks.STONE);
+        IAEItemStack root = block(Blocks.DIRT);
+        env.addPattern(new ProcessingPatternBuilder(root).addPreciseInput(2, raw).build());
+        env.addStoredItem(mult(raw, Long.MAX_VALUE));
+        HugeCount exact = HugeCount.of(Long.MAX_VALUE).add(7);
+        HugeStockView view = registerStock(env, raw, exact);
+        try {
+            ImCraftingJob job = (ImCraftingJob) env.runIm(mult(root, Long.MAX_VALUE));
+            assertThat(job.integerPlanForTest().simulatedExtractions).containsEntry(raw, exact.toBigInteger());
+            assertThat(job.integerPlanForTest().missing).containsEntry(raw, BigInteger.valueOf(Long.MAX_VALUE - 7));
+            assertThat(job.resolvedPlan().longProjectionAvailable()).isFalse();
+            assertThat(new SpecialCraftingPortImpl().validateSubmission(job)).isFalse();
+        } finally {
+            HugeStockViews.unregister(env.grid(), view);
+        }
+    }
+
+    @Test
+    public void taggedInputsUseOnlyMatchingNetworkAndRegisteredStock() throws Exception {
+        SimulationEnv env = new SimulationEnv();
+        IItemStorageChannel channel = AEApi.instance().storage().getStorageChannel(IItemStorageChannel.class);
+        ItemStack template = new ItemStack(Items.PAPER);
+        template.setTagCompound(new NBTTagCompound());
+        template.getTagCompound().setString("variant", "A");
+        IAEItemStack a = channel.createStack(template.copy());
+        template.getTagCompound().setString("variant", "B");
+        IAEItemStack b = channel.createStack(template.copy());
+        IAEItemStack root = block(Blocks.BOOKSHELF);
+        env.addPattern(new ProcessingPatternBuilder(root).addPreciseInput(1, a).build());
+        env.addStoredItem(mult(a, 10));
+        env.addStoredItem(mult(b, 100));
+        HugeStockView view = registerStock(env, a, HugeCount.of(3));
+        try {
+            ImCraftingJob exact = (ImCraftingJob) env.runIm(mult(root, 10));
+            assertThat(new SpecialCraftingPortImpl().validateSubmission(exact)).isTrue();
+            assertThat(exact.integerPlanForTest().initialExtractions).containsOnlyKeys(a);
+            ImCraftingJob shortJob = (ImCraftingJob) env.runIm(mult(root, 11));
+            assertThat(shortJob.integerPlanForTest().missing).containsOnlyKeys(a).containsEntry(a, BigInteger.ONE);
+            assertThat(new SpecialCraftingPortImpl().validateSubmission(shortJob)).isFalse();
+        } finally {
+            HugeStockViews.unregister(env.grid(), view);
+        }
+    }
+
+    @Test
+    public void energyUpgradeUsesPlatesFromTheWholeNetwork() throws Exception {
+        SimulationEnv env = new SimulationEnv();
+        IAEItemStack plate = block(Blocks.LIGHT_WEIGHTED_PRESSURE_PLATE);
+        IAEItemStack quartz = item(Items.QUARTZ);
+        IAEItemStack dust = item(Items.SUGAR);
+        IAEItemStack powder = item(Items.REDSTONE);
+        IAEItemStack upgrade = block(Blocks.GOLD_BLOCK);
+        env.addPattern(new ProcessingPatternBuilder(mult(dust, 16)).addPreciseInput(16, quartz).build());
+        env.addPattern(new ProcessingPatternBuilder(upgrade).addPreciseInput(1, plate)
+                .addPreciseInput(4, dust).addPreciseInput(4, powder).build());
+        env.addStoredItem(mult(plate, 100)); // AE 汇总已经包含中枢的 10 个
+        env.addStoredItem(mult(quartz, 416));
+        env.addStoredItem(mult(powder, 404));
+        HugeStockView view = registerStock(env, plate, HugeCount.of(10));
+        try {
+            for (long count : new long[] { 10, 11, 100 }) {
+                ImCraftingJob job = (ImCraftingJob) env.runIm(mult(upgrade, count));
+                assertThat(job.integerPlanForTest().missing).as("upgrade x%s", count).isEmpty();
+                assertThat(new SpecialCraftingPortImpl().validateSubmission(job)).isTrue();
+                assertThat(PlanView.of(job).usedItems()).containsEntry(plate, count);
+                if (count == 100) {
+                    assertThat(SpecialPlanExactInfo.compute(job).storedTotal).isEqualTo(HugeCount.of(900));
+                    assertThat(SpecialPlanExactInfo.compute(job).pendingTotal).isEqualTo(HugeCount.of(500));
+                }
+            }
+            ImCraftingJob shortJob = (ImCraftingJob) env.runIm(mult(upgrade, 101));
+            assertThat(shortJob.integerPlanForTest().missing).containsOnlyKeys(plate).containsEntry(plate, BigInteger.ONE);
+            assertThat(new SpecialCraftingPortImpl().validateSubmission(shortJob)).isFalse();
+        } finally {
+            HugeStockViews.unregister(env.grid(), view);
+        }
+    }
+
+    @Test
+    public void capacitorUsesIntermediateStockAndMixedIngotSources() throws Exception {
+        SimulationEnv env = new SimulationEnv();
+        IAEItemStack base = block(Blocks.IRON_BLOCK);
+        IAEItemStack intermediate = block(Blocks.GOLD_BLOCK);
+        IAEItemStack capacitor = block(Blocks.DIAMOND_BLOCK);
+        IAEItemStack tin = item(Items.IRON_INGOT);
+        IAEItemStack alloy = item(Items.GOLD_INGOT);
+        IAEItemStack glass = block(Blocks.GLASS);
+        env.addPattern(new ProcessingPatternBuilder(base).addPreciseInput(1, item(Items.CLAY_BALL)).build());
+        env.addPattern(new ProcessingPatternBuilder(intermediate).addPreciseInput(1, base)
+                .addPreciseInput(1, tin).addPreciseInput(2, alloy).build());
+        env.addPattern(new ProcessingPatternBuilder(capacitor).addPreciseInput(1, intermediate)
+                .addPreciseInput(1, glass).build());
+        env.addStoredItem(intermediate);
+        env.addStoredItem(mult(base, 39));
+        env.addStoredItem(mult(tin, 183));
+        env.addStoredItem(mult(alloy, 368));
+        env.addStoredItem(mult(glass, 185));
+        env.addStoredItem(mult(item(Items.CLAY_BALL), 145));
+        HugeStockView view = registerStock(env, tin, HugeCount.of(39));
+        try {
+            for (long count : new long[] { 40, 41, 184 }) {
+                ImCraftingJob job = (ImCraftingJob) env.runIm(mult(capacitor, count));
+                assertThat(job.integerPlanForTest().missing).as("capacitor x%s", count).isEmpty();
+                assertThat(new SpecialCraftingPortImpl().validateSubmission(job)).isTrue();
+                assertThat(PlanView.of(job).usedItems()).containsEntry(tin, count - 1).containsEntry(base, 39L);
+                assertThat(SpecialPlanInfo.compute(job).callCountOf(base)).isEqualTo(count - 40);
+            }
+            ImCraftingJob shortJob = (ImCraftingJob) env.runIm(mult(capacitor, 185));
+            assertThat(shortJob.integerPlanForTest().missing).containsOnlyKeys(tin).containsEntry(tin, BigInteger.ONE);
+            assertThat(shortJob.isSimulation()).isTrue();
+        } finally {
+            HugeStockViews.unregister(env.grid(), view);
+        }
+    }
 
     @Test
     public void modelIsDetachedAndImmutable() {

@@ -65,11 +65,10 @@ public class ImCraftingJob extends CraftingJob
     private Map<IAEItemStack, BigInteger> fullStock(MECraftingInventory original, SearchBudget budget)
             throws InterruptedException {
         budget.check();
-        MECraftingInventory copy = new MECraftingInventory(original, true, false, true);
-        budget.check();
+        // CraftingJob 构造时已经复制了网格库存。这里仅读取，物化使用独立的 availableCheck。
         Map<IAEItemStack, BigInteger> stock = new HashMap<>();
         int visited = 0;
-        for (IAEItemStack stack : copy.getItemList()) {
+        for (IAEItemStack stack : original.getItemList()) {
             if ((visited++ & 255) == 0) {
                 budget.check();
             }
@@ -78,17 +77,19 @@ public class ImCraftingJob extends CraftingJob
                 stock.merge(RecursiveCraftingHelper.canon(stack), amount, BigInteger::add);
             }
         }
-        HugeStock exact = HugeStockViews.snapshot(this.grid, budget::check);
-        if (!exact.isEmpty()) {
+        HugeStockViews.Snapshot exact = HugeStockViews.capture(this.grid, budget::check);
+        if (!exact.stock.isEmpty()) {
             IItemStorageChannel channel = AEApi.instance().storage()
                     .getStorageChannel(IItemStorageChannel.class);
-            for (HugeStack stack : exact.stacks()) {
+            for (HugeStack stack : exact.stock.stacks()) {
                 if ((visited++ & 255) == 0) {
                     budget.check();
                 }
                 IAEItemStack template = channel.createStack(stack.key().toItemStack());
                 if (template != null) {
-                    stock.put(RecursiveCraftingHelper.canon(template), stack.count().toBigInteger());
+                    IAEItemStack key = RecursiveCraftingHelper.canon(template);
+                    HugeCount aggregate = HugeCount.of(stock.getOrDefault(key, BigInteger.ZERO));
+                    stock.put(key, exact.networkAmount(stack.key(), aggregate).toBigInteger());
                 }
             }
         }

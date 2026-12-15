@@ -70,6 +70,11 @@ public class PacketAssemblyAction implements IMessage {
             AE2Enhanced.network.sendTo(new PacketAssemblyWindow(container.getBaseRow(), status), player);
         }
 
+        private static void sendFilter(EntityPlayerMP player, ContainerAssemblyFormed container) {
+            AE2Enhanced.network.sendTo(new PacketAssemblyFilter(
+                    container.filterMatchCount(), container.visibleSlotMask()), player);
+        }
+
         private static String statusWithCount(String key, int count) {
             return key + PacketAssemblyWindow.STATUS_ARG_SEPARATOR + count;
         }
@@ -97,38 +102,48 @@ public class PacketAssemblyAction implements IMessage {
                 switch (message.action) {
                     case SCROLL:
                         container.setBaseRow(message.value);
+                        // 窗口基址变化会换一批槽位内容，必须先同步槽位再发窗口/摘要。
+                        container.detectAndSendChanges();
                         if (container.getBaseRow() != message.value) {
                             sendWindow(player, container, "");
                         }
+                        sendFilter(player, container);
                         break;
                     case SEARCH: {
-                        int[] matches = tile.findMatchingSlots(message.query);
-                        container.setFilter(matches);
+                        container.applySearch(message.query);
+                        // 过滤映射变化会换一批槽位内容，必须先同步槽位再发窗口/摘要。
+                        container.detectAndSendChanges();
                         // 输入即筛选：只同步窗口，不在每次按键时向聊天栏发状态。
                         sendWindow(player, container, "");
+                        sendFilter(player, container);
                         break;
                     }
                     case IMPORT: {
                         if (!tile.hasConnectedGrid()) {
                             sendWindow(player, container,
                                     "gui.ae2enhanced.assembly.status.offline");
+                            sendFilter(player, container);
                             break;
                         }
                         int imported = tile.importPatternsFromNetwork(player);
+                        // 导入会改变样板索引 revision；先让容器重算/校正窗口，再发包。
+                        container.detectAndSendChanges();
                         sendWindow(player, container, statusWithCount(
                                 "gui.ae2enhanced.assembly.status.imported", imported));
+                        sendFilter(player, container);
                         break;
                     }
                     case OPTIMIZE: {
                         int removed = tile.optimizePatterns(player);
+                        container.detectAndSendChanges();
                         sendWindow(player, container, statusWithCount(
                                 "gui.ae2enhanced.assembly.status.removed", removed));
+                        sendFilter(player, container);
                         break;
                     }
                     default:
                         break;
                 }
-                container.detectAndSendChanges();
             });
             return null;
         }

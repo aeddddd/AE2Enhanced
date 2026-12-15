@@ -5,14 +5,22 @@ import com.github.aeddddd.ae2enhanced.diag.plansnapshot.PlanSnapshot;
 import com.github.aeddddd.ae2enhanced.specialcrafting.ImCraftingJob;
 import com.github.aeddddd.ae2enhanced.specialcrafting.RequestConfigSnapshot;
 import com.github.aeddddd.ae2enhanced.specialcrafting.SpecialCraftingPortImpl;
+import com.github.aeddddd.ae2enhanced.specialcrafting.SpecialPlanExactInfo;
 import com.github.aeddddd.ae2enhanced.specialcrafting.SpecialPlanInfo;
+import com.github.aeddddd.ae2enhanced.storage.HugeCount;
+import com.github.aeddddd.ae2enhanced.storage.HugeStock;
+import com.github.aeddddd.ae2enhanced.storage.HugeStockView;
+import com.github.aeddddd.ae2enhanced.storage.HugeStockViews;
+import com.github.aeddddd.ae2enhanced.storage.ResourceKey;
 import com.github.aeddddd.ae2enhanced.test.lp.SnapshotPlanSupport;
 import com.github.aeddddd.ae2enhanced.test.lp.SnapshotPlanSupport.RankedRequest;
 import com.github.aeddddd.ae2enhanced.test.lp.SnapshotPlanSupport.StockMode;
 import com.github.aeddddd.ae2enhanced.test.support.PlanView;
+import com.github.aeddddd.ae2enhanced.test.support.ProcessingPatternBuilder;
 import com.github.aeddddd.ae2enhanced.test.support.SimulationEnv;
 import com.github.aeddddd.ae2enhanced.test.util.AE2TestBootstrap;
 import com.sun.management.ThreadMXBean;
+import net.minecraft.init.Blocks;
 import net.minecraft.item.Item;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -25,9 +33,153 @@ import java.security.MessageDigest;
 import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 @Tag("benchmark")
 public class PlannerCostTest {
+    @Test
+    public void mixedStockOrdersUseCapturedUpgradeAndCapacitorPatterns() throws Exception {
+        AE2TestBootstrap.boot();
+        PlanSnapshot snapshot = PlanSnapshot.load(new File("research/plansnapshot/plansnapshot-20260915-211027.json"));
+        // 固定截图中的粉末与中间电容余量。旧快照另有殷钢精华路线，分别覆盖两种样板集。
+        snapshot.stock.removeIf(s -> "nuclearcraft:gem_dust".equals(s.id) && s.meta == 2
+                || "thermalfoundation:material".equals(s.id) && s.meta == 161);
+        for (PlanSnapshot.StackRef ref : snapshot.stock) {
+            if ("thermalfoundation:material".equals(ref.id) && ref.meta == 2049) ref.count = 1052;
+            if ("thermalfoundation:material".equals(ref.id) && ref.meta == 129) ref.count = 183;
+            if ("minecraft:light_weighted_pressure_plate".equals(ref.id)) ref.count = 100;
+        }
+        checkMixedOrders(snapshot, 8);
+        assertTrue(snapshot.patterns.removeIf(pattern -> pattern.inputs.stream()
+                .anyMatch(input -> "mysticalagriculture:invar_essence".equals(input.id))
+                && pattern.outputs.stream().anyMatch(out -> "thermalfoundation:material".equals(out.id) && out.meta == 162)));
+        checkMixedOrders(snapshot, 7);
+    }
+
+    private static void checkMixedOrders(PlanSnapshot snapshot, int expectedPatterns) throws Exception {
+        Map<String, Item> items = new HashMap<>();
+        SimulationEnv env = SnapshotPlanSupport.envOf(snapshot, items);
+        IAEItemStack upgrade = capturedKey(snapshot, items, "nuclearcraft:upgrade", 1);
+        IAEItemStack capacitor = capturedKey(snapshot, items, "thermalexpansion:capacitor", 3);
+        IAEItemStack reinforced = capturedKey(snapshot, items, "thermalexpansion:capacitor", 2);
+        IAEItemStack basic = capturedKey(snapshot, items, "thermalexpansion:capacitor", 0);
+        IAEItemStack hardened = capturedKey(snapshot, items, "thermalexpansion:capacitor", 1);
+        env.addStoredItem(SimulationEnv.mult(basic, 39));
+        env.addStoredItem(hardened);
+        env.addStoredItem(SimulationEnv.mult(reinforced, 816));
+        IAEItemStack tin = capturedKey(snapshot, items, "thermalfoundation:material", 129);
+        IAEItemStack plate = capturedKey(snapshot, items, "minecraft:light_weighted_pressure_plate", 0);
+        HugeStockView view = mock(HugeStockView.class);
+        when(view.snapshot(any())).thenReturn(HugeStock.builder().add(ResourceKey.from(tin), HugeCount.of(39))
+                .add(ResourceKey.from(plate), HugeCount.of(10)).build());
+        HugeStockViews.register(env.grid(), view);
+        try {
+            ImCraftingJob energy = (ImCraftingJob) env.runIm(SimulationEnv.mult(upgrade, 100));
+            assertTrue(new SpecialCraftingPortImpl().validateSubmission(energy), energy.unresolvedReasonForTest());
+            assertEquals(BigInteger.valueOf(100), energy.integerPlanForTest().initialExtractions.get(plate));
+            assertEquals(HugeCount.of(500), SpecialPlanExactInfo.compute(energy).pendingTotal);
+            ImCraftingJob flux = (ImCraftingJob) env.runIm(SimulationEnv.mult(capacitor, 1000));
+            assertTrue(new SpecialCraftingPortImpl().validateSubmission(flux), flux.unresolvedReasonForTest());
+            assertEquals(BigInteger.valueOf(183), flux.integerPlanForTest().initialExtractions.get(tin));
+            SpecialPlanInfo calls = SpecialPlanInfo.compute(flux);
+            assertEquals(184, calls.callCountOf(reinforced));
+            assertEquals(183, calls.callCountOf(hardened));
+            assertEquals(144, calls.callCountOf(basic));
+            assertEquals(expectedPatterns, SpecialPlanInfo.patternTypeCount(flux));
+            SpecialPlanExactInfo exact = SpecialPlanExactInfo.compute(flux);
+            assertEquals(HugeCount.of(3245), exact.pendingTotal);
+            assertEquals(HugeCount.of(366), exact.pending.get(capturedKey(snapshot, items, "thermalfoundation:material", 162)));
+            assertOneShort(env, upgrade, 101, plate);
+            assertOneShort(env, capacitor, 1001, tin);
+        } finally {
+            HugeStockViews.unregister(env.grid(), view);
+        }
+    }
+
+    private static void assertOneShort(SimulationEnv env, IAEItemStack output, long amount, IAEItemStack missing) {
+        ImCraftingJob job = (ImCraftingJob) env.runIm(SimulationEnv.mult(output, amount));
+        assertEquals(Collections.singletonMap(missing, BigInteger.ONE), job.integerPlanForTest().missing);
+        assertTrue(job.isSimulation());
+        assertFalse(new SpecialCraftingPortImpl().validateSubmission(job));
+    }
+
+    private static IAEItemStack capturedKey(PlanSnapshot snapshot, Map<String, Item> items, String id, int meta) {
+        PlanSnapshot.StackRef ref = snapshot.patterns.stream().flatMap(p -> p.outputs.stream())
+                .filter(s -> id.equals(s.id) && meta == s.meta).findFirst().orElseGet(() -> snapshot.stock.stream()
+                        .filter(s -> id.equals(s.id) && meta == s.meta).findFirst().get());
+        IAEItemStack stack = SnapshotPlanSupport.toAe(ref, items);
+        stack.setStackSize(1);
+        return stack;
+    }
+
+    @Test
+    public void tardisPreviewIncludingMaterializationAndDisplay() throws Exception {
+        AE2TestBootstrap.boot();
+        PlanSnapshot snapshot = PlanSnapshot.load(new File("research/plansnapshot/plansnapshot-20260915-211027.json"));
+        Map<String, Item> items = new HashMap<>();
+        SimulationEnv env = SnapshotPlanSupport.envOf(snapshot, items);
+        IAEItemStack root = SnapshotPlanSupport.toAe(snapshot.root, items);
+        NetworkPatternIndex index = NetworkPatternIndex.of(env.craftingGrid());
+        Map<IAEItemStack, BigInteger> stock = SnapshotPlanSupport.stockFor(StockMode.SNAPSHOT, snapshot,
+                env, index, null, items, root).stock;
+        for (long amount : new long[] { 1L, 1_000_000_000L, Long.MAX_VALUE }) {
+            long[] wall = new long[11];
+            String expected = null;
+            for (int i = -5; i < wall.length; i++) {
+                long start = System.nanoTime();
+                ImCraftingJob job = (ImCraftingJob) env.runIm(SimulationEnv.mult(root, amount));
+                SpecialPlanInfo info = SpecialPlanInfo.compute(job);
+                SpecialPlanExactInfo exact = SpecialPlanExactInfo.compute(job);
+                if (i >= 0) wall[i] = System.nanoTime() - start;
+                IntegerPlan plan = job.integerPlanForTest();
+                assertNotNull(plan, job.unresolvedReasonForTest());
+                assertEquals(IntegerPlan.Status.INFEASIBLE, plan.status, plan.reason);
+                assertTrue(job.isSimulation() && !plan.materializable() && !plan.missing.isEmpty());
+                assertEquals(amount, info.callCountOf(root));
+                assertEquals(BigInteger.valueOf(amount), exact.pending.get(root).toBigInteger());
+                String actual = digest(plan);
+                if (expected == null) {
+                    expected = actual;
+                    assertNull(plan.verifyPartialWitnessForTest(index, stock));
+                }
+                assertEquals(expected, actual);
+            }
+            Arrays.sort(wall);
+            System.out.printf(Locale.ROOT, "IM-PREVIEW x%d medianMs=%.2f p90Ms=%.2f %s%n",
+                    amount, wall[5] / 1e6, wall[9] / 1e6, expected);
+        }
+    }
+
+    @Test
+    public void blockedRecipesAlongsideLongRunningFeedback() throws Exception {
+        SimulationEnv env = new SimulationEnv();
+        IAEItemStack a = SimulationEnv.block(Blocks.STONE);
+        IAEItemStack b = SimulationEnv.block(Blocks.DIRT);
+        IAEItemStack goal = SimulationEnv.block(Blocks.GLASS);
+        List<IntegerPlan.Execution> jobs = new ArrayList<>();
+        BigInteger count = BigInteger.valueOf(Long.MAX_VALUE);
+        for (int i = 0; i < 1000; i++) {
+            jobs.add(new IntegerPlan.Execution(new ProcessingPatternBuilder(goal)
+                    .addPreciseInput(1, SimulationEnv.block(Blocks.SAND)).build(), Collections.emptyMap(), count));
+        }
+        jobs.add(new IntegerPlan.Execution(new ProcessingPatternBuilder(a).addPreciseInput(1, b).build(),
+                Collections.emptyMap(), count));
+        jobs.add(new IntegerPlan.Execution(new ProcessingPatternBuilder(b).addPreciseInput(1, a).build(),
+                Collections.emptyMap(), count));
+        NetworkPatternIndex index = NetworkPatternIndex.of(env.craftingGrid());
+        Map<IAEItemStack, BigInteger> stock = Collections.singletonMap(a, BigInteger.ONE);
+        long start = System.nanoTime();
+        IntegerScheduler.Result result = IntegerScheduler.schedulePrefix(index, jobs, stock, goal, count,
+                RequestConfigSnapshot.capture().newSearchBudget());
+        System.out.printf(Locale.ROOT, "IM-BLOCKED wallMs=%.2f%n", (System.nanoTime() - start) / 1e6);
+        assertNull(result.witness);
+        assertEquals(100001, result.partial.steps.size());
+        assertEquals(count, result.partial.missing.get(goal));
+        assertNull(IntegerScheduler.verifyPartial(index, jobs, stock, Collections.singletonMap(goal, count), result.partial));
+    }
+
     private static void replayTardis(BigInteger... amounts) throws Exception {
         AE2TestBootstrap.boot();
         PlanSnapshot snapshot = PlanSnapshot.load(

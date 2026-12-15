@@ -25,6 +25,9 @@ public final class PatternWindowHandler implements IItemHandlerModifiable {
     private final int windowSlots;
     private int baseSlot;
     private int[] mapping;
+    /** 客户端搜索摘要：命中总数，以及当前窗口各位置是否可见；-1 表示没有搜索过滤. */
+    private int clientMatchCount = -1;
+    private long clientVisibleMask;
 
     public PatternWindowHandler(TileAssemblyController controller) {
         this(controller, WINDOW_SLOTS);
@@ -46,8 +49,33 @@ public final class PatternWindowHandler implements IItemHandlerModifiable {
         this.mapping = mapping;
     }
 
+    /**
+     * 客户端搜索摘要。{@code matchCount < 0} 表示没有过滤；否则客户端用总数画滚动条，
+     * 用位图决定哪些窗口位置可交互（窗口内容仍由原版槽位同步填充）。
+     */
+    public void setClientFilterSummary(int matchCount, long visibleMask) {
+        this.clientMatchCount = matchCount;
+        this.clientVisibleMask = visibleMask;
+    }
+
+    /** 客户端过滤后的最大起始行；没有客户端摘要时返回 -1，让容器回退到全量行数. */
+    public int clientFilterMaxBaseRow() {
+        if (clientMatchCount < 0) {
+            return -1;
+        }
+        int rows = (clientMatchCount + COLUMNS - 1) / COLUMNS;
+        return Math.max(0, rows - ROWS);
+    }
+
+    private boolean clientSlotVisible(int slot) {
+        return slot >= 0 && slot < windowSlots && ((clientVisibleMask >>> slot) & 1L) != 0L;
+    }
+
     /** 窗口槽是否映射到真实样板索引. */
     public boolean hasSlot(int slot) {
+        if (clientView() && clientMatchCount >= 0) {
+            return clientSlotVisible(slot);
+        }
         return absoluteSlot(slot) >= 0;
     }
 
@@ -82,6 +110,9 @@ public final class PatternWindowHandler implements IItemHandlerModifiable {
         if (absolute < 0) {
             return ItemStack.EMPTY;
         }
+        if (clientView() && clientMatchCount >= 0 && !clientSlotVisible(slot)) {
+            return ItemStack.EMPTY;
+        }
         if (clientView()) {
             return clientWindow[slot];
         }
@@ -95,6 +126,9 @@ public final class PatternWindowHandler implements IItemHandlerModifiable {
         }
         int absolute = absoluteSlot(slot);
         if (absolute < 0) {
+            return;
+        }
+        if (clientView() && clientMatchCount >= 0 && !clientSlotVisible(slot)) {
             return;
         }
         if (clientView()) {
@@ -117,6 +151,9 @@ public final class PatternWindowHandler implements IItemHandlerModifiable {
         }
         int absolute = absoluteSlot(slot);
         if (absolute < 0) {
+            return stack;
+        }
+        if (clientView() && clientMatchCount >= 0 && !clientSlotVisible(slot)) {
             return stack;
         }
         if (clientView()) {
@@ -148,6 +185,9 @@ public final class PatternWindowHandler implements IItemHandlerModifiable {
         if (absolute < 0) {
             return ItemStack.EMPTY;
         }
+        if (clientView() && clientMatchCount >= 0 && !clientSlotVisible(slot)) {
+            return ItemStack.EMPTY;
+        }
         if (clientView()) {
             ItemStack current = clientWindow[slot];
             if (current.isEmpty()) {
@@ -163,11 +203,11 @@ public final class PatternWindowHandler implements IItemHandlerModifiable {
 
     @Override
     public int getSlotLimit(int slot) {
-        return absoluteSlot(slot) < 0 ? 0 : 1;
+        return hasSlot(slot) ? 1 : 0;
     }
 
     @Override
     public boolean isItemValid(int slot, @Nonnull ItemStack stack) {
-        return absoluteSlot(slot) >= 0 && TileAssemblyController.isValidPattern(stack);
+        return hasSlot(slot) && TileAssemblyController.isValidPattern(stack);
     }
 }

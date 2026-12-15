@@ -84,6 +84,7 @@ public class GuiAssemblyFormed extends GuiContainer {
     private Ae2TextField search;
     private boolean draggingScroll;
     private int lastBaseRow;
+    private String lastQuery = "";
 
     public GuiAssemblyFormed(InventoryPlayer playerInv, TileAssemblyController tile) {
         super(new ContainerAssemblyFormed(playerInv, tile));
@@ -112,13 +113,15 @@ public class GuiAssemblyFormed extends GuiContainer {
         this.search.hideBackground(14);
         this.outputCache.clear();
         this.lastBaseRow = this.container.getBaseRow();
+        this.lastQuery = this.search.getText() == null ? "" : this.search.getText();
     }
 
     @Override
     public void drawScreen(int mouseX, int mouseY, float partialTicks) {
         this.drawDefaultBackground();
+        // GuiContainer.drawScreen 已在末尾调用 renderHoveredToolTip；这里重复调用会把
+        // 槽位 tooltip 画两遍（第二遍叠在第一遍上，表现为发黑/错位）。
         super.drawScreen(mouseX, mouseY, partialTicks);
-        this.renderHoveredToolTip(mouseX, mouseY);
         drawWidgetTooltips(mouseX, mouseY);
     }
 
@@ -439,8 +442,8 @@ public class GuiAssemblyFormed extends GuiContainer {
                 return;
             }
         }
-        if (this.search != null) {
-            this.search.mouseClicked(mouseX, mouseY, mouseButton);
+        if (this.search != null && this.search.mouseClicked(mouseX, mouseY, mouseButton)) {
+            return;
         }
         super.mouseClicked(mouseX, mouseY, mouseButton);
     }
@@ -484,7 +487,7 @@ public class GuiAssemblyFormed extends GuiContainer {
     protected void keyTyped(char typedChar, int keyCode) throws IOException {
         if (this.search != null && this.search.isFocused()) {
             if (keyCode == Keyboard.KEY_RETURN) {
-                sendAction(PacketAssemblyAction.SEARCH, 0, this.search.getText());
+                sendSearchIfChanged();
                 return;
             }
             if (keyCode == Keyboard.KEY_ESCAPE) {
@@ -493,7 +496,7 @@ public class GuiAssemblyFormed extends GuiContainer {
             }
             if (this.search.textboxKeyTyped(typedChar, keyCode)) {
                 // 输入即筛选；服务端回包同步窗口映射与命中状态。
-                sendAction(PacketAssemblyAction.SEARCH, 0, this.search.getText());
+                sendSearchIfChanged();
                 return;
             }
         }
@@ -509,6 +512,11 @@ public class GuiAssemblyFormed extends GuiContainer {
         if (this.container.getBaseRow() != lastBaseRow) {
             lastBaseRow = this.container.getBaseRow();
             this.outputCache.clear();
+        }
+        // 右键清空搜索框不经过 keyTyped；统一在这里捕获文本变化并重新筛选。
+        if (this.search != null
+                && !(this.search.getText() == null ? "" : this.search.getText()).equals(lastQuery)) {
+            sendSearchIfChanged();
         }
     }
 
@@ -528,6 +536,17 @@ public class GuiAssemblyFormed extends GuiContainer {
     private void sendAction(byte action, int value, String query) {
         AE2Enhanced.network.sendToServer(new PacketAssemblyAction(
                 tile.getPos(), action, value, query));
+    }
+
+    /** 只在文本真正变化时发 SEARCH，避免方向键/Home/End 也触发整库重筛。 */
+    private void sendSearchIfChanged() {
+        String text = this.search == null || this.search.getText() == null
+                ? "" : this.search.getText();
+        if (text.equals(this.lastQuery)) {
+            return;
+        }
+        this.lastQuery = text;
+        sendAction(PacketAssemblyAction.SEARCH, 0, text);
     }
 
     private void clickSound() {

@@ -31,6 +31,9 @@ public final class TerminalQueryService implements IMEMonitorHandlerReceiver<IAE
     // AEItemStack.getDefinition() 返回共享定义对象（副本共享同一引用），按引用复用描述符，
     // 避免 search/applyFilters/ensureSnapshot 对同一物品重复复制 NBT。快照重建时清空。
     private final Map<net.minecraft.item.ItemStack, ItemDescriptor> descriptors = new IdentityHashMap<>();
+    /** 已建索引的物品定义集合（按定义对象身份）；数量变化时不重建名称/工具提示/拼音索引。 */
+    private final Set<net.minecraft.item.ItemStack> indexedDefinitions =
+            Collections.newSetFromMap(new IdentityHashMap<>());
     // tooltip 文本按定义缓存，跨快照复用；仅在定义数量超过上限时淘汰最旧条目。
     private final Map<net.minecraft.item.ItemStack, List<String>> tooltipCache =
             new LinkedHashMap<net.minecraft.item.ItemStack, List<String>>(64, 0.75F, true) {
@@ -141,8 +144,11 @@ public final class TerminalQueryService implements IMEMonitorHandlerReceiver<IAE
     public PageResult query(Query query) {
         ensureSnapshot();
         List<IAEItemStack> sorted = sorted(query);
-        List<IAEItemStack> matched = search(sorted, query);
         Set<ItemDescriptor> clientFilter = normalizeClientFilter(query.clientFilter);
+        // 客户端过滤器来自 HEI/PinIn，已经包含拼音语义；此时服务端再做全表拼音扫描只会
+        // 在每次输入时重复一遍昂贵的 JECh 反射匹配。仍需保留原文/tooltip 命中以做并集。
+        boolean allowPinyin = clientFilter == null;
+        List<IAEItemStack> matched = search(sorted, query, allowPinyin);
         List<IAEItemStack> filtered;
         if (clientFilter != null && query.searchMode == 0 && !query.search.isEmpty()) {
             // HEI/PinIn 结果只是客户端候选，服务端名称/tooltip 命中必须与它取并集。
@@ -230,14 +236,14 @@ public final class TerminalQueryService implements IMEMonitorHandlerReceiver<IAE
         return lines;
     }
 
-    private List<IAEItemStack> search(List<IAEItemStack> sorted, Query query) {
+    private List<IAEItemStack> search(List<IAEItemStack> sorted, Query query, boolean allowPinyin) {
         if (query.search.isEmpty()) return sorted;
-        QueryKey key = QueryKey.forSearch(query);
+        QueryKey key = QueryKey.forSearch(query, allowPinyin);
         List<IAEItemStack> result = searchCache.get(key);
         if (result != null) return result;
         String needle = query.search.toLowerCase(Locale.ROOT);
         Set<ItemDescriptor> candidates = query.searchMode == 1
-                ? modCandidates(needle) : nameCandidates(needle);
+                ? modCandidates(needle) : nameCandidates(needle, allowPinyin);
         result = new ArrayList<>();
         for (IAEItemStack stack : sorted) {
             if (candidates.contains(descriptorOf(stack))) {
@@ -262,20 +268,21 @@ public final class TerminalQueryService implements IMEMonitorHandlerReceiver<IAE
         return result;
     }
 
-    private Set<ItemDescriptor> nameCandidates(String needle) {
+    private Set<ItemDescriptor> nameCandidates(String needle, boolean allowPinyin) {
         Set<ItemDescriptor> result = null;
         Set<ItemDescriptor> negated = null;
         for (String term : needle.split(" ")) {
             if (term.isEmpty()) continue;
             if (isNegatedTerm(term)) {
-                Set<ItemDescriptor> excluded = matchNameTerm(term.substring(1));
+                // 否定词没有客户端过滤器可借用（HEI 只返回正命中），必须保留服务端拼音语义。
+                Set<ItemDescriptor> excluded = matchNameTerm(term.substring(1), true);
                 if (negated == null) {
                     negated = new HashSet<>();
                 }
                 negated.addAll(excluded);
                 continue;
             }
-            Set<ItemDescriptor> matches = matchNameTerm(term);
+            Set<ItemDescriptor> matches = matchNameTerm(term, allowPinyin);
             if (matches.isEmpty()) return Collections.emptySet();
             if (result == null) {
                 result = matches;
@@ -298,7 +305,7 @@ public final class TerminalQueryService implements IMEMonitorHandlerReceiver<IAE
         return term.length() > 1 && (term.charAt(0) == '-' || term.charAt(0) == '!');
     }
 
-    private Set<ItemDescriptor> matchNameTerm(String term) {
+    private Set<ItemDescriptor> matchNameTerm(String term, boolean allowPinyin) {
         Set<ItemDescriptor> matches = new HashSet<>();
         Set<ItemDescriptor> exact = nameIndex.get(term);
         if (exact != null) {
@@ -308,6 +315,9 @@ public final class TerminalQueryService implements IMEMonitorHandlerReceiver<IAE
             if (entry.getKey().contains(term)) {
                 matches.addAll(entry.getValue());
             }
+        }
+        if (!allowPinyin) {
+            return matches;
         }
         // 拼音匹配无法建倒排索引，但同一快照内同一个搜索词只全表扫描一次。
         // 不能只在“原文无命中”时回退，否则会丢掉与原文命中并存的“仅拼音命中”结果。
@@ -333,7 +343,7 @@ public final class TerminalQueryService implements IMEMonitorHandlerReceiver<IAE
             if (negated == null) {
                 negated = new HashSet<>();
             }
-            negated.addAll(matchNameTerm(term.substring(1)));
+            negated.addAll(matchNameTerm(term.substring(1), true));
         }
         return negated;
     }
@@ -475,6 +485,19 @@ public final class TerminalQueryService implements IMEMonitorHandlerReceiver<IAE
         }
     }
 
+    /** 快照里的物品定义集合与已建索引是否完全一致（按定义对象身份比较）。 */
+    private boolean sameDefinitions(List<IAEItemStack> snapshot) {
+        if (indexedDefinitions.size() != snapshot.size()) {
+            return false;
+        }
+        for (IAEItemStack stack : snapshot) {
+            if (!indexedDefinitions.contains(stack.getDefinition())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private void ensureSnapshot() {
         if (!dirty) return;
         List<IAEItemStack> snapshot = new ArrayList<>();
@@ -484,15 +507,25 @@ public final class TerminalQueryService implements IMEMonitorHandlerReceiver<IAE
             }
         }
         networkSnapshot = snapshot;
+        // 常见变化只是数量（合成输出、机器吞吐）。物品定义集合没变时复用名称/mod/tooltip/拼音索引，
+        // 避免每次搜索都重新对所有物品反射 getTooltip 和做一次全表拼音扫描。
+        if (sameDefinitions(snapshot)) {
+            sortedCache.clear();
+            searchCache.clear();
+            dirty = false;
+            return;
+        }
         nameIndex.clear();
         modIndex.clear();
         descriptors.clear();
+        indexedDefinitions.clear();
         allDescriptors.clear();
         pinyinCache.clear();
-        // tooltip 可能随 mod 配置/机器状态变化，跨快照不保留；同一次重建内仍按定义复用。
+        // 定义集合变化时才丢弃 tooltip 缓存；同一定义在多次数量同步之间仍可复用。
         tooltipCache.clear();
         for (IAEItemStack stack : snapshot) {
             net.minecraft.item.ItemStack definition = stack.getDefinition();
+            indexedDefinitions.add(definition);
             ItemDescriptor descriptor = descriptorFor(definition);
             allDescriptors.add(descriptor);
             String displayName = descriptor.getDisplayName().toLowerCase(Locale.ROOT);
@@ -548,6 +581,7 @@ public final class TerminalQueryService implements IMEMonitorHandlerReceiver<IAE
         nameIndex.clear();
         modIndex.clear();
         descriptors.clear();
+        indexedDefinitions.clear();
         tooltipCache.clear();
         allDescriptors.clear();
         pinyinCache.clear();
@@ -586,21 +620,25 @@ public final class TerminalQueryService implements IMEMonitorHandlerReceiver<IAE
         private final byte sortBy;
         private final byte sortDir;
         private final byte viewMode;
+        private final boolean pinyin;
 
-        private QueryKey(String search, byte searchMode, byte sortBy, byte sortDir, byte viewMode) {
+        private QueryKey(String search, byte searchMode, byte sortBy, byte sortDir, byte viewMode,
+                boolean pinyin) {
             this.search = search;
             this.searchMode = searchMode;
             this.sortBy = sortBy;
             this.sortDir = sortDir;
             this.viewMode = viewMode;
+            this.pinyin = pinyin;
         }
 
         static QueryKey forSort(Query query) {
-            return new QueryKey("", (byte) 0, query.sortBy, query.sortDir, query.viewMode);
+            return new QueryKey("", (byte) 0, query.sortBy, query.sortDir, query.viewMode, true);
         }
 
-        static QueryKey forSearch(Query query) {
-            return new QueryKey(query.search, query.searchMode, query.sortBy, query.sortDir, query.viewMode);
+        static QueryKey forSearch(Query query, boolean pinyin) {
+            return new QueryKey(query.search, query.searchMode, query.sortBy, query.sortDir,
+                    query.viewMode, pinyin);
         }
 
         @Override
@@ -608,7 +646,7 @@ public final class TerminalQueryService implements IMEMonitorHandlerReceiver<IAE
             if (!(other instanceof QueryKey)) return false;
             QueryKey key = (QueryKey) other;
             return searchMode == key.searchMode && sortBy == key.sortBy && sortDir == key.sortDir
-                    && viewMode == key.viewMode && search.equals(key.search);
+                    && viewMode == key.viewMode && pinyin == key.pinyin && search.equals(key.search);
         }
 
         @Override
@@ -617,6 +655,7 @@ public final class TerminalQueryService implements IMEMonitorHandlerReceiver<IAE
             result = 31 * result + searchMode;
             result = 31 * result + sortBy;
             result = 31 * result + sortDir;
+            result = 31 * result + (pinyin ? 1 : 0);
             return 31 * result + viewMode;
         }
     }

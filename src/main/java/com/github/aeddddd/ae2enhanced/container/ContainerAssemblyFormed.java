@@ -38,6 +38,7 @@ public class ContainerAssemblyFormed extends Container {
     private final PatternWindowHandler window;
     private int baseRow;
     private int[] filter;
+    private String filterQuery = "";
     private long filterRevision = Long.MIN_VALUE;
 
     public ContainerAssemblyFormed(IInventory playerInv, TileAssemblyController tile) {
@@ -179,8 +180,33 @@ public class ContainerAssemblyFormed extends Container {
             int rows = (filter.length + PatternWindowHandler.COLUMNS - 1) / PatternWindowHandler.COLUMNS;
             return Math.max(0, rows - PatternWindowHandler.ROWS);
         }
+        int clientRows = window.clientFilterMaxBaseRow();
+        if (clientRows >= 0) {
+            return clientRows;
+        }
         int rows = Math.min(tile.getPatternRowCount(), tile.getUnlockedPatternRows());
         return Math.max(0, rows - PatternWindowHandler.ROWS);
+    }
+
+    /** 客户端只收命中总数与当前窗口可见位图，不持有完整索引映射. */
+    public void applyClientFilterSummary(int matchCount, long visibleMask) {
+        this.window.setClientFilterSummary(matchCount, visibleMask);
+    }
+
+    /** 当前过滤命中总数；-1 表示没有搜索过滤. */
+    public int filterMatchCount() {
+        return this.filter == null ? -1 : this.filter.length;
+    }
+
+    /** 当前窗口 54 个位置里可交互的位图（仅服务端映射有效）. */
+    public long visibleSlotMask() {
+        long mask = 0L;
+        for (int slot = 0; slot < PatternWindowHandler.WINDOW_SLOTS; slot++) {
+            if (this.window.hasSlot(slot)) {
+                mask |= 1L << slot;
+            }
+        }
+        return mask;
     }
 
     /** 搜索过滤：null 表示显示全部；设置后窗口按命中索引映射. */
@@ -191,11 +217,24 @@ public class ContainerAssemblyFormed extends Container {
         setBaseRow(0);
     }
 
+    /**
+     * 应用搜索词并记住它。样板增删/补位后 revision 变化时用同一搜索词重算，
+     * 而不是静默清空过滤（否则客户端搜索框还显示着词，窗口却已经回到全量）。
+     */
+    public void applySearch(String query) {
+        this.filterQuery = query == null ? "" : query.trim();
+        setFilter(this.filterQuery.isEmpty() ? null : tile.findMatchingSlots(this.filterQuery));
+    }
+
     @Override
     public void detectAndSendChanges() {
-        if (filter != null && filterRevision != tile.getPatternRevision()) {
-            // 样板增删/补位后旧索引失效，直接清除过滤避免错位.
-            setFilter(null);
+        if (filterRevision != tile.getPatternRevision()) {
+            // 样板增删/补位后旧索引失效：有搜索词就重算，无搜索词保持全量视图.
+            if (filterQuery.isEmpty()) {
+                setFilter(null);
+            } else {
+                setFilter(tile.findMatchingSlots(filterQuery));
+            }
         }
         super.detectAndSendChanges();
     }

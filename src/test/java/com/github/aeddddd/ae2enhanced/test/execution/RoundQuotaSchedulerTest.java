@@ -79,6 +79,29 @@ public class RoundQuotaSchedulerTest {
         assertThat(quota).isNull();
     }
 
+    @Test
+    public void selfLoopAndCoproductCycleDoNotPullInTheWholeTail() {
+        IAEItemStack a = SimulationEnv.block(Blocks.STONE);
+        IAEItemStack b = SimulationEnv.block(Blocks.DIRT);
+        IAEItemStack seed = SimulationEnv.block(Blocks.SAND);
+        IAEItemStack intermediate = SimulationEnv.block(Blocks.GLASS);
+        IAEItemStack goal = SimulationEnv.item(Items.STICK);
+        ICraftingPatternDetails self = new ProcessingPatternBuilder(SimulationEnv.mult(seed, 2))
+                .addPreciseInput(1, seed).build();
+        ICraftingPatternDetails forward = new ProcessingPatternBuilder(intermediate, b).addPreciseInput(1, a).build();
+        ICraftingPatternDetails back = new ProcessingPatternBuilder(a).addPreciseInput(1, b).build();
+        ICraftingPatternDetails tail = new ProcessingPatternBuilder(goal).addPreciseInput(1, intermediate).build();
+        Map<ICraftingPatternDetails, Long> totals = new LinkedHashMap<>();
+        totals.put(self, 6L);
+        totals.put(forward, 12L);
+        totals.put(tail, 7L);
+        assertThat(RoundQuotaScheduler.deriveQuota(totals, goal).perRound).containsOnlyKeys(self);
+        totals.put(back, 18L);
+        RoundQuotaScheduler.Quota quota = RoundQuotaScheduler.deriveQuota(totals, goal);
+        assertThat(quota.rounds).isEqualTo(6L);
+        assertThat(quota.perRound).containsOnlyKeys(self, forward, back).containsEntry(back, 3L);
+    }
+
     /** T3:大尺度 GCD 恢复:totals {512,8,512} → 超轮比 {64,1,64}. */
     @Test
     public void testGcdRecoversRounds() {

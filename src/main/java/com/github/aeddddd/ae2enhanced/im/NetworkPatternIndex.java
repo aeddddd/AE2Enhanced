@@ -262,6 +262,23 @@ public final class NetworkPatternIndex {
         return this.consumers.getOrDefault(canonKey, Collections.emptyList());
     }
 
+    /** 仅按给定图判环，不引入全网的替代路线、其他样板或返还边。 */
+    public static Set<IAEItemStack> cyclicKeys(Map<IAEItemStack, Set<IAEItemStack>> edges) {
+        Map<IAEItemStack, Integer> components = tarjanScc(edges);
+        Set<IAEItemStack> cyclic = new LinkedHashSet<>();
+        for (Map.Entry<IAEItemStack, Integer> entry : components.entrySet()) {
+            IAEItemStack key = entry.getKey();
+            // 存在同分量出边等价于可回到自身，包括单点自环。
+            for (IAEItemStack next : edges.getOrDefault(key, Collections.emptySet())) {
+                if (entry.getValue().equals(components.get(next))) {
+                    cyclic.add(key);
+                    break;
+                }
+            }
+        }
+        return cyclic;
+    }
+
     /**
      * 迭代 Tarjan SCC（合成线程无大栈保证，递归实现在大网络上会爆栈）.
      * <p>顶点序/邻接遍历序由调用方传入的 canon 有序邻接表决定,故 SCC 编号

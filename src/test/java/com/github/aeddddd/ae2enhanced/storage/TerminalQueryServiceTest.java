@@ -307,6 +307,23 @@ class TerminalQueryServiceTest {
     }
 
     @Test
+    void countOnlyStorageChangesRefreshQuantitiesWithoutStaleIndexes() {
+        IItemList<IAEItemStack> aggregate = channel.createList();
+        aggregate.add(stack(Items.DIAMOND, 5, false));
+        TerminalQueryService service = new TerminalQueryService(monitor(aggregate));
+
+        assertThat(service.query(query("diamond", (byte) 0, null)).items.get(0).getStackSize())
+                .isEqualTo(5L);
+        aggregate.add(stack(Items.DIAMOND, 7, false));
+        service.onListUpdate();
+        TerminalQueryService.PageResult updated = service.query(query("diamond", (byte) 0, null));
+
+        assertThat(updated.totalCount).isEqualTo(1);
+        assertThat(updated.items.get(0).getStackSize()).isEqualTo(12L);
+        service.close();
+    }
+
+    @Test
     void searchAndFiltersStayStableAcrossSnapshotRebuilds() {
         IItemList<IAEItemStack> aggregate = channel.createList();
         aggregate.add(stack(Items.GOLD_INGOT, 5, false));

@@ -72,3 +72,4 @@ id	class	hex
 
 77	PacketPrivateDimensionTeamInfo	075465616d20cea9070100
 78	PacketSpecialPlanExact	010203040102030405060708010303010203
+79	PacketAssemblyFilter	0000000a00000000000003ff

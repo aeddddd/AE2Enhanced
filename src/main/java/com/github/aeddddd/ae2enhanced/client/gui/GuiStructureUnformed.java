@@ -153,10 +153,10 @@ public abstract class GuiStructureUnformed extends GuiContainer {
 
     @Override
     public void drawScreen(int mouseX, int mouseY, float partialTicks) {
-        // 背景遮罩 + 槽位 tooltips
+        // 背景遮罩 + 槽位 tooltips；GuiContainer.drawScreen 已经调用 renderHoveredToolTip，
+        // 再显式调用会让槽位 tooltip 叠画两次。
         this.drawDefaultBackground();
         super.drawScreen(mouseX, mouseY, partialTicks);
-        this.renderHoveredToolTip(mouseX, mouseY);
     }
 
     @Override

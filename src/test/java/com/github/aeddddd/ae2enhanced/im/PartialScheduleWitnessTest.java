@@ -299,6 +299,32 @@ public class PartialScheduleWitnessTest {
     }
 
     @Test
+    public void blockedConsumerWaitsForBothInputsAndRetainsDescendingOrder() throws Exception {
+        SimulationEnv env = new SimulationEnv();
+        ICraftingPatternDetails first = production(1, 0);
+        ICraftingPatternDetails second = production(2, 1);
+        ICraftingPatternDetails last = production(3, 2);
+        ICraftingPatternDetails consumer = new ProcessingPatternBuilder(block(4))
+                .addPreciseInput(1, block(1)).addPreciseInput(1, block(3)).build();
+        NetworkPatternIndex index = index(env, first, second, last, consumer);
+        List<IntegerPlan.Execution> executions = new ArrayList<>();
+        executions.add(execution(first, 2));
+        executions.add(execution(second, 1));
+        executions.add(execution(last, 1));
+        executions.add(execution(consumer, 2));
+        Map<IAEItemStack, BigInteger> stock = amounts(block(0), 2);
+        Map<IAEItemStack, BigInteger> targets = amounts(block(4), 2);
+        IntegerScheduler.Result result = IntegerScheduler.schedulePrefix(index, executions, stock, canon(4),
+                BigInteger.valueOf(2), budget());
+        assertNull(result.witness);
+        assertEquals(4, result.partial.steps.size());
+        for (int i = 0; i < 4; i++) assertSame(executions.get(i), result.partial.steps.get(i).execution);
+        assertEquals(ONE, remainingOf(result.partial, consumer));
+        assertEquals(ONE, result.partial.missing.get(canon(4)));
+        assertNull(IntegerScheduler.verifyPartial(index, executions, stock, targets, result.partial));
+    }
+
+    @Test
     public void stepBudgetFailureKeepsPrefixAndReplays() throws Exception {
         IAEItemStack a = canon(0);
         IAEItemStack b = canon(1);
