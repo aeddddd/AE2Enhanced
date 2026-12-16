@@ -20,6 +20,7 @@ import com.github.aeddddd.ae2enhanced.item.ItemOmniWirelessTerminalBase;
 import com.github.aeddddd.ae2enhanced.specialcrafting.ImCraftingJob;
 import com.github.aeddddd.ae2enhanced.specialcrafting.SpecialPlanDisplayHook;
 import com.github.aeddddd.ae2enhanced.specialcrafting.SpecialPlanExactInfo;
+import com.github.aeddddd.ae2enhanced.network.packet.PacketCraftPlanTotals;
 import com.github.aeddddd.ae2enhanced.specialcrafting.SpecialPlanInfo;
 import com.github.aeddddd.ae2enhanced.specialcrafting.packet.PacketSpecialPlanExact;
 import com.github.aeddddd.ae2enhanced.specialcrafting.packet.SpecialPlanExactCodec;
@@ -139,14 +140,25 @@ public abstract class MixinContainerCraftConfirm implements PlanStatsAccess {
             return;
         }
         try {
-            SpecialPlanExactInfo exact = SpecialPlanExactInfo.compute((CraftingJob) job);
             AEBaseContainer self = (AEBaseContainer) (Object) this;
             EntityPlayer player = self.getPlayerInv().player;
             if (!(player instanceof EntityPlayerMP)) {
                 return;
             }
-            byte[] payload = SpecialPlanExactCodec.encode(exact);
             long planId = SpecialPlanDisplayHook.nextPlanId();
+            if (job instanceof ImCraftingJob) {
+                ImCraftingJob im = (ImCraftingJob) job;
+                if (im.resolvedPlan() != null) {
+                    try {
+                        AE2Enhanced.network.sendTo(new PacketCraftPlanTotals(self.windowId, planId, im.requested(),
+                                im.resolvedPlan().byteTotal()), (EntityPlayerMP) player);
+                    } catch (RuntimeException failure) {
+                        AE2Enhanced.LOGGER.warn("[AE2E] 无法同步 IM 订单与字节统计", failure);
+                    }
+                }
+            }
+            SpecialPlanExactInfo exact = SpecialPlanExactInfo.compute((CraftingJob) job);
+            byte[] payload = SpecialPlanExactCodec.encode(exact);
             List<PacketSpecialPlanExact> packets = PacketSpecialPlanExact.split(self.windowId, planId, payload);
             for (PacketSpecialPlanExact packet : packets) {
                 AE2Enhanced.network.sendTo(packet, (EntityPlayerMP) player);

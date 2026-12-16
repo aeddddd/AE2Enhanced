@@ -11,17 +11,24 @@ import net.minecraft.block.state.BlockStateContainer;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.EnumHand;
+import net.minecraft.util.NonNullList;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.IBlockAccess;
 import net.minecraft.world.World;
 
 import javax.annotation.Nullable;
+import java.util.UUID;
 
 public class BlockAssemblyController extends Block {
 
     public static final PropertyDirection FACING = PropertyDirection.create("facing", EnumFacing.Plane.HORIZONTAL);
+    private static final String NBT_PATTERN_STORE_ID = "patternStoreId";
+    private TileEntity harvestTileEntity;
 
     public BlockAssemblyController() {
         super(Material.IRON);
@@ -73,6 +80,58 @@ public class BlockAssemblyController extends Block {
             if (index != null) {
                 index.add(pos);
             }
+        }
+    }
+
+    public static UUID readPatternStoreId(ItemStack stack) {
+        NBTTagCompound tag = stack.getTagCompound();
+        if (tag == null) return null;
+        if (tag.hasUniqueId(NBT_PATTERN_STORE_ID)) return tag.getUniqueId(NBT_PATTERN_STORE_ID);
+        if (tag.hasKey("BlockEntityTag", 10)) {
+            NBTTagCompound tileTag = tag.getCompoundTag("BlockEntityTag");
+            if (tileTag.hasUniqueId(NBT_PATTERN_STORE_ID)) return tileTag.getUniqueId(NBT_PATTERN_STORE_ID);
+        }
+        return null;
+    }
+
+    @Override
+    public void harvestBlock(World world, EntityPlayer player, BlockPos pos, IBlockState state,
+                             @Nullable TileEntity te, ItemStack tool) {
+        TileEntity previous = harvestTileEntity;
+        harvestTileEntity = te;
+        try {
+            super.harvestBlock(world, player, pos, state, te, tool);
+        } finally {
+            harvestTileEntity = previous;
+        }
+    }
+
+    @Override
+    public void getDrops(NonNullList<ItemStack> drops, IBlockAccess world, BlockPos pos,
+                         IBlockState state, int fortune) {
+        ItemStack stack = new ItemStack(this);
+        TileEntity te = harvestTileEntity != null ? harvestTileEntity : world.getTileEntity(pos);
+        if (te instanceof TileAssemblyController) {
+            UUID storeId = ((TileAssemblyController) te).getPatternStoreId();
+            if (storeId != null) {
+                NBTTagCompound tag = new NBTTagCompound();
+                tag.setUniqueId(NBT_PATTERN_STORE_ID, storeId);
+                stack.setTagCompound(tag);
+            }
+        }
+        drops.add(stack);
+    }
+
+    @Override
+    public void onBlockPlacedBy(World world, BlockPos pos, IBlockState state, EntityLivingBase placer,
+                                ItemStack stack) {
+        super.onBlockPlacedBy(world, pos, state, placer, stack);
+        if (world.isRemote) return;
+        TileEntity te = world.getTileEntity(pos);
+        if (!(te instanceof TileAssemblyController)) return;
+        UUID storeId = readPatternStoreId(stack);
+        if (storeId != null) {
+            ((TileAssemblyController) te).setPatternStoreId(storeId);
         }
     }
 

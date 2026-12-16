@@ -1179,4 +1179,5 @@ message.ae2enhanced.craft_to_network.off=合成产物送回网络：关
 message.ae2enhanced.craft_to_network.sent=合成产物已送入网络
 message.ae2enhanced.craft_to_network.rejected=网络拒收合成产物，物品保留在输出槽
 
-gui.ae2enhanced.craft_amount.exceeds_long=§c订单数量超过 9.2E18，已拒绝
+gui.ae2enhanced.craft_amount.exceeds_long=§c超大订单需要启用 IM 合成模拟
+gui.ae2enhanced.plan.stats.request=订单数量: %s

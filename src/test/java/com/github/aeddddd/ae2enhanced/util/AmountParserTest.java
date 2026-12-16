@@ -9,6 +9,21 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class AmountParserTest {
 
     @Test
+    void craftingUsesExactArithmeticAcrossLongBoundary() {
+        assertEquals("9223372036854775808", AmountParser.parseCraft("9223372036854775807+1").toString());
+        assertEquals("9007199254740993", AmountParser.parseCraft("(9007199254740992*2+2)/2").toString());
+        assertEquals("1000000000000000000000000000001", AmountParser.parseCraft("1Q + 1").toString());
+        assertEquals("6500", AmountParser.parseCraft("2k*3+500").toString());
+        assertEquals("3", AmountParser.parseCraft("5/2").toString());
+        assertEquals("1000", AmountParser.parseCraft("1e+3").toString());
+        assertEquals("1000000000000000000", AmountParser.parseCraft("1E").toString());
+        assertTrue(AmountParser.parseCraft("1e-3").isZero());
+        assertTrue(AmountParser.parseCraft("1e2147483647").isZero());
+        assertTrue(AmountParser.parseCraft("2K/(1-1)").isZero());
+        assertTrue(AmountParser.parseCraft("1Q+").isZero());
+    }
+
+    @Test
     void expandsSuffixesAnywhereInAnExpression() {
         assertEquals("(2*1000)+(3*1000000)", AmountParser.expandSuffixes("2k+3M"));
         assertEquals("-(2*1000)", AmountParser.expandSuffixes("-2k"));

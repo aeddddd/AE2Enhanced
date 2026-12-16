@@ -5,6 +5,7 @@ import appeng.util.item.AEItemStack;
 import com.github.aeddddd.ae2enhanced.specialcrafting.SpecialPlanExactInfo;
 import com.github.aeddddd.ae2enhanced.specialcrafting.SpecialPlanInfo;
 import com.github.aeddddd.ae2enhanced.specialcrafting.packet.PacketSpecialPlanExact;
+import com.github.aeddddd.ae2enhanced.network.packet.PacketCraftPlanTotals;
 import com.github.aeddddd.ae2enhanced.specialcrafting.packet.SpecialPlanExactAssembler;
 import com.github.aeddddd.ae2enhanced.storage.HugeCount;
 import net.minecraft.client.Minecraft;
@@ -26,6 +27,11 @@ public final class SpecialPlanClientCache {
     private static final SpecialPlanExactAssembler ASSEMBLER = new SpecialPlanExactAssembler();
     @Nullable
     private static SpecialPlanExactInfo exact;
+    private static PacketCraftPlanTotals totals;
+    private static long planId;
+    private static long retiredThrough;
+    private static int planWindow = -1;
+
     private static int activeWindowId = -1;
     @Nullable
     private static IAEItemStack activeOutput;
@@ -36,6 +42,26 @@ public final class SpecialPlanClientCache {
     private static WeakReference<Object> activeScreen = new WeakReference<>(null);
 
     private SpecialPlanClientCache() {
+    }
+
+    private static void resetExact() {
+        exact = null;
+        totals = null;
+        retiredThrough = Math.max(retiredThrough, planId);
+        planId = 0;
+        planWindow = -1;
+        ASSEMBLER.reset();
+    }
+
+    // 只暂存一个提前到达的计划，分片与汇总共享编号，独立解码。
+    private static boolean selectPlan(int window, long id) {
+        if (window <= 0 || (activeWindowId > 0 && window != activeWindowId)
+                || id <= retiredThrough || id < planId) return false;
+        if (id == planId) return planWindow == window;
+        resetExact();
+        planId = id;
+        planWindow = window;
+        return true;
     }
 
     /**
@@ -49,8 +75,8 @@ public final class SpecialPlanClientCache {
         if (screen != current || windowId != activeWindowId) {
             // 48 号计划包可先于 OpenContainer 到达；保留最新的结构信息，
             // 只丢弃窗口绑定的精确分片，避免丢包或把旧 Huge 列表带入新窗口。
-            exact = null;
-            ASSEMBLER.reset();
+            // initGui 时 windowId 可能还是 0，等真实容器编号就绪再匹配。
+            if (activeWindowId > 0 || (windowId > 0 && windowId != planWindow)) resetExact();
             activeScreen = new WeakReference<>(screen);
             activeWindowId = windowId;
             activeOutput = null;
@@ -67,12 +93,11 @@ public final class SpecialPlanClientCache {
     private static void bindOutput(@Nullable IAEItemStack output) {
         IAEItemStack next = canonical(output);
         if (Objects.equals(next, activeOutput)) return;
+        if (activeOutput != null) resetExact();
         activeOutput = next;
         info = pendingInfo != null && Objects.equals(pendingOutput, next) ? pendingInfo : SpecialPlanInfo.EMPTY;
         pendingOutput = null;
         pendingInfo = null;
-        exact = null;
-        ASSEMBLER.reset();
     }
 
     /** 48 号包可早于 OpenContainer 到达；按根输出暂存，只能覆盖同一确认订单。 */
@@ -98,7 +123,8 @@ public final class SpecialPlanClientCache {
 
     /** 接收一个精确计划分片；仅在当前窗口组装完成时替换缓存。 */
     public static void acceptExact(PacketSpecialPlanExact packet) {
-        if (packet == null || activeWindowId < 0 || packet.getWindowId() != activeWindowId) {
+        if (packet == null || (packet.getPlanId() != planId && packet.getChunkIndex() != 0)
+                || !selectPlan(packet.getWindowId(), packet.getPlanId())) {
             return;
         }
         SpecialPlanExactInfo assembled = ASSEMBLER.accept(packet.getWindowId(), packet.getPlanId(),
@@ -108,10 +134,25 @@ public final class SpecialPlanClientCache {
         }
     }
 
+    public static void acceptTotals(PacketCraftPlanTotals packet) {
+        if (selectPlan(packet.windowId(), packet.planId())) {
+            totals = packet;
+        }
+    }
+
+    @Nullable
+    public static PacketCraftPlanTotals totals() {
+        return activeWindowId == planWindow ? totals : null;
+    }
+
     public static void clear() {
+        closeWindow();
+        retiredThrough = 0;
+    }
+
+    public static void closeWindow() {
         info = SpecialPlanInfo.EMPTY;
-        exact = null;
-        ASSEMBLER.reset();
+        resetExact();
         activeWindowId = -1;
         activeScreen.clear();
         activeOutput = null;
@@ -134,11 +175,11 @@ public final class SpecialPlanClientCache {
 
     @Nullable
     public static SpecialPlanExactInfo exactInfo() {
-        return exact;
+        return activeWindowId == planWindow ? exact : null;
     }
 
     @Nullable
     public static HugeCount exactAmount(IAEItemStack key, SpecialPlanExactInfo.Kind kind) {
-        return exact == null ? null : exact.amountFor(key, kind);
+        return exactInfo() == null ? null : exact.amountFor(key, kind);
     }
 }

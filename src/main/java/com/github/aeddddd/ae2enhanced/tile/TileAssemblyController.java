@@ -490,13 +490,7 @@ public class TileAssemblyController extends TileAENetworkBase implements ICrafti
                 || stack.isEmpty() || !isValidPattern(stack)) {
             return stack;
         }
-        int target = findFreePatternSlot(0);
-        if (target < 0) {
-            return stack;
-        }
-        ItemStack single = stack.copy();
-        single.setCount(1);
-        if (!simulate && !setPatternSlotStack(target, single)) {
+        if ((simulate ? findFreePatternSlot(0) : insertFirstFreePattern(stack)) < 0) {
             return stack;
         }
         if (stack.getCount() <= 1) {
@@ -505,6 +499,13 @@ public class TileAssemblyController extends TileAENetworkBase implements ICrafti
         ItemStack remainder = stack.copy();
         remainder.setCount(stack.getCount() - 1);
         return remainder;
+    }
+
+    /** 返回实际写入的绝对槽位，供快速存入后定位窗口；失败不消耗来源。 */
+    public int insertFirstFreePattern(@Nonnull ItemStack stack) {
+        if (stack.isEmpty() || !isValidPattern(stack)) return -1;
+        int target = findFreePatternSlot(0);
+        return target >= 0 && setPatternSlotStack(target, stack) ? target : -1;
     }
 
     /**
@@ -1300,18 +1301,36 @@ public class TileAssemblyController extends TileAENetworkBase implements ICrafti
         return networkPowered;
     }
 
+    public UUID getPatternStoreId() {
+        return patternStoreId;
+    }
+
+    /** 从掉落的控制器物品恢复内部样板库 UUID；放置后按该 UUID 重新加载样板库。 */
+    public void setPatternStoreId(@Nullable UUID id) {
+        if (id == null || id.equals(patternStoreId)) {
+            return;
+        }
+        patternStoreId = id;
+        patternStoreLoaded = false;
+        patternStoreReadOnly = false;
+        patterns = new AssemblyPatternIndex(0);
+        invalidatePatternCaches();
+        clearUploadHint();
+        markDirty();
+        if (world != null && !world.isRemote) {
+            ensurePatternStorage();
+        }
+    }
+
     public void disassemble() {
         endImportSession();
         if (world != null && !world.isRemote) {
             tryInjectPendingOutputs();
-            dropStoredContents();
-            if (patterns.occupied() == 0) {
-                patterns.clear();
-                itemHandler.clearPatterns();
-                // 拆除不删除存储目录，也不覆盖最后一份快照，保留恢复/审计依据.
-            } else {
+            if (patternStoreId != null) {
                 savePatternStorage();
             }
+            // 样板库按内部 UUID 持久化：拆解/破坏只掉升级卡和在途产物，不把样板掉落，也不清空索引.
+            dropNonPatternContents();
         }
         if (formed) {
             formed = false;
@@ -1328,51 +1347,21 @@ public class TileAssemblyController extends TileAENetworkBase implements ICrafti
         }
     }
 
-    private void dropStoredContents() {
-        // 先掉样板再掉升级卡：清空扩容卡会让容量收缩，之后的样板会掉不全.
-        int patternSlots = getPatternSlotCount();
-        dropIndexedPatterns(patternSlots);
+    private void dropNonPatternContents() {
         for (int slot = 0; slot < itemHandler.getSlots(); slot++) {
             ItemStack stack = itemHandler.getStackInSlot(slot);
             if (dropStack(stack)) {
                 itemHandler.setStackInSlot(slot, ItemStack.EMPTY);
             }
         }
-        dropQueuedStacks(pendingOutputs);
-        dropQueuedStacks(blackHoleBuffer);
-    }
-
-    /** 按槽位重建并掉落索引里的样板；掉落成功的槽位才从索引移除. */
-    private void dropIndexedPatterns(int slots) {
-        if (world == null || world.isRemote) {
-            return;
-        }
-        boolean changed = false;
-        for (int index = 0; index < slots; index++) {
-            ItemStack stack = getPatternSlotStack(index);
-            if (stack.isEmpty()) {
-                continue;
-            }
-            if (dropStack(stack)) {
-                itemHandler.clearLegacyPattern(UPGRADE_SLOTS + index);
-                if (patterns.recordAt(index) != null) {
-                    removePatternRecord(index);
-                }
-                changed = true;
-            }
-        }
-        // 容量之外残留的迁移槽同样要掉落，不能随 clearPatterns 静默清除.
+        // 极少数无法迁移进索引的旧槽样板仍需掉落，避免随方块删除而丢失.
         for (Map.Entry<Integer, ItemStack> entry : itemHandler.snapshotLegacyPatterns().entrySet()) {
             if (dropStack(entry.getValue())) {
                 itemHandler.clearLegacyPattern(entry.getKey());
-                changed = true;
             }
         }
-        if (changed) {
-            patternsDirty = true;
-            clientSyncDirty = true;
-            markDirty();
-        }
+        dropQueuedStacks(pendingOutputs);
+        dropQueuedStacks(blackHoleBuffer);
     }
 
     // ---------- 产物注入(BatchExporter 风格,合并后批量注入) ----------
@@ -2458,15 +2447,6 @@ public class TileAssemblyController extends TileAENetworkBase implements ICrafti
                     return upgradeSlotLimit(slot);
                 }
             };
-        }
-
-        public void clearLegacyPatterns() {
-            legacy.clear();
-            legacyRevision++;
-        }
-
-        public void clearPatterns() {
-            clearLegacyPatterns();
         }
 
         public void clearLegacyPattern(int slot) {

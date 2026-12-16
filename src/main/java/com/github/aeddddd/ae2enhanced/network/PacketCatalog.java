@@ -22,7 +22,7 @@ import java.util.*;
 
 /** 协议 v1 的唯一注册目录。ID 只追加，12-14、21、23、26、47、51、71、72、75、76 永久保留。 */
 public final class PacketCatalog {
-    public static final int NEXT_DISCRIMINATOR = 80;
+    public static final int NEXT_DISCRIMINATOR = 82;
 
     private static final List<PacketDescriptor> DESCRIPTORS = createDescriptors();
 
@@ -123,6 +123,8 @@ public final class PacketCatalog {
                 PacketSpecialPlanExact.Handler.class));
         result.add(packet(79, Side.CLIENT, PacketAssemblyFilter.class,
                 PacketAssemblyFilter.Handler.class));
+        result.add(packet(80, Side.SERVER, PacketCraftRequestHuge.class, PacketCraftRequestHuge.Handler.class));
+        result.add(packet(81, Side.CLIENT, PacketCraftPlanTotals.class, PacketCraftPlanTotals.Handler.class));
 
         Set<Integer> ids = new HashSet<Integer>();
         for (PacketDescriptor descriptor : result) {
@@ -130,8 +132,8 @@ public final class PacketCatalog {
                 throw new ExceptionInInitializerError("duplicate packet discriminator " + descriptor.discriminator());
             }
         }
-        if (result.size() != 68) {
-            throw new ExceptionInInitializerError("protocol requires 68 descriptors, got " + result.size());
+        if (result.size() != 70) {
+            throw new ExceptionInInitializerError("protocol requires 70 descriptors, got " + result.size());
         }
         return Collections.unmodifiableList(result);
     }

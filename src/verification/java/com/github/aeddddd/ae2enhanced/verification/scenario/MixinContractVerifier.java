@@ -2,6 +2,8 @@ package com.github.aeddddd.ae2enhanced.verification.scenario;
 
 import appeng.api.AEApi;
 import appeng.api.config.Actionable;
+import appeng.api.config.StorageFilter;
+import appeng.api.storage.data.IAEFluidStack;
 import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.storage.IMEInventoryHandler;
 import appeng.api.storage.channels.IItemStorageChannel;
@@ -9,7 +11,6 @@ import appeng.api.storage.data.IAEItemStack;
 import appeng.api.storage.data.IItemList;
 import appeng.api.util.WorldCoord;
 import appeng.crafting.MECraftingInventory;
-import appeng.fluids.util.AEFluidStack;
 import appeng.me.cache.CraftingGridCache;
 import appeng.me.cluster.implementations.CraftingCPUCluster;
 import appeng.util.item.AEItemStack;
@@ -28,6 +29,8 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.launchwrapper.Launch;
 import net.minecraftforge.fluids.FluidRegistry;
 import net.minecraftforge.fluids.FluidStack;
+import net.minecraftforge.fluids.FluidTank;
+import net.minecraftforge.fluids.capability.IFluidHandler;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.objectweb.asm.ClassReader;
@@ -545,7 +548,29 @@ public final class MixinContractVerifier {
             view.ae2e$setHugeCount(HugeCount.of(BigInteger.ONE.shiftLeft(70)));
             stack.setStackSize(-1L);
             require(view.ae2e$hugeCount() == null, "negative delta must use explicit long fallback");
-            AEFluidStack.fromFluidStack(new FluidStack(FluidRegistry.WATER, 1000));
+            return null;
+        });
+
+        probe("ae2e$saturateIncrement", () -> {
+            Class<?> cacheType = Class.forName("appeng.fluids.parts.FluidHandlerAdapter$InventoryCache");
+            Constructor<?> constructor = cacheType.getDeclaredConstructor(IFluidHandler.class, StorageFilter.class);
+            constructor.setAccessible(true);
+            Method update = cacheType.getDeclaredMethod("update");
+            update.setAccessible(true);
+            FluidTank tank = new FluidTank(2000);
+            tank.fill(new FluidStack(FluidRegistry.WATER, 1000), true);
+            Object cache = constructor.newInstance(tank, StorageFilter.EXTRACTABLE_ONLY);
+            update.invoke(cache);
+            require(((List<?>) update.invoke(cache)).isEmpty(), "unchanged fluid tank reported a phantom increment");
+            tank.drain(250, true);
+            List<?> changes = (List<?>) update.invoke(cache);
+            require(changes.size() == 1 && ((IAEFluidStack) changes.get(0)).getStackSize() == -250L,
+                    "fluid bus did not report signed withdrawal");
+            tank.fill(new FluidStack(FluidRegistry.WATER, 100), true);
+            changes = (List<?>) update.invoke(cache);
+            require(changes.size() == 1 && ((IAEFluidStack) changes.get(0)).getStackSize() == 100L,
+                    "fluid bus reported total instead of deposit");
+            require(((List<?>) update.invoke(cache)).isEmpty(), "fluid bus repeated the last change");
             return null;
         });
 

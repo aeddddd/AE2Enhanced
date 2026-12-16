@@ -17,6 +17,7 @@ import com.github.aeddddd.ae2enhanced.client.specialcrafting.SpecialPlanTooltip;
 import com.github.aeddddd.ae2enhanced.specialcrafting.SpecialPlanExactInfo;
 import com.github.aeddddd.ae2enhanced.specialcrafting.SpecialPlanInfo;
 import com.github.aeddddd.ae2enhanced.storage.HugeCount;
+import com.github.aeddddd.ae2enhanced.network.packet.PacketCraftPlanTotals;
 import com.github.aeddddd.ae2enhanced.storage.QuantityFormatter;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
@@ -35,6 +36,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.Collections;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -205,11 +207,27 @@ public abstract class MixinGuiCraftConfirm implements IPlanViewHost {
         }
         GuiScreen self = (GuiScreen) (Object) this;
         SpecialPlanExactInfo exact = SpecialPlanClientCache.exactInfo();
+        PacketCraftPlanTotals totals = SpecialPlanClientCache.totals();
+        GuiContainer gui = (GuiContainer) self;
+        if (totals != null && ((ae2enhanced$panelX >= 0
+                && ae2enhanced$isHover(ae2enhanced$panelX, ae2enhanced$panelY - 20, 88, 10, mouseX, mouseY))
+                || ae2enhanced$isHover(gui.getGuiLeft(), gui.getGuiTop(), 140, 16, mouseX, mouseY))) {
+            FontRenderer font = Minecraft.getMinecraft().fontRenderer;
+            int width = Math.max(80, Math.max(mouseX, self.width - mouseX) - 24);
+            List<String> lines = new ArrayList<>(font.listFormattedStringToWidth(
+                    I18n.format("gui.ae2enhanced.plan.stats.bytes", totals.bytes()), width));
+            lines.addAll(font.listFormattedStringToWidth(
+                    I18n.format("gui.ae2enhanced.plan.stats.request", totals.request()), width));
+            self.drawHoveringText(lines, mouseX, mouseY);
+            return;
+        }
         if (exact != null && ae2enhanced$panelX >= 0
                 && ae2enhanced$isHover(ae2enhanced$panelX, ae2enhanced$panelY, 88, 30, mouseX, mouseY)) {
             int row = (mouseY - ae2enhanced$panelY) / 10;
             HugeCount total = row == 0 ? exact.storedTotal : row == 1 ? exact.pendingTotal : exact.missingTotal;
-            self.drawHoveringText(Collections.singletonList(QuantityFormatter.format(total)), mouseX, mouseY);
+            int width = Math.max(80, Math.max(mouseX, self.width - mouseX) - 24);
+            self.drawHoveringText(Minecraft.getMinecraft().fontRenderer.listFormattedStringToWidth(
+                    QuantityFormatter.format(total), width), mouseX, mouseY);
             return;
         }
         if (this.ae2enhanced$sortButton != null && ae2enhanced$isHover(this.ae2enhanced$sortButton.x,
@@ -373,10 +391,12 @@ public abstract class MixinGuiCraftConfirm implements IPlanViewHost {
                     left + panelWidth - 4, top + 16, 0xFF8B8B8B);
             int y = top + 19;
             SpecialPlanExactInfo exact = SpecialPlanClientCache.exactInfo();
-            String bytesText = exact != null && !exact.bytesAvailable
+            PacketCraftPlanTotals totals = SpecialPlanClientCache.totals();
+            String bytesText = totals != null ? QuantityFormatter.compact(totals.bytes())
+                    : exact != null && !exact.bytesAvailable
                     ? I18n.format("gui.ae2enhanced.plan.stats.unavailable")
                     : PlanViewHelper.formatBytes(this.ccc.getUsedBytes());
-            font.drawString(I18n.format("gui.ae2enhanced.plan.stats.bytes", bytesText),
+            font.drawString(ae2enhanced$fitStat(font, "gui.ae2enhanced.plan.stats.bytes", bytesText, panelWidth - 10),
                     left + 5, y, 0xFF404040, false);
             y += 10;
             String time = this.ae2enhanced$planElapsedNanos >= 0L
@@ -386,19 +406,19 @@ public abstract class MixinGuiCraftConfirm implements IPlanViewHost {
             y += 10;
             ae2enhanced$panelX = screenLeft;
             ae2enhanced$panelY = offsetY + y;
-            font.drawString(I18n.format("gui.ae2enhanced.plan.stats.stored",
+            font.drawString(ae2enhanced$fitStat(font, "gui.ae2enhanced.plan.stats.stored",
                     exact != null ? PlanViewHelper.formatCount(exact.storedTotal)
-                            : PlanViewHelper.formatCount(ae2enhanced$storedTotal)),
+                            : PlanViewHelper.formatCount(ae2enhanced$storedTotal), panelWidth - 10),
                     left + 5, y, 0xFF404040, false);
             y += 10;
-            font.drawString(I18n.format("gui.ae2enhanced.plan.stats.crafting",
+            font.drawString(ae2enhanced$fitStat(font, "gui.ae2enhanced.plan.stats.crafting",
                     exact != null ? PlanViewHelper.formatCount(exact.pendingTotal)
-                            : PlanViewHelper.formatCount(ae2enhanced$pendingTotal)),
+                            : PlanViewHelper.formatCount(ae2enhanced$pendingTotal), panelWidth - 10),
                     left + 5, y, 0xFF404040, false);
             y += 10;
-            font.drawString(I18n.format("gui.ae2enhanced.plan.stats.missing",
+            font.drawString(ae2enhanced$fitStat(font, "gui.ae2enhanced.plan.stats.missing",
                     exact != null ? PlanViewHelper.formatCount(exact.missingTotal)
-                            : PlanViewHelper.formatCount(ae2enhanced$missingTotal)),
+                            : PlanViewHelper.formatCount(ae2enhanced$missingTotal), panelWidth - 10),
                     left + 5, y, 0xFF404040, false);
             y += 10;
             PlanStatsAccess access = (PlanStatsAccess) this.ccc;
@@ -428,6 +448,20 @@ public abstract class MixinGuiCraftConfirm implements IPlanViewHost {
     }
 
     @Unique
+    private static String ae2enhanced$fitStat(FontRenderer font, String key, String value, int width) {
+        return ae2enhanced$fitCount(font, I18n.format(key, ""), value, width);
+    }
+
+    @Unique
+    private static String ae2enhanced$fitCount(FontRenderer font, String prefix, String value, int width) {
+        String line = prefix + value;
+        if (font.getStringWidth(line) <= width) return line;
+        String suffix = "… " + value;
+        int remaining = width - font.getStringWidth(suffix);
+        return remaining <= 0 ? value : font.trimStringToWidth(prefix, remaining) + suffix;
+    }
+
+    @Unique
     private String ae2enhanced$formatPlanTime() {
         long nanos = this.ae2enhanced$planElapsedNanos;
         if (nanos < 1_000_000L) {
@@ -441,10 +475,20 @@ public abstract class MixinGuiCraftConfirm implements IPlanViewHost {
         // 标题行: 字节数缩写 + 截断为搜索框留位
         if (text.startsWith(GuiText.CraftingPlan.getLocal() + " - ")) {
             SpecialPlanExactInfo exact = SpecialPlanClientCache.exactInfo();
-            String rewritten = exact != null && !exact.bytesAvailable
+            PacketCraftPlanTotals totals = SpecialPlanClientCache.totals();
+            String rewritten = totals != null && totals.bytes().exceedsLong()
+                    ? GuiText.CraftingPlan.getLocal() + " - " + QuantityFormatter.compact(totals.bytes()) + " B"
+                    : totals == null && exact != null && !exact.bytesAvailable
                     ? GuiText.CraftingPlan.getLocal() + " - "
                             + I18n.format("gui.ae2enhanced.plan.stats.unavailable")
                     : ae2enhanced$abbreviateBytes(text);
+            if (totals != null && totals.bytes().exceedsLong()) {
+                FontRenderer font = Minecraft.getMinecraft().fontRenderer;
+                String time = this.ae2enhanced$planElapsedNanos >= 0L ? " · " + ae2enhanced$formatPlanTime() : "";
+                if (font.getStringWidth(rewritten + time) <= 140) return rewritten + time;
+                if (font.getStringWidth(rewritten) <= 140) return rewritten;
+                return QuantityFormatter.compact(totals.bytes()) + " B";
+            }
             if (this.ae2enhanced$planElapsedNanos >= 0L) {
                 String suffix = " · " + ae2enhanced$formatPlanTime();
                 int suffixWidth = Minecraft.getMinecraft()
@@ -476,7 +520,9 @@ public abstract class MixinGuiCraftConfirm implements IPlanViewHost {
         }
         HugeCount exactAmount = SpecialPlanClientCache.exactAmount(cell, kind);
         if (exactAmount != null && exactAmount.exceedsLong()) {
-            return prefix + QuantityFormatter.compact(exactAmount);
+            // 原生物料行按 0.5 倍绘制，图标左侧为文字预留 46 像素。
+            return ae2enhanced$fitCount(Minecraft.getMinecraft().fontRenderer, prefix,
+                    QuantityFormatter.compact(exactAmount), 92);
         }
         IAEItemStack stack = list.findPrecise(cell);
         if (stack == null || stack.getStackSize() < 10_000_000L) {
@@ -541,7 +587,7 @@ public abstract class MixinGuiCraftConfirm implements IPlanViewHost {
                         exact.amountFor(hovered, SpecialPlanExactInfo.Kind.MISSING));
                 ae2enhanced$appendExactAmount(sb, "gui.ae2enhanced.plan.exact.calls",
                         exact.callCountOf(hovered));
-                if (!exact.bytesAvailable) {
+                if (!exact.bytesAvailable && SpecialPlanClientCache.totals() == null) {
                     sb.append('\n').append("\u00a7c")
                             .append(I18n.format("gui.ae2enhanced.plan.exact.bytes_unavailable"));
                 }
@@ -559,8 +605,11 @@ public abstract class MixinGuiCraftConfirm implements IPlanViewHost {
     @Unique
     private void ae2enhanced$appendExactAmount(StringBuilder sb, String langKey, HugeCount amount) {
         if (amount != null && amount.exceedsLong()) {
-            sb.append('\n').append("\u00a77")
-                    .append(I18n.format(langKey, QuantityFormatter.format(amount)));
+            int width = Math.max(80, ((GuiScreen) (Object) this).width / 2 - 24);
+            for (String line : Minecraft.getMinecraft().fontRenderer.listFormattedStringToWidth(
+                    I18n.format(langKey, QuantityFormatter.format(amount)), width)) {
+                sb.append('\n').append("\u00a77").append(line);
+            }
         }
     }
 

@@ -9,7 +9,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** AE2 聚合的裸 long 加减改为饱和：多来源求和不得回绕成负数，扣减不得低于 0。 */
+/** 非负库存采用饱和加减；AE2 显式写入的负基数是有符号差量，保留原生运算。 */
 @Mixin(value = AEStack.class, remap = false)
 public abstract class MixinAEStackSaturation {
 
@@ -30,6 +30,8 @@ public abstract class MixinAEStackSaturation {
     @Inject(method = "incStackSize", at = @At("HEAD"), cancellable = true)
     private void ae2e$saturateIncrement(long amount, CallbackInfo ci) {
         AEStack<?> self = (AEStack<?>) (Object) this;
+        // FluidHandlerAdapter.InventoryCache 先把旧值取负，再加新值求净变化。
+        if (self.getStackSize() < 0L) return;
         HugeCount carrier = carrier();
         self.setStackSize(HugeCount.saturatingAdd(self.getStackSize(), amount));
         if (carrier != null) {
@@ -41,6 +43,7 @@ public abstract class MixinAEStackSaturation {
     @Inject(method = "decStackSize", at = @At("HEAD"), cancellable = true)
     private void ae2e$saturateDecrement(long amount, CallbackInfo ci) {
         AEStack<?> self = (AEStack<?>) (Object) this;
+        if (self.getStackSize() < 0L) return;
         HugeCount carrier = carrier();
         self.setStackSize(HugeCount.saturatingSubtract(self.getStackSize(), amount));
         if (carrier != null) {

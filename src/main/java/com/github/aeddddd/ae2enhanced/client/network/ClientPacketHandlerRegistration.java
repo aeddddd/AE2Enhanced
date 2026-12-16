@@ -13,6 +13,7 @@ import com.github.aeddddd.ae2enhanced.dimension.PrivateDimensionTeamInfo;
 import com.github.aeddddd.ae2enhanced.display.packet.PacketDisplayTick;
 import com.github.aeddddd.ae2enhanced.network.packet.PacketChunkPowerHighlight;
 import com.github.aeddddd.ae2enhanced.specialcrafting.packet.PacketSpecialPlanExact;
+import com.github.aeddddd.ae2enhanced.network.packet.PacketCraftPlanTotals;
 import com.github.aeddddd.ae2enhanced.specialcrafting.packet.PacketSpecialPlanInfo;
 import com.github.aeddddd.ae2enhanced.tile.TileDisplayPanel;
 import com.github.aeddddd.ae2enhanced.tile.TileSingularityChamber;
@@ -80,6 +81,10 @@ public final class ClientPacketHandlerRegistration {
                         SpecialPlanClientCache.beginWindow(screen, ((GuiCraftConfirm) screen).inventorySlots.windowId,
                                 ((PlanStatsAccess) ((GuiCraftConfirm) screen).inventorySlots)
                                         .ae2e$targetStackValue());
+                    }
+                    if (value instanceof PacketCraftPlanTotals) {
+                        SpecialPlanClientCache.acceptTotals((PacketCraftPlanTotals) value);
+                    } else {
                         SpecialPlanClientCache.acceptExact((PacketSpecialPlanExact) value);
                     }
                 }));

@@ -5,6 +5,12 @@ import appeng.api.networking.IGridNode;
 import appeng.api.networking.crafting.ICraftingGrid;
 import appeng.api.networking.crafting.ICraftingJob;
 import appeng.api.networking.security.IActionHost;
+import appeng.api.storage.data.IAEItemStack;
+import com.github.aeddddd.ae2enhanced.crafting.ExactCraftingGrid;
+import com.github.aeddddd.ae2enhanced.storage.HugeCount;
+import com.github.aeddddd.ae2enhanced.storage.HugeProjection;
+import com.github.aeddddd.ae2enhanced.storage.HugeStackView;
+import net.minecraft.util.text.TextComponentTranslation;
 import appeng.container.ContainerOpenContext;
 import appeng.container.implementations.ContainerCraftAmount;
 import appeng.container.implementations.ContainerCraftConfirm;
@@ -55,11 +61,17 @@ public class PacketCraftRequestLong implements IMessage {
 
         @Override
         public IMessage onMessage(PacketCraftRequestLong message, MessageContext ctx) {
+            if (message.amount > 0) schedule(ctx, HugeCount.of(message.amount), message.heldShift, -1);
+            return null;
+        }
+
+        static void schedule(MessageContext ctx, HugeCount amount, boolean shift, int windowId) {
             EntityPlayerMP player = ctx.getServerHandler().player;
             player.getServerWorld().addScheduledTask(() -> {
                 ContainerCraftAmount cca;
                 Object target;
                 if (player.openContainer instanceof ContainerCraftAmount
+                        && (windowId == -1 || player.openContainer.windowId == windowId)
                         && (target = (cca = (ContainerCraftAmount) player.openContainer).getTarget()) instanceof IActionHost) {
                     IActionHost ah = (IActionHost) target;
                     IGridNode gn = ah.getActionableNode();
@@ -67,11 +79,25 @@ public class PacketCraftRequestLong implements IMessage {
                     IGrid g = gn.getGrid();
                     if (g == null || cca.getItemToCraft() == null) return;
 
-                    cca.getItemToCraft().setStackSize(message.amount);
+                    IAEItemStack request = HugeProjection.apply(cca.getItemToCraft().copy(), amount,
+                            HugeProjection.Mode.SINGLE_OPERATION);
                     Future<ICraftingJob> futureJob = null;
                     try {
                         ICraftingGrid cg = g.getCache(ICraftingGrid.class);
-                        futureJob = cg.beginCraftingJob(cca.getWorld(), cca.getGrid(), cca.getActionSrc(), cca.getItemToCraft(), null);
+                        if (amount.exceedsLong()) {
+                            if (request instanceof HugeStackView && cg instanceof ExactCraftingGrid) {
+                                ((HugeStackView) request).ae2e$setHugeCount(amount);
+                                futureJob = ((ExactCraftingGrid) cg).ae2e$beginExact(cca.getWorld(), cca.getGrid(),
+                                        cca.getActionSrc(), request);
+                            }
+                            if (futureJob == null) {
+                                player.sendStatusMessage(new TextComponentTranslation(
+                                        "gui.ae2enhanced.craft_amount.exceeds_long"), false);
+                                return;
+                            }
+                        } else {
+                            futureJob = cg.beginCraftingJob(cca.getWorld(), cca.getGrid(), cca.getActionSrc(), request, null);
+                        }
                         ContainerOpenContext context = cca.getOpenContext();
                         if (context != null) {
                             TileEntity te = context.getTile();
@@ -83,7 +109,7 @@ public class PacketCraftRequestLong implements IMessage {
                             }
                             if (player.openContainer instanceof ContainerCraftConfirm) {
                                 ContainerCraftConfirm ccc = (ContainerCraftConfirm) player.openContainer;
-                                ccc.setAutoStart(message.heldShift);
+                                ccc.setAutoStart(shift && !amount.exceedsLong());
                                 ccc.setJob(futureJob);
                                 cca.detectAndSendChanges();
                             }
@@ -96,7 +122,6 @@ public class PacketCraftRequestLong implements IMessage {
                     }
                 }
             });
-            return null;
         }
     }
 }

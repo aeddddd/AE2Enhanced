@@ -5,6 +5,7 @@ import com.github.aeddddd.ae2enhanced.item.ItemUpgradeCard;
 import com.github.aeddddd.ae2enhanced.tile.TileAssemblyController;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.inventory.Container;
+import net.minecraft.inventory.IContainerListener;
 import net.minecraft.inventory.IInventory;
 import net.minecraft.inventory.Slot;
 import net.minecraft.item.ItemStack;
@@ -37,6 +38,7 @@ public class ContainerAssemblyFormed extends Container {
     private final TileAssemblyController tile;
     private final PatternWindowHandler window;
     private int baseRow;
+    private boolean syncQuickMoveRow;
     private int[] filter;
     private String filterQuery = "";
     private long filterRevision = Long.MIN_VALUE;
@@ -231,12 +233,32 @@ public class ContainerAssemblyFormed extends Container {
         if (filterRevision != tile.getPatternRevision()) {
             // 样板增删/补位后旧索引失效：有搜索词就重算，无搜索词保持全量视图.
             if (filterQuery.isEmpty()) {
-                setFilter(null);
+                filterRevision = tile.getPatternRevision();
+                setBaseRow(baseRow);
             } else {
                 setFilter(tile.findMatchingSlots(filterQuery));
             }
         }
         super.detectAndSendChanges();
+        if (syncQuickMoveRow) {
+            syncQuickMoveRow = false;
+            for (IContainerListener listener : listeners) {
+                listener.sendWindowProperty(this, 0, baseRow & 0xffff);
+                listener.sendWindowProperty(this, 1, baseRow >>> 16);
+            }
+        }
+    }
+
+    // 原版窗口属性按有符号 short 传输。服务端确认的行号可能先于 Tile 的解锁行同步到达。
+    private int pendingRowLow;
+
+    @Override
+    public void updateProgressBar(int id, int value) {
+        if (id == 0) pendingRowLow = value & 0xffff;
+        if (id == 1) {
+            baseRow = (value << 16) | pendingRowLow;
+            window.setBaseSlot(baseRow * PatternWindowHandler.COLUMNS);
+        }
     }
 
     @Override
@@ -279,9 +301,21 @@ public class ContainerAssemblyFormed extends Container {
                     return ItemStack.EMPTY;
                 }
             } else if (TileAssemblyController.isValidPattern(stack)) {
-                if (!this.mergeItemStack(stack, PATTERN_START, PATTERN_END, false)) {
+                if (filter != null || window.clientFilterMaxBaseRow() >= 0) {
                     return ItemStack.EMPTY;
                 }
+                if (tile.getWorld().isRemote) {
+                    if (tile.getPatternCount() >= tile.getPatternSlotCount()) return ItemStack.EMPTY;
+                } else {
+                    int target = tile.insertFirstFreePattern(stack);
+                    if (target < 0) return ItemStack.EMPTY;
+                    int row = target / PatternWindowHandler.COLUMNS;
+                    if (row < baseRow || row >= baseRow + PatternWindowHandler.ROWS) {
+                        setBaseRow(row);
+                        syncQuickMoveRow = true;
+                    }
+                }
+                stack.shrink(1);
             } else {
                 return ItemStack.EMPTY;
             }

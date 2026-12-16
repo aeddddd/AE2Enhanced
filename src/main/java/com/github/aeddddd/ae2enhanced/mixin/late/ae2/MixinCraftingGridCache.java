@@ -26,6 +26,7 @@ import appeng.me.cluster.implementations.CraftingCPUCluster;
 import com.github.aeddddd.ae2enhanced.gridcrafting.CraftingGridExecutionContext;
 import com.github.aeddddd.ae2enhanced.gridcrafting.CraftingGridService;
 import com.github.aeddddd.ae2enhanced.mixin.bridge.ICraftingGridCacheAccess;
+import com.github.aeddddd.ae2enhanced.crafting.ExactCraftingGrid;
 import com.github.aeddddd.ae2enhanced.im.NetworkPatternIndex;
 import com.google.common.collect.ImmutableList;
 import net.minecraft.world.World;
@@ -40,7 +41,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /** CraftingGridCache 注入壳；状态与业务位于普通 Java context/service。 */
 @Mixin(value = CraftingGridCache.class, remap = false)
-public class MixinCraftingGridCache implements ICraftingGridCacheAccess {
+public class MixinCraftingGridCache implements ICraftingGridCacheAccess, ExactCraftingGrid {
 
     @Shadow
     @Final
@@ -113,6 +114,11 @@ public class MixinCraftingGridCache implements ICraftingGridCacheAccess {
     private void ae2enhanced$invalidateMediumsMemoOnOption(ICraftingMedium medium,
             ICraftingPatternDetails api, CallbackInfo ci) {
         CraftingGridService.craftingOptionAdded(ae2e$context);
+    }
+
+    @Override
+    public Future<ICraftingJob> ae2e$beginExact(World world, IGrid grid, IActionSource source, IAEItemStack request) {
+        return CraftingGridService.beginJob(CRAFTING_POOL, world, grid, source, request, null);
     }
 
     @Inject(method = "beginCraftingJob", at = @At("HEAD"), cancellable = true)

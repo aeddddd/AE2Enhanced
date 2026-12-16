@@ -9,6 +9,7 @@ public final class QuantityFormatter {
     private static final int MAX_TEXT_LENGTH = 256;
     private static final BigInteger THOUSAND = BigInteger.valueOf(1000L);
     private static final String[] SUFFIXES = {"K", "M", "G", "T", "P", "E", "Z", "Y", "R", "Q"};
+    private static final BigInteger SCIENTIFIC_THRESHOLD = THOUSAND.pow(SUFFIXES.length + 1);
 
     private QuantityFormatter() {
     }
@@ -24,6 +25,14 @@ public final class QuantityFormatter {
         if (value == null) return "0";
         BigInteger number = value.toBigInteger();
         if (number.compareTo(THOUSAND) < 0) return number.toString();
+        // 1000Q 起保留前三位有效数字，延续后缀缩写向下截取的语义。
+        if (number.compareTo(SCIENTIFIC_THRESHOLD) >= 0) {
+            String digits = number.toString();
+            int end = 3;
+            while (end > 1 && digits.charAt(end - 1) == '0') end--;
+            String fraction = end == 1 ? "" : "." + digits.substring(1, end);
+            return digits.charAt(0) + fraction + "E" + (digits.length() - 1);
+        }
         int suffix = -1;
         BigInteger divisor = BigInteger.ONE;
         while (suffix + 1 < SUFFIXES.length) {

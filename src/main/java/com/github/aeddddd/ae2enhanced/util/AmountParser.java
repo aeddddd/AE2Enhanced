@@ -1,7 +1,11 @@
 package com.github.aeddddd.ae2enhanced.util;
 
 import appeng.client.gui.MathExpressionParser;
+import com.github.aeddddd.ae2enhanced.storage.HugeCount;
+import com.github.aeddddd.ae2enhanced.storage.QuantityFormatter;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -14,6 +18,93 @@ public final class AmountParser {
     private static final Pattern SUFFIX_PATTERN = Pattern.compile("(\\d+(?:\\.\\d+)?)([kKmMbBgG])");
 
     private AmountParser() {
+    }
+
+    /** 合成四则表达式沿用 UEL 的除法与最终舍入规则，整数不经过 double。 */
+    public static HugeCount parseCraft(String text) {
+        if (text == null || text.length() > 256) return HugeCount.ZERO;
+        HugeCount literal = QuantityFormatter.parseExact(text);
+        if (literal != null) return literal;
+        try {
+            Expression expression = new Expression(text);
+            BigDecimal result = expression.sum();
+            expression.peek();
+            if (expression.pos != text.length() || result.signum() <= 0 || result.precision() - result.scale() > 256) {
+                return HugeCount.ZERO;
+            }
+            return HugeCount.of(result.setScale(0, RoundingMode.HALF_UP).toBigIntegerExact());
+        } catch (ArithmeticException | NumberFormatException invalid) {
+            return HugeCount.ZERO;
+        }
+    }
+
+    private static final class Expression {
+        private final String text;
+        private int pos;
+
+        Expression(String text) {
+            this.text = text;
+        }
+
+        char peek() {
+            while (pos < text.length() && Character.isWhitespace(text.charAt(pos))) pos++;
+            return pos == text.length() ? 0 : text.charAt(pos);
+        }
+
+        BigDecimal sum() {
+            BigDecimal value = product();
+            while (peek() == '+' || peek() == '-') {
+                char op = text.charAt(pos++);
+                value = op == '+' ? value.add(product()) : value.subtract(product());
+            }
+            return value;
+        }
+
+        BigDecimal product() {
+            BigDecimal value = factor();
+            while (peek() == '*' || peek() == '/') {
+                char op = text.charAt(pos++);
+                value = op == '*' ? value.multiply(factor()) : value.divide(factor(), 16, RoundingMode.HALF_UP);
+            }
+            return value;
+        }
+
+        BigDecimal factor() {
+            char first = peek();
+            if (first == '-' || first == '+') {
+                pos++;
+                return first == '-' ? factor().negate() : factor();
+            }
+            if (first == '(') {
+                pos++;
+                BigDecimal value = sum();
+                if (peek() != ')') throw new NumberFormatException();
+                pos++;
+                return value;
+            }
+            int start = pos;
+            while (pos < text.length() && (Character.isDigit(text.charAt(pos)) || text.charAt(pos) == '.')) pos++;
+            BigDecimal value = new BigDecimal(text.substring(start, pos));
+            // 1E 是数量后缀，1E3、1e-3 则沿用科学计数法。先限制指数再扩展数值。
+            if (pos + 1 < text.length() && Character.toLowerCase(text.charAt(pos)) == 'e') {
+                int exponent = pos + 1;
+                int digits = exponent;
+                if (text.charAt(digits) == '+' || text.charAt(digits) == '-') digits++;
+                if (digits < text.length() && Character.isDigit(text.charAt(digits))) {
+                    pos = digits;
+                    while (pos < text.length() && Character.isDigit(text.charAt(pos))) pos++;
+                    int power = Integer.parseInt(text.substring(exponent, pos));
+                    if (power < -256 || power > 256) throw new NumberFormatException();
+                    return value.scaleByPowerOfTen(power);
+                }
+            }
+            if (pos < text.length() && Character.isLetter(text.charAt(pos))) {
+                HugeCount scale = QuantityFormatter.parseExact("1" + text.charAt(pos++));
+                if (scale == null) throw new NumberFormatException();
+                value = value.multiply(new BigDecimal(scale.toBigInteger()));
+            }
+            return value;
+        }
     }
 
     /**

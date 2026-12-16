@@ -40,6 +40,7 @@ public class ImCraftingJob extends CraftingJob
     private int unresolvedUnits;
     @Nullable
     private ResolvedPlan resolvedPlan;
+    private final HugeCount requested;
     @Nullable
     private IntegerPlanMaterializer.Report materializationReport;
     @Nullable
@@ -54,8 +55,20 @@ public class ImCraftingJob extends CraftingJob
     public ImCraftingJob(World world, IGrid grid, IActionSource source, IAEItemStack what,
             ICraftingCallback callback) {
         super(world, grid, source, what, callback);
+        this.requested = HugeProjection.fromStack(what);
         this.world = world;
         this.grid = grid;
+    }
+
+    public HugeCount requested() {
+        return this.requested;
+    }
+
+    /** 原生 dive 仍负责登记任务，但其 int 节点计数不能作为容量判断依据。 */
+    @Override
+    public long getByteTotal() {
+        return this.resolvedPlan == null ? super.getByteTotal()
+                : HugeProjection.toLong(this.resolvedPlan.byteTotal(), HugeProjection.Mode.SINGLE_OPERATION);
     }
 
     private static BigInteger exactAmount(IAEItemStack stack) {
@@ -202,7 +215,8 @@ public class ImCraftingJob extends CraftingJob
 
     final boolean validateSubmission() {
         if (this.isSimulation() || this.materializationReport == null || this.resolvedPlan == null
-                || !this.resolvedPlan.materializable()) {
+                || !this.resolvedPlan.materializable() || !this.resolvedPlan.longProjectionAvailable()
+                || this.requested.exceedsLong()) {
             return false;
         }
         revalidateMaterialization(getTree());
@@ -287,7 +301,7 @@ public class ImCraftingJob extends CraftingJob
         Map<IAEItemStack, BigInteger> stock = fullStock(original, budget);
         long stocked = System.nanoTime();
         IAEItemStack output = this.getOutput();
-        IntegerPlan plan = IntegerCraftingPlanner.solve(index, output, exactAmount(output), stock, budget);
+        IntegerPlan plan = IntegerCraftingPlanner.solve(index, output, this.requested.toBigInteger(), stock, budget);
         long solved = System.nanoTime();
         if (config.imDebug) {
             AE2Enhanced.LOGGER.info("[IM profile] {} ms: index={} stock={} planner={} {} status={} nodes={} pivots={}",
@@ -305,7 +319,7 @@ public class ImCraftingJob extends CraftingJob
         this.resolvedPlan = ResolvedPlan.of(output, plan, index);
         CraftingTreeNode root = new CraftingTreeNode(cc, this, output.copy(), null, -1, 0);
         this.hasCycleBoundary = this.resolvedPlan.hasCycleBoundary();
-        if (this.resolvedPlan.longProjectionAvailable()) {
+        if (!this.requested.exceedsLong() && this.resolvedPlan.longProjectionAvailable()) {
             for (Map.Entry<IAEItemStack, Long> entry : this.resolvedPlan.initialExtractionsView().entrySet()) {
                 IAEItemStack used = entry.getKey().copy();
                 used.setStackSize(entry.getValue());

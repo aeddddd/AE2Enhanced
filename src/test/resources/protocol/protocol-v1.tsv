@@ -1,7 +1,7 @@
 # AE2Enhanced protocol v1; ids are append-only and holes must never be reused.
-# next=80
-# expected-count=68
-# max-discriminator=79
+# next=82
+# expected-count=70
+# max-discriminator=81
 # holes=12,13,14,21,23,26,47,51,71,72,75,76
 id	direction	class	schema
 0	C2S	PacketRequestAssembly	pos:long(blockpos)
@@ -78,3 +78,5 @@ id	direction	class	schema
 77	S2C	PacketPrivateDimensionTeamInfo	displayName:utf8,memberCount:ubyte,teamAvailable:boolean,layoutApplies:boolean
 78	S2C	PacketSpecialPlanExact	windowId:int,planId:long,chunkIndex:varint5,chunkCount:varint5,payloadLength:varint5,payload:bytes[payloadLength]
 79	S2C	PacketAssemblyFilter	matchCount:int,visibleMask:long
+80	C2S	PacketCraftRequestHuge	windowId:int,amount:ushort+bytes
+81	S2C	PacketCraftPlanTotals	windowId:int,planId:long,request:ushort+bytes,bytes:ushort+bytes

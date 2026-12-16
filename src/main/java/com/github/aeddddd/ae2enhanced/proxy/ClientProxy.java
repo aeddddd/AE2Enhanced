@@ -27,6 +27,10 @@ import net.minecraftforge.client.model.ModelLoaderRegistry;
 import net.minecraftforge.client.settings.KeyConflictContext;
 import net.minecraftforge.client.settings.KeyModifier;
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.client.event.GuiOpenEvent;
+import net.minecraft.client.Minecraft;
+import appeng.client.gui.implementations.GuiCraftConfirm;
+import com.github.aeddddd.ae2enhanced.client.specialcrafting.SpecialPlanClientCache;
 import net.minecraftforge.fml.client.registry.ClientRegistry;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.common.Optional;
@@ -94,9 +98,18 @@ public class ClientProxy extends CommonProxy {
     @SideOnly(Side.CLIENT)
     @SubscribeEvent
     public static void onClientDisconnected(net.minecraftforge.fml.common.network.FMLNetworkEvent.ClientDisconnectionFromServerEvent event) {
+        Minecraft.getMinecraft().addScheduledTask(SpecialPlanClientCache::clear);
         com.github.aeddddd.ae2enhanced.guide.client.ScriptGuideClient.clear();
         ClientPersonalDimensionRules.reset();
         RuntimeScopes.disconnectClient();
+    }
+
+    @SubscribeEvent
+    public static void onCraftConfirmClosed(GuiOpenEvent event) {
+        if (Minecraft.getMinecraft().currentScreen instanceof GuiCraftConfirm
+                && event.getGui() != Minecraft.getMinecraft().currentScreen) {
+            SpecialPlanClientCache.closeWindow();
+        }
     }
 
     @SideOnly(Side.CLIENT)

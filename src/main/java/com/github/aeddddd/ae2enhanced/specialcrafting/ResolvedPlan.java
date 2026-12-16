@@ -26,6 +26,7 @@ public final class ResolvedPlan {
     private final List<ExecutionRecord> executions;
     private final Map<IAEItemStack, HugeCount> initialExtractions;
     private final HugeCount initialExtractedBytes;
+    private final HugeCount byteTotal;
     private final Map<IAEItemStack, HugeCount> emissionObligations;
     private final Map<IAEItemStack, HugeCount> missing;
     private final List<ScheduleStep> schedule;
@@ -52,6 +53,13 @@ public final class ResolvedPlan {
         this.executions = Collections.unmodifiableList(new ArrayList<>(executions));
         this.initialExtractions = immutableHugeAmounts(initialExtractions);
         this.initialExtractedBytes = initialExtractedBytes;
+        // IM 直接构造 process，不调用原生 request，process.bytes 保持为零。
+        // 对应 UEL dive 的根提取量与每次样板调用的 8 字节。
+        HugeCount total = initialExtractedBytes;
+        for (ExecutionRecord execution : this.executions) {
+            total = total.add(execution.count().multiply(8L));
+        }
+        this.byteTotal = total;
         this.emissionObligations = immutableHugeAmounts(emissionObligations);
         this.missing = immutableHugeAmounts(missing);
         this.schedule = Collections.unmodifiableList(new ArrayList<>(schedule));
@@ -59,7 +67,7 @@ public final class ResolvedPlan {
         this.cycleBoundary = cycleBoundary;
         this.status = status;
         this.materializable = materializable;
-        this.longProjectionAvailable = !initialExtractedBytes.exceedsLong()
+        this.longProjectionAvailable = !this.byteTotal.exceedsLong()
                 && fitsLong(this.initialExtractions) && fitsLong(this.emissionObligations)
                 && fitsLong(this.missing) && executionsFitLong(this.executions)
                 && !HugeProjection.fromStack(this.rootDemand).exceedsLong();
@@ -271,6 +279,10 @@ public final class ResolvedPlan {
     /** long 有界投影（饱和）。 */
     public long initialExtractedBytes() {
         return this.initialExtractedBytes.toLongSaturated();
+    }
+
+    public HugeCount byteTotal() {
+        return this.byteTotal;
     }
 
     /** long 有界投影；权威数量见 {@link #emissionObligationsHuge()}。 */

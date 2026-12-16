@@ -199,6 +199,8 @@ final class PacketWireCases {
         cases.put(78, new PacketSpecialPlanExact(0x01020304, 0x0102030405060708L, 1, 3,
                 new byte[] { 1, 2, 3 }));
         cases.put(79, new PacketAssemblyFilter(10, 0x3FFL));
+        cases.put(80, new PacketCraftRequestHuge(10, huge));
+        cases.put(81, new PacketCraftPlanTotals(10, 1L, HugeCount.of(2L), huge));
         return Collections.unmodifiableMap(cases);
     }
 

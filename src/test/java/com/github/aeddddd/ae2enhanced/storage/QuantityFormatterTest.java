@@ -69,6 +69,19 @@ class QuantityFormatterTest {
     }
 
     @Test
+    void compactKeepsTheExponentVisibleBeyondTheLastSuffix() {
+        BigInteger threshold = BigInteger.TEN.pow(33);
+        assertThat(QuantityFormatter.compact(HugeCount.of(threshold.subtract(BigInteger.ONE)))).isEqualTo("999Q");
+        assertThat(QuantityFormatter.compact(HugeCount.of(threshold))).isEqualTo("1E33");
+        assertThat(QuantityFormatter.compact(HugeCount.of(BigInteger.TEN.pow(100)))).isEqualTo("1E100");
+        HugeCount pending = HugeCount.of(BigInteger.valueOf(50898).multiply(BigInteger.TEN.pow(108)));
+        assertThat(QuantityFormatter.compact(pending)).isEqualTo("5.08E112");
+        assertThat(QuantityFormatter.format(pending)).isEqualTo(pending.toBigInteger().toString());
+        assertThat(QuantityFormatter.compact(HugeCount.of(BigInteger.TEN.pow(616).subtract(BigInteger.ONE))))
+                .isEqualTo("9.99E615");
+    }
+
+    @Test
     void aggregateViewKeepsFullLongRange() {
         assertThat(HugeCount.of(Long.MAX_VALUE).toLongViewCapped()).isEqualTo(Long.MAX_VALUE);
         assertThat(HugeCount.of(Long.MAX_VALUE - 5).toLongViewCapped()).isEqualTo(Long.MAX_VALUE - 5);

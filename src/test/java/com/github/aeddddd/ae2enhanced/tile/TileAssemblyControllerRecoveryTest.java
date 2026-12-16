@@ -67,7 +67,7 @@ class TileAssemblyControllerRecoveryTest {
     }
 
     @Test
-    void disassembleDropsEveryStoredKindBeforeClearingIt() {
+    void disassembleDropsTransientContentsButKeepsPatternLibrary() {
         Fixture fixture = new Fixture();
         fixture.tile.disassemble();
         fixture.assertCompleteManifest();
@@ -142,10 +142,10 @@ class TileAssemblyControllerRecoveryTest {
                 assertThat(stack.getItem()).isInstanceOf(ItemUpgradeCard.class);
                 assertThat(stack.getCount()).isEqualTo(2);
             });
-            assertThat(drops).anySatisfy(stack -> {
-                assertThat(stack.getItem()).isInstanceOf(ItemEncodedPattern.class);
-                assertThat(stack.getTagCompound().getBoolean("crafting")).isTrue();
-            });
+            // 样板库随内部 UUID 保留，不再把样板掉落进世界.
+            assertThat(drops.stream().noneMatch(stack -> stack.getItem() instanceof ItemEncodedPattern)).isTrue();
+            assertThat(tile.getPatternCount()).isEqualTo(1);
+            assertThat(tile.getPatternSlotStack(0).getItem()).isInstanceOf(ItemEncodedPattern.class);
             assertThat(countOf(Items.COAL)).isEqualTo(3);
             assertThat(countOf(Items.DIAMOND)).isEqualTo(4);
             assertThat(list(tile, "pendingOutputs")).isEmpty();

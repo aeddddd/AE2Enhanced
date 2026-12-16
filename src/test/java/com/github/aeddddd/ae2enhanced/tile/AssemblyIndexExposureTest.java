@@ -48,14 +48,16 @@ class AssemblyIndexExposureTest {
     Path worldDir;
 
     @Test
-    void disassembleDropsPatternsFromTheWholeIndex() {
+    void disassembleKeepsPatternsInTheWholeIndexWithoutSpilling() {
         Fixture fixture = new Fixture(worldDir);
 
         fixture.tile.disassemble();
 
-        assertThat(fixture.patternMarkers()).containsExactlyInAnyOrder("index-0", "index-600");
-        assertThat(fixture.tile.getPatternCount()).isZero();
-        assertThat(fixture.tile.getPatternSlotStack(0).isEmpty()).isTrue();
+        assertThat(fixture.patternMarkers()).isEmpty();
+        assertThat(fixture.tile.getPatternCount()).isEqualTo(2);
+        assertThat(fixture.tile.getPatternSlotStack(0).isEmpty()).isFalse();
+        assertThat(fixture.tile.getPatternSlotStack(600).isEmpty()).isFalse();
+        assertThat(fixture.tile.isFormed()).isFalse();
     }
 
     @Test
@@ -72,7 +74,7 @@ class AssemblyIndexExposureTest {
         assertThat(directory).isDirectory();
         assertThat(sentinel).isFile();
         // 样板移除会写 WAL；WAL 存在同时证明拆除确实走了控制器自己的存储目录。
-        assertThat(AssemblyPatternStorageFile.walFor(fixture.world, fixture.storeId)).isFile();
+        assertThat(AssemblyPatternStorageFile.fileFor(fixture.world, fixture.storeId)).isFile();
     }
 
     private static void setProvider(World world) {

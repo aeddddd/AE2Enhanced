@@ -1180,4 +1180,5 @@ message.ae2enhanced.craft_to_network.off=Craft output to network: OFF
 message.ae2enhanced.craft_to_network.sent=Crafted output sent to network
 message.ae2enhanced.craft_to_network.rejected=Network rejected the crafted output; item kept in output slot
 
-gui.ae2enhanced.craft_amount.exceeds_long=§cOrder amount exceeds 9.2E18 and was rejected
+gui.ae2enhanced.craft_amount.exceeds_long=§cOversized orders require IM crafting simulation
+gui.ae2enhanced.plan.stats.request=Requested: %s

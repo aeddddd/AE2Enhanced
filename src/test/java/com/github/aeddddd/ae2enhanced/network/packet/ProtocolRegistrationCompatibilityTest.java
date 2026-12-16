@@ -57,7 +57,7 @@ class ProtocolRegistrationCompatibilityTest {
         Map<Integer, String> expected = new LinkedHashMap<>();
         baseline.entries.forEach((id, entry) -> expected.put(id, entry.direction + ":" + entry.packetClass));
         assertThat(actual).isEqualTo(expected);
-        assertThat(actual).hasSize(68);
+        assertThat(actual).hasSize(70);
         assertThat(com.github.aeddddd.ae2enhanced.network.PacketCatalog.NEXT_DISCRIMINATOR)
                 .isEqualTo(baseline.next);
     }
@@ -65,19 +65,19 @@ class ProtocolRegistrationCompatibilityTest {
     @Test
     void idsDirectionsAndRetiredHolesAreFrozen() throws IOException {
         Baseline baseline = loadBaseline();
-        assertThat(baseline.entries).hasSize(68);
+        assertThat(baseline.entries).hasSize(70);
         assertThat(baseline.entries.keySet()).doesNotContain(12, 13, 14, 21, 23, 26, 47, 51, 71, 72, 75, 76);
-        assertThat(baseline.entries.values()).filteredOn(e -> e.direction.equals("C2S")).hasSize(45);
-        assertThat(baseline.entries.values()).filteredOn(e -> e.direction.equals("S2C")).hasSize(23);
+        assertThat(baseline.entries.values()).filteredOn(e -> e.direction.equals("C2S")).hasSize(46);
+        assertThat(baseline.entries.values()).filteredOn(e -> e.direction.equals("S2C")).hasSize(24);
 
         Set<Integer> allocatedOrRetired = new HashSet<>(baseline.entries.keySet());
         allocatedOrRetired.addAll(Arrays.asList(12, 13, 14, 21, 23, 26, 47, 51, 71, 72, 75, 76));
         Set<Integer> completeRange = new HashSet<>();
-        for (int id = 0; id <= 79; id++) {
+        for (int id = 0; id <= 81; id++) {
             completeRange.add(id);
         }
         assertThat(allocatedOrRetired).isEqualTo(completeRange);
-        assertThat(baseline.next).isEqualTo(80);
+        assertThat(baseline.next).isEqualTo(82);
     }
 
     private static final class Baseline {

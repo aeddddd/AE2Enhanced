@@ -7,6 +7,9 @@ import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.me.helpers.AENetworkProxy;
 import appeng.util.item.AEItemStack;
 import com.github.aeddddd.ae2enhanced.crafting.AssemblyImportBudget;
+import com.github.aeddddd.ae2enhanced.container.ContainerAssemblyFormed;
+import net.minecraft.inventory.InventoryBasic;
+import net.minecraft.inventory.IContainerListener;
 import com.github.aeddddd.ae2enhanced.test.support.ReusePatternBuilder;
 import com.github.aeddddd.ae2enhanced.test.util.AE2TestBootstrap;
 import net.minecraft.init.Blocks;
@@ -16,6 +19,8 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagByte;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
+import net.minecraftforge.common.capabilities.Capability;
+import net.minecraft.util.EnumFacing;
 import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.ItemStackHandler;
 import org.junit.jupiter.api.BeforeAll;
@@ -39,6 +44,43 @@ class AssemblyPatternImportTest {
     @BeforeAll
     static void boot() {
         AE2TestBootstrap.boot();
+    }
+
+    @Test
+    void quickMoveCrossesFullWindowAndKeepsNewRowVisible() {
+        Fixture fixture = new Fixture(new TileAssemblyController() {
+            @Override
+            public <T> T getCapability(Capability<T> capability, EnumFacing side) {
+                // 无头 Forge 没有注入物品 capability，使用容器已有的 getItemHandler 回退。
+                return capability == null ? null : super.getCapability(capability, side);
+            }
+        });
+        assertThat(importOnce(fixture.tile, sourceWith(54, pattern()))).isEqualTo(54);
+        InventoryBasic player = new InventoryBasic("player", false, 36);
+        ContainerAssemblyFormed container = new ContainerAssemblyFormed(player, fixture.tile);
+        IContainerListener listener = mock(IContainerListener.class);
+        container.addListener(listener);
+        player.setInventorySlotContents(9, pattern());
+        assertThat(container.transferStackInSlot(null, ContainerAssemblyFormed.PLAYER_START).isEmpty()).isFalse();
+        container.detectAndSendChanges();
+        assertThat(player.getStackInSlot(9).isEmpty()).isTrue();
+        assertThat(fixture.tile.getPatternCount()).isEqualTo(55);
+        assertThat(fixture.tile.getPatternSlotStack(54).isEmpty()).isFalse();
+        assertThat(container.getBaseRow()).isEqualTo(1);
+        verify(listener).sendWindowProperty(container, 0, 1);
+        verify(listener).sendWindowProperty(container, 1, 0);
+        ContainerAssemblyFormed client = new ContainerAssemblyFormed(player, fixture.tile);
+        client.updateProgressBar(0, 1);
+        client.updateProgressBar(1, 0);
+        assertThat(client.getBaseRow()).isEqualTo(1);
+        assertThat(client.getSlot(ContainerAssemblyFormed.PATTERN_START + 45).getStack().isEmpty()).isFalse();
+        client.updateProgressBar(0, -1);
+        client.updateProgressBar(1, 1);
+        assertThat(client.getBaseRow()).isEqualTo(131071);
+        player.setInventorySlotContents(9, patternWith(new TestPatternItem(null)));
+        assertThat(container.transferStackInSlot(null, ContainerAssemblyFormed.PLAYER_START).isEmpty()).isTrue();
+        assertThat(player.getStackInSlot(9).isEmpty()).isFalse();
+        assertThat(fixture.tile.getPatternCount()).isEqualTo(55);
     }
 
     @Test
@@ -101,7 +143,7 @@ class AssemblyPatternImportTest {
     }
 
     @Test
-    void disassembleEndsSessionBeforeDroppingTheIndex() {
+    void disassembleEndsSessionAndKeepsTheIndex() {
         Fixture fixture = new Fixture();
         ItemStackHandler source = sourceWith(80, pattern());
 
@@ -110,7 +152,7 @@ class AssemblyPatternImportTest {
         fixture.totalWorldTime = 1;
         fixture.tile.tickImportSession();
 
-        assertThat(fixture.tile.getPatternCount()).isZero();
+        assertThat(fixture.tile.getPatternCount()).isEqualTo(64);
         assertThat(remaining(source)).isEqualTo(16);
     }
 
@@ -233,10 +275,15 @@ class AssemblyPatternImportTest {
         final World world = mock(World.class);
         final IGridNode node = mock(IGridNode.class);
         final IGrid grid = mock(IGrid.class);
-        final TileAssemblyController tile = new TileAssemblyController();
+        final TileAssemblyController tile;
         long totalWorldTime;
 
         Fixture() {
+            this(new TileAssemblyController());
+        }
+
+        Fixture(TileAssemblyController tile) {
+            this.tile = tile;
             when(world.getTotalWorldTime()).thenAnswer(invocation -> totalWorldTime);
             when(world.getBlockState(any())).thenReturn(Blocks.STONE.getDefaultState());
             when(world.spawnEntity(any())).thenReturn(true);

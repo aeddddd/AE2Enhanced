@@ -6,6 +6,7 @@ import com.github.aeddddd.ae2enhanced.client.specialcrafting.SpecialPlanClientCa
 import com.github.aeddddd.ae2enhanced.im.RecursiveCraftingHelper;
 import com.github.aeddddd.ae2enhanced.specialcrafting.SpecialPlanExactInfo;
 import com.github.aeddddd.ae2enhanced.storage.HugeCount;
+import com.github.aeddddd.ae2enhanced.network.packet.PacketCraftPlanTotals;
 import com.github.aeddddd.ae2enhanced.test.support.ProcessingPatternBuilder;
 import com.github.aeddddd.ae2enhanced.test.support.SimulationEnv;
 import com.github.aeddddd.ae2enhanced.test.util.AE2TestBootstrap;
@@ -20,6 +21,7 @@ import org.junit.jupiter.api.Test;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -155,6 +157,54 @@ public class SpecialPlanExactCodecTest {
     }
 
     @Test
+    public void earlyTotalsSurviveBrokenFragmentsAndRetireWithWindow() {
+        HugeCount huge = HugeCount.of(BigInteger.TEN.pow(30));
+        PacketCraftPlanTotals totals = new PacketCraftPlanTotals(7, 42L, huge, huge.multiply(8));
+        SpecialPlanClientCache.clear();
+        try {
+            SpecialPlanClientCache.acceptTotals(totals);
+            SpecialPlanClientCache.acceptExact(new PacketSpecialPlanExact(7, 42L, 0, 1, new byte[] { -1 }));
+            assertThat(SpecialPlanClientCache.totals()).isNull();
+            Object screen = new Object();
+            SpecialPlanClientCache.beginWindow(screen, 0);
+            SpecialPlanClientCache.beginWindow(screen, 7);
+            assertThat(SpecialPlanClientCache.totals()).isSameAs(totals);
+            assertThat(SpecialPlanClientCache.exactInfo()).isNull();
+            SpecialPlanClientCache.closeWindow();
+            SpecialPlanClientCache.acceptTotals(totals);
+            SpecialPlanClientCache.beginWindow(new Object(), 7);
+            assertThat(SpecialPlanClientCache.totals()).isNull();
+        } finally {
+            SpecialPlanClientCache.clear();
+        }
+    }
+
+    @Test
+    public void earlyFragmentsAndTotalsBindOnlyToTheirWindowAndPlan() {
+        HugeCount huge = HugeCount.of(BigInteger.TEN.pow(30));
+        PacketCraftPlanTotals totals = new PacketCraftPlanTotals(7, 42L, huge, huge.multiply(8));
+        SpecialPlanExactInfo view = new SpecialPlanExactInfo(Collections.emptyMap(), Collections.emptyMap(),
+                Collections.emptyMap(), Collections.emptyMap(), false, false);
+        SpecialPlanClientCache.clear();
+        try {
+            SpecialPlanClientCache.acceptTotals(totals);
+            for (PacketSpecialPlanExact packet : PacketSpecialPlanExact.split(7, 42L, SpecialPlanExactCodec.encode(view))) {
+                SpecialPlanClientCache.acceptExact(packet);
+            }
+            assertThat(SpecialPlanClientCache.exactInfo()).isNull();
+            SpecialPlanClientCache.beginWindow(new Object(), 7);
+            assertThat(SpecialPlanClientCache.exactInfo()).isNotNull();
+            assertThat(SpecialPlanClientCache.totals()).isSameAs(totals);
+            SpecialPlanClientCache.acceptTotals(new PacketCraftPlanTotals(7, 43L, huge, huge));
+            SpecialPlanClientCache.acceptTotals(totals);
+            assertThat(SpecialPlanClientCache.exactInfo()).isNull();
+            assertThat(SpecialPlanClientCache.totals().bytes()).isEqualTo(huge);
+        } finally {
+            SpecialPlanClientCache.clear();
+        }
+    }
+
+    @Test
     public void overflowJobKeepsDistinctTaggedOutputsThroughWindowDelivery() {
         SimulationEnv env = new SimulationEnv();
         IAEItemStack root = SimulationEnv.item(Items.STICK);
@@ -181,12 +231,18 @@ public class SpecialPlanExactCodecTest {
             SpecialPlanExactInfo view = SpecialPlanClientCache.exactInfo();
             assertThat(view).isNotNull();
             assertThat(view.bytesAvailable).isFalse();
+            HugeCount bytes = HugeCount.of(n.shiftLeft(3).add(BigInteger.ONE));
+            SpecialPlanClientCache.acceptTotals(new PacketCraftPlanTotals(7, 23L, HugeCount.of(n), bytes));
+            assertThat(SpecialPlanClientCache.totals()).isNull();
+            SpecialPlanClientCache.acceptTotals(new PacketCraftPlanTotals(7, 24L, HugeCount.of(n), bytes));
+            assertThat(SpecialPlanClientCache.totals().bytes()).isEqualTo(bytes);
             assertThat(view.pendingTotal.toBigInteger()).isEqualTo(n.multiply(BigInteger.valueOf(6)));
             assertThat(view.missingTotal.toBigInteger()).isEqualTo(n.shiftLeft(1).subtract(BigInteger.ONE));
             assertThat(view.amountFor(a, SpecialPlanExactInfo.Kind.PENDING).toBigInteger()).isEqualTo(n.shiftLeft(1));
             assertThat(view.amountFor(b, SpecialPlanExactInfo.Kind.PENDING).toBigInteger())
                     .isEqualTo(n.multiply(BigInteger.valueOf(3)));
             SpecialPlanClientCache.beginWindow(new Object(), 7);
+            assertThat(SpecialPlanClientCache.totals()).isNull();
             assertThat(SpecialPlanClientCache.exactInfo()).isNull();
         } finally {
             SpecialPlanClientCache.clear();

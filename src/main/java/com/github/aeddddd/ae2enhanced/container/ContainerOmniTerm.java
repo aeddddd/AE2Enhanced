@@ -44,6 +44,7 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 import net.minecraftforge.items.IItemHandler;
 
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.*;
 
@@ -110,6 +111,8 @@ public class ContainerOmniTerm extends ContainerMEMonitorable
     }
     private final WirelessTerminalGuiObject wirelessObject;
     private int wirelessTickCounter = 0;
+    private final WirelessRangeGrace wirelessRangeGrace = new WirelessRangeGrace();
+    private static final Field WIRELESS_ACCESS_POINT_FIELD = resolveWirelessField("myWap");
 
     // === 合成置顶：active crafting 同步 ===
     private List<CraftingStatus> activeCraftingCache = Collections.emptyList();
@@ -264,6 +267,20 @@ public class ContainerOmniTerm extends ContainerMEMonitorable
 
         // 从 WorldSavedData 加载模式状态
         this.loadStateFromItemNBT();
+        // 存档恢复的合成格只还原了输入，输出槽是新建库存，必须重新计算一次配方产物
+        this.refreshRestoredCraftingOutputs();
+    }
+
+    /**
+     * 重开终端时根据已持久化的合成格/编码输入重建两个输出预览。
+     * 否则产物槽为空，直到玩家改动合成格触发监听器，表现为重开后取不出合成产物。
+     */
+    void refreshRestoredCraftingOutputs() {
+        this.updateRealCraftingRecipe();
+        if (this.patternCraftMode) {
+            this.fixPatternCraftingRecipes();
+            this.updatePatternCraftingRecipe();
+        }
     }
 
     // ================== 合成栏 ==================
@@ -1387,6 +1404,32 @@ public class ContainerOmniTerm extends ContainerMEMonitorable
         this.saveStateToItemNBT();
     }
 
+    /**
+     * AE2 的 rangeCheck 在缓存过 WAP 后不会在玩家走远时回退到量子链接卡。
+     * 清除 WAP 缓存后重试一次，让 rangeCheck 重新扫描量子桥，解决跨区块/跨维度误报 OutOfRange。
+     */
+    private boolean retryWirelessRangeAfterCacheReset() {
+        if (WIRELESS_ACCESS_POINT_FIELD == null) {
+            return false;
+        }
+        try {
+            WIRELESS_ACCESS_POINT_FIELD.set(this.wirelessObject, null);
+        } catch (IllegalAccessException | IllegalArgumentException e) {
+            return false;
+        }
+        return this.wirelessObject.rangeCheck();
+    }
+
+    private static Field resolveWirelessField(String name) {
+        try {
+            Field field = WirelessTerminalGuiObject.class.getDeclaredField(name);
+            field.setAccessible(true);
+            return field;
+        } catch (NoSuchFieldException | SecurityException e) {
+            return null;
+        }
+    }
+
     // ================== IContainerCraftingPacket ==================
 
     @Override
@@ -1633,12 +1676,18 @@ public class ContainerOmniTerm extends ContainerMEMonitorable
     @Override
     public void detectAndSendChanges() {
         if (Platform.isServer() && this.wirelessObject != null) {
-            if (!this.wirelessObject.rangeCheck()) {
+            int rangeStatus = this.wirelessRangeGrace.classify(
+                    this.wirelessObject.rangeCheck(), this::retryWirelessRangeAfterCacheReset);
+            if (rangeStatus == WirelessRangeGrace.STATUS_EXPIRED) {
                 if (this.isValidContainer()) {
                     this.getPlayerInv().player.sendMessage(PlayerMessages.OutOfRange.get());
                 }
                 this.setValidContainer(false);
                 this.getPlayerInv().player.closeScreen();
+                return;
+            }
+            if (rangeStatus == WirelessRangeGrace.STATUS_WAIT) {
+                // 短暂失联：保留界面等待链路恢复，期间不推进同步/不扣电
                 return;
             }
             this.wirelessTickCounter++;

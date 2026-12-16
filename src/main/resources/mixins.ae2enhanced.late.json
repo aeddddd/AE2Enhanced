@@ -51,6 +51,7 @@
     "ae2.MixinMECraftingInventory",
     "ae2.MixinMolecularAssemblerRemaining",
     "ae2.MixinNetworkInventoryHandlerCreativeSource",
+    "ae2.MixinFluidHandlerAdapter",
     "ae2.MixinPacketSwitchGuis",
     "ae2.MixinPathGridCache",
     "ae2.MixinPatternEncoder",

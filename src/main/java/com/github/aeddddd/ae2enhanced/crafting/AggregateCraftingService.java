@@ -20,6 +20,10 @@ import com.github.aeddddd.ae2enhanced.observation.Observations;
 import net.minecraft.inventory.InventoryCrafting;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.EnumFacing;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.World;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -175,7 +179,8 @@ public final class AggregateCraftingService {
         return true;
     }
 
-    private static boolean isBatchTarget(ICraftingMedium medium) {
+    static boolean isBatchTarget(ICraftingMedium medium) {
+        // MMCE 总成/供应器接收自身的缓冲库存，不走 DualityInterface 的逐槽模拟。
         if (MMCEAdditionReflect.isBatchablePatternProvider(medium)
                 || MMCEAdditionReflect.isPatternAssembly(medium)) {
             return true;
@@ -196,8 +201,28 @@ public final class AggregateCraftingService {
                 || RCIntelligentBlockingReflect.isIntelligentBlockingOpen(duality);
         if (!allowed) {
             debug(medium, "blocking-on-without-intelligent-blocking");
+            return false;
         }
-        return allowed;
+        Object host = medium instanceof IInterfaceHost ? medium : duality.getHost();
+        return !(host instanceof IInterfaceHost) || !feedsAggregator((IInterfaceHost) host);
+    }
+
+    // AE2 分别模拟每种原料，不预留前一种占用的槽。聚合器的三个通用槽必须按套投料。
+    private static boolean feedsAggregator(IInterfaceHost host) {
+        TileEntity tile = host.getTileEntity();
+        World world = tile == null ? null : tile.getWorld();
+        if (world == null) return false;
+        for (EnumFacing side : host.getTargets()) {
+            BlockPos pos = tile.getPos().offset(side);
+            if (!world.isBlockLoaded(pos)) continue;
+            TileEntity target = world.getTileEntity(pos);
+            if (target == null) continue;
+            for (Class<?> type = target.getClass(); type != null && type != TileEntity.class;
+                    type = type.getSuperclass()) {
+                if ("io.github.phantamanta44.threng.tile.TileAggregator".equals(type.getName())) return true;
+            }
+        }
+        return false;
     }
 
     private static long computeBatch(CraftingCpuAdapter cpu, ICraftingPatternDetails details,
