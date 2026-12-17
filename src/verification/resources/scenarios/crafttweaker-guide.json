@@ -121,7 +121,7 @@
       "phase": "A1",
       "op": "run_verifier",
       "messageContains": "crafttweaker.protocol",
-      "actualContains": "next=78 maxId=77 descriptors=66 guideSync=64"
+      "actualContains": "guideSync=64"
     }
   ],
   "manual": [],

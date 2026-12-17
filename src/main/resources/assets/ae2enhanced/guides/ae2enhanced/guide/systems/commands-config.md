@@ -14,7 +14,7 @@ Main command `/ae2enhanced`, alias `/ae2e`, permission level 2:
 
 - `/ae2e channels <enable|disable|status>`: toggle AE2 channel checks.
 - Channel pathing has no command; configure `ChannelPathing.skipRecalcWhenChannelsDisabled` in the mod config.
-- `/ae2e specialcrafting <enable|disable|status>`: special crafting plans (self-referencing / cyclic recipes), executed on the Computation Core.
+- `/ae2e specialcrafting <enable|disable|status>`: enable or disable the integer crafting planner (IM), or check its status.
 - `/ae2e recoverhd list` / `/ae2e recoverhd <uuid>`: list hyperdimensional storage UUIDs / receive a controller bound to one.
 - `/ae2e migratefluids`: migrate AE2E fluid drops to ae2fc format (requires ae2fc).
 - `/ae2e pd <list|info|delete|tp|enter|mode|floor>`: [Personal Dimension](systems/personal-dimension.md) management.

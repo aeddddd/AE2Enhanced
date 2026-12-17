@@ -49,7 +49,8 @@ class LayoutEngineTest {
         assertTrue(!projection.visibleLeaf("leaf-b").isPresent());
         assertTrue(projection.isEffectivelyVisible("split-inner"));
         assertFalse(projection.isEffectivelyVisible("leaf-b"));
-        assertEquals(1, projection.dividers().size(), "collapsed split must not emit a divider");
+        assertEquals(projection.boundsFor("split-inner"), projection.boundsFor("leaf-c"),
+                "a hidden branch must not leave a gap");
     }
 
     @Test
@@ -74,7 +75,8 @@ class LayoutEngineTest {
         // A 0.1 ratio cannot squeeze "wide" below its preferred 70px; it only gets 10% of the slack.
         assertEquals(71, projection.visibleLeaf("leaf-wide").get().bounds().width());
         assertEquals(25, projection.visibleLeaf("leaf-narrow").get().bounds().width());
-        assertEquals(new DockRect(71, 0, 4, 40), projection.dividers().get(0).bounds());
+        assertEquals(4, projection.visibleLeaf("leaf-narrow").get().bounds().x()
+                - projection.visibleLeaf("leaf-wide").get().bounds().right());
     }
 
     @Test
@@ -125,7 +127,6 @@ class LayoutEngineTest {
         assertEquals(fixed.right(), flex.right());
         assertEquals(fixed.bottom(), flex.y());
         assertEquals(200, flex.bottom());
-        assertEquals(1, projection.dividers().size());
     }
 
     @Test

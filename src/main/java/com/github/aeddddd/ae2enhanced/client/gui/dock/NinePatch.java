@@ -6,25 +6,16 @@
  */
 package com.github.aeddddd.ae2enhanced.client.gui.dock;
 
-import com.github.aeddddd.ae2enhanced.dock.model.DockAxis;
-import com.github.aeddddd.ae2enhanced.dock.model.DockRect;
-import com.github.aeddddd.ae2enhanced.dock.model.LayoutProjection;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.renderer.GlStateManager;
 
-import java.util.List;
 
 /**
- * 面板 chrome 的像素级原语：整窗 9-slice 背景、区段分隔线。
- *
- * <p>MEST 侧对应 {@code ModulePanel.drawGeneratedBackground}（AE2 {@code BackgroundGenerator}：
- * 4px bevel 包住平铺中部）、{@code ModulePanel.renderDropShadow}、{@code ModulePanel.renderRootChrome}
- * 与 {@code ModulePanel.drawSectionRules}。1.12.2 没有 {@code GuiGraphics}/pose stack，因此：</p>
+ * 终端面板使用的九宫格背景与绘制分层。
  * <ul>
  *   <li>纹理绘制用 {@code Minecraft.getMinecraft().getTextureManager().bindTexture(...)} +
  *       {@code Gui.drawModalRectWithCustomSizedTexture}（源矩形与目标矩形同尺寸，1 纹理像素 = 1 GUI 像素）；</li>
- *   <li>投影与分隔线用 {@code Gui.drawRect}（1.12.2 的实现自带 blend 开关与 blendFunc）；</li>
  *   <li>分层：每次绘制先 {@code pushMatrix} 并 {@code translate(0,0,zLevel)}，返回前 {@code popMatrix}，
  *       因此 {@code zLevel} 就是 MEST 里"画在谁上面"的显式表达；同一 zLevel 内则按调用顺序叠加
  *       （后画的在上），与 MEST 的绘制顺序一致。</li>
@@ -121,78 +112,6 @@ public final class NinePatch {
     public static void draw(int x, int y, int width, int height) {
         draw(x, y, width, height, 0.0F);
     }
-
-    /**
-     * 两笔投影：底边（含右下角）与右边。
-     *
-     * <p>MEST 在面板右侧停靠了"越界 chrome"（编码模式页签）时会跳过右边那笔，1.12.2 阶段不做越界
-     * chrome，因此 {@code skipRightShadow} 只保留参数语义，由调用方决定；{@link #drawRootChrome}
-     * 会把 {@code DockManager} 的判断透传进来。</p>
-     */
-    /**
-     * 一个拼接根窗口的完整 chrome：生成式背景，不使用投影。
-     *
-     * <p>MEST 只在整个 root 上画一次 9-slice（而不是每个叶子各画一次），这正是"外壳模式"不会出现接缝的
-     * 原因；叶子只画区段标题与内容。</p>
-     */
-    public static void drawRootChrome(DockRect bounds, boolean skipRightShadow, float zLevel) {
-        if (bounds == null || bounds.width() < 2 || bounds.height() < 2) {
-            return;
-        }
-        draw(bounds.x(), bounds.y(), bounds.width(), bounds.height(), zLevel);
-    }
-
-    /** 与 {@link #drawRootChrome(DockRect, boolean, float)} 相同，{@code zLevel = 0}。 */
-    public static void drawRootChrome(DockRect bounds, boolean skipRightShadow) {
-        drawRootChrome(bounds, skipRightShadow, 0.0F);
-    }
-
-    /**
-     * 单条区段分隔线（1px）。
-     *
-     * <p>外壳模式用一整块背景盖住整个复合窗口，区段边界靠这条线而不是每个叶子的 bevel 来表达；
-     * 舍入误差最多让线偏移 1px，绝不会像"隐藏边拼接"那样露出双边框。</p>
-     */
-    public static void drawSectionRule(DockRect bounds, DockAxis axis, boolean hovered, float zLevel) {
-        if (bounds == null || axis == null) {
-            return;
-        }
-        int color = hovered ? ChromeLayout.SECTION_RULE_HOVER_COLOR : ChromeLayout.SECTION_RULE_COLOR;
-        boolean pushed = pushZLevel(zLevel);
-        if (axis == DockAxis.HORIZONTAL) {
-            Gui.drawRect(bounds.x(), bounds.y(), bounds.x() + 1, bounds.bottom(), color);
-        } else {
-            Gui.drawRect(bounds.x(), bounds.y(), bounds.right(), bounds.y() + 1, color);
-        }
-        popZLevel(pushed);
-    }
-
-    /**
-     * 画出一组投影分隔线；{@code hoveredSplitNodeId} 命中的那条用高亮色（MEST
-     * {@code ModulePanel.drawSectionRules} 的等价实现，直接消费 {@link LayoutProjection} 的产物）。
-     */
-    public static void drawSectionRules(
-            List<LayoutProjection.DividerPlacement> dividers,
-            String hoveredSplitNodeId,
-            float zLevel) {
-        if (dividers == null || dividers.isEmpty()) {
-            return;
-        }
-        for (LayoutProjection.DividerPlacement divider : dividers) {
-            if (divider == null) {
-                continue;
-            }
-            boolean hovered = hoveredSplitNodeId != null && hoveredSplitNodeId.equals(divider.splitNodeId());
-            drawSectionRule(divider.bounds(), divider.axis(), hovered, zLevel);
-        }
-    }
-
-    /** 与 {@link #drawSectionRules(List, String, float)} 相同，{@code zLevel = 0}。 */
-    public static void drawSectionRules(List<LayoutProjection.DividerPlacement> dividers,
-            String hoveredSplitNodeId) {
-        drawSectionRules(dividers, hoveredSplitNodeId, 0.0F);
-    }
-
     // ==================== AE2 19.x 视觉原语（素材直搬，见 licenses/AE2-ASSETS.txt） ====================
     /** 画 {@code columns × rows} 的槽带（每格 18×18，AE2 19.x 槽格）。 */
     public static void drawSlotBand(int left, int top, int columns, int rows, float zLevel) {
@@ -228,17 +147,6 @@ public final class NinePatch {
     public static void drawScrollbar(int x, int y, int width, int height,
             int scroll, int maxScroll, boolean hovered, float zLevel) {
         Ae2ModernArt.drawScrollbar(x, y, width, height, scroll, maxScroll, hovered, zLevel);
-    }
-
-    /** 画 AE2 19.x 按钮底（button*.png 九宫格，border=3）。 */
-    public static void drawButtonBase(int x, int y, int width, int height, boolean hovered, float zLevel) {
-        Ae2ModernArt.drawButton(x, y, width, height, hovered, true, zLevel);
-    }
-
-    /** 画按钮底（带禁用态）。 */
-    public static void drawButtonBase(int x, int y, int width, int height, boolean hovered,
-            boolean enabled, float zLevel) {
-        Ae2ModernArt.drawButton(x, y, width, height, hovered, enabled, zLevel);
     }
 
     /** 画合成箭头（矩阵 → 输出）：AE2 19.x crafting.png 里的官方箭头。 */

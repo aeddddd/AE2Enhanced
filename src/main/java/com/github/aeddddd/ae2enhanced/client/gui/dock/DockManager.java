@@ -11,48 +11,20 @@ import com.github.aeddddd.ae2enhanced.dock.model.*;
 import com.github.aeddddd.ae2enhanced.dock.workspace.DockLayoutCodec;
 import com.github.aeddddd.ae2enhanced.dock.workspace.DockLayoutDto;
 import com.github.aeddddd.ae2enhanced.dock.workspace.LegacyMigrationContext;
-import net.minecraft.client.gui.Gui;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import java.io.IOException;
-import java.nio.file.Path;
 import java.util.*;
+import java.util.function.UnaryOperator;
 
 /**
- * 停靠引擎运行时：固定五区投影缓存、Z 序、渲染/命中、滚动条与附件平移、布局持久化编排。
- *
- * <p>本类是 MEST {@code DockManager}（1.21.1）按 1.12.2 语境的重写：<strong>行为规格</strong>取自
- * 上游（阈值常量、判定顺序、不变量、防抖/revision 语义逐条对应），但产品已收敛为固定五区。
- * 编辑器、预设分享导入导出、undo、组合模块 UI、内容微调（ContentNudge）与偏好文件已删除；
- * 非固定宿主的拖拽/拆分/浮动代码仍保留，是否随固定布局 resolver 一起退场见
- * {@code docs/planning/dock-fixed-layout-migration-2026-11.md}。</p>
- *
- * <p>可测性：手势/几何/持久化路径只依赖 {@link DockHost} 与 model/workspace 包，不触碰 Minecraft；
- * MC 只出现在 {@link #render} / {@link #renderForeground} / 拖拽预览这类渲染方法里。</p>
- *
- * <h3>输入分发（阶段 3a 起）</h3>
- * <p>{@link #mouseClicked} 的判定顺序：窗口抽屉（分隔条 → 右下握把 → 标题栏按钮 → 标题栏拖动）→
- * <strong>内容区路由</strong>。内容区命中时先问面板自己的滚动条（{@code scrollbarPressed}），
- * 再问通用内容点击（{@code ModulePanel.mouseClicked}）；任一方消费即吞掉这次点击，不再穿透到
- * 下层窗口或宿主的 AE2 槽位逻辑。滚轮同理，但只认"最上层且命中内容区"的叶子。
- * 滚动条拖拽一旦开始就由 {@link #scrollbarDragPanel} 独占，直到 {@link #mouseReleased}
- * （宿主关屏时由 {@link #finishPendingGesture} 兜底释放）。</p>
+ * 全能无线终端 II 的固定五区投影、遮挡、输入和布局持久化。
+ * 主面和背包固定。附件的拖动由宿主处理，预览只平移视口，松手后提交布局。
+ * 面板控件只接收最上层内容区的输入；滚动条独占拖动直到松手或关闭界面。
  */
 public final class DockManager {
-    // --- 常量（MEST 数值逐字保留） ------------------------------------------------
-
     private static final int DIVIDER_THICKNESS = 0;
-    private static final int DIVIDER_HIT_PADDING = 3;
-    private static final int DROP_ZONE_MIN = 8;
-    private static final int DROP_ZONE_MAX = 16;
-    private static final int SNAP_DISTANCE = 8;
-    private static final int LEAF_DRAG_THRESHOLD = 4;
-
-    private static final int DROP_FILL_COLOR = 0x66ACE9FF;
-    private static final int DROP_BORDER_COLOR = 0xDDACE9FF;
-    private static final int DROP_ZONE_FILL_COLOR = 0x33ACE9FF;
-
     /**
      * 相邻"重叠带"之间的 z 间距；<b>必须大于槽位内容的内部 z 偏移</b>。
      *
@@ -79,7 +51,6 @@ public final class DockManager {
     public static final float SLOT_CONTENT_Z = 12.0F;
     /** 前景内容相对所在根的 z 偏移；高于槽位内容且低于下一根。 */
     private static final float FOREGROUND_Z = 288.0F;
-    /** 槽位高亮等覆盖层相对所在根的 z 偏移；介于槽位与前景之间。 */
 
     private static final LayoutStyle LAYOUT_STYLE = new LayoutStyle(DockInsets.NONE, DIVIDER_THICKNESS);
     private static final Logger LOGGER = LogManager.getLogger(DockManager.class);
@@ -109,40 +80,10 @@ public final class DockManager {
     private boolean projectionDirty;
     private int structureVersion;
     private int screenWidth;
-    private final DockPresetStore presetStore = new DockPresetStore();
     private final PanelLayoutReconciler panelLayoutReconciler = new PanelLayoutReconciler();
-    private DockLayoutCodec layoutCodec;
-    private Path configDir;
     private int screenHeight;
 
-    private DockWorkspace gestureStartWorkspace;
-    private DockWorkspace gestureCanonicalWorkspace;
-    private boolean gestureStructural;
-    private DockWorkspace pendingFocusWorkspace;
-
-    // --- 手势状态 ----------------------------------------------------------------
-    private DockRect resizeStartBounds;
-
-    private Mode mode = Mode.NONE;
-    private String activeRootId;
-    private String activeLeafNodeId;
-    private String activeSplitId;
-    private DockRect activeDividerBounds;
-    private double resizeLastX;
-    private double resizeLastY;
     private RootStack rootStack;
-    private double grabOffsetX;
-    private double grabOffsetY;
-    private double pressX;
-    private double pressY;
-    private DropCandidate dropCandidate;
-    /** Bounds of the leaf under the pointer while dragging a root; drives the splice-zone affordances. */
-    private DockRect dragHoverBounds;
-
-    /**
-     * 当前正在拖拽自己滚动条的面板。与 root 手势互斥：一旦有面板接管滚动条拖拽，
-     * dock 的 root 拖拽/缩放都不得参与，否则会一边滚列表一边搬窗口。
-     */
     private ModulePanel scrollbarDragPanel;
 
     public DockManager(DockHost host) {
@@ -173,48 +114,17 @@ public final class DockManager {
         return null;
     }
 
-    /** 恢复默认布局（用宿主自己的默认拼接布局，而不是 catalog 级联摆放）。 */
+    /** 按宿主当前的固定设置重新生成布局。 */
     public void resetLayout() {
         if (persistenceCatalog == null || migrationContext == null) {
             return;
         }
         DockWorkspace defaults = host.createDefaultWorkspace(
-                persistenceCatalog, migrationContext, this::fitCompositeRootsToShell);
-        applyPresetWorkspace(defaults);
-    }
-
-    /** 剪贴板导出：活动槽的完整文档（含名字与当前工作区）。 */
-    private void applyPresetWorkspace(DockWorkspace target) {
-        if (target == null) {
-            return;
+                persistenceCatalog, migrationContext, UnaryOperator.identity());
+        if (defaults != null) {
+            replaceWorkspace(defaults, true, true);
+            save();
         }
-        if (!target.equals(workspace())) {
-            replaceWorkspace(target, true);
-        }
-        // 恢复默认是显式修复动作：允许覆盖此前被隔离/损坏的布局
-        dockSession.allowPersistence();
-        captureActivePreset();
-        savePresetBankQuietly();
-        save();
-    }
-
-    private void loadPresetBank(DockWorkspace current) {
-        if (configDir == null || layoutCodec == null) {
-            return;
-        }
-        DockWorkspace filler = host.createDefaultWorkspace(persistenceCatalog, migrationContext,
-                this::fitCompositeRootsToShell);
-        presetStore.attach(configDir, layoutCodec, presetStore.data());
-        presetStore.load(current, filler);
-    }
-
-    private void captureActivePreset() {
-        presetStore.capture(workspace());
-    }
-
-    private void savePresetBankQuietly() {
-        captureActivePreset();
-        presetStore.saveQuietly();
     }
 
     /**
@@ -240,7 +150,6 @@ public final class DockManager {
             if (panelsByModuleId.putIfAbsent(panel.id(), panel) != null) {
                 throw new IllegalArgumentException("duplicate module panel id: " + panel.id());
             }
-            panel.hosted = false;
             panels.add(panel);
         }
         panelsView = Collections.unmodifiableList(new ArrayList<ModulePanel>(panels));
@@ -254,9 +163,7 @@ public final class DockManager {
         // 尺寸小 rootInsets（7,25,7,7），拿它做"多叶窗口按内容尺寸重算"会把窗口缩掉 14/32px，
         // 与默认布局构造（真实尺寸）不一致 → 读回后叶子溢出 root（实机表现为面板背景/按钮跑到窗口框外）。
         // v1 文档的坐标迁移由 migrationContext 负责，与这里的 catalog 口径无关。
-        DockLayoutCodec codec = new DockLayoutCodec(catalog, migrationContext, this::fitCompositeRootsToShell);
-        layoutCodec = codec;
-        configDir = host.configDir();
+        DockLayoutCodec codec = new DockLayoutCodec(catalog, migrationContext);
         DockLayoutPersistence persistence = host.createPersistence(codec);
         dockSession.attach(persistence);
 
@@ -272,22 +179,25 @@ public final class DockManager {
                             persistence.lastQuarantinedPath().<Object>map(Object::toString)
                                     .orElse("terminal item NBT (omni_layout)"));
                 }
+                // 旧预设仅作只读兜底，迁移和自动同步不得先于用户编辑写回。
+                if (persistence.lastLoadFromLegacyPreset()) {
+                    dockSession.setPersistenceBlocked(true);
+                }
                 if (loaded.isPresent()) {
                     DockLayoutCodec.DecodedLayout decoded = loaded.get();
-                    if (host.fixedLayout() && (decoded.sourceVersion() < 11
-                            || decoded.workspace().fixedOptions() == null)) {
+                    if (decoded.sourceVersion() < 11 || decoded.workspace().fixedOptions() == null) {
                         dockSession.replace(host.createDefaultWorkspace(persistenceCatalog, migrationContext,
-                                this::fitCompositeRootsToShell));
+                                UnaryOperator.identity()));
                         rewriteMigratedLayout = true;
                         loadedCurrentLayout = false;
                     } else {
                         dockSession.replace(decoded.workspace());
                         rewriteMigratedLayout = decoded.needsRewrite() || persistence.lastLoadNeedsRepair();
-                        loadedCurrentLayout = !decoded.needsRewrite();
+                        loadedCurrentLayout = !rewriteMigratedLayout;
                     }
                 } else {
                     dockSession.replace(host.createDefaultWorkspace(persistenceCatalog, migrationContext,
-                            this::fitCompositeRootsToShell));
+                            UnaryOperator.identity()));
                 }
             } catch (IOException | RuntimeException e) {
                 LOGGER.warn("Failed to load dock layout v{}, using defaults", DockLayoutDto.CURRENT_VERSION, e);
@@ -295,32 +205,15 @@ public final class DockManager {
                 // exist, so it is especially important that a later close hook cannot overwrite it.
                 dockSession.setPersistenceBlocked(true);
                 dockSession.replace(host.createDefaultWorkspace(persistenceCatalog, migrationContext,
-                        this::fitCompositeRootsToShell));
+                        UnaryOperator.identity()));
             }
         } else {
             dockSession.replace(host.createDefaultWorkspace(persistenceCatalog, migrationContext,
-                    this::fitCompositeRootsToShell));
-        }
-
-        loadPresetBank(workspace());
-        if (presetStore.data() != null) {
-            if (loadedCurrentLayout && !dockSession.isPersistenceBlocked()) {
-                // 布局文件/物品 NBT 每次都先写，永远不会比活动预设槽更旧：让槽位跟上它
-                presetStore.replace(presetStore.data().withWorkspace(presetStore.data().active(), workspace()));
-            } else {
-                dockSession.replace(presetStore.data().workspaces()[presetStore.data().active()]);
-            }
+                    UnaryOperator.identity()));
         }
 
         viewportWorkspace = fitRootsToViewport(clampWorkspaceToViewport(workspace()));
         dockSession.initializeRevision(1L, loadedCurrentLayout);
-        gestureStartWorkspace = null;
-        pendingFocusWorkspace = null;
-        mode = Mode.NONE;
-        activeRootId = null;
-        activeLeafNodeId = null;
-        activeSplitId = null;
-        dropCandidate = null;
         projectionDirty = true;
         structureVersion++;
         ensureProjection();
@@ -330,13 +223,6 @@ public final class DockManager {
             save();
         }
     }
-
-    /**
-     * 固定五区的视口重建：屏幕尺寸变化后按当前 options 重新摆放 main/footer/附件。
-     *
-     * <p>只写 transient {@code viewportWorkspace}，不动 canonical、不 save；可见性策略沿用
-     * canonical（服务端 panelMask 可能已经改过），所以重建不会把用户关掉的附件又打开。</p>
-     */
 
     /** 视口变化（窗口缩放）时调用：只重算 transient 投影，不动持久化几何。 */
     public void updateViewport(int newScreenWidth, int newScreenHeight) {
@@ -356,18 +242,7 @@ public final class DockManager {
         if (workspace() == null) {
             return;
         }
-        // Viewport clamping is a transient projection concern. Keep the canonical workspace (and
-        // its persisted revision) untouched so a temporary small window does not destroy the user's
-        // larger-screen geometry.
-        // 但只夹位置不够：窗口比视口还大时会被夹成原样（既超出屏幕又拖不动，因为拖动也是"夹进视口"），
-        // 所以这里再把**视口副本**里放不下的 root 缩进视口内。用户一旦真的拖动窗口，
-        // 那次编辑写回 canonical 的就是他看到的尺寸，符合预期。
-        if (host.fixedLayout()) {
-            relayoutFixedViewport();
-        } else {
-            viewportWorkspace = fitRootsToViewport(clampWorkspaceToViewport(workspace()));
-            projectionDirty = true;
-        }
+        relayoutFixedViewport();
     }
 
     /**
@@ -375,15 +250,14 @@ public final class DockManager {
      * 松手时宿主把该附件的最终偏移写入 FixedTerminalOptions 并 save。
      */
     public void translateFixedSideRoot(String moduleId, int dx, int dy) {
-        if (!host.fixedLayout() || moduleId == null || (dx == 0 && dy == 0)
-                || viewportWorkspace == null) {
+        if (moduleId == null || (dx == 0 && dy == 0) || viewportWorkspace == null) {
             return;
         }
         String rootId = fixedAttachmentRootId(moduleId);
         if (rootId == null) {
             return;
         }
-        DockWorkspace base = viewportWorkspace != null ? viewportWorkspace : workspace();
+        DockWorkspace base = viewportWorkspace;
         List<FloatingRoot> roots = new ArrayList<FloatingRoot>();
         for (FloatingRoot root : base.roots()) {
             if (!rootId.equals(root.rootId())) {
@@ -401,9 +275,6 @@ public final class DockManager {
     }
 
     public void refreshFixedViewport() {
-        if (!host.fixedLayout()) {
-            return;
-        }
         relayoutFixedViewport();
         flushPanelLayouts();
     }
@@ -417,7 +288,7 @@ public final class DockManager {
                 migrationContext.tileStartX(), migrationContext.tileStartY(), migrationContext.tileStep(),
                 screenWidth, screenHeight);
         DockWorkspace defaults = host.createDefaultWorkspace(
-                persistenceCatalog, geometry, this::fitCompositeRootsToShell);
+                persistenceCatalog, geometry, UnaryOperator.identity());
         // 固定五区的可见性权威是 FixedTerminalOptions（defaults 已由宿主按 options 生成）。
         // 不能再拿旧 canonical workspace 的 policy 覆盖：用户刚在设置里打开 viewcell 时，
         // 旧 policy 仍是 false，会在 relayout 时把刚打开的附件又关掉。
@@ -473,9 +344,6 @@ public final class DockManager {
             }
             boolean composite = visibleLeaves > 1;
             DockRect window = composite ? root.bounds() : null;
-            LeafNode floatControlLeaf = topRightLeaf(root, next);
-            // Anchored windows can float out; floating ones have no combine UI in this stage.
-            boolean canFloat = !root.floating() && otherAnchoredVisible(root, next);
             for (LeafNode leaf : LayoutTrees.leaves(root.content())) {
                 ModulePanel panel = panelsByModuleId.get(leaf.moduleId());
                 if (panel == null) {
@@ -491,25 +359,15 @@ public final class DockManager {
                     panel.height = bounds.height();
                 }
                 panel.visible = visible;
-                panel.hosted = host.fixedLayout();
                 panel.fixedContentOffsetY = 0;
-                if (host.fixedLayout()) {
-                    if ("repo".equals(panel.id()) || "interface_terminal".equals(panel.id())) {
-                        panel.fixedContentOffsetY = 10;
-                    } else if ("crafting".equals(panel.id()) || "pattern".equals(panel.id())) {
-                        panel.fixedContentOffsetY = 8;
-                    } else if ("playerinv".equals(panel.id())) {
-                        panel.fixedContentOffsetY = 7;
-                    }
+                if ("repo".equals(panel.id()) || "interface_terminal".equals(panel.id())) {
+                    panel.fixedContentOffsetY = 10;
+                } else if ("crafting".equals(panel.id()) || "pattern".equals(panel.id())) {
+                    panel.fixedContentOffsetY = 8;
+                } else if ("playerinv".equals(panel.id())) {
+                    panel.fixedContentOffsetY = 7;
                 }
-                panel.spliced = composite;
                 panel.splicedWindow = window;
-                // The pin belongs to the window, not to each section of a spliced window.
-                // Keep it next to the single float control on the top-right title bar.
-                panel.setPinControl(visible && root.floating() && (!composite || leaf == floatControlLeaf),
-                        root.pinned());
-                panel.setFloatControl(visible && canFloat && leaf == floatControlLeaf, root.floating(),
-                        root.group());
             }
         }
         projection = next;
@@ -577,29 +435,19 @@ public final class DockManager {
             next = editor.setLeafVisible(next, leaf.nodeId(), true, null, null, null);
         }
         next = editor.setRootMode(next, rootContainingNode(next, leaf.nodeId()).rootId(), false, false);
-        replaceWorkspace(next, true);
+        replaceWorkspace(next, true, false);
         return hasVisibleAnchored();
     }
 
     // --- 工作区替换与持久化编排 ---------------------------------------------------
 
-    private void replaceWorkspace(DockWorkspace changed, boolean structural) {
-        if (gestureCanonicalWorkspace != null && mode != Mode.NONE) {
-            replaceGestureWorkspace(changed, structural);
-            return;
-        }
-        if (structural) {
-            changed = fitCompositeRootsToShell(changed);
-        }
+    private void replaceWorkspace(DockWorkspace changed, boolean structural, boolean userEdit) {
         if (changed.equals(workspace())) {
             return;
         }
-        // Every path into replaceWorkspace is a real user layout edit (move, resize, split,
-        // visibility, detach, snap). It is therefore the point at which it is safe to release the
-        // post-load-failure write guard.
         dockSession.replace(changed);
         viewportWorkspace = clampWorkspaceToViewport(changed);
-        dockSession.markUserEdit();
+        dockSession.markChanged(userEdit);
         projectionDirty = true;
         if (structural) {
             structureVersion++;
@@ -608,187 +456,15 @@ public final class DockManager {
         ensureProjection();
     }
 
-    private void replaceGestureWorkspace(DockWorkspace changed, boolean structural) {
-        if (changed.equals(workspace())) {
-            return;
-        }
-        dockSession.replace(changed);
-        DockWorkspace nextViewport = clampGestureViewport(changed, structural);
-        if (nextViewport.equals(viewportWorkspace)) {
-            // Geometry is identical to what is already projected, so the live drag preview needs no
-            // re-projection. This is the common case for a single root-translate gesture where every
-            // pointer move stays in-bounds.
-            gestureStructural |= structural;
-            return;
-        }
-        viewportWorkspace = nextViewport;
-        projectionDirty = true;
-        gestureStructural |= structural;
-        ensureProjection();
-    }
-
-    /**
-     * Clamps a live gesture preview to the viewport. During a pure root-translate gesture the
-     * recursive layout is unchanged (only one root's absolute position moved, already clamped by the
-     * caller), so the full re-projection normally used to measure root minimum sizes is skipped and
-     * the cached minimums from the last projection are reused. Any root lacking a cached minimum
-     * falls back to the full clamp, as does every other gesture mode (resize, snap, splice).
-     */
-    private DockWorkspace clampGestureViewport(DockWorkspace changed, boolean structural) {
-        boolean translateOnly = mode == Mode.DRAG_ROOT && !structural;
-        if (translateOnly) {
-            boolean allMeasured = true;
-            for (FloatingRoot root : changed.roots()) {
-                if (rootMinimum(root.rootId()).equals(DockSize.ZERO)) {
-                    allMeasured = false;
-                    break;
-                }
-            }
-            if (allMeasured) {
-                List<FloatingRoot> clampedRoots = new ArrayList<FloatingRoot>(changed.roots().size());
-                for (FloatingRoot root : changed.roots()) {
-                    clampedRoots.add(
-                            root.withBounds(clampRectToViewport(root.bounds(), rootMinimum(root.rootId()))));
-                }
-                return changed.withRoots(clampedRoots);
-            }
-        }
-        return clampWorkspaceToViewport(changed);
-    }
-
     private DockWorkspace clampWorkspaceToViewport(DockWorkspace source) {
         return viewportFitter().clamp(source);
     }
 
-    private static DockSize minimumOf(LayoutProjection measured, String rootId) {
-        for (LayoutProjection.RootPlacement placement : measured.roots()) {
-            if (placement.rootId().equals(rootId)) {
-                return placement.minimumSize();
-            }
-        }
-        return DockSize.ZERO;
-    }
-
-    private DockRect clampRectToViewport(DockRect bounds, DockSize minimum) {
-        return viewportFitter().clampRect(bounds, minimum);
-    }
-
-    /**
-     * Sizes each spliced window to what its sections want. Layouts saved in the removed stretch or
-     * compact modes sized those windows for that mode; a single panel keeps the size it was given.
-     */
-    private DockWorkspace fitCompositeRootsToShell(DockWorkspace source) {
-        // 固定五区的 root 尺寸由 SplicedTermDefaultLayout 精确决定（195+extra / 195 footer / 附件
-        // extra_panels 尺寸）。再按 preferredSize 拟合会把 main 缩回 190、把附件拉成内容宽，
-        // 正是“扩展列纹理错位 / 附件横向拉长”的来源。
-        if (host.fixedLayout()) {
-            return source;
-        }
-        DockWorkspace next = source;
-        for (FloatingRoot root : source.roots()) {
-            int visibleLeaves = 0;
-            for (LeafNode leaf : LayoutTrees.leaves(root.content())) {
-                if (source.policyFor(leaf.moduleId()).visible()) {
-                    visibleLeaves++;
-                }
-            }
-            if (visibleLeaves == 0) {
-                continue;
-            }
-            DockSize fitted = layoutEngine.preferredSize(next, root.content());
-            if (fitted.isEmpty()) {
-                continue;
-            }
-            next = editor.setRootBounds(next, root.rootId(), new DockRect(
-                    root.bounds().x(),
-                    root.bounds().y(),
-                    Math.max(1, fitted.width()),
-                    Math.max(1, fitted.height())));
-        }
-        return next;
-    }
-
     public void save() {
-        dockSession.save(workspace(), gestureCanonicalWorkspace != null);
+        dockSession.save(workspace());
     }
 
-    private DockWorkspace takeInteractionStartWorkspace() {
-        DockWorkspace pending = takePendingFocusWorkspace();
-        return pending != null ? pending : workspace();
-    }
-
-    private DockWorkspace takePendingFocusWorkspace() {
-        DockWorkspace pending = pendingFocusWorkspace;
-        pendingFocusWorkspace = null;
-        return pending;
-    }
-
-    private void commitInteraction(DockWorkspace beforeInteraction) {
-        save();
-    }
-
-    // --- 模块可见性与窗口模式 -----------------------------------------------------
-
-    public ModuleLayoutPolicy policyFor(ModulePanel panel) {
-        if (workspace() == null) {
-            return ModuleLayoutPolicy.defaults();
-        }
-        return workspace().policyFor(panel.id());
-    }
-    public void toggleVisibleForTest(ModulePanel panel) {
-        LeafNode leaf = leafForPanel(panel);
-        boolean currentlyVisible = workspace().policyFor(leaf.moduleId()).visible();
-        boolean nextVisible = !currentlyVisible;
-        DockRect previousBounds = currentlyVisible ? projectionBounds(leaf.nodeId()) : null;
-        replaceWorkspace(
-                editor.setLeafVisible(
-                        workspace(), leaf.nodeId(), nextVisible, previousBounds, null, previousBounds),
-                false);
-        save();
-        host.onModuleVisibilityChanged();
-    }
-
-    /** 隐藏一个模块（若已是隐藏状态则无操作）。 */
-    public void hideModule(ModulePanel panel) {
-        ensureProjection();
-        LeafNode leaf = leafForPanel(panel);
-        if (!workspace().policyFor(leaf.moduleId()).visible()) {
-            return;
-        }
-        if (!panel.closable()) {
-            return;
-        }
-        replaceWorkspace(
-                editor.setLeafVisible(workspace(), leaf.nodeId(), false, null, null, null),
-                false);
-        save();
-        // 通知宿主同步可见集合（终端据此推送 panelMask）；否则服务端的旧 mask 会把这次隐藏还原
-        host.onModuleVisibilityChanged();
-    }
-
-    /** 重新显示一个模块（并把它所在窗口提到最上层）。 */
-    public void revealModuleForTest(ModulePanel panel) {
-        ensureProjection();
-        LeafNode leaf = leafForPanel(panel);
-        DockWorkspace next = workspace();
-        FloatingRoot holder = rootContainingNode(next, leaf.nodeId());
-        if (holder != null && holder.hidden()) {
-            next = editor.setRootHidden(next, holder.rootId(), false);
-        }
-        if (!workspace().policyFor(leaf.moduleId()).visible()) {
-            next = editor.setLeafVisible(next, leaf.nodeId(), true, null, null, null);
-        }
-        FloatingRoot root = rootContainingNode(next, leaf.nodeId());
-        if (root != null) {
-            next = editor.raiseRoot(next, root.rootId());
-        }
-        if (next != workspace()) {
-            replaceWorkspace(next, false);
-            host.onModuleVisibilityChanged();
-        }
-    }
-
-    // ==================== 模块可见性（panelMask 的本地真相） ====================
+    // --- 模块可见性 -------------------------------------------------------
 
     /** 当前可见的模块 id 集合（按注册顺序）。 */
     public Set<String> visibleModuleIds() {
@@ -808,15 +484,8 @@ public final class DockManager {
                 && workspace().policyFor(moduleId).visible();
     }
 
-    /**
-     * 设置单个模块的可见性。
-     *
-     * <p>不可关闭的模块（{@link ModulePanel#closable()} 为 false）只能被重新显示，不能被隐藏；
-     * 隐藏会破坏"至少一个 anchored 窗口可见"时也按无操作处理。</p>
-     *
-     * @return 是否真的改动了布局
-     */
-    public boolean setModuleVisible(String moduleId, boolean visible) {
+    /** 工具栏与服务端同步只调整可见性，不解除只读恢复状态。 */
+    public boolean syncModuleVisible(String moduleId, boolean visible) {
         ModulePanel panel = panelsByModuleId.get(moduleId);
         if (panel == null) {
             return false;
@@ -839,14 +508,14 @@ public final class DockManager {
         DockRect previousBounds = currentlyVisible ? projectionBounds(leaf.nodeId()) : null;
         replaceWorkspace(
                 editor.setLeafVisible(workspace(), leaf.nodeId(), visible, previousBounds, null, previousBounds),
-                false);
+                false, false);
         save();
         host.onModuleVisibilityChanged();
         return true;
     }
 
     /**
-     * 按给定集合批量对齐可见性（{@link #setModuleVisible} 的循环版本）。
+     * 按服务端给定的集合批量同步可见性。
      *
      * @return 是否至少改动了一项
      */
@@ -855,53 +524,9 @@ public final class DockManager {
                 ? Collections.<String>emptySet() : new LinkedHashSet<String>(visibleModuleIds);
         boolean changed = false;
         for (String moduleId : new ArrayList<String>(panelsByModuleId.keySet())) {
-            changed |= setModuleVisible(moduleId, desired.contains(moduleId));
+            changed |= syncModuleVisible(moduleId, desired.contains(moduleId));
         }
         return changed;
-    }
-
-    public void togglePinned(ModulePanel panel) {
-        if (panel == null || !panel.pinVisible()) {
-            return;
-        }
-        FloatingRoot root = rootOf(panel);
-        if (!root.floating()) {
-            return;
-        }
-        replaceWorkspace(editor.setRootMode(workspace(), root.rootId(), true, !root.pinned()), true);
-        save();
-    }
-
-    public boolean canToggleFloating(ModulePanel panel) {
-        if (panel == null || workspace() == null) {
-            return false;
-        }
-        FloatingRoot root = rootOf(panel);
-        return root.floating() || hasVisibleAnchored(editor.setRootMode(workspace(), root.rootId(), true, false));
-    }
-
-    public void toggleFloating(ModulePanel panel) {
-        setWindowFloating(panel, !rootOf(panel).floating());
-    }
-
-    public void setWindowFloating(ModulePanel panel, boolean floating) {
-        if (!canToggleFloating(panel)) {
-            return;
-        }
-        FloatingRoot root = rootOf(panel);
-        if (root.floating() == floating) {
-            return;
-        }
-        replaceWorkspace(editor.setRootMode(workspace(), root.rootId(), floating, false), true);
-        save();
-    }
-
-    public boolean isFloatingWindowForTest(ModulePanel panel) {
-        return panel != null && workspace() != null && rootOf(panel).floating();
-    }
-    public boolean isFloatingUnpinnedForTest(ModulePanel panel) {
-        FloatingRoot root = rootOf(panel);
-        return root.floating() && !root.pinned();
     }
 
     public boolean isEffectivelyVisible(ModulePanel panel) {
@@ -911,10 +536,6 @@ public final class DockManager {
         ensureProjection();
         LeafNode leaf = leafForPanel(panel);
         return projection.isEffectivelyVisible(leaf.nodeId());
-    }
-
-    private FloatingRoot rootOf(ModulePanel panel) {
-        return rootContainingNode(workspace(), leafForPanel(panel).nodeId());
     }
 
     private LeafNode leafForPanel(ModulePanel panel) {
@@ -943,247 +564,29 @@ public final class DockManager {
     // --- 交互：点击 / 拖拽 / 释放 --------------------------------------------------
 
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        ensureProjection();
-        FloatingRoot root = topRootAt(mouseX, mouseY, null);
-        if (root == null) {
+        ModulePanel leaf = topLeafAt(mouseX, mouseY);
+        if (leaf == null || !leaf.containsContent(mouseX, mouseY)) {
             return false;
         }
-        ModulePanel leaf = leafAt(root, mouseX, mouseY);
-        if (host.fixedLayout()) {
-            if (leaf == null || !leaf.containsContent(mouseX, mouseY)) {
-                return false;
-            }
-            if (leaf.scrollbarPressed(mouseX, mouseY)) {
-                scrollbarDragPanel = leaf;
-                return true;
-            }
-            return leaf.mouseClicked(mouseX, mouseY, button);
-        }
-        if (button != 0) {
-            // 非左键：只做内容路由。面板自持控件的右键语义（SlotFake 的清空/减半）靠这里进入，
-            // 而窗口拖动/缩放/分隔条这些 dock 手势只认左键。
-            return leaf != null && leaf.containsContent(mouseX, mouseY)
-                    && leaf.mouseClicked(mouseX, mouseY, button);
-        }
-
-        DockWorkspace beforeInteraction = takeInteractionStartWorkspace();
-        boolean rootRaised = !beforeInteraction.equals(workspace());
-        if (!viewportWorkspace.roots().get(viewportWorkspace.roots().size() - 1).rootId().equals(root.rootId())) {
-            replaceWorkspace(editor.raiseRoot(workspace(), root.rootId()), false);
-            rootRaised = rootRaised || !beforeInteraction.equals(workspace());
-            root = rootById(root.rootId());
-        }
-
-        DividerHit divider = dividerAt(root, mouseX, mouseY);
-        if (divider != null) {
-            mode = Mode.RESIZE_DIVIDER;
-            activeRootId = root.rootId();
-            activeSplitId = divider.splitNodeId();
-            activeDividerBounds = divider.bounds();
-            resizeLastX = mouseX;
-            resizeLastY = mouseY;
-            gestureStartWorkspace = beforeInteraction;
+        if (leaf.scrollbarPressed(mouseX, mouseY)) {
+            scrollbarDragPanel = leaf;
             return true;
         }
-
-        if (inRootResizeHandle(root.bounds(), mouseX, mouseY) && canResizeNode(root.content())) {
-            mode = Mode.RESIZE_ROOT;
-            activeRootId = root.rootId();
-            grabOffsetX = mouseX - root.bounds().right();
-            grabOffsetY = mouseY - root.bounds().bottom();
-            resizeStartBounds = root.bounds();
-            gestureStartWorkspace = beforeInteraction;
-            return true;
-        }
-
-        if (leaf != null && leaf.inCloseButton(mouseX, mouseY)) {
-            // 常驻关闭按钮：隐藏该模块（repo/playerinv 不可关闭，closable() 已排除）
-            hideModule(leaf);
-            if (rootRaised) {
-                commitInteraction(beforeInteraction);
-            }
-            return true;
-        }
-        if (leaf != null && leaf.inPinButton(mouseX, mouseY)) {
-            togglePinned(leaf);
-            if (rootRaised) {
-                commitInteraction(beforeInteraction);
-            }
-            return true;
-        }
-        if (leaf != null && leaf.inFloatButton(mouseX, mouseY)) {
-            toggleFloating(leaf);
-            return true;
-        }
-        if (leaf != null && leaf.inTitleBar(mouseX, mouseY)) {
-            LeafNode leafNode = leafNodeAt(root, mouseX, mouseY);
-            if (leafNode == null) {
-                if (rootRaised) {
-                    commitInteraction(beforeInteraction);
-                }
-                return false;
-            }
-            activeLeafNodeId = leafNode.nodeId();
-            if (!policyFor(leafNode).movable()) {
-                if (rootRaised) {
-                    commitInteraction(beforeInteraction);
-                }
-                return false;
-            }
-            pressX = mouseX;
-            pressY = mouseY;
-            boolean controlDown = host.controlDown();
-            boolean detachLeaf = shouldDetachJoinedLeaf(host.altDown(), controlDown);
-            if (controlDown) {
-                mode = Mode.PENDING_ROOT_DRAG;
-                activeRootId = root.rootId();
-                grabOffsetX = mouseX - root.bounds().x();
-                grabOffsetY = mouseY - root.bounds().y();
-            } else if (root.content().nodeId().equals(leafNode.nodeId())) {
-                mode = Mode.PENDING_ROOT_DRAG;
-                activeRootId = root.rootId();
-                grabOffsetX = mouseX - root.bounds().x();
-                grabOffsetY = mouseY - root.bounds().y();
-            } else if (!detachLeaf) {
-                mode = Mode.PENDING_ROOT_DRAG;
-                activeRootId = root.rootId();
-                grabOffsetX = mouseX - root.bounds().x();
-                grabOffsetY = mouseY - root.bounds().y();
-            } else {
-                // In a composite root, wait for an actual drag before detaching the clicked leaf.
-                // A click without movement must not mutate the layout tree.
-                mode = Mode.PENDING_LEAF_DRAG;
-                activeRootId = root.rootId();
-                DockRect leafBounds = projection.boundsFor(leafNode.nodeId()).orElse(root.bounds());
-                grabOffsetX = mouseX - leafBounds.x();
-                grabOffsetY = mouseY - leafBounds.y();
-            }
-            dropCandidate = null;
-            dragHoverBounds = null;
-            gestureStartWorkspace = beforeInteraction;
-            return true;
-        }
-        if (leaf != null && leaf.containsContent(mouseX, mouseY)) {
-            // 内容区：先问面板自持控件（滚动条），再问通用内容点击。消费了就吞掉，
-            // 既不穿透到下层窗口，也不会落到 AE2 的槽位逻辑上。
-            if (leaf.scrollbarPressed(mouseX, mouseY)) {
-                scrollbarDragPanel = leaf;
-                if (rootRaised) {
-                    commitInteraction(beforeInteraction);
-                }
-                return true;
-            }
-            if (leaf.mouseClicked(mouseX, mouseY, button)) {
-                if (rootRaised) {
-                    commitInteraction(beforeInteraction);
-                }
-                return true;
-            }
-        }
-        if (rootRaised) {
-            // A plain content click can finish without entering a dock gesture. Raising the root is
-            // still a persistent layout edit.
-            commitInteraction(beforeInteraction);
-        }
-        return false;
+        return leaf.mouseClicked(mouseX, mouseY, button);
     }
 
     public boolean mouseDragged(double mouseX, double mouseY) {
-        if (scrollbarDragPanel != null) {
-            // 面板自持滚动条优先：拖滚动条期间不进入任何 root 手势
-            return scrollbarDragPanel.scrollbarDragged(mouseX, mouseY);
-        }
-        if (mode == Mode.NONE) {
-            return false;
-        }
-        if (gestureCanonicalWorkspace == null) {
-            gestureCanonicalWorkspace = workspace();
-            gestureStructural = false;
-        }
-        ensureProjection();
-        if (mode == Mode.PENDING_ROOT_DRAG || mode == Mode.PENDING_LEAF_DRAG) {
-            double dx = mouseX - pressX;
-            double dy = mouseY - pressY;
-            if (dx * dx + dy * dy < (double) LEAF_DRAG_THRESHOLD * LEAF_DRAG_THRESHOLD) {
-                return true;
-            }
-            if (mode == Mode.PENDING_LEAF_DRAG && !detachPendingLeaf()) {
-                finishGesture();
-                return true;
-            }
-            mode = Mode.DRAG_ROOT;
-        }
-        if (mode == Mode.DRAG_ROOT) {
-            FloatingRoot root = rootById(activeRootId);
-            DockRect bounds = root.bounds();
-            DockRect moved = clampRectToViewport(new DockRect(
-                    (int) Math.round(mouseX - grabOffsetX),
-                    (int) Math.round(mouseY - grabOffsetY),
-                    bounds.width(),
-                    bounds.height()), DockSize.ZERO);
-            replaceWorkspace(editor.setRootBounds(workspace(), root.rootId(), moved), false);
-            updateDropCandidate(mouseX, mouseY);
-            return true;
-        }
-        if (mode == Mode.RESIZE_ROOT) {
-            FloatingRoot root = rootById(activeRootId);
-            DockSize minimum = rootMinimum(root.rootId());
-            int width = (int) Math.round(mouseX - grabOffsetX - root.bounds().x());
-            int height = (int) Math.round(mouseY - grabOffsetY - root.bounds().y());
-            if (host.shiftDown() && resizeStartBounds != null) {
-                double startWidth = Math.max(1, resizeStartBounds.width());
-                double startHeight = Math.max(1, resizeStartBounds.height());
-                double scale = Math.min(width / startWidth, height / startHeight);
-                scale = Math.max(0.05D, Math.round(scale * 20.0D) / 20.0D);
-                double minScale = Math.max(0.05D, Math.max(minimum.width() / startWidth,
-                        minimum.height() / startHeight));
-                double maxScale = Math.max(minScale, Math.min(
-                        (host.screenWidth() - resizeStartBounds.x()) / startWidth,
-                        (host.screenHeight() - resizeStartBounds.y()) / startHeight));
-                scale = Math.max(minScale, Math.min(maxScale, scale));
-                width = (int) Math.round(startWidth * scale);
-                height = (int) Math.round(startHeight * scale);
-            }
-            DockRect resized = clampRectToViewport(new DockRect(
-                    root.bounds().x(),
-                    root.bounds().y(),
-                    Math.max(1, width),
-                    Math.max(1, height)), minimum);
-            replaceWorkspace(editor.setRootBounds(workspace(), root.rootId(), resized), false);
-            return true;
-        }
-        if (mode == Mode.RESIZE_DIVIDER) {
-            resizeDivider(mouseX, mouseY);
-            return true;
-        }
-        return false;
+        return scrollbarDragPanel != null && scrollbarDragPanel.scrollbarDragged(mouseX, mouseY);
     }
 
-    public boolean mouseReleased(double mouseX, double mouseY, int button) {
-        if (scrollbarDragPanel != null) {
-            scrollbarDragPanel.scrollbarReleased();
-            scrollbarDragPanel = null;
-            return true;
-        }
-        if (button != 0 || mode == Mode.NONE) {
+    public boolean releaseScrollbar() {
+        if (scrollbarDragPanel == null) {
             return false;
         }
-        if (mode == Mode.PENDING_ROOT_DRAG || mode == Mode.PENDING_LEAF_DRAG) {
-            finishGesture();
-            return true;
-        }
-        if (mode == Mode.DRAG_ROOT) {
-            updateDropCandidate(mouseX, mouseY);
-            if (dropCandidate != null) {
-                executeDrop(dropCandidate);
-            } else {
-                snapActiveRoot();
-            }
-        }
-        finishGesture();
+        scrollbarDragPanel.scrollbarReleased();
+        scrollbarDragPanel = null;
         return true;
     }
-
     /**
      * 滚轮：路由给光标下<strong>最上层且命中内容区</strong>的叶子面板（MEST 由屏幕层做同样的事情）。
      *
@@ -1202,587 +605,13 @@ public final class DockManager {
         return scrollbarDragPanel != null;
     }
 
-    private void finishGesture() {
-        DockWorkspace beforeInteraction = gestureStartWorkspace;
-        DockWorkspace preview = workspace();
-        DockWorkspace canonical = gestureCanonicalWorkspace;
-        boolean structural = gestureStructural;
-        resetGestureState();
-        if (structural) {
-            preview = fitCompositeRootsToShell(preview);
-        }
-        if (canonical != null && !preview.equals(canonical)) {
-            dockSession.replace(preview);
-            viewportWorkspace = clampWorkspaceToViewport(preview);
-            dockSession.markUserEdit();
-            projectionDirty = true;
-            if (structural) {
-                structureVersion++;
-            }
-            ensureProjection();
-        }
-        commitInteraction(beforeInteraction);
-        flushPanelLayouts();
-    }
-
-    /** Commits a live pointer gesture exactly once; safe to call during screen removal. */
-    public void finishPendingGesture() {
-        if (scrollbarDragPanel != null) {
-            scrollbarDragPanel.scrollbarReleased();
-            scrollbarDragPanel = null;
-        }
-        if (mode != Mode.NONE || gestureCanonicalWorkspace != null) {
-            finishGesture();
-        }
-    }
-
-    private void resetGestureState() {
-        mode = Mode.NONE;
-        activeRootId = null;
-        activeLeafNodeId = null;
-        activeSplitId = null;
-        activeDividerBounds = null;
-        dropCandidate = null;
-        dragHoverBounds = null;
-        gestureStartWorkspace = null;
-        gestureCanonicalWorkspace = null;
-        gestureStructural = false;
-        pendingFocusWorkspace = null;
-        resizeStartBounds = null;
-    }
-
-    /** A joined leaf detaches only with Alt held; Ctrl drags the whole window instead. */
-    static boolean shouldDetachJoinedLeaf(boolean altDown, boolean controlDown) {
-        return !controlDown && altDown;
-    }
-
-    private boolean detachPendingLeaf() {
-        if (!host.altDown() || activeRootId == null || activeLeafNodeId == null) {
-            return false;
-        }
-        FloatingRoot sourceRoot = rootById(activeRootId);
-        LayoutNode node = LayoutTrees.find(sourceRoot.content(), activeLeafNodeId).orElse(null);
-        if (!(node instanceof LeafNode) || sourceRoot.content().nodeId().equals(activeLeafNodeId)) {
-            return false;
-        }
-        DockRect leafBounds = projection.boundsFor(activeLeafNodeId).orElse(null);
-        if (leafBounds == null) {
-            return false;
-        }
-        String newRootId = "root:" + NodeIds.random();
-        DockWorkspace changed = detachAndRestore(workspace(), activeLeafNodeId, newRootId);
-        changed = editor.raiseRoot(changed, newRootId);
-        replaceWorkspace(changed, true);
-        activeRootId = newRootId;
-        dragHoverBounds = null;
-        return true;
-    }
-
-    /**
-     * Splits {@code nodeId} into its own floating root and restores both windows to the standalone
-     * sizes captured at splice time. Without a stored size, remaining content keeps its projected
-     * slice instead of the combined host window.
-     */
-    private DockWorkspace detachAndRestore(DockWorkspace source, String nodeId, String newRootId) {
-        FloatingRoot sourceRoot = rootContainingNode(source, nodeId);
-        DockRect detachedProjected = projection.boundsFor(nodeId).orElse(sourceRoot.bounds());
-        DockRect detachedBounds = source.restoredBounds(nodeId, detachedProjected);
-        DockWorkspace changed = editor.detach(source, nodeId, newRootId, detachedBounds);
-        FloatingRoot remainingRoot = null;
-        for (FloatingRoot root : changed.roots()) {
-            if (root.rootId().equals(sourceRoot.rootId())) {
-                remainingRoot = root;
-                break;
-            }
-        }
-        if (remainingRoot == null) {
-            return changed;
-        }
-        DockRect remainingBounds = remainingBoundsAfterDetach(
-                source, sourceRoot, remainingRoot.content(), detachedProjected);
-        if (!remainingBounds.equals(remainingRoot.bounds())) {
-            changed = editor.setRootBounds(changed, remainingRoot.rootId(), remainingBounds);
-        }
-        return changed;
-    }
-
-    private DockRect remainingBoundsAfterDetach(
-            DockWorkspace source,
-            FloatingRoot sourceRoot,
-            LayoutNode remaining,
-            DockRect detachedProjected) {
-        DockRect remainingProjected = projection.boundsFor(remaining.nodeId()).orElse(sourceRoot.bounds());
-        if (source.restoreSizes().containsKey(remaining.nodeId())) {
-            return source.restoredBounds(remaining.nodeId(), remainingProjected);
-        }
-        if (remainingProjected.equals(sourceRoot.bounds())) {
-            DockRect shrunk = excludeSlice(sourceRoot.bounds(), detachedProjected);
-            if (!shrunk.equals(sourceRoot.bounds()) && shrunk.width() > 0 && shrunk.height() > 0) {
-                return shrunk;
-            }
-        }
-        return remainingProjected;
-    }
-
-    /** Drops a full-width or full-height detached slice from {@code root} along the split axis. */
-    private static DockRect excludeSlice(DockRect root, DockRect slice) {
-        if (slice == null || slice.width() <= 0 || slice.height() <= 0) {
-            return root;
-        }
-        boolean spansHeight = slice.y() <= root.y() && slice.bottom() >= root.bottom();
-        boolean spansWidth = slice.x() <= root.x() && slice.right() >= root.right();
-        if (spansHeight && slice.width() < root.width()) {
-            if (slice.x() <= root.x()) {
-                int width = root.right() - slice.right();
-                if (width > 0) {
-                    return new DockRect(slice.right(), root.y(), width, root.height());
-                }
-            } else if (slice.right() >= root.right()) {
-                int width = slice.x() - root.x();
-                if (width > 0) {
-                    return new DockRect(root.x(), root.y(), width, root.height());
-                }
-            }
-        }
-        if (spansWidth && slice.height() < root.height()) {
-            if (slice.y() <= root.y()) {
-                int height = root.bottom() - slice.bottom();
-                if (height > 0) {
-                    return new DockRect(root.x(), slice.bottom(), root.width(), height);
-                }
-            } else if (slice.bottom() >= root.bottom()) {
-                int height = slice.y() - root.y();
-                if (height > 0) {
-                    return new DockRect(root.x(), root.y(), root.width(), height);
-                }
-            }
-        }
-        return root;
-    }
-
-    // --- 吸附拼接 ----------------------------------------------------------------
-
-    private void updateDropCandidate(double mouseX, double mouseY) {
-        FloatingRoot targetRoot = topRootAt(mouseX, mouseY, activeRootId);
-        if (targetRoot == null) {
-            dropCandidate = null;
-            dragHoverBounds = null;
-            return;
-        }
-        LeafNode targetLeaf = leafNodeAt(targetRoot, mouseX, mouseY);
-        if (targetLeaf == null) {
-            dropCandidate = null;
-            dragHoverBounds = null;
-            return;
-        }
-        LayoutProjection.LeafPlacement targetPlacement =
-                projection.visibleLeaf(targetLeaf.nodeId()).orElse(null);
-        if (targetPlacement == null) {
-            dropCandidate = null;
-            dragHoverBounds = null;
-            return;
-        }
-        DockRect bounds = targetPlacement.bounds();
-        dragHoverBounds = bounds;
-        if (!draggedCanSplice() || !moduleCanSplice(targetLeaf.moduleId())) {
-            dropCandidate = null;
-            return;
-        }
-        DockEdge edge = dropEdge(bounds, mouseX, mouseY);
-        dropCandidate = edge == null ? null : new DropCandidate(targetLeaf.nodeId(), edge, dropBounds(bounds, edge));
-    }
-
-    private boolean moduleCanSplice(String moduleId) {
-        ModulePanel panel = panelsByModuleId.get(moduleId);
-        return panel == null || panel.canSplice();
-    }
-
-    private boolean draggedCanSplice() {
-        FloatingRoot dragged = rootById(activeRootId);
-        if (dragged == null) {
-            return true;
-        }
-        for (LeafNode leaf : LayoutTrees.leaves(dragged.content())) {
-            if (!moduleCanSplice(leaf.moduleId())) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private void executeDrop(DropCandidate candidate) {
-        FloatingRoot draggedRoot = rootById(activeRootId);
-        // The candidate and its highlight were computed from the transient viewport projection. Use
-        // the matching viewport root for geometry as well; mixing it with canonical (possibly
-        // larger-screen) bounds makes a drop jump when the window is temporarily smaller.
-        FloatingRoot targetViewportRoot = rootContainingNode(viewportWorkspace, candidate.targetNodeId());
-        LayoutNode dragged = draggedRoot.content();
-        DockRect targetBounds = projection.boundsFor(candidate.targetNodeId()).orElseThrow(
-                () -> new IllegalStateException("dropped target is not projected: " + candidate.targetNodeId()));
-        int draggedExtent = candidate.edge().axis().extent(draggedRoot.bounds());
-        int targetExtent = candidate.edge().axis().extent(targetBounds);
-        double draggedFraction = (double) draggedExtent / Math.max(1, draggedExtent + targetExtent);
-        double ratio = candidate.edge().draggedFirst() ? draggedFraction : 1.0 - draggedFraction;
-
-        String splitNodeId = "split:" + NodeIds.random();
-        LayoutProjection canonicalProjection = layoutEngine.project(workspace());
-        Map<String, DockSize> restore = new LinkedHashMap<String, DockSize>(workspace().restoreSizes());
-        for (LeafNode leaf : LayoutTrees.leaves(targetViewportRoot.content())) {
-            LayoutProjection.LeafPlacement visible = canonicalProjection.visibleLeaf(leaf.nodeId()).orElse(null);
-            if (visible != null) {
-                restore.put(leaf.nodeId(), visible.bounds().size());
-            }
-        }
-        for (LeafNode leaf : LayoutTrees.leaves(draggedRoot.content())) {
-            LayoutProjection.LeafPlacement visible = canonicalProjection.visibleLeaf(leaf.nodeId()).orElse(null);
-            if (visible != null) {
-                restore.put(leaf.nodeId(), visible.bounds().size());
-            }
-        }
-        DockWorkspace joined = editor.insertSplit(
-                workspace().withRestoreSizes(restore),
-                dragged.nodeId(),
-                candidate.targetNodeId(),
-                candidate.edge(),
-                splitNodeId,
-                ratio);
-        String joinedRootId = rootContainingNode(joined, splitNodeId).rootId();
-        DockRect expandedBounds = expandedDockBounds(
-                targetViewportRoot.bounds(), draggedRoot.bounds(), candidate.edge());
-        LayoutNode joinedContent = rootContainingNode(joined, splitNodeId).content();
-        DockSize fitted = layoutEngine.preferredSize(joined, joinedContent);
-        DockSize minimum = minimumOf(layoutEngine.project(joined), joinedRootId);
-        expandedBounds = clampRectToViewport(new DockRect(
-                expandedBounds.x(), expandedBounds.y(),
-                Math.max(1, fitted.width()), Math.max(1, fitted.height())), minimum);
-        joined = editor.setRootBounds(joined, joinedRootId, expandedBounds);
-        joined = editor.raiseRoot(joined, joinedRootId);
-        replaceWorkspace(joined, true);
-    }
-
-    private DockRect expandedDockBounds(DockRect target, DockRect dragged, DockEdge edge) {
-        int width = target.width();
-        int height = target.height();
-        int x = target.x();
-        int y = target.y();
-        if (edge.axis() == DockAxis.HORIZONTAL) {
-            width = (int) Math.min(
-                    (long) screenWidth,
-                    (long) target.width() + dragged.width() + DIVIDER_THICKNESS);
-            height = Math.min(screenHeight, Math.max(target.height(), dragged.height()));
-            if (edge == DockEdge.LEFT) {
-                x = Math.max(0, target.right() - width);
-            }
-        } else {
-            width = Math.min(screenWidth, Math.max(target.width(), dragged.width()));
-            height = (int) Math.min(
-                    (long) screenHeight,
-                    (long) target.height() + dragged.height() + DIVIDER_THICKNESS);
-            if (edge == DockEdge.TOP) {
-                y = Math.max(0, target.bottom() - height);
-            }
-        }
-        return clampRectToViewport(new DockRect(x, y, width, height), DockSize.ZERO);
-    }
-
-    private void snapActiveRoot() {
-        FloatingRoot active = rootById(activeRootId);
-        DockRect bounds = active.bounds();
-        List<Integer> xCandidates = new ArrayList<Integer>();
-        List<Integer> yCandidates = new ArrayList<Integer>();
-        xCandidates.add(0);
-        xCandidates.add(screenWidth - bounds.width());
-        yCandidates.add(0);
-        yCandidates.add(screenHeight - bounds.height());
-
-        for (FloatingRoot target : viewportWorkspace.roots()) {
-            if (target.rootId().equals(active.rootId()) || !rootEffectivelyVisible(target.rootId())) {
-                continue;
-            }
-            xCandidates.add(target.bounds().x());
-            xCandidates.add(target.bounds().right());
-            xCandidates.add(target.bounds().x() - bounds.width());
-            xCandidates.add(target.bounds().right() - bounds.width());
-            yCandidates.add(target.bounds().y());
-            yCandidates.add(target.bounds().bottom());
-            yCandidates.add(target.bounds().y() - bounds.height());
-            yCandidates.add(target.bounds().bottom() - bounds.height());
-        }
-        int snappedX = closestSnap(bounds.x(), xCandidates);
-        int snappedY = closestSnap(bounds.y(), yCandidates);
-        DockRect snapped = clampRectToViewport(
-                new DockRect(snappedX, snappedY, bounds.width(), bounds.height()),
-                rootMinimum(active.rootId()));
-        replaceWorkspace(editor.setRootBounds(workspace(), active.rootId(), snapped), false);
-    }
-
-    private static int closestSnap(int current, List<Integer> candidates) {
-        int result = current;
-        int distance = SNAP_DISTANCE + 1;
-        for (int candidate : candidates) {
-            int candidateDistance = Math.abs(candidate - current);
-            if (candidateDistance < distance) {
-                result = candidate;
-                distance = candidateDistance;
-            }
-        }
-        return result;
-    }
-
-    // --- 分隔条与根缩放 -----------------------------------------------------------
-
-    private void resizeDivider(double mouseX, double mouseY) {
-        LayoutNode node = findNode(activeSplitId);
-        if (!(node instanceof SplitNode)) {
-            return;
-        }
-        resizeShellDivider((SplitNode) node, mouseX, mouseY);
-    }
-
-    private void resizeShellDivider(SplitNode split, double mouseX, double mouseY) {
-        DockRect seam = activeDividerBounds;
-        if (seam == null) {
-            return;
-        }
-        int delta = split.axis() == DockAxis.VERTICAL
-                ? (int) Math.round(mouseY - resizeLastY)
-                : (int) Math.round(mouseX - resizeLastX);
-        List<LeafNode> firstTouch = leavesOnSeam(split.first(), seam, split.axis(), true);
-        List<LeafNode> secondTouch = leavesOnSeam(split.second(), seam, split.axis(), false);
-        if (firstTouch.isEmpty() && secondTouch.isEmpty()) {
-            return;
-        }
-        for (LeafNode leaf : firstTouch) {
-            delta = Math.max(delta, minExtent(leaf, split.axis()) - axisExtent(leaf, split.axis()));
-        }
-        for (LeafNode leaf : secondTouch) {
-            delta = Math.min(delta, axisExtent(leaf, split.axis()) - minExtent(leaf, split.axis()));
-        }
-        if (delta == 0) {
-            return;
-        }
-        FloatingRoot root = rootById(activeRootId);
-        Map<String, DockSize> restore = new LinkedHashMap<String, DockSize>(workspace().restoreSizes());
-        if (root != null) {
-            for (LeafNode leaf : LayoutTrees.leaves(root.content())) {
-                LayoutProjection.LeafPlacement visible = projection.visibleLeaf(leaf.nodeId()).orElse(null);
-                if (visible != null) {
-                    restore.put(leaf.nodeId(), visible.bounds().size());
-                }
-            }
-        }
-        applySeamDelta(restore, firstTouch, split.axis(), delta);
-        applySeamDelta(restore, secondTouch, split.axis(), -delta);
-        DockWorkspace next = workspace().withRestoreSizes(restore);
-
-        int firstMain = subtreeMainAfterDelta(split.first(), firstTouch, split.axis(), delta);
-        int secondMain = subtreeMainAfterDelta(split.second(), secondTouch, split.axis(), -delta);
-        int available = Math.max(1, firstMain + secondMain);
-        next = editor.setSplitRatio(next, split.nodeId(),
-                clampStoredRatio(split, available, (double) firstMain / available));
-
-        if (root != null) {
-            DockSize fitted = layoutEngine.preferredSize(next, root.content());
-            next = editor.setRootBounds(next, root.rootId(), clampRectToViewport(
-                    new DockRect(
-                            root.bounds().x(), root.bounds().y(),
-                            Math.max(1, fitted.width()), Math.max(1, fitted.height())),
-                    rootMinimum(root.rootId())));
-        }
-        if (!next.equals(workspace())) {
-            replaceWorkspace(next, false);
-            resizeLastX = mouseX;
-            resizeLastY = mouseY;
-            activeDividerBounds = closestDividerBounds(split.nodeId(), mouseX, mouseY);
-        }
-    }
-
-    private DockRect closestDividerBounds(String splitNodeId, double mouseX, double mouseY) {
-        DockRect closest = null;
-        double best = Double.MAX_VALUE;
-        for (LayoutProjection.DividerPlacement divider : projection.dividers()) {
-            if (!divider.splitNodeId().equals(splitNodeId)) {
-                continue;
-            }
-            DockRect bounds = divider.bounds();
-            double dx = mouseX - (bounds.x() + bounds.width() / 2.0);
-            double dy = mouseY - (bounds.y() + bounds.height() / 2.0);
-            double distance = dx * dx + dy * dy;
-            if (distance < best) {
-                closest = bounds;
-                best = distance;
-            }
-        }
-        return closest;
-    }
-
-    private void applySeamDelta(
-            Map<String, DockSize> restore, List<LeafNode> leaves, DockAxis axis, int delta) {
-        for (LeafNode leaf : leaves) {
-            DockRect bounds = projection.boundsFor(leaf.nodeId()).orElse(null);
-            if (bounds == null) {
-                continue;
-            }
-            int width = axis == DockAxis.HORIZONTAL ? Math.max(1, bounds.width() + delta) : bounds.width();
-            int height = axis == DockAxis.VERTICAL ? Math.max(1, bounds.height() + delta) : bounds.height();
-            restore.put(leaf.nodeId(), new DockSize(width, height));
-        }
-    }
-
-    private int subtreeMainAfterDelta(LayoutNode side, List<LeafNode> touching, DockAxis axis, int delta) {
-        int min = Integer.MAX_VALUE;
-        int max = Integer.MIN_VALUE;
-        boolean any = false;
-        for (LeafNode leaf : LayoutTrees.leaves(side)) {
-            DockRect bounds = projection.boundsFor(leaf.nodeId()).orElse(null);
-            if (bounds == null) {
-                continue;
-            }
-            any = true;
-            int start;
-            int end;
-            if (axis == DockAxis.VERTICAL) {
-                start = bounds.y();
-                end = bounds.bottom() + (containsLeaf(touching, leaf) ? delta : 0);
-            } else {
-                start = bounds.x();
-                end = bounds.right() + (containsLeaf(touching, leaf) ? delta : 0);
-            }
-            min = Math.min(min, start);
-            max = Math.max(max, end);
-        }
-        return any ? Math.max(1, max - min) : 1;
-    }
-
-    private static boolean containsLeaf(List<LeafNode> leaves, LeafNode leaf) {
-        for (LeafNode candidate : leaves) {
-            if (candidate.nodeId().equals(leaf.nodeId())) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private int axisExtent(LeafNode leaf, DockAxis axis) {
-        DockRect bounds = projection.boundsFor(leaf.nodeId()).orElse(null);
-        if (bounds == null) {
-            return 1;
-        }
-        return axis == DockAxis.VERTICAL ? bounds.height() : bounds.width();
-    }
-
-    private int minExtent(LeafNode leaf, DockAxis axis) {
-        ModulePanel panel = panelsByModuleId.get(leaf.moduleId());
-        if (panel == null) {
-            return 1;
-        }
-        return axis == DockAxis.VERTICAL ? panel.minHeight() : panel.minWidth();
-    }
-
-    private List<LeafNode> leavesOnSeam(LayoutNode side, DockRect seam, DockAxis axis, boolean firstSide) {
-        List<LeafNode> touching = new ArrayList<LeafNode>();
-        for (LeafNode leaf : LayoutTrees.leaves(side)) {
-            DockRect bounds = projection.boundsFor(leaf.nodeId()).orElse(null);
-            if (bounds == null) {
-                continue;
-            }
-            boolean onEdge = axis == DockAxis.VERTICAL
-                    ? (firstSide
-                            ? Math.abs(bounds.bottom() - seam.y()) <= 1
-                            : Math.abs(bounds.y() - seam.y()) <= 1)
-                        && bounds.x() < seam.right() && bounds.right() > seam.x()
-                    : (firstSide
-                            ? Math.abs(bounds.right() - seam.x()) <= 1
-                            : Math.abs(bounds.x() - seam.x()) <= 1)
-                        && bounds.y() < seam.bottom() && bounds.bottom() > seam.y();
-            if (onEdge) {
-                touching.add(leaf);
-            }
-        }
-        return touching;
-    }
-
-    private double clampStoredRatio(SplitNode split, int available, double ratio) {
-        DockSize firstMinimum = projection.minimumSizes().getOrDefault(split.first().nodeId(), DockSize.ZERO);
-        DockSize secondMinimum = projection.minimumSizes().getOrDefault(split.second().nodeId(), DockSize.ZERO);
-        int firstExtent = split.axis().extent(firstMinimum);
-        int secondExtent = split.axis().extent(secondMinimum);
-        double minimumRatio = 0.05;
-        double maximumRatio = 0.95;
-        if ((long) firstExtent + secondExtent <= available) {
-            minimumRatio = Math.max(minimumRatio, (double) firstExtent / available);
-            maximumRatio = Math.min(maximumRatio, 1.0 - (double) secondExtent / available);
-        }
-        return Math.max(minimumRatio, Math.min(maximumRatio, ratio));
-    }
-
-    // --- 命中测试与查询 -----------------------------------------------------------
-
-    /** 分隔条命中（供宿主画 hover 高亮/改光标）；无命中返回 null。 */
-    public static final class DividerHit {
-        private final String splitNodeId;
-        private final DockAxis axis;
-        private final DockRect bounds;
-
-        DividerHit(String splitNodeId, DockAxis axis, DockRect bounds) {
-            this.splitNodeId = splitNodeId;
-            this.axis = axis;
-            this.bounds = bounds;
-        }
-
-        public String splitNodeId() {
-            return splitNodeId;
-        }
-
-        public DockAxis axis() {
-            return axis;
-        }
-
-        public DockRect bounds() {
-            return bounds;
-        }
-
-        @Override
-        public String toString() {
-            return "DividerHit[splitNodeId=" + splitNodeId + ", axis=" + axis + ", bounds=" + bounds + "]";
-        }
-    }
-
-    /** 命中光标下的分隔条（越界 chrome 不做，因此不需要额外命中区）。 */
-    public DividerHit dividerAt(double mouseX, double mouseY) {
-        ensureProjection();
-        FloatingRoot root = topRootAt(mouseX, mouseY, null);
-        return root == null ? null : dividerAt(root, mouseX, mouseY);
-    }
-
-    private DividerHit dividerAt(FloatingRoot root, double mouseX, double mouseY) {
-        for (LayoutProjection.DividerPlacement divider : projection.dividers()) {
-            if (!LayoutTrees.contains(root.content(), divider.splitNodeId())) {
-                continue;
-            }
-            DockRect bounds = divider.bounds();
-            if (bounds == null || bounds.width() <= 0 && bounds.height() <= 0) {
-                continue;
-            }
-            DockRect hit = new DockRect(
-                    bounds.x() - DIVIDER_HIT_PADDING,
-                    bounds.y() - DIVIDER_HIT_PADDING,
-                    Math.max(1, bounds.width()) + 2 * DIVIDER_HIT_PADDING,
-                    Math.max(1, bounds.height()) + 2 * DIVIDER_HIT_PADDING);
-            if (contains(hit, mouseX, mouseY)) {
-                return new DividerHit(divider.splitNodeId(), divider.axis(), bounds);
-            }
-        }
-        return null;
-    }
-
     /**
      * Returns a leaf in the topmost floating root at the point. On a divider, returns a representative
      * leaf from that root so the host still blocks click-through.
      */
     public ModulePanel topPanelAt(double mouseX, double mouseY) {
         ensureProjection();
-        FloatingRoot root = topRootAt(mouseX, mouseY, null);
+        FloatingRoot root = topRootAt(mouseX, mouseY);
         if (root == null) {
             return null;
         }
@@ -1800,16 +629,10 @@ public final class DockManager {
 
     public ModulePanel topLeafAt(double mouseX, double mouseY) {
         ensureProjection();
-        FloatingRoot root = topRootAt(mouseX, mouseY, null);
+        FloatingRoot root = topRootAt(mouseX, mouseY);
         return root == null ? null : leafAt(root, mouseX, mouseY);
     }
 
-    /** 光标下最上层叶子的标题栏 tooltip（宿主用 {@code drawHoveringText} 画出来）。 */
-    public String titleBarTooltipAt(double mouseX, double mouseY) {
-        ModulePanel leaf = topLeafAt(mouseX, mouseY);
-        // 固定五区的叶子没有自己的标题栏/关闭按钮；这里返回 null 避免与按钮 tooltip 重复。
-        return leaf == null || leaf.hosted ? null : leaf.titleBarTooltip(mouseX, mouseY);
-    }
     /**
      * 面板所在根的绘制 z。
      *
@@ -1869,26 +692,10 @@ public final class DockManager {
         return rootStack.roots();
     }
 
-    private static boolean hasVisibleLeaf(DockWorkspace workspace, LayoutNode node) {
-        if (node instanceof LeafNode) {
-            return workspace.policyFor(((LeafNode) node).moduleId()).visible();
-        }
-        SplitNode split = (SplitNode) node;
-        return hasVisibleLeaf(workspace, split.first()) || hasVisibleLeaf(workspace, split.second());
-    }
-
-    private static boolean intersects(DockRect first, DockRect second) {
-        return first.x() < second.right()
-                && first.right() > second.x()
-                && first.y() < second.bottom()
-                && first.bottom() > second.y();
-    }
-
     // --- 渲染 --------------------------------------------------------------------
 
     /**
-     * 背景层：按绘制顺序画每个根的 chrome（拼接根只画一次 9-slice）、区段标题、内容与槽位，
-     * 最后画拖拽预览高亮。
+     * 背景层：按绘制顺序画每个根的外框、面板内容和槽位。
      *
      * <p>Z 序：每个根占一条"重叠带"（{@link #paintZOf(FloatingRoot)} = 带号 × {@link #ROOT_LAYER_Z}），
      * 同一根内部再按固定偏移分层；带内则靠调用顺序（后画的在上）。{@link #paintOrderRoots()} 的
@@ -1906,10 +713,8 @@ public final class DockManager {
         ensureProjection();
         ModulePanel hoveredLeaf = topLeafAt(mouseX, mouseY);
         List<FloatingRoot> paintOrder = paintOrderRoots();
-        float dropHighlightZ = zLevel;
         for (FloatingRoot root : paintOrder) {
             float rootZ = zLevel + paintZOf(root);
-            dropHighlightZ = Math.max(dropHighlightZ, rootZ);
             boolean composite = visibleLeafCount(root) > 1;
             if (composite) {
                 for (LeafNode leaf : leavesOf(root)) {
@@ -1921,20 +726,12 @@ public final class DockManager {
                             partialTicks, rootZ);
                 }
             }
-            // 单叶窗口也要画整窗 chrome：它的叶子只画标题条（走 renderSectionHeader）。
-            // 之前单叶窗口依赖 ModulePanel.renderFrame，而该入口对 hosted 叶子会早退，
-            // 于是"只有一个面板的窗口"（例如默认布局里的编码窗口）没有背景，只剩标题文字。
-            if (host.fixedLayout()) {
-                if ("fixed-main".equals(root.rootId())) {
-                    com.github.aeddddd.ae2enhanced.client.gui.terminal.FixedTerminalChrome.drawMain(
-                            root.bounds(), host.fixedOptions(), rootZ);
-                } else if ("fixed-footer".equals(root.rootId())) {
-                    com.github.aeddddd.ae2enhanced.client.gui.terminal.FixedTerminalChrome.drawFooter(
-                            root.bounds(), host.fixedOptions(), rootZ);
-                }
-                // fixed-right 附件由每个面板按 extra_panels 独立绘制，不填 union 背景。
-            } else {
-                ModulePanel.renderRootChrome(contentChromeBounds(root), false, rootZ);
+            if ("fixed-main".equals(root.rootId())) {
+                com.github.aeddddd.ae2enhanced.client.gui.terminal.FixedTerminalChrome.drawMain(
+                        root.bounds(), host.fixedOptions(), rootZ);
+            } else if ("fixed-footer".equals(root.rootId())) {
+                com.github.aeddddd.ae2enhanced.client.gui.terminal.FixedTerminalChrome.drawFooter(
+                        root.bounds(), host.fixedOptions(), rootZ);
             }
             for (LeafNode leaf : paintLeaves(root)) {
                 if (!projection.visibleLeaf(leaf.nodeId()).isPresent()) {
@@ -1949,7 +746,6 @@ public final class DockManager {
                 if (!composite) {
                     panel.renderUnderlay(routedX, routedY, partialTicks, rootZ);
                 }
-                panel.renderSectionHeader(routedX, routedY, rootZ);
                 panel.renderBackgroundContent(routedX, routedY, partialTicks, rootZ);
             }
             if (slotRenderer != null) {
@@ -1969,11 +765,7 @@ public final class DockManager {
                     Ae2ModernArt.finishItemLighting();
                 }
             }
-            if (!host.fixedLayout()) {
-                ModulePanel.renderResizeGrip(root.bounds(), rootZ);
-            }
         }
-        renderDropHighlight(mouseX, mouseY, dropHighlightZ + ROOT_LAYER_Z);
     }
 
     /**
@@ -1981,7 +773,7 @@ public final class DockManager {
      */
     public void renderForeground(int mouseX, int mouseY, float partialTicks, float zLevel) {
         ensureProjection();
-        FloatingRoot hoveredRoot = topRootAt(mouseX, mouseY, null);
+        FloatingRoot hoveredRoot = topRootAt(mouseX, mouseY);
         ModulePanel hoveredLeaf = topLeafAt(mouseX, mouseY);
         for (FloatingRoot root : paintOrderRoots()) {
             float rootZ = zLevel + paintZOf(root) + FOREGROUND_Z;
@@ -2008,41 +800,6 @@ public final class DockManager {
         return panel == hoveredLeaf ? coordinate : Integer.MIN_VALUE;
     }
 
-    private void renderDropHighlight(double mouseX, double mouseY, float zLevel) {
-        if (mode != Mode.DRAG_ROOT || dragHoverBounds == null) {
-            return;
-        }
-        boolean pushed = NinePatch.pushZLevel(zLevel);
-        // While a root is dragged, outline the thin splice bands of the leaf under the pointer.
-        // The band that would actually receive the drop is emphasized below.
-        for (DockEdge edge : DockEdge.values()) {
-            DockRect zone = dropBounds(dragHoverBounds, edge);
-            Gui.drawRect(zone.x(), zone.y(), zone.right(), zone.bottom(), DROP_ZONE_FILL_COLOR);
-        }
-        if (dropCandidate != null) {
-            DockRect bounds = dropCandidate.highlightBounds();
-            Gui.drawRect(bounds.x(), bounds.y(), bounds.right(), bounds.bottom(), DROP_FILL_COLOR);
-            Gui.drawRect(bounds.x(), bounds.y(), bounds.right(), bounds.y() + 1, DROP_BORDER_COLOR);
-            Gui.drawRect(bounds.x(), bounds.bottom() - 1, bounds.right(), bounds.bottom(), DROP_BORDER_COLOR);
-            Gui.drawRect(bounds.x(), bounds.y(), bounds.x() + 1, bounds.bottom(), DROP_BORDER_COLOR);
-            Gui.drawRect(bounds.right() - 1, bounds.y(), bounds.right(), bounds.bottom(), DROP_BORDER_COLOR);
-        }
-        NinePatch.popZLevel(pushed);
-    }
-
-    /** 宿主可用它把 hover 的分隔条画成 1px 规则线（MEST 只在编辑器里画）。 */
-    public List<LayoutProjection.DividerPlacement> dividersOfForTest(String rootId) {
-        ensureProjection();
-        List<LayoutProjection.DividerPlacement> rules = new ArrayList<LayoutProjection.DividerPlacement>();
-        FloatingRoot root = rootById(rootId);
-        for (LayoutProjection.DividerPlacement divider : projection.dividers()) {
-            if (LayoutTrees.contains(root.content(), divider.splitNodeId())) {
-                rules.add(divider);
-            }
-        }
-        return rules;
-    }
-
     // --- 内部查询 ----------------------------------------------------------------
 
     /** Cached equivalent of {@code LayoutTrees.leaves(root.content())} for hot paths. */
@@ -2055,10 +812,7 @@ public final class DockManager {
         return cached;
     }
 
-    /**
-     * Top-to-bottom paint order so a joined lower section is committed before siblings draw their
-     * title strips on top of it.
-     */
+    /** 同一根内按从上到下的顺序绘制面板。 */
     private List<LeafNode> paintLeaves(FloatingRoot root) {
         List<LeafNode> leaves = leavesOf(root);
         if (leaves.size() < 2) {
@@ -2072,11 +826,11 @@ public final class DockManager {
         return ordered;
     }
 
-    private FloatingRoot topRootAt(double mouseX, double mouseY, String excludedRootId) {
+    private FloatingRoot topRootAt(double mouseX, double mouseY) {
         List<FloatingRoot> order = paintOrderRoots();
         for (int i = order.size() - 1; i >= 0; i--) {
             FloatingRoot root = order.get(i);
-            if (root.rootId().equals(excludedRootId) || !rootEffectivelyVisible(root.rootId())) {
+            if (!rootEffectivelyVisible(root.rootId())) {
                 continue;
             }
             if (contains(root.bounds(), mouseX, mouseY)) {
@@ -2084,49 +838,6 @@ public final class DockManager {
             }
         }
         return null;
-    }
-
-    private LayoutNode findNode(String nodeId) {
-        for (FloatingRoot root : workspace().roots()) {
-            Optional<LayoutNode> node = LayoutTrees.find(root.content(), nodeId);
-            if (node.isPresent()) {
-                return node.get();
-            }
-        }
-        throw new IllegalArgumentException("unknown node: " + nodeId);
-    }
-
-    /** The section whose title bar sits in the window's top-right corner carries the float button. */
-    private static LeafNode topRightLeaf(FloatingRoot root, LayoutProjection source) {
-        LeafNode best = null;
-        DockRect bestBounds = null;
-        for (LeafNode leaf : LayoutTrees.leaves(root.content())) {
-            LayoutProjection.LeafPlacement placement = source.visibleLeaf(leaf.nodeId()).orElse(null);
-            if (placement == null) {
-                continue;
-            }
-            DockRect bounds = placement.bounds();
-            if (best == null || bounds.y() < bestBounds.y()
-                    || (bounds.y() == bestBounds.y() && bounds.right() > bestBounds.right())) {
-                best = leaf;
-                bestBounds = bounds;
-            }
-        }
-        return best;
-    }
-
-    private boolean otherAnchoredVisible(FloatingRoot self, LayoutProjection source) {
-        for (FloatingRoot other : viewportWorkspace.roots()) {
-            if (other == self || other.floating()) {
-                continue;
-            }
-            for (LeafNode leaf : LayoutTrees.leaves(other.content())) {
-                if (source.visibleLeaf(leaf.nodeId()).isPresent()) {
-                    return true;
-                }
-            }
-        }
-        return false;
     }
 
     private ModulePanel leafAt(FloatingRoot root, double mouseX, double mouseY) {
@@ -2159,21 +870,6 @@ public final class DockManager {
         return count;
     }
 
-    private DockRect contentChromeBounds(FloatingRoot root) {
-        DockRect union = null;
-        for (LeafNode leaf : leavesOf(root)) {
-            LayoutProjection.LeafPlacement placement = projection.visibleLeaf(leaf.nodeId()).orElse(null);
-            if (placement == null) {
-                continue;
-            }
-            // Leaf placement is the generated window only; decoration hanging outside the leaf must
-            // not widen the return-centering union.
-            DockRect bounds = placement.bounds();
-            union = union == null ? bounds : union.union(bounds);
-        }
-        return union;
-    }
-
     private boolean rootEffectivelyVisible(String rootId) {
         for (LayoutProjection.RootPlacement root : projection.roots()) {
             if (root.rootId().equals(rootId)) {
@@ -2186,89 +882,6 @@ public final class DockManager {
     private DockRect projectionBounds(String nodeId) {
         ensureProjection();
         return projection.boundsFor(nodeId).orElse(null);
-    }
-
-    private DockSize rootMinimum(String rootId) {
-        for (LayoutProjection.RootPlacement root : projection.roots()) {
-            if (root.rootId().equals(rootId)) {
-                return root.minimumSize();
-            }
-        }
-        return DockSize.ZERO;
-    }
-
-    private FloatingRoot rootById(String rootId) {
-        for (FloatingRoot root : viewportWorkspace.roots()) {
-            if (root.rootId().equals(rootId)) {
-                return root;
-            }
-        }
-        throw new IllegalArgumentException("unknown root: " + rootId);
-    }
-
-    private ModuleLayoutPolicy policyFor(LeafNode leaf) {
-        return workspace().policyFor(leaf.moduleId());
-    }
-
-    private enum Mode {
-        NONE,
-        PENDING_ROOT_DRAG,
-        PENDING_LEAF_DRAG,
-        DRAG_ROOT,
-        RESIZE_ROOT,
-        RESIZE_DIVIDER
-    }
-
-    private boolean canResizeNode(LayoutNode node) {
-        if (node instanceof LeafNode) {
-            return policyFor((LeafNode) node).resizable();
-        }
-        SplitNode split = (SplitNode) node;
-        return canResizeNode(split.first()) && canResizeNode(split.second());
-    }
-
-    private static boolean inRootResizeHandle(DockRect bounds, double mouseX, double mouseY) {
-        return mouseX >= bounds.right() - ModulePanel.RESIZE_HANDLE
-                && mouseX < bounds.right()
-                && mouseY >= bounds.bottom() - ModulePanel.RESIZE_HANDLE
-                && mouseY < bounds.bottom();
-    }
-
-    private static int dropZoneThickness(DockRect bounds) {
-        return Math.max(
-                DROP_ZONE_MIN,
-                Math.min(DROP_ZONE_MAX, Math.min(bounds.width(), bounds.height()) / 8));
-    }
-
-    private static DockEdge dropEdge(DockRect bounds, double mouseX, double mouseY) {
-        int zone = dropZoneThickness(bounds);
-        double left = mouseX - bounds.x();
-        double right = bounds.right() - mouseX;
-        double top = mouseY - bounds.y();
-        double bottom = bounds.bottom() - mouseY;
-        double minimum = Math.min(Math.min(left, right), Math.min(top, bottom));
-        if (minimum > zone) {
-            return null;
-        }
-        if (minimum == left) {
-            return DockEdge.LEFT;
-        }
-        if (minimum == right) {
-            return DockEdge.RIGHT;
-        }
-        if (minimum == top) {
-            return DockEdge.TOP;
-        }
-        return DockEdge.BOTTOM;
-    }
-
-    private static DockRect dropBounds(DockRect target, DockEdge edge) {
-        int zone = dropZoneThickness(target);
-        int width = edge.axis() == DockAxis.HORIZONTAL ? zone : target.width();
-        int height = edge.axis() == DockAxis.VERTICAL ? zone : target.height();
-        int x = edge == DockEdge.RIGHT ? target.right() - width : target.x();
-        int y = edge == DockEdge.BOTTOM ? target.bottom() - height : target.y();
-        return new DockRect(x, y, width, height);
     }
 
     private static boolean contains(DockRect bounds, double mouseX, double mouseY) {
@@ -2305,14 +918,5 @@ public final class DockManager {
                             panel.defaults()));
         }
         return new ModuleCatalog(entries);
-    }
-    /** 供宿主使用：拖拽预览高亮的根叶子 bounds（无则为 null）。 */
-    public DockRect dragHoverBoundsForTest() {
-        return dragHoverBounds;
-    }
-
-    /** 供宿主使用：当前是否会执行拼接（拖拽预览高亮用）。 */
-    public DropCandidate dropCandidateForTest() {
-        return dropCandidate;
     }
 }

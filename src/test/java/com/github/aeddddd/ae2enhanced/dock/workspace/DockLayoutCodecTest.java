@@ -20,6 +20,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 import com.github.aeddddd.ae2enhanced.dock.model.DockRect;
+import com.github.aeddddd.ae2enhanced.dock.model.FloatingRoot;
 import com.github.aeddddd.ae2enhanced.dock.model.FixedTerminalOptions;
 import com.github.aeddddd.ae2enhanced.dock.model.LeafNode;
 import com.github.aeddddd.ae2enhanced.dock.model.ModuleLayoutPolicy;
@@ -159,7 +160,8 @@ class DockLayoutCodecTest {
                 WorkspacePersistenceFixtures.workspace();
         ArrayList<com.github.aeddddd.ae2enhanced.dock.model.FloatingRoot> roots =
                 new ArrayList<com.github.aeddddd.ae2enhanced.dock.model.FloatingRoot>(base.roots());
-        roots.set(0, roots.get(0).withMode(true, false).withGroup(2).withHidden(true));
+        FloatingRoot first = roots.get(0);
+        roots.set(0, new FloatingRoot(first.rootId(), first.bounds(), first.content(), true, false, 2, true));
         String encoded = codec().encode(base.withRoots(roots));
 
         com.github.aeddddd.ae2enhanced.dock.model.FloatingRoot decoded =

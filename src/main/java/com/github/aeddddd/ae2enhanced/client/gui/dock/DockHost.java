@@ -11,7 +11,7 @@ import com.github.aeddddd.ae2enhanced.dock.workspace.LegacyMigrationContext;
 /**
  * {@link DockManager} 与宿主 GUI 之间的唯一接口。
  *
- * <p>DockManager 的手势/几何/状态机路径<strong>不得</strong>触碰 Minecraft 单例：屏幕尺寸、修饰键、
+ * <p>DockManager 的手势/几何/状态机路径<strong>不得</strong>触碰 Minecraft 单例：屏幕尺寸、
  * 持久化都由宿主提供，因此整条逻辑链路可以在无头 JUnit 里驱动。MC 依赖只出现在 DockManager 的渲染
  * 方法里（{@code Gui}/{@code GlStateManager}/{@code Minecraft#fontRenderer}），测试不调用它们。</p>
  */
@@ -30,24 +30,7 @@ public interface DockHost {
      */
     DockLayoutPersistence createPersistence(DockLayoutCodec codec);
 
-    /** Alt 键（1.12.2 的 {@code Screen.hasAltDown()}）；用于"把拼接窗口中的分片拖出来"。 */
-    default boolean altDown() {
-        return false;
-    }
-
-    /** Ctrl 键（1.12.2 的 {@code Screen.hasControlDown()}）；按下时拖标题条移动整个窗口。 */
-    default boolean controlDown() {
-        return false;
-    }
-
-    /** Shift 键；拖动右下握把时按比例缩放窗口。 */
-    default boolean shiftDown() {
-        return false;
-    }
-
-    /**
-     * 模块可见性被<b>本地布局操作</b>改变后回调（标题栏关闭按钮、{@link DockManager#revealModule}、
-     * {@link DockManager#toggleVisible}）。
+    /** 可见性改变时通知宿主同步当前模块集合。
      *
      * <p>宿主要在这里把新的可见集合同步出去（终端会推送 {@code panelMask}）。漏掉这个回调的话，
      * 服务端的旧 mask 会在下一次同步时把刚关掉的模块"还原"回来。</p>
@@ -62,21 +45,6 @@ public interface DockHost {
     default DockWorkspace createDefaultWorkspace(ModuleCatalog catalog, LegacyMigrationContext geometry,
             java.util.function.UnaryOperator<DockWorkspace> shellFit) {
         return DockWorkspaceDefaults.create(catalog, geometry, shellFit);
-    }
-
-    /**
-     * 客户端配置目录（{@code config/<modid>/spliced_terminal}）。
-     *
-     * <p>布局预设银行（{@code presets.json}）与分享目录都落在这里。返回 {@code null} 表示
-     * 本次会话不提供文件级功能：预设/导入导出整体降级，其余行为不变。</p>
-     */
-    default java.nio.file.Path configDir() {
-        return null;
-    }
-
-    /** 固定五区宿主不开放 root 拖动、拆分、缩放手势或 MEST 编辑器。 */
-    default boolean fixedLayout() {
-        return false;
     }
 
     default FixedTerminalOptions fixedOptions() {

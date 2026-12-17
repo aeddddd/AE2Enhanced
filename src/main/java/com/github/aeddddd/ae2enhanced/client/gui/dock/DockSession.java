@@ -43,18 +43,16 @@ final class DockSession {
         this.persistedRevision = persisted ? revision : -1L;
     }
 
-    void allowPersistence() {
-        this.persistenceBlocked = false;
-    }
-
-    void markUserEdit() {
-        this.persistenceBlocked = false;
+    void markChanged(boolean userEdit) {
+        if (userEdit) {
+            this.persistenceBlocked = false;
+        }
         this.revision++;
     }
 
-    void save(DockWorkspace workspace, boolean gestureActive) {
+    void save(DockWorkspace workspace) {
         if (persistence == null || workspace == null || persistedRevision == revision
-                || persistenceBlocked || gestureActive) {
+                || persistenceBlocked) {
             return;
         }
         try {

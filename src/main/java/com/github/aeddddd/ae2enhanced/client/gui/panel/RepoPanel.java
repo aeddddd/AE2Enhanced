@@ -4,7 +4,6 @@ import appeng.client.gui.AEBaseGui;
 import appeng.client.gui.widgets.GuiScrollbar;
 import appeng.client.me.InternalSlotME;
 import appeng.client.me.SlotME;
-import com.github.aeddddd.ae2enhanced.client.gui.dock.Ae2ModernArt;
 import com.github.aeddddd.ae2enhanced.client.gui.dock.ModulePanel;
 import com.github.aeddddd.ae2enhanced.client.gui.dock.NinePatch;
 import com.github.aeddddd.ae2enhanced.client.gui.util.CraftingHighlight;
@@ -16,12 +15,11 @@ import net.minecraft.inventory.Slot;
 import java.util.*;
 
 /**
- * 物品仓库模块：承接 {@code OmniItemRepo} 的 R3 分页物品列表（ME 展示槽位 + 搜索框 + 自持滚动条 +
- * 5 个标题栏控件）。
+ * 物品仓库模块：负责分页物品列表、搜索框和滚动条。
  *
  * <h3>可变列</h3>
  * <p>列数不是常量：{@code columns = contentWidth / 18}（钳制到 [9, maxRepoColumns]），行数同理。
- * 面板被拖动/缩放时列行会变，{@code InternalSlotME} 的坐标是构造期固化的，因此</p>
+ * 终端设置或视口大小可改变列数和行数。由于 {@code InternalSlotME} 的坐标在构造时确定：</p>
  * <ul>
  *   <li>形状（列行数）变化 → 重建整批 {@link InternalSlotME}，宿主下一个 tick 重建尾部 {@code SlotME}
  *       （与 {@code AEBaseGui.initGui} 的做法一致，保证 ME 槽永远在 {@code inventorySlots} 尾部）；</li>
@@ -35,11 +33,6 @@ import java.util.*;
  * 点击/拖拽经 {@code DockManager} 的内容路由进入 {@link #scrollbarPressed}/{@link #scrollbarDragged}，
  * 滚轮走 {@link #mouseScrolled}。不再注册到 {@code AEBaseGui.setScrollBar}，
  * "窗口遮挡时滚动条仍画在上层且可点"的副作用随之消失。</p>
- *
- * <h3>标题栏控件</h3>
- * <p>右侧控件条（左→右）：合成状态入口、SORT_BY、VIEW_MODE、SORT_DIRECTION、SEARCH_MODE。
- * {@link #titleRightInset()} 为它们预留宽度，{@link #inTitleBarControls(double, double)} 把它们
- * 从"标题栏拖动"里排除（宿主 GUI 会优先把这类点击交给原生按钮分发）。</p>
  */
 public final class RepoPanel extends ModulePanel {
     public static final String MODULE_ID = "repo";
@@ -56,16 +49,6 @@ public final class RepoPanel extends ModulePanel {
     public static final int SCROLLBAR_GAP = 2;
     public static final int DEFAULT_COLUMNS = 9;
     public static final int DEFAULT_ROWS = 5;
-    /** 设置按钮边长（AE2 的 {@code GuiImgButton} 是 16×16）。 */
-    public static final int TITLE_CONTROL_SIZE = 16;
-    public static final int TITLE_CONTROL_GAP = 1;
-    /** 标题栏右侧的设置按钮个数：SORT_BY / VIEW_MODE / SORT_DIRECTION / SEARCH_MODE。 */
-    public static final int TITLE_SETTING_COUNT = 4;
-    /** 合成状态入口（{@code GuiTabButton}）的绘制宽高。 */
-    public static final int CRAFT_STATUS_WIDTH = 20;
-    public static final int CRAFT_STATUS_HEIGHT = 20;
-    /** 模块开关小按钮的边长与间距（与搜索框同一行，右对齐）。 */
-    public static final int MODULE_SWITCH_SIZE = 16;
     /** 配置缺失时的兜底列数上限（与 {@code AE2EnhancedConfig.ClientTerminal.REPO_MAX_COLUMNS} 一致）。 */
     private static final int FALLBACK_MAX_COLUMNS = 26;
 
@@ -86,8 +69,6 @@ public final class RepoPanel extends ModulePanel {
     /** 形状与已登记的 {@code inventorySlots} 不一致（宿主下一个 tick 重建）。 */
     private boolean slotsStale;
     private long layoutVersion;
-    /** 合成状态按钮相对面板顶边向上突出的像素（AE2 的 tab 观感）。 */
-    private static final int CRAFT_STATUS_RAISE = 5;
     private int laidOutWidth = -1;
 
     private Runnable scrollListener;
@@ -250,192 +231,14 @@ public final class RepoPanel extends ModulePanel {
         this.scrollListener = listener;
     }
 
-    // ==================== 模块开关（阶段 3b 的最小显隐入口） ====================
-
     public int scrollBarHeight() {
         // AE2：slotsPerRow * 18 - 2
         return Math.max(15, rows * SLOT_SIZE - 2);
     }
-    public static final int MODULE_SWITCH_GAP = 2;
-
-    /**
-     * 模块开关行的数据来源。
-     *
-     * <p>面板只负责几何、绘制与命中测试；"哪些模块、当前开没开、点了做什么"由宿主（持有
-     * {@code DockManager} 与 {@code panelMask} 的一方）提供。</p>
-     */
-    public interface ModuleSwitchHost {
-        int switchCount();
-
-        /** 按钮上的 1~2 字短标签。 */
-        String switchLabel(int index);
-
-        /** 悬浮提示（完整模块名）。 */
-        String switchTooltip(int index);
-
-        boolean isSwitchOn(int index);
-
-        /** 切换某个模块的可见性。 */
-        void toggleSwitch(int index);
-
-        /** 开关行最左侧是否附带"编辑布局"入口（阶段 4b）。 */
-        default boolean hasEditorButton() {
-            return false;
-        }
-
-        default String editorButtonLabel() {
-            return "";
-        }
-
-        default String editorButtonTooltip() {
-            return "";
-        }
-
-        default void onEditorButton() {
-        }
-    }
-
-    private ModuleSwitchHost moduleSwitchHost;
-
-    public void setModuleSwitchHost(ModuleSwitchHost host) {
-        this.moduleSwitchHost = host;
-    }
-
-    /** 开关行最左侧"编辑布局"入口的边长（与开关同尺寸）。 */
-    public static final int MODULE_SWITCH_EDITOR_SIZE = MODULE_SWITCH_SIZE;
-    /** 入口按钮是否显示。 */
-    private boolean hasEditorButton() {
-        return moduleSwitchHost != null && moduleSwitchHost.hasEditorButton();
-    }
-
-    private int editorButtonReserve() {
-        return hasEditorButton() ? MODULE_SWITCH_EDITOR_SIZE + MODULE_SWITCH_GAP : 0;
-    }
-
-    /** 开关行占用的宽度（含与搜索框之间的间隔）。 */
-    private int moduleSwitchRowWidth() {
-        return editorButtonReserve();
-    }
-
-    /** "编辑布局"入口按钮的位置（开关行最左侧）。 */
-    public int editorButtonX() {
-        return contentLeft() + Math.min(contentWidth(), columns * SLOT_SIZE + SCROLLBAR_GAP + SCROLLBAR_WIDTH)
-                - moduleSwitchRowWidth();
-    }
-
-    public int editorButtonY() {
-        return moduleSwitchY();
-    }
-
-    /** 命中测试：是否点在"编辑布局"入口上。 */
-    public boolean editorButtonAt(double mx, double my) {
-        if (!hasEditorButton() || !visible) {
-            return false;
-        }
-        int left = editorButtonX();
-        int top = editorButtonY();
-        return mx >= left && mx < left + MODULE_SWITCH_EDITOR_SIZE
-                && my >= top && my < top + MODULE_SWITCH_EDITOR_SIZE;
-    }
-
-    public int moduleSwitchX(int index) {
-        int right = contentLeft() + Math.min(contentWidth(), columns * SLOT_SIZE + SCROLLBAR_GAP + SCROLLBAR_WIDTH);
-        // 开关行左端留给"编辑布局"入口（editorButtonReserve），否则 E 按钮会被第 0 个开关盖住
-        return right - moduleSwitchRowWidth() + editorButtonReserve()
-                + index * (MODULE_SWITCH_SIZE + MODULE_SWITCH_GAP);
-    }
-
-    public int moduleSwitchY() {
-        return contentTop() + 1;
-    }
-
-    /** 命中测试：返回开关下标，未命中返回 -1。 */
-    public int moduleSwitchAt(double mx, double my) {
-        if (moduleSwitchHost == null || my < moduleSwitchY() || my >= moduleSwitchY() + MODULE_SWITCH_SIZE) {
-            return -1;
-        }
-        for (int index = 0; index < moduleSwitchHost.switchCount(); index++) {
-            int left = moduleSwitchX(index);
-            if (mx >= left && mx < left + MODULE_SWITCH_SIZE) {
-                return index;
-            }
-        }
-        return -1;
-    }
-
-    @Override
-    public boolean mouseClicked(double mx, double my, int button) {
-        if (button != 0 || !visible) {
-            return false;
-        }
-        if (editorButtonAt(mx, my)) {
-            moduleSwitchHost.onEditorButton();
-            return true;
-        }
-        int index = moduleSwitchAt(mx, my);
-        if (index >= 0) {
-            moduleSwitchHost.toggleSwitch(index);
-            return true;
-        }
-        return false;
-    }
-
-    // ==================== 标题栏控件 ====================
-
-    @Override
-    protected int titleRightInset() {
-        return super.titleRightInset() + titleControlsWidth() + searchFieldWidth() + 8;
-    }
-
-    /** 标题栏右侧控件条的总宽：合成状态 tab + 4 个设置按钮。 */
-    public static int titleControlsWidth() {
-        return CRAFT_STATUS_WIDTH + TITLE_CONTROL_GAP
-                + TITLE_SETTING_COUNT * TITLE_CONTROL_SIZE
-                + (TITLE_SETTING_COUNT - 1) * TITLE_CONTROL_GAP
-                + 2;
-    }
-
-    /**
-     * 标题栏右侧控件条的左边界。
-     *
-     * <p>基类是 {@code chromeControlsRight()}：dock 自己的钉住/浮动按钮、以及阶段 3b 起的
-     * 常驻关闭按钮都在它右边，控件条不得压过去。</p>
-     */
-    public int titleControlsLeft() {
-        return chromeControlsRight() - titleControlsWidth();
-    }
-
-    /** 设置按钮的纵向位置（16px 高，居中于 17px 标题栏）。 */
-    public int titleControlsTop() {
-        return y + (TITLE_BAR_HEIGHT - TITLE_CONTROL_SIZE) / 2;
-    }
-
-    /**
-     * 合成状态入口的纵向位置：{@code GuiTabButton} 绘制 22px 高，比标题栏高，
-     * 因此按 AE2 的 tab 观感上提 3px（下沿恰好落在标题栏下方、不压到搜索框那一行）。
-     */
-    public int craftStatusControlTop() {
-        return y - CRAFT_STATUS_RAISE;
-    }
-    @Override
-    public boolean inTitleBarControls(double mx, double my) {
-        if (super.inTitleBarControls(mx, my)) {
-            return true;
-        }
-        int left = titleControlsLeft();
-        if (mx < left || mx >= left + titleControlsWidth()) {
-            return false;
-        }
-        // 合成状态 tab 比标题栏高，纵向区间取两者的并集
-        int top = Math.min(craftStatusControlTop(), titleControlsTop());
-        int bottom = Math.max(craftStatusControlTop() + CRAFT_STATUS_HEIGHT,
-                titleControlsTop() + TITLE_CONTROL_SIZE);
-        return my >= top && my < bottom;
-    }
 
     // ==================== 槽位布局 ====================
 
-    /** 每帧守卫：窗口被拖动/缩放/合并后即使 reconcile 没来，也按新的内容尺寸重算列行。 */
+    /** 视口或列表行列数变化后，按新的内容尺寸重算网格。 */
     public void tick() {
         if (contentWidth() != laidOutWidth || contentHeight() != laidOutHeight) {
             layoutSlots();
@@ -612,31 +415,12 @@ public final class RepoPanel extends ModulePanel {
         // "Craft" / 数量由 StackSizeRenderer 决定，不能被当成槽带的一部分删掉。
         CraftingHighlight.drawPinnedRow(gridLeft(), gridTop(), columns,
                 container.getClientActiveCrafting(), zLevel);
-        renderModuleSwitches(mouseX, mouseY, zLevel);
         // 高版本 7px 滑块，不绘制自造轨道；遮挡仍由所在根窗口控制。
         if (scrollBar != null) {
             boolean pinnedRow = !container.getClientActiveCrafting().isEmpty();
             NinePatch.drawScrollbar(scrollBarLeft(), scrollBarTop(), SCROLLBAR_WIDTH, scrollBarHeight(),
                     scrollBar.getCurrentScroll(),
                     maxScrollRows(repo.size(), columns, rows, pinnedRow), true, zLevel);
-        }
-    }
-
-    /** 搜索行只保留含义明确的布局编辑入口，面板显隐由标题按钮和编辑器负责。 */
-    private void renderModuleSwitches(int mouseX, int mouseY, float zLevel) {
-        if (!hasEditorButton()) {
-            return;
-        }
-        int top = moduleSwitchY();
-        int left = editorButtonX();
-        boolean hovered = mouseX >= left && mouseY >= top
-                && mouseX < left + MODULE_SWITCH_EDITOR_SIZE && mouseY < top + MODULE_SWITCH_EDITOR_SIZE;
-        boolean pushed = NinePatch.pushZLevel(zLevel);
-        try {
-            Ae2ModernArt.drawToolbarButton(left - 1, top, hovered, true);
-            Ae2ModernArt.drawIcon(Ae2ModernArt.Icon.COG, left, top + 1, 0.0F);
-        } finally {
-            NinePatch.popZLevel(pushed);
         }
     }
 
@@ -702,8 +486,4 @@ public final class RepoPanel extends ModulePanel {
             scrollListener.run();
         }
     }
-
-
-    /** 开关按钮上的两字符缩写（AE2 面板名首两字母，可辨认且不溢出）。 */
-    /** 第 {@code index} 个设置按钮的屏幕 X（0 = SORT_BY，依次往右）。 */
-    }
+}

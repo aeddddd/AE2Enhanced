@@ -14,6 +14,7 @@ public final class GuiCatalog {
     public static final int GUI_STOCKING_BUS = 8;
     public static final int GUI_WIRELESS_CHANNEL_TRANSMITTER = 9;
     public static final int GUI_UNIVERSAL_MEMORY_CARD = 10;
+    /** 已退役：一代终端仅保留 ID，二代走 GUI 15。 */
     public static final int GUI_OMNI_TERMINAL = 11;
     public static final int GUI_CENTRAL_ME_INTERFACE = 12;
     public static final int GUI_SMART_PATTERN_INTERFACE = 13;
@@ -33,20 +34,8 @@ public final class GuiCatalog {
     private GuiCatalog() {
     }
 
-    public static int encodePatternId(int page, int patternPages) {
-        return GUI_ASSEMBLY_PATTERN | (page << 8) | (patternPages << 16);
-    }
-
     public static int assemblyBaseId(int id) {
         return id & 0xF;
-    }
-
-    public static int decodePatternPageForTest(int id) {
-        return (id >> 8) & 0xFF;
-    }
-
-    public static int decodePatternPagesForTest(int id) {
-        return (id >> 16) & 0x1F;
     }
 
     public static int partBaseId(int id) {
@@ -56,6 +45,4 @@ public final class GuiCatalog {
     public static int partSideOrdinal(int id) {
         return (id >> 8) & 0xFF;
     }
-
-    /** 11、1、33 是已退役的 GUI id，冻结保留但不再路由；对应实现类已删除。 */
 }

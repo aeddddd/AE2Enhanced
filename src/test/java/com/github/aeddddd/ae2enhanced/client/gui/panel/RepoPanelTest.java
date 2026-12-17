@@ -109,29 +109,6 @@ class RepoPanelTest {
     }
 
     @Test
-    void titleControlsReserveCoversAllFiveControls() {
-        // 合成状态 tab(20) + 间隔(1) + 4×设置按钮(16) + 3×按钮间隔(1) + 2px 余量 = 90
-        assertEquals(90, RepoPanel.titleControlsWidth());
-        assertEquals(4, RepoPanel.TITLE_SETTING_COUNT);
-        assertEquals(16, RepoPanel.TITLE_CONTROL_SIZE);
-        assertEquals(20, RepoPanel.CRAFT_STATUS_WIDTH);
-    }
-
-    @Test
-    void titleControlsDoNotOverlapEachOther() {
-        int craftLeft = RepoPanel.CRAFT_STATUS_WIDTH;
-        int firstSetting = craftLeft + RepoPanel.TITLE_CONTROL_GAP;
-        // 设置按钮依次排开，互不重叠且都落在控件条内
-        for (int i = 0; i < RepoPanel.TITLE_SETTING_COUNT; i++) {
-            int left = firstSetting + i * (RepoPanel.TITLE_CONTROL_SIZE + RepoPanel.TITLE_CONTROL_GAP);
-            int right = left + RepoPanel.TITLE_CONTROL_SIZE;
-            assertTrue(left >= craftLeft, "设置按钮不能压在合成状态 tab 上");
-            assertTrue(right <= RepoPanel.titleControlsWidth(),
-                    "设置按钮不能越出控件条：index=" + i + " right=" + right);
-        }
-    }
-
-    @Test
     void scrollbarGeometryStaysInsideTheContentWidth() {
         // AE2 1.21 物品仓库使用 Scrollbar.DEFAULT（12px），与原生 GuiScrollbar 默认值一致
         assertEquals(12, RepoPanel.SCROLLBAR_WIDTH);

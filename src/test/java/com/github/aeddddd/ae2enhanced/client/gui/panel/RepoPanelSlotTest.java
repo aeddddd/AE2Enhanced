@@ -226,62 +226,20 @@ class RepoPanelSlotTest {
     }
 
     @Test
-    void layoutEditorEntryIsRightAlignedAndHitTestInsideItsBox() {
+    void formerLayoutEditorAreaLeavesClicksToTheGrid() {
         RepoPanel panel = panel();
-        final int[] toggled = { -1 };
-        panel.setModuleSwitchHost(new RepoPanel.ModuleSwitchHost() {
-            @Override
-            public int switchCount() {
-                return 3;
-            }
-
-            @Override
-            public String switchLabel(int index) {
-                return "L" + index;
-            }
-
-            @Override
-            public String switchTooltip(int index) {
-                return "T" + index;
-            }
-
-            @Override
-            public boolean isSwitchOn(int index) {
-                return index != 1;
-            }
-
-            @Override
-            public void toggleSwitch(int index) {
-                toggled[0] = index;
-            }
-
-            @Override
-            public boolean hasEditorButton() {
-                return true;
-            }
-
-            @Override
-            public void onEditorButton() {
-                toggled[0] = 99;
-            }
-        });
-
-        int rowRight = panel.gridLeft() + RepoPanel.DEFAULT_COLUMNS * RepoPanel.SLOT_SIZE + RepoPanel.SCROLLBAR_GAP
-                + RepoPanel.SCROLLBAR_WIDTH;
-        assertEquals(rowRight - RepoPanel.MODULE_SWITCH_EDITOR_SIZE - RepoPanel.MODULE_SWITCH_GAP,
-                panel.editorButtonX());
-        assertEquals(panel.contentTop() + 1, panel.editorButtonY());
-        int x0 = panel.editorButtonX() + 5;
-        int y0 = panel.editorButtonY() + 5;
-        assertTrue(panel.editorButtonAt(x0, y0));
-        assertFalse(panel.editorButtonAt(x0 - RepoPanel.MODULE_SWITCH_EDITOR_SIZE, y0));
-        assertEquals(-1, panel.moduleSwitchAt(x0, y0));
-
-        assertTrue(panel.mouseClicked(x0, y0, 0), "左键点布局编辑入口由面板消费");
-        assertEquals(99, toggled[0]);
-        assertFalse(panel.mouseClicked(x0, y0, 1), "右键不打开编辑器");
+        layoutAndApply(panel, new ArrayList<Slot>());
+        int x = panel.gridLeft() + RepoPanel.DEFAULT_COLUMNS * RepoPanel.SLOT_SIZE - 1;
+        int y = panel.contentTop() + 6;
+        assertTrue(panel.containsContent(x, y));
+        assertFalse(panel.mouseClicked(x, y, 0));
+        assertFalse(panel.mouseClicked(x, y, 1));
+        // 旧开关行紧贴仓库网格右侧，鼠标位于该区域也应交还给终端槽位和滚动条。
+        int edge = panel.gridLeft() + panel.columns() * RepoPanel.SLOT_SIZE
+                + RepoPanel.SCROLLBAR_GAP + RepoPanel.SCROLLBAR_WIDTH;
+        assertFalse(panel.mouseClicked(edge, y, 0));
+        assertFalse(panel.mouseClicked(edge + 18, y, 0));
     }
-
     @Test
     void fixedHeaderUsesThe121SearchFieldWithoutAnEditorEntry() {
         RepoPanel panel = panel();

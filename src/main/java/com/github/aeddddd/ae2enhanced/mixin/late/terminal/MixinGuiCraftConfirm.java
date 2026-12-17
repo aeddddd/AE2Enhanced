@@ -393,7 +393,7 @@ public abstract class MixinGuiCraftConfirm implements IPlanViewHost {
             SpecialPlanExactInfo exact = SpecialPlanClientCache.exactInfo();
             PacketCraftPlanTotals totals = SpecialPlanClientCache.totals();
             String bytesText = totals != null ? QuantityFormatter.compact(totals.bytes())
-                    : exact != null && !exact.bytesAvailable
+                    : SpecialPlanTooltip.byteWarningKey(((PlanStatsAccess) this.ccc).ae2e$unresolvedUnitsValue()) != null
                     ? I18n.format("gui.ae2enhanced.plan.stats.unavailable")
                     : PlanViewHelper.formatBytes(this.ccc.getUsedBytes());
             font.drawString(ae2enhanced$fitStat(font, "gui.ae2enhanced.plan.stats.bytes", bytesText, panelWidth - 10),
@@ -474,11 +474,10 @@ public abstract class MixinGuiCraftConfirm implements IPlanViewHost {
     private String ae2enhanced$rewriteText(String text) {
         // 标题行: 字节数缩写 + 截断为搜索框留位
         if (text.startsWith(GuiText.CraftingPlan.getLocal() + " - ")) {
-            SpecialPlanExactInfo exact = SpecialPlanClientCache.exactInfo();
             PacketCraftPlanTotals totals = SpecialPlanClientCache.totals();
             String rewritten = totals != null && totals.bytes().exceedsLong()
                     ? GuiText.CraftingPlan.getLocal() + " - " + QuantityFormatter.compact(totals.bytes()) + " B"
-                    : totals == null && exact != null && !exact.bytesAvailable
+                    : SpecialPlanTooltip.byteWarningKey(((PlanStatsAccess) this.ccc).ae2e$unresolvedUnitsValue()) != null
                     ? GuiText.CraftingPlan.getLocal() + " - "
                             + I18n.format("gui.ae2enhanced.plan.stats.unavailable")
                     : ae2enhanced$abbreviateBytes(text);
@@ -559,7 +558,8 @@ public abstract class MixinGuiCraftConfirm implements IPlanViewHost {
             }
             SpecialPlanInfo info = SpecialPlanClientCache.infoFor(hovered.asItemStackRepresentation());
             SpecialPlanExactInfo exact = SpecialPlanClientCache.exactInfo();
-            if (info == null && exact == null) {
+            String byteWarning = SpecialPlanTooltip.byteWarningKey(((PlanStatsAccess) this.ccc).ae2e$unresolvedUnitsValue());
+            if (info == null && exact == null && byteWarning == null) {
                 return message;
             }
             StringBuilder sb = new StringBuilder(message);
@@ -587,15 +587,12 @@ public abstract class MixinGuiCraftConfirm implements IPlanViewHost {
                         exact.amountFor(hovered, SpecialPlanExactInfo.Kind.MISSING));
                 ae2enhanced$appendExactAmount(sb, "gui.ae2enhanced.plan.exact.calls",
                         exact.callCountOf(hovered));
-                if (!exact.bytesAvailable && SpecialPlanClientCache.totals() == null) {
-                    sb.append('\n').append("\u00a7c")
-                            .append(I18n.format("gui.ae2enhanced.plan.exact.bytes_unavailable"));
-                }
                 if (exact.truncated) {
                     sb.append('\n').append("\u00a7c")
                             .append(I18n.format("gui.ae2enhanced.plan.exact.truncated"));
                 }
             }
+            if (byteWarning != null) sb.append('\n').append(I18n.format(byteWarning));
             return sb.toString();
         } catch (Throwable t) {
             return message;

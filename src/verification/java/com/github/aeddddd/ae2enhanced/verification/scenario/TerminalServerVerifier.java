@@ -56,6 +56,7 @@ import java.io.InputStream;
 import java.math.BigInteger;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -113,7 +114,8 @@ public final class TerminalServerVerifier implements ScenarioVerifier {
     };
 
     private static final Map<String, Integer> EXPECTED_GUI_IDS = expectedGuiIds();
-    private static final Set<Integer> RETIRED_GUI_IDS = Collections.singleton(RETIRED_OMNI_TERMINAL_ID);
+    private static final Set<Integer> RETIRED_GUI_IDS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+            GuiCatalog.GUI_ASSEMBLY_PATTERN, RETIRED_OMNI_TERMINAL_ID, GuiCatalog.GUI_RING_CONFIG)));
 
     private final WorldServer world;
     private final Path workspace;
@@ -212,14 +214,13 @@ public final class TerminalServerVerifier implements ScenarioVerifier {
         try {
             Set<Integer> server = readIntConstants(SERVER_ENDPOINT_RESOURCE, "getServerGuiElement");
             Set<Integer> client = readIntConstants(CLIENT_ENDPOINT_RESOURCE, "getClientGuiElement");
-            boolean ok = GuiCatalog.GUI_OMNI_TERMINAL == RETIRED_OMNI_TERMINAL_ID
-                    && !server.contains(RETIRED_OMNI_TERMINAL_ID)
-                    && !client.contains(RETIRED_OMNI_TERMINAL_ID);
+            Set<Integer> routed = new HashSet<>(server);
+            routed.addAll(client);
+            routed.retainAll(RETIRED_GUI_IDS);
+            boolean ok = GuiCatalog.GUI_OMNI_TERMINAL == RETIRED_OMNI_TERMINAL_ID && routed.isEmpty();
             out.add(assertion(ok, "terminal.routing.retired",
-                    "retired terminal id is not routed on either side",
-                    "id=" + RETIRED_OMNI_TERMINAL_ID + " server=false client=false",
-                    "id=" + GuiCatalog.GUI_OMNI_TERMINAL + " server=" + server.contains(RETIRED_OMNI_TERMINAL_ID)
-                            + " client=" + client.contains(RETIRED_OMNI_TERMINAL_ID)));
+                    "retired GUI ids are not routed on either side",
+                    "omni=11 routed=[]", "omni=" + GuiCatalog.GUI_OMNI_TERMINAL + " routed=" + routed));
         } catch (Throwable throwable) {
             out.add(AssertionResult.error(OP,
                     "terminal.routing.retired: " + describe(throwable), null));

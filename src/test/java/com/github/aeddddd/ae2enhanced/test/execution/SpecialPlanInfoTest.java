@@ -27,6 +27,26 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 public class SpecialPlanInfoTest {
 
+    @Test
+    public void independentLoopsDisplayTheirOwnRoundCounts() {
+        SimulationEnv env = new SimulationEnv();
+        IAEItemStack a = block(Blocks.STONE);
+        IAEItemStack b = block(Blocks.DIRT);
+        IAEItemStack x = block(Blocks.SAND);
+        IAEItemStack y = block(Blocks.COBBLESTONE);
+        IAEItemStack target = block(Blocks.GLASS);
+        env.addStoredItem(a);
+        env.addStoredItem(b);
+        env.addPattern(new ProcessingPatternBuilder(x, a).addPreciseInput(1, a).build());
+        env.addPattern(new ProcessingPatternBuilder(y, b).addPreciseInput(1, b).build());
+        env.addPattern(new ProcessingPatternBuilder(target).addPreciseInput(4, x).addPreciseInput(3, y).build());
+        SpecialPlanInfo info = SpecialPlanInfo.compute(env.runIm(target));
+        assertThat(info.entryFor(x).rounds).isEqualTo(4);
+        assertThat(info.entryFor(y).rounds).isEqualTo(3);
+        assertThat(info.entryFor(x).perRoundProduce).isOne();
+        assertThat(info.entryFor(y).perRoundProduce).isOne();
+    }
+
     /** 自增殖计划:kind=SELF_DUP,每次 1→2,总次数与种子正确.
      * 全额生产语义:根库存不抵交付,净需 10 → 10 次调用(种子 1 点火,期末返还). */
     @Test

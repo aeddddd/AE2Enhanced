@@ -12,9 +12,6 @@ final class PanelLayoutReconciler {
             return;
         }
         for (ModulePanel panel : panels) {
-            panel.contentRightInset = panel.preferredContentRightInset();
-            panel.contentOffsetX = 0;
-            panel.contentOffsetY = 0;
             panel.layoutSlots();
         }
         committed = projection;

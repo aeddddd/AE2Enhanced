@@ -16,12 +16,46 @@ import appeng.api.storage.data.IAEItemStack;
 
 import com.github.aeddddd.ae2enhanced.specialcrafting.RoundQuotaScheduler;
 import com.github.aeddddd.ae2enhanced.test.support.ProcessingPatternBuilder;
+import com.github.aeddddd.ae2enhanced.test.support.ReusePatternBuilder;
 import com.github.aeddddd.ae2enhanced.test.support.SimulationEnv;
+import com.github.aeddddd.ae2enhanced.test.util.AE2TestBootstrap;
+import org.junit.jupiter.api.BeforeAll;
 
 /**
  * 超轮配额调度器纯函数测试(1.12.2 移植版):闭包推导、GCD 轮次恢复、配额过滤.
  */
 public class RoundQuotaSchedulerTest {
+
+    @BeforeAll
+    static void boot() {
+        AE2TestBootstrap.boot();
+    }
+
+    @Test
+    public void downstreamLoopWaitsForUpstreamCatalystWithoutHoldingItsRound() {
+        IAEItemStack a = SimulationEnv.block(Blocks.STONE);
+        IAEItemStack b = SimulationEnv.block(Blocks.DIRT);
+        IAEItemStack t = SimulationEnv.block(Blocks.GLASS);
+        ICraftingPatternDetails upstream = new ReusePatternBuilder(t).addPreciseInput(1, a).reused(a).build();
+        ICraftingPatternDetails bridge = new ProcessingPatternBuilder(b, t).addPreciseInput(1, a)
+                .addPreciseInput(1, b).build();
+        ICraftingPatternDetails drain = new ProcessingPatternBuilder(t).addPreciseInput(1, b).build();
+        Map<ICraftingPatternDetails, Long> totals = new LinkedHashMap<>();
+        totals.put(upstream, 3L);
+        totals.put(bridge, 2L);
+        totals.put(drain, 1L);
+        RoundQuotaScheduler.Quota quota = RoundQuotaScheduler.deriveQuota(totals, t);
+        Map<ICraftingPatternDetails, Long> remaining = new LinkedHashMap<>(totals);
+        remaining.put(upstream, 1L);
+        assertThat(RoundQuotaScheduler.vetoedSet(quota, totals, remaining)).containsExactlyInAnyOrder(bridge, drain);
+        assertThat(RoundQuotaScheduler.allowance(quota, totals, remaining, upstream)).isEqualTo(1L);
+        assertThat(RoundQuotaScheduler.allowance(quota, totals, remaining, bridge)).isZero();
+        remaining.remove(upstream);
+        assertThat(RoundQuotaScheduler.vetoedSet(quota, totals, remaining)).containsExactly(drain);
+        assertThat(RoundQuotaScheduler.isPushAllowed(quota, totals, remaining, bridge)).isTrue();
+        remaining.remove(bridge);
+        assertThat(RoundQuotaScheduler.allowance(quota, totals, remaining, drain)).isEqualTo(Long.MAX_VALUE);
+    }
 
     /** θ 结构样板集:A→B、A→C、B+C→4A + 无关外部 pattern(dirt→stick). */
     private static final class ThetaPatterns {

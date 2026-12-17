@@ -73,10 +73,6 @@ public final class SplicedTermModules {
         return MODULE_IDS.indexOf(moduleId);
     }
 
-    public static String moduleIdAt(int index) {
-        return index >= 0 && index < MODULE_IDS.size() ? MODULE_IDS.get(index) : null;
-    }
-
     public static List<String> moduleIds() {
         return MODULE_IDS;
     }

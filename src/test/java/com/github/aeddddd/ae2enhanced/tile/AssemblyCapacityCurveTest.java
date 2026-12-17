@@ -20,7 +20,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-/** 扩容卡张数到样板容量/页数/可收缩性的曲线. */
+/** 扩容卡张数到样板容量/行数/可收缩性的曲线. */
 class AssemblyCapacityCurveTest {
 
     @BeforeAll
@@ -75,14 +75,12 @@ class AssemblyCapacityCurveTest {
     }
 
     @Test
-    void pagesFollowSlotCapacity() {
+    void rowsIncludeTheLastPartialWindowRow() {
         TileAssemblyController tile = new TileAssemblyController();
-
         setCards(tile, 0);
-        assertThat(tile.getPatternPages()).isEqualTo(5);
-
+        assertThat(tile.getPatternRowCount()).isEqualTo(57); // 510 槽，最后一行 6 槽
         setCards(tile, 10);
-        assertThat(tile.getPatternPages()).isEqualTo(981);
+        assertThat(tile.getPatternRowCount()).isEqualTo(11_112); // 100000 槽，最后一行 1 槽
     }
 
     @Test

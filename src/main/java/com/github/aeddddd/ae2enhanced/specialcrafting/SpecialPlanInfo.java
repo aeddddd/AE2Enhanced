@@ -1,6 +1,7 @@
 package com.github.aeddddd.ae2enhanced.specialcrafting;
 
 import com.github.aeddddd.ae2enhanced.im.IntegerPlan;
+import com.github.aeddddd.ae2enhanced.im.RecipeMathematics;
 import com.github.aeddddd.ae2enhanced.im.RecursiveCraftingHelper;
 import com.github.aeddddd.ae2enhanced.storage.HugeCount;
 import java.util.LinkedHashMap;
@@ -163,29 +164,41 @@ public final class SpecialPlanInfo {
         if (quota == null) {
             return new SpecialPlanInfo(entries, callCounts, unresolved);
         }
-        // 轮次直读配额推导结果(旧实现取 perRound 首条目反推:依赖遍历序且被 Math.max(1,…) 钳位)
-        long rounds = quota.rounds;
-        Map<IAEItemStack, long[]> perRound = new LinkedHashMap<>(); // [consume, produce]
+        // 不同环独立推进。跨不同轮数的共享键没有统一的每轮意义，保留普通调用次数。
+        Map<IAEItemStack, long[]> perRound = new LinkedHashMap<>(); // [consume, produce, rounds]
         for (Map.Entry<ICraftingPatternDetails, Long> e : quota.perRound.entrySet()) {
             long t = e.getValue();
+            long rounds = quota.roundsFor(e.getKey());
             for (IAEItemStack input : e.getKey().getCondensedInputs()) {
                 if (input != null) {
-                    long[] amounts = perRound.computeIfAbsent(RecursiveCraftingHelper.canon(input), k -> new long[2]);
+                    long[] amounts = roundAmounts(perRound, input, rounds);
                     amounts[0] = SaturatedMath.add(amounts[0], SaturatedMath.multiply(input.getStackSize(), t));
                 }
             }
             for (IAEItemStack output : e.getKey().getCondensedOutputs()) {
                 if (output != null) {
-                    long[] amounts = perRound.computeIfAbsent(RecursiveCraftingHelper.canon(output), k -> new long[2]);
+                    long[] amounts = roundAmounts(perRound, output, rounds);
                     amounts[1] = SaturatedMath.add(amounts[1], SaturatedMath.multiply(output.getStackSize(), t));
                 }
             }
+            RecipeMathematics.returnsPerCraft(e.getKey()).forEach((key, amount) -> {
+                long[] amounts = roundAmounts(perRound, key, rounds);
+                amounts[1] = SaturatedMath.add(amounts[1], SaturatedMath.multiply(amount, t));
+            });
         }
         for (Map.Entry<IAEItemStack, long[]> e : perRound.entrySet()) {
-            entries.put(e.getKey().copy(), new Entry(KIND_CYCLE, rounds, e.getValue()[1], e.getValue()[0], 0,
+            if (e.getValue()[2] == 0) continue;
+            entries.put(e.getKey().copy(), new Entry(KIND_CYCLE, e.getValue()[2], e.getValue()[1], e.getValue()[0], 0,
                     usedItems.getOrDefault(e.getKey(), 0L)));
         }
         return new SpecialPlanInfo(entries, callCounts, unresolved);
+    }
+
+    private static long[] roundAmounts(Map<IAEItemStack, long[]> perRound, IAEItemStack stack, long rounds) {
+        long[] amounts = perRound.computeIfAbsent(RecursiveCraftingHelper.canon(stack),
+                key -> new long[] { 0, 0, rounds });
+        if (amounts[2] != rounds) amounts[2] = 0;
+        return amounts;
     }
 
     /**

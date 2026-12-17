@@ -262,7 +262,10 @@ public class ImCraftingJob extends CraftingJob
         this.resolvedPlan = null;
         this.materializationReport = null;
         this.hasCycleBoundary = false;
-        String metric = this.unresolvedReason.replaceAll("[^A-Za-z0-9_.-]", "_");
+        // 阻塞样板、物品键和数量只进入诊断日志，避免产生逐单指标。
+        int details = this.unresolvedReason.indexOf(" [#");
+        String metric = (details < 0 ? this.unresolvedReason : this.unresolvedReason.substring(0, details))
+                .replaceAll("[^A-Za-z0-9_.-]", "_");
         if (metric.length() > 80) {
             metric = metric.substring(0, 80);
         }

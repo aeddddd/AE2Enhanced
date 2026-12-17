@@ -109,10 +109,6 @@ public final class FloatingRoot {
         return new FloatingRoot(rootId, bounds, content, floating, pinned, newGroup, newGroup != 0 && hidden);
     }
 
-    public FloatingRoot withHidden(boolean newHidden) {
-        return new FloatingRoot(rootId, bounds, content, floating, pinned, group, newHidden);
-    }
-
     @Override
     public boolean equals(Object o) {
         if (this == o) {

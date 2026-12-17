@@ -1,23 +1,23 @@
 ---
 navigation:
-  title: Omni Terminal
+  title: Omni Wireless Terminal II
   parent: tools.md
   position: 10
   icon: omni_wireless_terminal_ii
 item_ids: [omni_wireless_terminal_ii, omni_upgrade_card]
 ---
 
-# Omni Terminal II
+# Omni Wireless Terminal II
 
-The <ItemLink id="omni_wireless_terminal_ii" /> **Omni Wireless Terminal II** is a powered wireless terminal with a spliced panel interface. Link it in an ME security terminal and keep it charged before use. It can also be worn in a Baubles trinket slot.
+Link the <ItemLink id="omni_wireless_terminal_ii" /> **Omni Wireless Terminal II** in an ME Security Terminal and keep it charged. You can also wear it in a Baubles slot.
 
 ## Panels and layout
 
-- Item repository, crafting, crafting management, interface terminal, pattern encoding, storage, upgrades, player inventory and View Cell are independent panels.
-- Drag, dock, float, close and reopen panels to build your own workspace. The repository column count follows panel width. Drag the bottom-right grip to resize; hold Shift while dragging to preserve the aspect ratio.
-- The layout editor provides undo, reset, three presets and layout import/export/share.
-- Layouts are stored in the terminal item's `omni_layout` NBT and validated by the server.
-- Local backups and presets are isolated by terminal `storageId`; a new terminal does not inherit another terminal's layout or active preset.
+- The five areas are the main list, workspace, player inventory, left toolbar and right attachments. The main panel and inventory stay in place.
+- Use the left toolbar to switch between stored items and pattern management. In Terminal Settings, adjust the row count for each list, add columns or show and hide attachments.
+- Switch the workspace to Direct Crafting, Pattern Crafting or Pattern Processing, or hide it.
+- Drag the top edge of a right-hand attachment to move it independently. The Network Tool panel requires an AE2 Network Tool in your inventory. Dragging the settings panel by its title moves it for this session only.
+- The server validates the layout and saves it on the terminal item. Each terminal has its own local backup.
 
 ## Crafting and encoding
 

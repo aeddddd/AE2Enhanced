@@ -64,7 +64,7 @@ import java.util.function.Supplier;
 public class TileAssemblyController extends TileAENetworkBase implements ICraftingProvider, ITickable, IActionHost {
 
     public static final int UPGRADE_SLOTS = 6;
-    public static final int PATTERN_SLOTS_PER_PAGE = 102;          // 页面 GUI 每页槽数（17×6）
+    public static final int PATTERN_SLOTS_PER_PAGE = 102;          // 旧存档容量单位（17×6），不表示独立分页界面
     public static final int PATTERN_PAGES_BASE = 5;                // 基础页数
     public static final int PATTERN_SLOTS_BASE = PATTERN_SLOTS_PER_PAGE * PATTERN_PAGES_BASE; // 510
     public static final int PATTERN_SLOTS_PER_CAPACITY_CARD = 256; // 每张扩容升级卡增加的槽位
@@ -931,13 +931,6 @@ public class TileAssemblyController extends TileAENetworkBase implements ICrafti
             return cap;
         }
         return 64;
-    }
-
-    /**
-     * 获取当前可用的样板页数；容量以槽位为单位，页数由槽位反推（末页可能不满）.
-     */
-    public int getPatternPages() {
-        return (getPatternSlotCount() + PATTERN_SLOTS_PER_PAGE - 1) / PATTERN_SLOTS_PER_PAGE;
     }
 
     /** 已安装的扩容升级卡数量（槽位 3）; 上限由物品堆叠上限约束. */

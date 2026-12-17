@@ -15,7 +15,7 @@ import java.util.*;
  * 执行层配额调度器:限制环计划中各 pattern 的推送量,防止先行消费者一次性
  * 耗尽共享库存、其余消费者饿死.
  * <p>配额 = 闭包内各 pattern 每个超轮的可执行份额:闭包为任务集中"既消耗又产出
- * 且成环"的键所触及的 pattern;轮次由闭包总次数的 GCD 恢复(GCD=1 时退化为
+ * 且成环"的键所触及的 pattern，纯消耗端在回流结束后放行。轮次由闭包总次数的 GCD 恢复(GCD=1 时退化为
  * 闭包最小总次数,锁步推进). 先行消费者最多领先最慢 pattern 一个超轮.</p>
  * <p>配额与提交时的 tasks 次数快照保存在 CPU 的 CraftingCpuState;快照随
  * 集群 NBT 持久化(见 SpecialCraftingCpuService),重启后按 pattern ItemStack
@@ -28,17 +28,35 @@ public final class RoundQuotaScheduler {
      */
     public static final class Quota {
         public final Map<ICraftingPatternDetails, Long> perRound;
-        /** 闭包总轮次(GCD 约分;GCD=1 时退化为闭包最小总次数);无配额恒 0. */
+        /** 各独立环的最小轮数。具体样板的轮数由所属分量决定。 */
         public final long rounds;
+        private final Map<Integer, Long> roundsByComponent;
+        private final Map<ICraftingPatternDetails, Integer> component = new LinkedHashMap<>();
+        private final Map<ICraftingPatternDetails, Set<IAEItemStack>> circulating = new LinkedHashMap<>();
+        private final Map<ICraftingPatternDetails, Set<IAEItemStack>> drains = new LinkedHashMap<>();
 
-        Quota(Map<ICraftingPatternDetails, Long> perRound, long rounds) {
+        Quota(Map<ICraftingPatternDetails, Long> perRound, Map<Integer, Long> roundsByComponent) {
             this.perRound = perRound;
-            this.rounds = rounds;
+            this.roundsByComponent = roundsByComponent;
+            this.rounds = roundsByComponent.isEmpty() ? 0L : Collections.min(roundsByComponent.values());
+        }
+
+        long roundsFor(ICraftingPatternDetails pattern) {
+            return roundsByComponent.get(component.get(pattern));
+        }
+
+        private Set<IAEItemStack> reserved(Map<ICraftingPatternDetails, Long> remaining) {
+            if (drains.isEmpty()) return Collections.emptySet();
+            Set<IAEItemStack> keys = new HashSet<>();
+            circulating.forEach((pattern, inputs) -> {
+                if (remaining.getOrDefault(pattern, 0L) > 0) keys.addAll(inputs);
+            });
+            return keys;
         }
     }
 
     /** 无配额标记（非自消耗 job:所有 pattern 自由推送）. */
-    private static final Quota NO_QUOTA = new Quota(Collections.emptyMap(), 0L);
+    private static final Quota NO_QUOTA = new Quota(Collections.emptyMap(), Collections.emptyMap());
 
     private RoundQuotaScheduler() {
     }
@@ -94,69 +112,73 @@ public final class RoundQuotaScheduler {
      */
     @Nullable
     public static Quota deriveQuota(Map<ICraftingPatternDetails, Long> totals, IAEItemStack finalOutputWhat) {
-        Set<IAEItemStack> produced = new HashSet<>();
+        Map<ICraftingPatternDetails, List<IAEItemStack>> products = new LinkedHashMap<>();
         Set<IAEItemStack> consumed = new HashSet<>();
         for (ICraftingPatternDetails pattern : totals.keySet()) {
-            for (IAEItemStack output : pattern.getCondensedOutputs()) {
-                if (output != null) {
-                    produced.add(RecursiveCraftingHelper.canon(output));
-                }
-            }
+            products.put(pattern, NetworkPatternIndex.graphOutputs(pattern));
             for (IAEItemStack input : pattern.getCondensedInputs()) {
                 if (input != null) {
                     consumed.add(RecursiveCraftingHelper.canon(input));
                 }
             }
         }
-        produced.retainAll(consumed);
-        if (produced.isEmpty()) {
-            return null; // 非自消耗 job
-        }
-        // 仅使用本单实际样板的凝聚输入→产出。一次 SCC 代替按每个中间物分别遍历下游。
+        // 只取本单样板。等量返还和显式副产物都能使输入键成环。
         Map<IAEItemStack, Set<IAEItemStack>> edges = new LinkedHashMap<>();
         for (ICraftingPatternDetails pattern : totals.keySet()) {
             List<IAEItemStack> outputs = new ArrayList<>();
-            for (IAEItemStack output : pattern.getCondensedOutputs()) {
-                if (output == null) continue;
-                IAEItemStack key = RecursiveCraftingHelper.canon(output);
-                if (produced.contains(key)) outputs.add(key);
+            for (IAEItemStack output : products.get(pattern)) {
+                if (consumed.contains(output)) outputs.add(output);
             }
             if (outputs.isEmpty()) continue;
             for (IAEItemStack input : pattern.getCondensedInputs()) {
                 if (input == null) continue;
                 IAEItemStack key = RecursiveCraftingHelper.canon(input);
-                if (produced.contains(key)) edges.computeIfAbsent(key, k -> new LinkedHashSet<>()).addAll(outputs);
+                edges.computeIfAbsent(key, k -> new LinkedHashSet<>()).addAll(outputs);
             }
         }
-        Set<IAEItemStack> cyclicKeys = NetworkPatternIndex.cyclicKeys(edges);
-        if (cyclicKeys.isEmpty()) {
+        Map<IAEItemStack, Integer> cycles = NetworkPatternIndex.cyclicComponents(edges);
+        if (cycles.isEmpty()) {
             return null; // 线性副产物复用,不成环,不调度
         }
-        Map<ICraftingPatternDetails, Long> closureTotals = new LinkedHashMap<>();
-        long gcd = 0;
-        for (Map.Entry<ICraftingPatternDetails, Long> entry : totals.entrySet()) {
-            if (touchesAny(entry.getKey(), cyclicKeys)) {
-                closureTotals.put(entry.getKey(), entry.getValue());
-                gcd = gcd(gcd, entry.getValue());
+        Map<ICraftingPatternDetails, Integer> component = new LinkedHashMap<>();
+        Map<ICraftingPatternDetails, Set<IAEItemStack>> circulating = new LinkedHashMap<>();
+        Map<ICraftingPatternDetails, Set<IAEItemStack>> drains = new LinkedHashMap<>();
+        Map<Integer, Long> divisors = new HashMap<>();
+        Map<Integer, Long> minimum = new HashMap<>();
+        for (ICraftingPatternDetails pattern : totals.keySet()) {
+            Set<Integer> outputs = new HashSet<>();
+            for (IAEItemStack product : products.get(pattern)) {
+                if (cycles.containsKey(product)) outputs.add(cycles.get(product));
+            }
+            for (IAEItemStack input : pattern.getCondensedInputs()) {
+                if (input == null) continue;
+                IAEItemStack key = RecursiveCraftingHelper.canon(input);
+                Integer id = cycles.get(key);
+                if (id == null) continue;
+                // 每个投入都向每个产出连边，因此单个样板至多在一个分量内形成回流。
+                if (outputs.contains(id)) {
+                    circulating.computeIfAbsent(pattern, ignored -> new HashSet<>()).add(key);
+                    component.put(pattern, id);
+                } else {
+                    drains.computeIfAbsent(pattern, ignored -> new HashSet<>()).add(key);
+                }
+            }
+            Integer id = component.get(pattern);
+            if (id != null) {
+                divisors.merge(id, totals.get(pattern), RoundQuotaScheduler::gcd);
+                minimum.merge(id, totals.get(pattern), Math::min);
             }
         }
-        if (closureTotals.isEmpty() || gcd <= 0) {
-            return null;
-        }
-        // 轮数恢复:GCD>1 时按 GCD 约分;GCD=1(IM 最小执行计数常互质)时
-        // 退化为闭包最小总次数——否则超轮等于整个任务,闸门形同虚设
-        long rounds = gcd;
-        if (rounds == 1) {
-            rounds = Long.MAX_VALUE;
-            for (long total : closureTotals.values()) {
-                rounds = Math.min(rounds, total);
-            }
-        }
+        // 不同环可以单向供料。跨环锁步时下游等上游释放种子，上游又会等下游推进轮次。
+        if (component.isEmpty() || Collections.min(minimum.values()) <= 0) return null;
+        divisors.replaceAll((id, divisor) -> divisor == 1L ? minimum.get(id) : divisor);
         Map<ICraftingPatternDetails, Long> perRound = new LinkedHashMap<>();
-        for (Map.Entry<ICraftingPatternDetails, Long> entry : closureTotals.entrySet()) {
-            perRound.put(entry.getKey(), Math.max(1L, entry.getValue() / rounds));
-        }
-        return new Quota(perRound, rounds);
+        component.forEach((pattern, id) -> perRound.put(pattern, totals.get(pattern) / divisors.get(id)));
+        Quota quota = new Quota(perRound, divisors);
+        quota.component.putAll(component);
+        quota.circulating.putAll(circulating);
+        quota.drains.putAll(drains);
+        return quota;
     }
 
     /**
@@ -181,7 +203,7 @@ public final class RoundQuotaScheduler {
 
     /**
      * 单趟否决集合（执行层每 tick 一次性计算,O(闭包大小) 一次,趟内逐次查询 O(1)).
-     * <p>趟内 totals/remaining 快照/quota 均不变,"最慢闭包进度"对全 pattern 共享,
+     * <p>趟内 totals/remaining 快照/quota 均不变，同一环共享最慢进度，
      * 逐次判定结果趟内稳定——与逐次调用 {@link #isPushAllowed} 的取反逐字节等价.</p>
      * 仅闭包内 pattern 可能被否决;totals 之外的 pattern(NBT 恢复任务)恒不否决.
      *
@@ -209,34 +231,37 @@ public final class RoundQuotaScheduler {
     }
 
     /**
-     * 否决集合纯函数（趟内 totals/remaining 固定）:最慢闭包进度 round 全 pattern
-     * 共享,逐 pattern 的否决判定与 {@link #isPushAllowed} 逐字节等价.
+     * 否决集合纯函数：分量内按最慢进度限推，环外消耗端等待同键回流任务投完。
      */
     public static Set<ICraftingPatternDetails> vetoedSet(Quota quota,
             Map<ICraftingPatternDetails, Long> totals, Map<ICraftingPatternDetails, Long> remaining) {
-        // 最慢闭包进度(趟内恒定):round = min(pushed / perRound)
-        long round = Long.MAX_VALUE;
+        Map<Integer, Long> rounds = new HashMap<>();
         for (Map.Entry<ICraftingPatternDetails, Long> entry : quota.perRound.entrySet()) {
             long pushed = totals.getOrDefault(entry.getKey(), 0L) - remaining.getOrDefault(entry.getKey(), 0L);
-            round = Math.min(round, pushed / entry.getValue());
-        }
-        if (round == Long.MAX_VALUE) {
-            round = 0; // 闭包已全部完成,剩余任务自由推送
+            rounds.merge(quota.component.get(entry.getKey()), pushed / entry.getValue(), Math::min);
         }
         Set<ICraftingPatternDetails> vetoed = new HashSet<>();
+        Set<IAEItemStack> reserved = quota.reserved(remaining);
+        quota.drains.forEach((pattern, inputs) -> {
+            if (totals.containsKey(pattern) && !Collections.disjoint(inputs, reserved)) vetoed.add(pattern);
+        });
         for (Map.Entry<ICraftingPatternDetails, Long> entry : quota.perRound.entrySet()) {
             ICraftingPatternDetails pattern = entry.getKey();
             if (!totals.containsKey(pattern)) {
                 continue; // 幽灵条目防御
             }
             long pushed = totals.get(pattern) - remaining.getOrDefault(pattern, 0L);
-            long t = entry.getValue();
-            long cap = t > Long.MAX_VALUE / (round + 1) ? Long.MAX_VALUE : t * (round + 1);
-            if (pushed >= cap) {
+            long round = rounds.get(quota.component.get(pattern));
+            if (pushed >= roundCap(entry.getValue(), round)) {
                 vetoed.add(pattern);
             }
         }
         return vetoed;
+    }
+
+    private static long roundCap(long perRound, long round) {
+        return round == Long.MAX_VALUE || perRound > Long.MAX_VALUE / (round + 1)
+                ? Long.MAX_VALUE : perRound * (round + 1);
     }
 
     /**
@@ -272,21 +297,20 @@ public final class RoundQuotaScheduler {
     /** 余量纯函数（测试入口）:cap − pushed;闭包外/已完成 = {@code Long.MAX_VALUE}. */
     public static long allowance(Quota quota, Map<ICraftingPatternDetails, Long> totals,
             Map<ICraftingPatternDetails, Long> remaining, ICraftingPatternDetails details) {
+        if (!totals.containsKey(details)) return Long.MAX_VALUE;
+        Set<IAEItemStack> inputs = quota.drains.get(details);
+        if (inputs != null && !Collections.disjoint(inputs, quota.reserved(remaining))) return 0L;
         Long t = quota.perRound.get(details);
-        if (t == null) {
-            return Long.MAX_VALUE; // 闭包外:不限推
-        }
+        if (t == null) return Long.MAX_VALUE;
+        Integer id = quota.component.get(details);
         long round = Long.MAX_VALUE;
         for (Map.Entry<ICraftingPatternDetails, Long> entry : quota.perRound.entrySet()) {
+            if (!id.equals(quota.component.get(entry.getKey()))) continue;
             long pushed = totals.getOrDefault(entry.getKey(), 0L) - remaining.getOrDefault(entry.getKey(), 0L);
             round = Math.min(round, pushed / entry.getValue());
         }
-        if (round == Long.MAX_VALUE) {
-            return Long.MAX_VALUE; // 闭包已全部完成,剩余任务自由推送
-        }
         long pushed = totals.getOrDefault(details, 0L) - remaining.getOrDefault(details, 0L);
-        long cap = t > Long.MAX_VALUE / (round + 1) ? Long.MAX_VALUE : t * (round + 1);
-        return Math.max(0L, cap - pushed);
+        return Math.max(0L, roundCap(t, round) - pushed);
     }
 
     /**
@@ -295,21 +319,7 @@ public final class RoundQuotaScheduler {
      */
     public static boolean isPushAllowed(Quota quota, Map<ICraftingPatternDetails, Long> totals,
             Map<ICraftingPatternDetails, Long> remaining, ICraftingPatternDetails pattern) {
-        Long t = quota.perRound.get(pattern);
-        if (t == null) {
-            return true; // 闭包外:不限推
-        }
-        long round = Long.MAX_VALUE;
-        for (Map.Entry<ICraftingPatternDetails, Long> entry : quota.perRound.entrySet()) {
-            long pushed = totals.getOrDefault(entry.getKey(), 0L) - remaining.getOrDefault(entry.getKey(), 0L);
-            round = Math.min(round, pushed / entry.getValue());
-        }
-        if (round == Long.MAX_VALUE) {
-            round = 0; // 闭包已全部完成,剩余任务自由推送
-        }
-        long pushed = totals.getOrDefault(pattern, 0L) - remaining.getOrDefault(pattern, 0L);
-        long cap = t > Long.MAX_VALUE / (round + 1) ? Long.MAX_VALUE : t * (round + 1);
-        return pushed < cap;
+        return allowance(quota, totals, remaining, pattern) > 0;
     }
 
     /**
@@ -324,20 +334,6 @@ public final class RoundQuotaScheduler {
             }
         }
         return allowed;
-    }
-
-    private static boolean touchesAny(ICraftingPatternDetails pattern, Set<IAEItemStack> loopKeys) {
-        for (IAEItemStack output : pattern.getCondensedOutputs()) {
-            if (output != null && loopKeys.contains(RecursiveCraftingHelper.canon(output))) {
-                return true;
-            }
-        }
-        for (IAEItemStack input : pattern.getCondensedInputs()) {
-            if (input != null && loopKeys.contains(RecursiveCraftingHelper.canon(input))) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static long gcd(long a, long b) {

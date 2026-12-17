@@ -16,24 +16,24 @@ class SplicedTermModulesTest {
 
     @Test
     void bitOrderIsStableAndCoversEveryMaskablePanel() {
-        assertEquals(SplicedTermSlotPolicy.MODULE_REPO, SplicedTermModules.moduleIdAt(SplicedTermModules.REPO));
-        assertEquals(SplicedTermSlotPolicy.MODULE_PLAYER, SplicedTermModules.moduleIdAt(SplicedTermModules.PLAYER));
-        assertEquals(SplicedTermSlotPolicy.MODULE_VIEWCELL, SplicedTermModules.moduleIdAt(SplicedTermModules.VIEWCELL));
+        assertEquals(SplicedTermSlotPolicy.MODULE_REPO, SplicedTermModules.moduleIds().get(SplicedTermModules.REPO));
+        assertEquals(SplicedTermSlotPolicy.MODULE_PLAYER, SplicedTermModules.moduleIds().get(SplicedTermModules.PLAYER));
+        assertEquals(SplicedTermSlotPolicy.MODULE_VIEWCELL, SplicedTermModules.moduleIds().get(SplicedTermModules.VIEWCELL));
         assertEquals(SplicedTermSlotPolicy.MODULE_CRAFTING_MATRIX,
-                SplicedTermModules.moduleIdAt(SplicedTermModules.CRAFTING));
-        assertEquals(SplicedTermSlotPolicy.MODULE_STORAGE, SplicedTermModules.moduleIdAt(SplicedTermModules.STORAGE));
-        assertEquals(SplicedTermSlotPolicy.MODULE_UPGRADE, SplicedTermModules.moduleIdAt(SplicedTermModules.UPGRADE));
-        assertEquals(SplicedTermSlotPolicy.MODULE_PATTERN, SplicedTermModules.moduleIdAt(SplicedTermModules.PATTERN));
+                SplicedTermModules.moduleIds().get(SplicedTermModules.CRAFTING));
+        assertEquals(SplicedTermSlotPolicy.MODULE_STORAGE, SplicedTermModules.moduleIds().get(SplicedTermModules.STORAGE));
+        assertEquals(SplicedTermSlotPolicy.MODULE_UPGRADE, SplicedTermModules.moduleIds().get(SplicedTermModules.UPGRADE));
+        assertEquals(SplicedTermSlotPolicy.MODULE_PATTERN, SplicedTermModules.moduleIds().get(SplicedTermModules.PATTERN));
         assertEquals(SplicedTermModules.CRAFTING_MANAGEMENT_ID,
-                SplicedTermModules.moduleIdAt(SplicedTermModules.CRAFTING_MANAGEMENT));
+                SplicedTermModules.moduleIds().get(SplicedTermModules.CRAFTING_MANAGEMENT));
         assertEquals(SplicedTermModules.INTERFACE_TERMINAL_ID,
-                SplicedTermModules.moduleIdAt(SplicedTermModules.INTERFACE_TERMINAL));
+                SplicedTermModules.moduleIds().get(SplicedTermModules.INTERFACE_TERMINAL));
 
         assertEquals(0, SplicedTermModules.indexOf(SplicedTermSlotPolicy.MODULE_REPO));
         assertEquals(6, SplicedTermModules.indexOf(SplicedTermSlotPolicy.MODULE_PATTERN));
         assertEquals(7, SplicedTermModules.indexOf(SplicedTermModules.CRAFTING_MANAGEMENT_ID));
         assertEquals(8, SplicedTermModules.indexOf(SplicedTermModules.INTERFACE_TERMINAL_ID));
-        assertEquals("network_toolkit", SplicedTermModules.moduleIdAt(SplicedTermModules.NETWORK_TOOLKIT));
+        assertEquals("network_toolkit", SplicedTermModules.moduleIds().get(SplicedTermModules.NETWORK_TOOLKIT));
         assertEquals(10, SplicedTermModules.moduleIds().size());
         assertEquals((1 << 10) - 1, SplicedTermModules.ALL, "ALL 是 10 位全开 = 1023");
     }

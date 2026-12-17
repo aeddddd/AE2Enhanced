@@ -8,14 +8,13 @@ import org.junit.jupiter.api.Test;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 
+import net.minecraft.util.math.BlockPos;
 import net.minecraftforge.fml.common.network.simpleimpl.IMessage;
 
 /**
  * 简单负载网络包的 toBytes/fromBytes 往返测试。
  *
- * <p>覆盖 {@link PacketOmniToolPlacementSubMode}（单布尔）与
- * {@link PacketPlacementSelectPreset}（单字节 slot）。
- * 仅测序列化层，不涉及 Handler 逻辑；负载均为基本类型，无需 MC 引导。</p>
+ * 旧分页包仍按原字节布局解码，收包后不再依赖玩家或世界。
  */
 public class SimplePacketRoundTripTest {
 
@@ -40,11 +39,12 @@ public class SimplePacketRoundTripTest {
         return buf;
     }
 
-    // ------------------------------------------------------------------
-    // PacketOmniToolPlacementSubMode：单布尔
-    // ------------------------------------------------------------------
+    @Test
+    void retiredAssemblyPagePacketDoesNotNeedAPlayerOrWorld() {
+        PacketPatternPage oldRequest = roundTrip(new PacketPatternPage(BlockPos.ORIGIN, 7), PacketPatternPage.class);
+        assertThat(new PacketPatternPage.Handler().onMessage(oldRequest, null)).isNull();
+    }
 
-    /** true/false 两个取值均可往返，负载恰好 1 字节。 */
     @Test
     public void testPlacementSubModeRoundTrip() {
         PacketOmniToolPlacementSubMode next = roundTrip(

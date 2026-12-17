@@ -15,26 +15,14 @@ import net.minecraft.util.ResourceLocation;
  * <p>对应 MEST 的 {@code DockChromeLayout}（几何）+ {@code MestPanelSkin}（皮肤）+ {@code ModulePanel}
  * 内部的那批 chrome 常量。1.12.2 重写时不引入 AE2 的 {@code Blitter}/{@code Icon} 抽象，所有 9-slice
  * 与调色板数值集中在这里，渲染动作在 {@link NinePatch}，面板基类在 {@link ModulePanel}。</p>
- *
- * <p>本阶段<strong>不</strong>包含 MEST {@code DockChromeLayout} 的两个算法（{@code markRightmostLeaves}
- * 标记最右侧叶子、{@code joinOutsideRails} 合并相邻滚动轨背景），它们属于停靠引擎（DockManager），
- * 由后续任务移植。</p>
  */
 public final class ChromeLayout {
     // --- 面板几何（MEST ModulePanel 的公开常量，数值逐字保留） -------------------------
 
-    /** 标题栏（拖动手柄）高度。 */
+    /** 主列表标题区高度。 */
     public static final int TITLE_BAR_HEIGHT = 17;
     /** 内容区与面板边框之间的内边距。 */
     public static final int CONTENT_PADDING = 7;
-    /** 右下角缩放握把的命中尺寸。 */
-    public static final int RESIZE_HANDLE = 10;
-    /** 标题文字相对面板左边的缩进。 */
-    public static final int TITLE_LEFT_INSET = 8;
-    /** 标题栏 chrome 按钮边长。 */
-    public static final int PIN_SIZE = 12;
-    /** 标题栏 chrome 按钮间距。 */
-    public static final int CHROME_BUTTON_GAP = 2;
 
     // --- 9-slice 窗口背景 --------------------------------------------------------------
 
@@ -62,10 +50,6 @@ public final class ChromeLayout {
     /** 正文/标题文字色。 */
     public static final int COLOR_TITLE_TEXT = Ae2ModernArt.OUTLINE;
 
-    /** Faint 1px rule separating sections inside an outer shell. */
-    public static final int SECTION_RULE_COLOR = 0x66777B8C;
-    /** The same rule while the pointer sits on its divider. */
-    public static final int SECTION_RULE_HOVER_COLOR = 0xCCACE9FF;
 
     /** 标题栏按钮字形颜色。 */
     public static final int CHROME_GLYPH_COLOR = Ae2ModernArt.OUTLINE;

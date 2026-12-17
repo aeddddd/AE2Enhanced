@@ -23,4 +23,4 @@ The <ItemLink id="computation_core" /> **Supercausal Computation Core** is a mul
 
 - Each crafting cluster is created with `Long.MAX_VALUE` available storage and an accelerator of 16384.
 - Auto-splitting keeps an idle CPU cluster available for new jobs.
-- Special crafting plans (self-referencing or cyclic recipes) may run on any AE2 crafting CPU; toggle with `/ae2e specialcrafting` or config `server.crafting.specialCrafting` (see [Commands and Config](systems/commands-config.md)).
+- Cyclic recipes can run on a regular AE2 crafting CPU when the starting materials are available and the plan passes validation. Use `/ae2e specialcrafting` or `Server.Crafting.specialCrafting` to toggle the integer planner. See [Commands and Config](systems/commands-config.md).

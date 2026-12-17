@@ -55,9 +55,10 @@ class AssemblyLegacyCompatibilityTest {
         tile.readFromNBT(CompatibilityFixtures.readNbt("assembly/legacy-v0.nbt"));
 
         assertThat(tile.isFormed()).isTrue();
-        // 容量 = 基础 510 槽 + 2 张扩容卡 × 256 槽；页数由槽位反推（末页不满）
+        // 容量 = 基础 510 槽 + 2 张扩容卡 × 256 槽，9 列网格包含末尾的不完整行。
         assertThat(tile.getPatternSlotCount()).isEqualTo(1022);
-        assertThat(tile.getPatternPages()).isEqualTo(11);
+        assertThat(tile.getPatternRowCount()).isEqualTo(114);
+
         // 样板区是索引，不再作为真实槽位进入 item handler
         assertThat(tile.getItemHandler().getSlots()).isEqualTo(TileAssemblyController.UPGRADE_SLOTS);
         assertThat(tile.getItemHandler().getStackInSlot(3).getCount()).isEqualTo(2);

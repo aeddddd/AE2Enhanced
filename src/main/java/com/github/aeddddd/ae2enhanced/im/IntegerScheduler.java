@@ -1,6 +1,7 @@
 package com.github.aeddddd.ae2enhanced.im;
 
 import java.math.BigInteger;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.Collections;
@@ -21,6 +22,7 @@ import appeng.api.storage.data.IAEItemStack;
 final class IntegerScheduler {
     /** 单次尝试的最大步数；超出只保留已真实应用的前缀，不延长预算。 */
     private static final int STEP_LIMIT = 100000;
+    private static final String STALLED = "IM 净流量计划缺少可启动调度";
 
     private IntegerScheduler() {
     }
@@ -35,16 +37,11 @@ final class IntegerScheduler {
     static Result schedule(NetworkPatternIndex patternIndex, List<IntegerPlan.Execution> executions,
             Map<IAEItemStack, BigInteger> stock, Map<IAEItemStack, BigInteger> targets, SearchBudget budget)
             throws InterruptedException {
-        Model model = Model.of(executions);
-        Result bulk = attempt(patternIndex, model, stock, targets, budget, false, false);
-        if (bulk.witness != null) {
-            return bulk;
-        }
-        return attempt(patternIndex, model, stock, targets, budget, true, false);
+        return scheduleComplete(patternIndex, executions, stock, targets, budget, false);
     }
 
     /**
-     * 部分见证版本：与 {@link #schedule} 使用同一 bulk/fair 能力，但失败时保留已真实应用的前缀。
+     * 部分见证版本：与 {@link #schedule} 使用相同的完整调度，失败时保留已真实应用的前缀。
      * 完整成功仍返回 {@code witness}（{@code partial=null}）；不支持完整证明时返回 {@code partial}
      * （{@code witness=null}）。预算取消/中断照常传播；前缀状态不安全时只返回普通失败，不伪造部分见证。
      */
@@ -74,16 +71,27 @@ final class IntegerScheduler {
     static Result schedulePartial(NetworkPatternIndex patternIndex, List<IntegerPlan.Execution> executions,
             Map<IAEItemStack, BigInteger> stock, Map<IAEItemStack, BigInteger> targets, SearchBudget budget)
             throws InterruptedException {
+        return scheduleComplete(patternIndex, executions, stock, targets, budget, true);
+    }
+
+    private static Result scheduleComplete(NetworkPatternIndex index, List<IntegerPlan.Execution> executions,
+            Map<IAEItemStack, BigInteger> stock, Map<IAEItemStack, BigInteger> targets, SearchBudget budget,
+            boolean capturePartial) throws InterruptedException {
         Model model = Model.of(executions);
-        Result bulk = attempt(patternIndex, model, stock, targets, budget, false, true);
+        Result bulk = attempt(index, model, stock, targets, budget, false, capturePartial);
         if (bulk.witness != null) {
             return bulk;
         }
-        Result fair = attempt(patternIndex, model, stock, targets, budget, true, true);
+        Result fair = attempt(index, model, stock, targets, budget, true, capturePartial);
         if (fair.witness != null) {
             return fair;
         }
-        return betterPartial(bulk, fair);
+        if (bulk.blocked != null && budget.canEnterNode()
+                && model.inputConsumers.values().stream().anyMatch(count -> count > 1)) {
+            Result repaired = new Repair(index, model, stock, targets, budget).search();
+            if (repaired != null && repaired.witness != null) return repaired;
+        }
+        return capturePartial ? betterPartial(bulk, fair) : fair;
     }
 
     private static Result attempt(NetworkPatternIndex patternIndex, Model model, Map<IAEItemStack, BigInteger> stock,
@@ -131,23 +139,8 @@ final class IntegerScheduler {
                         available = available.subtract(reserve.getOrDefault(key, BigInteger.ZERO))
                                 .max(BigInteger.ZERO);
                     }
-                    BigInteger gross = BigInteger.valueOf(input.getValue());
-                    BigInteger selfProduced = gross.add(model.netChanges.get(executionIndex)
+                    cap = batchLimit(cap, available, input.getValue(), model.netChanges.get(executionIndex)
                             .getOrDefault(key, BigInteger.ZERO));
-
-                    BigInteger possible;
-                    if (selfProduced.signum() > 0) {
-                        if (available.compareTo(gross) < 0) {
-                            possible = BigInteger.ZERO;
-                        } else if (selfProduced.compareTo(gross) >= 0) {
-                            possible = cap;
-                        } else {
-                            possible = available.subtract(selfProduced).divide(gross.subtract(selfProduced));
-                        }
-                    } else {
-                        possible = available.divide(gross);
-                    }
-                    cap = cap.min(possible);
                     if (cap.signum() == 0) {
                         ready.clear(executionIndex);
                         waiting.computeIfAbsent(key, ignored -> new ArrayList<>()).add(executionIndex);
@@ -208,11 +201,212 @@ final class IntegerScheduler {
         }
         for (BigInteger count : remaining) {
             if (count.signum() != 0) {
-                return failure("IM 净流量计划缺少可启动调度",
-                        capturePartial ? partial(steps, remaining, executions, network, crafted, used, emissions,
-                                targets, "IM 净流量计划缺少可启动调度") : null);
+                String blocked = blockedInputs(patternIndex, model, remaining, network, crafted, reserve);
+                return new Result(null, capturePartial ? partial(steps, remaining, executions, network, crafted,
+                        used, emissions, targets, STALLED) : null, Collections.emptyMap(), Collections.emptyMap(),
+                        STALLED, blocked);
             }
         }
+        return finish(patternIndex, stock, targets, steps, remaining, executions, network, crafted, used, emissions,
+                capturePartial);
+    }
+
+    private static BigInteger batchLimit(BigInteger cap, BigInteger available, long amount, BigInteger net) {
+        BigInteger gross = BigInteger.valueOf(amount);
+        if (available.compareTo(gross) < 0) return BigInteger.ZERO;
+        if (net.signum() >= 0) return cap;
+        // 第一批需要全部投入，其后每批只需补足净消耗。
+        BigInteger loss = net.negate();
+        return cap.min(loss.equals(gross) ? available.divide(gross)
+                : available.subtract(gross).divide(loss).add(BigInteger.ONE));
+    }
+
+    /** 只保留前几个受阻样板。库存、预留分别报告，不把临时等待当作整单缺料。 */
+    private static String blockedInputs(NetworkPatternIndex index, Model model, BigInteger[] remaining,
+            Map<IAEItemStack, BigInteger> network, Map<IAEItemStack, BigInteger> crafted,
+            Map<IAEItemStack, BigInteger> reserve) {
+        StringBuilder detail = new StringBuilder();
+        int reported = 0;
+        for (int i = 0; i < remaining.length && reported < 4; i++) {
+            if (remaining[i].signum() == 0) continue;
+            for (Map.Entry<IAEItemStack, Long> input : model.inputs.get(i).entrySet()) {
+                IAEItemStack key = input.getKey();
+                if (index.canEmit(key)) continue;
+                BigInteger have = available(network, crafted, key);
+                BigInteger held = reserve == null || model.netChanges.get(i).get(key).signum() > 0
+                        ? BigInteger.ZERO : reserve.getOrDefault(key, BigInteger.ZERO);
+                if (have.subtract(held).compareTo(BigInteger.valueOf(input.getValue())) >= 0) continue;
+                detail.append(" [#").append(i).append(' ')
+                        .append(StableOrder.keyOf(model.executions.get(i).pattern.getPrimaryOutput()))
+                        .append(" 剩余=").append(remaining[i]).append(" 输入=").append(StableOrder.keyOf(key))
+                        .append(" 需要=").append(input.getValue()).append(" 可用=").append(have)
+                        .append(" 预留=").append(held).append(']');
+                reported++;
+                break;
+            }
+        }
+        return detail.toString();
+    }
+
+    /**
+     * 只在两个贪心顺序都未完成时搜索。搜索用净变化做可逆增量，完整路径必须用原始库存和
+     * apply 重新核算实际提取/发射并验证所有根。失败分支不写入见证和前缀。
+     */
+    private static final class Repair {
+        private final NetworkPatternIndex index;
+        private final Model model;
+        private final Map<IAEItemStack, BigInteger> stock;
+        private final Map<IAEItemStack, BigInteger> targets;
+        private final SearchBudget budget;
+        private final Map<IAEItemStack, BigInteger> available;
+        private final BigInteger[] remaining;
+        private final boolean[] contested;
+        private final ArrayDeque<Choice> path = new ArrayDeque<>();
+        private int unfinished;
+        private int probes;
+
+        Repair(NetworkPatternIndex index, Model model, Map<IAEItemStack, BigInteger> stock,
+                Map<IAEItemStack, BigInteger> targets, SearchBudget budget) {
+            this.index = index;
+            this.model = model;
+            this.stock = stock;
+            this.targets = targets;
+            this.budget = budget;
+            this.available = positiveCopy(stock);
+            unfinished = model.executions.size();
+            remaining = new BigInteger[unfinished];
+            contested = new boolean[unfinished];
+        }
+
+        Result search() throws InterruptedException {
+            // 任意顺序的终态净量相同。明显缺料时不把节点预算耗在无解排列上。
+            Map<IAEItemStack, BigInteger> balance = new HashMap<>();
+            for (int i = 0; i < remaining.length; i++) {
+                if ((i & 63) == 0) budget.check();
+                remaining[i] = model.executions.get(i).count;
+                for (Map.Entry<IAEItemStack, BigInteger> change : model.netChanges.get(i).entrySet()) {
+                    IAEItemStack key = change.getKey();
+                    if (index.canEmit(key)) continue;
+                    balance.merge(key, change.getValue().multiply(remaining[i]), BigInteger::add);
+                    if (change.getValue().signum() < 0 && model.inputConsumers.getOrDefault(key, 0) > 1) {
+                        contested[i] = true;
+                    }
+                }
+            }
+            for (Map.Entry<IAEItemStack, BigInteger> entry : balance.entrySet()) {
+                if (entry.getValue().add(available.getOrDefault(entry.getKey(), BigInteger.ZERO)).signum() < 0) {
+                    return null;
+                }
+            }
+            Choice previous = null;
+            while (true) {
+                budget.check();
+                if (unfinished == 0) {
+                    Result result = replay();
+                    if (result.witness != null) return result;
+                }
+                if (!budget.canEnterNode()) return null;
+                Choice next = unfinished == 0 || path.size() >= STEP_LIMIT ? null : nextChoice(previous);
+                if (next == null) {
+                    if (path.isEmpty() || probes >= MAX_PROBES) return null;
+                    previous = path.removeLast();
+                    if (remaining[previous.slot].signum() == 0) unfinished++;
+                    move(previous.slot, previous.count.negate());
+                } else {
+                    budget.enterNode();
+                    path.addLast(next);
+                    move(next.slot, next.count);
+                    if (remaining[next.slot].signum() == 0) unfinished--;
+                    previous = null;
+                }
+            }
+        }
+
+        // 节点以外另限广图上的扫描工作量。栈上每层只存一个选择，不复制库存、执行表或候选集。
+        private static final int MAX_PROBES = 2000000;
+
+        private Choice nextChoice(Choice previous) throws InterruptedException {
+            if (previous != null && !contested[previous.slot]) return null;
+            int start = previous == null ? 0 : previous.slot + 1;
+            boolean single = previous != null && previous.single;
+            Choice choice = scan(start, single);
+            if (choice != null || previous == null || single || probes >= MAX_PROBES) return choice;
+            // 尝试过所有大批量选择后允许逐件交错，跳过与大批量相同的选择。
+            return scan(0, true);
+        }
+
+        private Choice scan(int start, boolean single) throws InterruptedException {
+            Choice first = null;
+            for (int i = start; i < remaining.length; i++) {
+                if (++probes >= MAX_PROBES) return null;
+                if ((probes & 255) == 0) budget.check();
+                if (remaining[i].signum() == 0 || first != null && contested[i]) continue;
+                BigInteger cap = remaining[i];
+                for (Map.Entry<IAEItemStack, Long> input : model.inputs.get(i).entrySet()) {
+                    IAEItemStack key = input.getKey();
+                    if (index.canEmit(key)) continue;
+                    cap = batchLimit(cap, available.getOrDefault(key, BigInteger.ZERO), input.getValue(),
+                            model.netChanges.get(i).get(key));
+                    if (cap.signum() == 0) break;
+                }
+                if (cap.signum() == 0 || single && cap.equals(BigInteger.ONE)) continue;
+                // 不净耗共享投入的批次不会妨碍其他执行，优先推进自产、等量返还和上游补给。
+                if (!contested[i]) return new Choice(i, cap);
+                if (single) return new Choice(i, BigInteger.ONE, true);
+                first = new Choice(i, cap);
+            }
+            return first;
+        }
+
+        private void move(int slot, BigInteger count) {
+            remaining[slot] = remaining[slot].subtract(count);
+            for (Map.Entry<IAEItemStack, BigInteger> change : model.netChanges.get(slot).entrySet()) {
+                if (!index.canEmit(change.getKey())) {
+                    available.merge(change.getKey(), change.getValue().multiply(count), BigInteger::add);
+                }
+            }
+        }
+
+        private Result replay() throws InterruptedException {
+            Map<IAEItemStack, BigInteger> network = positiveCopy(stock);
+            Map<IAEItemStack, BigInteger> crafted = new LinkedHashMap<>();
+            Map<IAEItemStack, BigInteger> used = new LinkedHashMap<>();
+            Map<IAEItemStack, BigInteger> emissions = new LinkedHashMap<>();
+            List<ScheduleWitness.Step> steps = new ArrayList<>(path.size());
+            for (Choice choice : path) {
+                if ((steps.size() & 15) == 0) budget.check();
+                int i = choice.slot;
+                IntegerPlan.Execution execution = model.executions.get(i);
+                apply(index, execution, choice.count, model.inputs.get(i), model.returns.get(i),
+                        model.netChanges.get(i), network, crafted, used, emissions);
+                steps.add(new ScheduleWitness.Step(execution, choice.count));
+            }
+            return finish(index, stock, targets, steps, remaining, model.executions, network, crafted, used,
+                    emissions, false);
+        }
+
+        private static final class Choice {
+            final int slot;
+            final BigInteger count;
+            final boolean single;
+
+            Choice(int slot, BigInteger count) {
+                this(slot, count, false);
+            }
+
+            Choice(int slot, BigInteger count, boolean single) {
+                this.slot = slot;
+                this.count = count;
+                this.single = single;
+            }
+        }
+    }
+
+    private static Result finish(NetworkPatternIndex patternIndex, Map<IAEItemStack, BigInteger> stock,
+            Map<IAEItemStack, BigInteger> targets, List<ScheduleWitness.Step> steps, BigInteger[] remaining,
+            List<IntegerPlan.Execution> executions, Map<IAEItemStack, BigInteger> network,
+            Map<IAEItemStack, BigInteger> crafted, Map<IAEItemStack, BigInteger> used,
+            Map<IAEItemStack, BigInteger> emissions, boolean capturePartial) {
         for (Map.Entry<IAEItemStack, BigInteger> entry : targets.entrySet()) {
             IAEItemStack rootKey = RecursiveCraftingHelper.canon(entry.getKey());
             BigInteger target = entry.getValue();
@@ -614,6 +808,7 @@ final class IntegerScheduler {
         final Map<IAEItemStack, BigInteger> used;
         final Map<IAEItemStack, BigInteger> emissions;
         final String failure;
+        final String blocked;
 
         Result(ScheduleWitness witness, Map<IAEItemStack, BigInteger> used,
                 Map<IAEItemStack, BigInteger> emissions, String failure) {
@@ -622,6 +817,11 @@ final class IntegerScheduler {
 
         Result(ScheduleWitness witness, Partial partial, Map<IAEItemStack, BigInteger> used,
                 Map<IAEItemStack, BigInteger> emissions, String failure) {
+            this(witness, partial, used, emissions, failure, null);
+        }
+
+        Result(ScheduleWitness witness, Partial partial, Map<IAEItemStack, BigInteger> used,
+                Map<IAEItemStack, BigInteger> emissions, String failure, String blocked) {
             if (witness != null && partial != null) {
                 throw new IllegalArgumentException("完整见证与部分见证互斥");
             }
@@ -630,6 +830,11 @@ final class IntegerScheduler {
             this.used = used;
             this.emissions = emissions;
             this.failure = failure;
+            this.blocked = blocked;
+        }
+
+        String diagnostic() {
+            return blocked == null ? failure : failure + blocked;
         }
     }
 }

@@ -19,7 +19,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.github.aeddddd.ae2enhanced.dock.model.DockWorkspace;
-import com.github.aeddddd.ae2enhanced.dock.model.DockWorkspaceEditor;
 import com.github.aeddddd.ae2enhanced.dock.model.ModuleCatalog;
 import com.github.aeddddd.ae2enhanced.client.gui.dock.workspace.AtomicFileDockLayoutStore;
 
@@ -45,7 +44,7 @@ class AtomicFileDockLayoutStoreTest {
         assertTrue(Files.isRegularFile(path));
         assertEquals(first, store.load().get().workspace());
 
-        DockWorkspace raised = new DockWorkspaceEditor(catalog).raiseRoot(first, "root-a");
+        DockWorkspace raised = first.withRoots(java.util.Arrays.asList(first.roots().get(1), first.roots().get(0)));
         store.save(raised);
         assertEquals(raised, store.load().get().workspace());
         try (Stream<Path> children = Files.list(path.getParent())) {

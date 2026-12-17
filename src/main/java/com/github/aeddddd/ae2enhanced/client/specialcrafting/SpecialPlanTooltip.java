@@ -1,11 +1,13 @@
 package com.github.aeddddd.ae2enhanced.client.specialcrafting;
 
 import appeng.api.storage.data.IAEItemStack;
+import com.github.aeddddd.ae2enhanced.specialcrafting.SpecialPlanExactInfo;
 import com.github.aeddddd.ae2enhanced.specialcrafting.SpecialPlanInfo;
 import net.minecraft.client.resources.I18n;
 
 import java.util.ArrayList;
 import java.util.List;
+import javax.annotation.Nullable;
 
 /**
  * 特殊计划显示文案构建（1.12.2 移植,Component 适配为 String + § 格式码）.
@@ -13,6 +15,18 @@ import java.util.List;
 public final class SpecialPlanTooltip {
 
     private SpecialPlanTooltip() {
+    }
+
+    /** 78 号包只能说明原生字节数不可信。只有已同步的未解出状态才能说明失败原因。 */
+    @Nullable
+    public static String byteWarningKey(int unresolvedUnits) {
+        if (SpecialPlanClientCache.totals() != null) return null;
+        if (unresolvedUnits > 0) return "gui.ae2enhanced.plan.exact.unresolved";
+        SpecialPlanExactInfo exact = SpecialPlanClientCache.exactInfo();
+        if (exact != null && !exact.bytesAvailable) {
+            return "gui.ae2enhanced.plan.exact.bytes_unavailable";
+        }
+        return null;
     }
 
     /**

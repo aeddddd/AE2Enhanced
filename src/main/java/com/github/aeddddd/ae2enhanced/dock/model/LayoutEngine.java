@@ -195,21 +195,16 @@ public final class LayoutEngine {
         int secondExtent = available - firstExtent;
 
         DockRect firstBounds;
-        DockRect dividerBounds;
         DockRect secondBounds;
         if (split.axis() == DockAxis.HORIZONTAL) {
             firstBounds = new DockRect(bounds.x(), bounds.y(), firstExtent, bounds.height());
-            dividerBounds = new DockRect(bounds.x() + firstExtent, bounds.y(), dividerExtent, bounds.height());
             secondBounds = new DockRect(
-                    dividerBounds.right(), bounds.y(), secondExtent, bounds.height());
+                    firstBounds.right() + dividerExtent, bounds.y(), secondExtent, bounds.height());
         } else {
             firstBounds = new DockRect(bounds.x(), bounds.y(), bounds.width(), firstExtent);
-            dividerBounds = new DockRect(bounds.x(), bounds.y() + firstExtent, bounds.width(), dividerExtent);
             secondBounds = new DockRect(
-                    bounds.x(), dividerBounds.bottom(), bounds.width(), secondExtent);
+                    bounds.x(), firstBounds.bottom() + dividerExtent, bounds.width(), secondExtent);
         }
-        builder.dividers.add(new LayoutProjection.DividerPlacement(
-                split.nodeId(), split.axis(), dividerBounds));
         arrangeShell(split.first(), firstBounds, builder);
         arrangeShell(split.second(), secondBounds, builder);
     }
@@ -257,11 +252,6 @@ public final class LayoutEngine {
         return Math.max(minFirst, Math.min(available - minSecond, grown));
     }
 
-    /** Preferred occupied size of a subtree, used when the workspace fits roots to their content. */
-    public DockSize preferredSize(DockWorkspace workspace, LayoutNode node) {
-        return desiredMeasure(workspace, node, new LinkedHashMap<String, DockSize>());
-    }
-
     private DockSize desiredSize(LeafNode leaf, DockWorkspace workspace) {
         DockSize restore = workspace.restoreSizes().get(leaf.nodeId());
         if (restore != null && !restore.isEmpty()) {
@@ -291,18 +281,14 @@ public final class LayoutEngine {
                 new LinkedHashMap<String, LayoutProjection.LeafPlacement>();
         private final ArrayList<LayoutProjection.LeafPlacement> visibleLeavesInPaintOrder =
                 new ArrayList<LayoutProjection.LeafPlacement>();
-        private final ArrayList<LayoutProjection.DividerPlacement> dividers =
-                new ArrayList<LayoutProjection.DividerPlacement>();
         private final LinkedHashSet<String> effectivelyVisibleNodeIds = new LinkedHashSet<String>();
 
         private LayoutProjection build() {
             return new LayoutProjection(
                     roots,
-                    minimumSizes,
                     visibleNodeBounds,
                     visibleLeavesByNodeId,
                     visibleLeavesInPaintOrder,
-                    dividers,
                     effectivelyVisibleNodeIds);
         }
     }

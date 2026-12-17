@@ -63,14 +63,10 @@ class GuiCompatibilityTest {
     }
 
     @Test
-    void assemblyPatternUsesBaseLow4PageBits8To15AndPagesBits16To20() {
-        int encoded = GuiCatalog.encodePatternId(0xA7, 0x1D);
-        assertThat(encoded).isEqualTo(1 | (0xA7 << 8) | (0x1D << 16));
-        assertThat(encoded & 0xF).isEqualTo(GuiCatalog.GUI_ASSEMBLY_PATTERN);
-        assertThat(GuiCatalog.decodePatternPageForTest(encoded)).isEqualTo(0xA7);
-        assertThat(GuiCatalog.decodePatternPagesForTest(encoded)).isEqualTo(0x1D);
-        assertThat(GuiCatalog.decodePatternPageForTest(encoded | 0x20_0000)).isEqualTo(0xA7);
-        assertThat(GuiCatalog.decodePatternPagesForTest(encoded | 0x20_0000)).isEqualTo(0x1D);
+    void retiredPatternPageIdsCannotBeMistakenForTheAssemblyController() {
+        int legacyId = 1 | (0xA7 << 8) | (0x1D << 16);
+        assertThat(GuiCatalog.assemblyBaseId(legacyId)).isEqualTo(GuiCatalog.GUI_ASSEMBLY_PATTERN);
+        assertThat(GuiCatalog.assemblyBaseId(legacyId)).isNotEqualTo(GuiCatalog.GUI_ASSEMBLY_CONTROLLER);
     }
 
     @Test

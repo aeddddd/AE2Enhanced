@@ -2,7 +2,7 @@
 
 AE2Enhanced is a late-game addon for **AE2 Unofficial Extended Life (AE2-UEL)** that introduces multiple massive multiblock structures, a powerful central automation interface, and a series of utility items for the endgame.
 
-*Current version: 1.8.1.0*
+*Current version: 1.8.1.1*
 
 [中文版本 (Chinese)](/README_zh.md)
 
@@ -14,11 +14,9 @@ AE2Enhanced is a late-game addon for **AE2 Unofficial Extended Life (AE2-UEL)** 
 
 ## Core Items
 
-### Omni Wireless Terminal
+### Omni Wireless Terminal II
 
-A universal wireless terminal that combines item viewing, crafting, and pattern encoding in one interface.
-
-> **Note: The Omni Terminal is currently undergoing a complete rewrite.** Details are intentionally omitted here as they are subject to change.
+Switch between storage and pattern management. Use the workspace to craft items or encode crafting and processing patterns. In Terminal Settings, adjust rows and columns or show and hide side panels. Drag a panel by its top edge to move it.
 
 ### Central ME Interface
 
@@ -119,15 +117,15 @@ The **Personal Dimension Core** gives every player their own pocket dimension:
 - Right-click air to open the config GUI; right-click a block to teleport; Shift+right-click a block to bind an entry point (inside your own dimension only).
 - Configurable rules: mob spawning, weather/time lock, daylight cycle, flight, movement speed, flight inertia.
 - Floor presets via `config/ae2enhanced/personal_dimension_floor.json`.
-- Invite-based sharing: invited players get full enter/build/interact access.
+- FTB player teams share team dimensions. Auto mode selects your team dimension when available and your personal dimension otherwise. Existing guests retain access to legacy personal dimensions.
 
-Commands (no OP required, except deleting others' dimensions):
+Common commands (server permissions apply):
 ```
 /ae2e pd list
 /ae2e pd info <player>
 /ae2e pd tp <player>
-/ae2e pd invite <player>
-/ae2e pd kick <player>
+/ae2e pd mode <auto|team|personal>
+/ae2e pd enter [auto|team|personal]
 /ae2e pd delete [player]
 ```
 
@@ -158,11 +156,11 @@ Commands (no OP required, except deleting others' dimensions):
 
 ---
 
-## LP Crafting Planner
+## Integer Crafting Planner (IM)
 
-AE2Enhanced replaces AE2's crafting calculation with an **LP-based planner** (SCC condensation layering + three-phase lexicographic simplex: minimize missing items → maximize delivery → minimize execution count), which correctly handles cyclic/looped recipes that the native calculator cannot. Plans containing cyclic patterns are marked specially and must be executed by the Supercausal Computation Core.
+The planner uses the available stock, patterns and requested quantity to calculate whole numbers of crafting operations. It checks that ingredients are available in execution order, including the starting materials for cyclic recipes. If planning fails, it reports an unresolved request without falling back to the native calculator.
 
-The original calculator remains as fallback. Configure via `Crafting.dagPlannerMode` (`OFF` / `FALLBACK` / `DEFAULT`), or hot-switch at runtime:
+The server setting `Server.Crafting.specialCrafting` is enabled by default. To change it at runtime or check its status:
 ```
 /ae2e specialcrafting enable|disable|status
 ```
@@ -190,8 +188,9 @@ Uses a hybrid virtual + real crafting mechanism. Even for extremely large orders
 ### Hyperdimensional Storage Nexus
 Uses an asynchronous + incremental refresh model with external file storage (snapshot + WAL), fundamentally solving NBT overflow and tick lag issues while supporting extremely high storage capacity. Periodic full checks ensure correctness (configurable; default every 200 ticks).
 
-### LP Crafting Planner
-Planning runs in a budgeted, resumable time-sliced job; condensation layering keeps the LP model small even for large networks. Typical plans complete well within the default budgets (configurable).
+### Crafting performance
+
+The planner can reuse the pattern dependencies for the most recent target on the same network. Each request uses fresh inventory and demand data to calculate a new plan.
 
 Built-in diagnostics: `/ae2e perf` (TPS & node timing), `/ae2e diag check` (storage / personal dimension integrity), `/ae2e plan stats|running`.
 
@@ -241,7 +240,7 @@ Compatible with **CleanroomMC**. Maintains good compatibility with other AE2 add
 Attribution:
 - The dockable workspace layout engine is ported from **MEST (ME Spliced Terminal)**, used under the MIT License (see `licenses/MEST-LICENSE.txt`).
 - The unified terminal implementation referenced parts of [AE2FluidCraft-Rework-Unofficial](https://github.com/Circulate233/AE2FluidCraft-Rework-Unofficial), with compatibility maintained.
-- The GUI artwork of the spliced terminal (window frames, slot grids, buttons, tabs, scrollbar handles, crafting arrow, pattern-encoding blocks, text field and amount dialog) is taken from **Applied Energistics 2**, version 19.2.17. Those textures are
+- The GUI artwork of the Omni Wireless Terminal II (window frames, slot grids, buttons, tabs, scrollbar handles, crafting arrow, pattern-encoding blocks, text field and amount dialog) is taken from **Applied Energistics 2**, version 19.2.17. Those textures are
   © 2020 Ridanisaurus Rid, © 2013-2020 AlgorithmX2 et al, licensed under **CC BY-NC-SA 3.0**
   (https://creativecommons.org/licenses/by-nc-sa/3.0/). This project is non-commercial and grants no paid
   access, which keeps the NonCommercial term satisfied; derivative artwork of those files must stay under the

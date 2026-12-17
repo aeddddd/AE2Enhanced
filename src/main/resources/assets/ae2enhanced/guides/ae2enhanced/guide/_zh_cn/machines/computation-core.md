@@ -23,4 +23,4 @@ item_ids: [computation_core, constant_tensor_field_casing, constant_spinor_field
 
 - 每个合成集群创建时带有 `Long.MAX_VALUE` 可用存储容量与 16384 并行.
 - 自动拆分机制会始终保持一个空闲 CPU 集群供新任务使用.
-- 特殊合成计划 (自引用或循环配方的闭式求解) 在此核心上执行; 可用 `/ae2e specialcrafting` 或配置 `crafting.specialCrafting` 开关 (见[命令与配置](systems/commands-config.md)).
+- 具备启动原料且通过计划校验的循环配方可在普通 AE2 合成 CPU 上执行。用 `/ae2e specialcrafting` 或 `Server.Crafting.specialCrafting` 切换全整数规划器，详见[命令与配置](systems/commands-config.md)。

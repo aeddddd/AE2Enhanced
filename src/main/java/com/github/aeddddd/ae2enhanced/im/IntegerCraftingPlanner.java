@@ -124,7 +124,7 @@ public final class IntegerCraftingPlanner {
                                 simulatedUsed, simulatedEmissions);
                     }
                     return new IntegerPlan(IntegerPlan.Status.UNRESOLVED,
-                            partialSchedule.failure == null ? "缺料计划缺少可执行见证" : partialSchedule.failure,
+                            partialSchedule.failure == null ? "缺料计划缺少可执行见证" : partialSchedule.diagnostic(),
                             root, target, executions, missing, Collections.emptyMap(), Collections.emptyMap(), null,
                             rootDeficit, unitsSeen, budget.nodes(), budget.pivots(), elapsedMs(started), approximate,
                             null, null, null, simulatedUsed, simulatedEmissions);
@@ -150,7 +150,7 @@ public final class IntegerCraftingPlanner {
             if (scheduled.witness == null) {
                 Map<IAEItemStack, BigInteger> simulatedEmissions = new LinkedHashMap<>();
                 collectSimulationUse(index, executions, initialStock, rootKey, used, simulatedEmissions);
-                return new IntegerPlan(IntegerPlan.Status.UNRESOLVED, scheduled.failure, root, target,
+                return new IntegerPlan(IntegerPlan.Status.UNRESOLVED, scheduled.diagnostic(), root, target,
                         executions, missing, Collections.emptyMap(), Collections.emptyMap(), null,
                         BigInteger.ZERO, unitsSeen, budget.nodes(), budget.pivots(), elapsedMs(started), approximate,
                         scheduled.partial, approximate ? totalObjective : null, null, used, simulatedEmissions);

@@ -4,7 +4,7 @@ AE2Enhanced 是 **AE2 Unofficial Extended Life (AE2-UEL)** 的终局扩展模组
 
 模组反馈和交流QQ群:529037440
 
-*当前测试版本:1.8.1.0*
+*当前测试版本:1.8.1.1*
 
 ## 文档
 
@@ -13,11 +13,9 @@ AE2Enhanced 是 **AE2 Unofficial Extended Life (AE2-UEL)** 的终局扩展模组
 
 ## 核心功能
 
-### 全能无线终端
+### 全能无线终端 II
 
-集物品浏览、合成与样板编码于一体的通用无线终端。
-
-此物品经历过一次重做, 允许你在同一个GUI内方便的切换合成或编码, 并且允许自行调整整个大小和各个侧边栏位置.
+可在物品仓库和样板管理之间切换，在工作区直接合成物品或编码合成、处理样板。终端设置可调整行列数和侧栏附件的显隐。拖动附件顶部边框可单独移动附件。
 
 ### 中枢 ME 接口
 
@@ -118,15 +116,15 @@ SingularityChamber.removeRecipe("ct_...");
 - 右键空气打开配置 GUI; 右键方块传送; Shift+右键方块绑定进入点（仅在自己的维度内）。
 - 可配置规则: 生物生成、天气/时间锁定、昼夜循环、飞行、移动速度、飞行惯性。
 - 地板预设: `config/ae2enhanced/personal_dimension_floor.json`。
-- 邀请制共享: 受邀玩家拥有完整的进入/建造/交互权限。
+- 团队维度通过 FTB 玩家团队共享。自动模式优先进入团队维度，没有团队时进入个人维度。旧个人维度的访客名单仍对已有访客生效。
 
-命令（无需 OP, 仅删除他人维度需要 OP）:
+常用命令（访问与管理操作受服务端权限限制）：
 ```
 /ae2e pd list
 /ae2e pd info <玩家>
 /ae2e pd tp <玩家>
-/ae2e pd invite <玩家>
-/ae2e pd kick <玩家>
+/ae2e pd mode <auto|team|personal>
+/ae2e pd enter [auto|team|personal]
 /ae2e pd delete [玩家]
 ```
 
@@ -157,11 +155,11 @@ SingularityChamber.removeRecipe("ct_...");
 
 ---
 
-## LP 合成规划器
+## 全整数合成规划器（IM）
 
-AE2Enhanced 用 **LP 规划器**（SCC 凝聚分层 + 三阶段字典序单纯形: 缺料最小 → 交付最大 → 执行次数最小）替代了 AE2 的原生合成计算, 可以正确处理原生计算器无法求解的成环/循环配方。含成环样板的计划会被特殊标记, 必须由超因果计算核心执行。
+IM 根据库存、样板和目标数量计算整数执行次数，并检查原料能否按计划顺序供应。循环配方需要足够的启动原料。规划失败会报告未解决，不会自动改用原生计算器。
 
-原生计算器仍作为兜底。通过 `Crafting.dagPlannerMode`（`OFF` / `FALLBACK` / `DEFAULT`）配置, 或运行时热切换:
+服务端设置 `Server.Crafting.specialCrafting` 默认开启。可在运行时切换或查看状态：
 ```
 /ae2e specialcrafting enable|disable|status
 ```
@@ -188,8 +186,9 @@ AE2Enhanced 用 **LP 规划器**（SCC 凝聚分层 + 三阶段字典序单纯�
 ### 超维度仓储中枢
 采取异步加增量刷新模式, 使用外部文件存储数据（快照 + WAL）, 从根本上解决了NBT溢出和卡顿的问题, 并且支持极高的存储空间。定时进行全额检查确保正确性（可在配置中调整, 默认每 200 tick 一次）。
 
-### LP 合成规划器
-规划在带预算、可恢复的时间片任务中执行; 凝聚分层保证即使大型网络也能保持较小的 LP 模型。典型计划在默认预算内即可完成（可配置）。
+### 合成规划性能
+
+同一网络可复用最近目标的样板依赖关系。每次请求重新读取库存和需求数量，重新计算执行计划。
 
 内置诊断: `/ae2e perf`（TPS 与节点耗时）、`/ae2e diag check`（存储/个人维度完整性）、`/ae2e plan stats|running`。
 
@@ -239,7 +238,7 @@ AE2Enhanced 用 **LP 规划器**（SCC 凝聚分层 + 三阶段字典序单纯�
 归属说明:
 - 可停靠工作区布局引擎移植自 **MEST (ME Spliced Terminal)**, 基于 MIT 许可证使用（见 `licenses/MEST-LICENSE.txt`）。
 - 全能终端的流体交互实现参考了 [AE2FluidCraft-Rework-Unofficial](https://github.com/Circulate233/AE2FluidCraft-Rework-Unofficial) 的部分实现方式, 并保证了相关兼容性。
-- 可拼接终端的界面素材（窗口框、槽格、按钮、页签、滚动条滑块、合成箭头、编码区底、输入框与数量弹窗）取自
+- 全能无线终端 II 的界面素材（窗口框、槽格、按钮、页签、滚动条滑块、合成箭头、编码区底、输入框与数量弹窗）取自
   **Applied Energistics 2** 19.2.17 版。这些纹理版权归 © 2020 Ridanisaurus Rid、© 2013-2020 AlgorithmX2 et al 所有,
   以 **CC BY-NC-SA 3.0** 授权(https://creativecommons.org/licenses/by-nc-sa/3.0/)。本项目为非商用项目、不提供付费获取,
   符合 NonCommercial 条款; 由这些文件演绎出的素材必须继续以同一许可证发布。逐文件清单与完整声明见 `licenses/AE2-ASSETS.txt`。

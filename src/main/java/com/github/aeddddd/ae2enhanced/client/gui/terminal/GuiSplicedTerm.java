@@ -84,7 +84,7 @@ import java.util.function.UnaryOperator;
  * 不提供主面拖动、分窗或 MEST 编辑器。{@code OmniItemRepo} 与搜索框在构造器创建，
  * 避免首个分页包早于 {@code initGui} 到达时丢失。槽位点击仍走 AE2 原生交互。</p>
  *
- * <p>布局持久化以终端物品 NBT 为权威并由服务端做上限校验；本地布局兜底与预设按
+ * <p>物品 NBT 优先，本地布局备份与只读旧预设按
  * {@code storageId} 隔离在 {@code config/ae2enhanced/spliced_terminal/terminals/<storageId>/}，
  * 新终端不会继承另一把终端的布局或活动预设。</p>
  *
@@ -164,7 +164,6 @@ public class GuiSplicedTerm extends GuiNull
     private ModernImgButton encodeBtn;
     private ModernImgButton sortByBtn;
 
-    private final RepoModuleSwitchHost moduleSwitchHost = new RepoModuleSwitchHost();
     private ModernImgButton viewModeBtn;
     private ModernImgButton sortDirBtn;
     private ModernImgButton searchModeBtn;
@@ -231,7 +230,6 @@ public class GuiSplicedTerm extends GuiNull
         this.dockPanels.add(this.interfaceTerminalPanel);
         this.dock = new DockManager(new TerminalDockHost());
         this.widgetLayer = new SplicedTermWidgetLayer(this.dock);
-        this.repoPanel.setModuleSwitchHost(this.moduleSwitchHost);
     }
 
     /** 布局持久化读取源：本终端绑定的物品栈的客户端副本（零同步）。 */
@@ -306,7 +304,6 @@ public class GuiSplicedTerm extends GuiNull
         }
         this.fixedOptions = clampOptionsToViewport(enforceToolboxAvailability(next));
         this.dock.resetLayout();
-        this.dock.save();
         this.dock.flushPanelLayouts();
         // 先让服务端拿到新的可见模块掩码，否则紧接着的 CraftMode 会被
         // SplicedActionRouter 以“pattern 面板不可见”拒绝，UI 永远停在另一编码页。
@@ -321,7 +318,7 @@ public class GuiSplicedTerm extends GuiNull
     /**
      * 把 dock 的模块显隐回写到 {@link FixedTerminalOptions}，不做任何布局重建。
      *
-     * <p>模块开关行、panelMask 远端回同步都只改 dock 的 policy；固定五区的 viewport 会在
+     * <p>工具栏自动隐藏和 panelMask 回同步只改 dock 的 policy；固定五区的 viewport 会在
      * 拖动附件（{@code commitSideDrag}）、窗口缩放或重开界面时按 options 重建。两者不同步时，
      * 用户刚打开的 viewcell 会在下一次重建里被静默关掉。</p>
      */
@@ -353,7 +350,7 @@ public class GuiSplicedTerm extends GuiNull
         if (this.dock != null && this.dock.isModuleVisible(id)) {
             // 读档回来的 canonical 布局可能仍带着上一局的工具栏；这里用真实可见性入口同步，
             // 避免出现 options=false 而 workspace policy=true 的撕裂状态。
-            this.dock.setModuleVisible(id, false);
+            this.dock.syncModuleVisible(id, false);
         }
         return options.withModule(id, false);
     }
@@ -626,7 +623,7 @@ public class GuiSplicedTerm extends GuiNull
         if (sideDragging) {
             commitSideDrag();
         }
-        dock.finishPendingGesture();
+        dock.releaseScrollbar();
         dock.save();
         // 与 AE2 GuiMEMonitorable 共用 static memoryText，让搜索词在终端间保持
         IGuiMEMonitorableAccessor.ae2e$setMemoryText(this.searchField.getText());
@@ -1130,7 +1127,7 @@ public class GuiSplicedTerm extends GuiNull
             return;
         }
 
-        // 标题栏上的原生按钮优先于窗口拖动（否则按下就会被 dock 当成拖动起点）
+        // 原生按钮优先于面板内容接收点击。
         if (isOverNativeButton(mouseX, mouseY)) {
             super.mouseClicked(mouseX, mouseY, mouseButton);
             return;
@@ -1364,7 +1361,7 @@ public class GuiSplicedTerm extends GuiNull
             commitSideDrag();
             return;
         }
-        dock.mouseReleased(mouseX, mouseY, state);
+        dock.releaseScrollbar();
         if (!nativeButtonCoveredAt(mouseX, mouseY)) {
             super.mouseReleased(mouseX, mouseY, state);
         }
@@ -1424,11 +1421,6 @@ public class GuiSplicedTerm extends GuiNull
         if (this.settingsOpen && settingsRect().contains(mouseX, mouseY)) {
             return;
         }
-        String titleTooltip = this.dock.titleBarTooltipAt(mouseX, mouseY);
-        if (titleTooltip != null) {
-            this.drawHoveringText(java.util.Collections.singletonList(titleTooltip), mouseX, mouseY);
-            return;
-        }
         for (GuiButton button : this.buttonList) {
             if (!button.enabled || !button.visible || mouseX < button.x || mouseY < button.y
                     || mouseX >= button.x + button.width || mouseY >= button.y + button.height
@@ -1445,9 +1437,6 @@ public class GuiSplicedTerm extends GuiNull
             if (text != null && !text.isEmpty()) {
                 this.drawButtonTooltip(text, mouseX, mouseY);
             }
-            return;
-        }
-        if (renderModuleSwitchTooltip(mouseX, mouseY)) {
             return;
         }
         ModulePanel hovered = this.dock.topLeafAt(mouseX, mouseY);
@@ -1564,27 +1553,6 @@ public class GuiSplicedTerm extends GuiNull
         }
         return areas;
     }
-    /** 模块开关的悬浮提示（名称 + 当前状态 + 点击后果）。 */
-    private boolean renderModuleSwitchTooltip(int mouseX, int mouseY) {
-        if (!this.repoPanel.visible) {
-            return false;
-        }
-        if (this.repoPanel.editorButtonAt(mouseX, mouseY)) {
-            this.drawHoveringText(java.util.Arrays.asList(
-                    this.moduleSwitchHost.editorButtonTooltip()), mouseX, mouseY);
-            return true;
-        }
-        int index = this.repoPanel.moduleSwitchAt(mouseX, mouseY);
-        if (index < 0) {
-            return false;
-        }
-        String stateKey = this.moduleSwitchHost.isSwitchOn(index)
-                ? "gui.ae2enhanced.spliced_term.module_switch.on"
-                : "gui.ae2enhanced.spliced_term.module_switch.off";
-        this.drawHoveringText(java.util.Arrays.asList(
-                this.moduleSwitchHost.switchTooltip(index), I18n.format(stateKey)), mouseX, mouseY);
-        return true;
-    }
 
     // ==================== 内部 ====================
 
@@ -1611,104 +1579,6 @@ public class GuiSplicedTerm extends GuiNull
         return this.configSrc.getSetting(Settings.VIEW_MODE);
     }
 
-    /** repo 面板上的模块开关（最小显隐入口；布局编辑器留给阶段 4）。 */
-    private final class RepoModuleSwitchHost implements RepoPanel.ModuleSwitchHost {
-        @Override
-        public int switchCount() {
-            return SplicedTermModules.moduleIds().size();
-        }
-
-        @Override
-        public String switchLabel(int index) {
-            String title = switchTitle(index);
-            if (title.isEmpty()) {
-                return "?";
-            }
-            // W3：按模块 id 给固定缩写（首两字母会出现两个 ST：Storage Repo / Storage）。
-            // 面板按钮已加宽到 22px，tooltip 仍显示全名（switchTooltip）。
-            String moduleId = com.github.aeddddd.ae2enhanced.container.SplicedTermModules.moduleIdAt(index);
-            if ("repo".equals(moduleId)) {
-                return "RE";
-            }
-            if ("playerinv".equals(moduleId)) {
-                return "IN";
-            }
-            if ("viewcell".equals(moduleId)) {
-                return "VC";
-            }
-            if ("crafting".equals(moduleId)) {
-                return "CR";
-            }
-            if ("storage".equals(moduleId)) {
-                return "SG";
-            }
-            if ("upgrade".equals(moduleId)) {
-                return "UP";
-            }
-            if ("pattern".equals(moduleId)) {
-                return "PA";
-            }
-            int first = title.codePointAt(0);
-            int cut = title.offsetByCodePoints(0, 1);
-            String label = new String(Character.toChars(first));
-            if (cut < title.length()) {
-                label = label + new String(Character.toChars(title.codePointAt(cut)));
-            }
-            return label.toUpperCase(java.util.Locale.ROOT);
-        }
-
-        @Override
-        public String switchTooltip(int index) {
-            return switchTitle(index);
-        }
-
-        @Override
-        public boolean isSwitchOn(int index) {
-            String moduleId = SplicedTermModules.moduleIdAt(index);
-            return moduleId != null && dock.isModuleVisible(moduleId);
-        }
-
-        @Override
-        public void toggleSwitch(int index) {
-            String moduleId = SplicedTermModules.moduleIdAt(index);
-            if (moduleId == null) {
-                return;
-            }
-            boolean next = !dock.isModuleVisible(moduleId);
-            if (dock.setModuleVisible(moduleId, next)) {
-                pushPanelMask(localPanelMask());
-            }
-        }
-
-        @Override
-        public boolean hasEditorButton() {
-            return false;
-        }
-
-        @Override
-        public String editorButtonLabel() {
-            return "";
-        }
-
-        @Override
-        public String editorButtonTooltip() {
-            return I18n.format("gui.ae2enhanced.spliced_term.settings");
-        }
-
-        @Override
-        public void onEditorButton() {
-            settingsOpen = !settingsOpen;
-        }
-
-        private String switchTitle(int index) {
-            String moduleId = SplicedTermModules.moduleIdAt(index);
-            if (moduleId == null) {
-                return "";
-            }
-            ModulePanel panel = panelById(moduleId);
-            return panel != null ? panel.title() : moduleId;
-        }
-    }
     /** 宿主的 dock 适配层：MC 单例只出现在这里。 */
     private final class TerminalDockHost implements DockHost {
         @Override
@@ -1722,48 +1592,16 @@ public class GuiSplicedTerm extends GuiNull
         }
 
         @Override
-        public boolean fixedLayout() {
-            return true;
-        }
-
-        @Override
         public FixedTerminalOptions fixedOptions() {
             return fixedOptions;
         }
 
         /**
-         * Alt：把拼接窗口里的一片"拆"成独立窗口（{@code DockManager.shouldDetachJoinedLeaf}）。
-         *
-         * <p>这个覆写此前漏了 —— {@link DockHost} 的默认实现一律返回 {@code false}，
-         * 于是 A9（Alt+拖标题栏拆分）在实机里永远进不了 PENDING_LEAF_DRAG 分支，
-         * 拼接窗口只能整块移动。</p>
-         */
-        @Override
-        public boolean altDown() {
-            return Keyboard.isKeyDown(Keyboard.KEY_LMENU) || Keyboard.isKeyDown(Keyboard.KEY_RMENU);
-        }
-
-        /** Ctrl：拖标题条时移动整个窗口（而不是把分片拖出去）。 */
-        @Override
-        public boolean controlDown() {
-            return Keyboard.isKeyDown(Keyboard.KEY_LCONTROL) || Keyboard.isKeyDown(Keyboard.KEY_RCONTROL);
-        }
-
-        /** Shift：拖动右下握把时按比例缩放窗口。 */
-        @Override
-        public boolean shiftDown() {
-            return Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT);
-        }
-
-        /**
-         * 本地可见性变化（标题栏关闭按钮等）后立刻把 panelMask 推给服务端。
+         * 本地模块可见性变化后立刻把 panelMask 推给服务端。
          *
          * <p>漏了这一步，服务端旧 mask 会在下一次 {@code syncPanelMask()} 里把刚关掉的模块还原。</p>
          *
-         * <p>固定五区的可见性权威是 {@link FixedTerminalOptions}：模块开关行走的是
-         * {@code dock.setModuleVisible}（不经过设置面板的 {@code applyFixedOptions}），
-         * 若不在这里回写，下一次布局重建（拖动附件的 {@code commitSideDrag}、窗口缩放、
-         * 重开界面）会按旧 options 把刚打开的附件又关掉。</p>
+         * <p>同步显隐后也更新固定设置，避免视口重建时恢复旧状态。</p>
          */
         @Override
         public void onModuleVisibilityChanged() {
@@ -1773,29 +1611,15 @@ public class GuiSplicedTerm extends GuiNull
 
         @Override
         public DockLayoutPersistence createPersistence(DockLayoutCodec codec) {
-            // 物品 NBT 是权威；本地崩溃兜底与预设也按终端身份隔离，禁止跨终端继承布局。
+            // 物品 NBT 是权威；本地备份和旧预设也按终端身份隔离，禁止跨终端继承布局。
             java.util.UUID storageId = com.github.aeddddd.ae2enhanced.item.ItemOmniWirelessTerminalBase
                     .getStorageId(terminalItemStack());
             AtomicFileDockLayoutStore backup = storageId.getMostSignificantBits() == 0L
                     && storageId.getLeastSignificantBits() == 0L ? null
-                    : new AtomicFileDockLayoutStore(new File(terminalWorkspaceDir(), "layout.json").toPath(), codec);
+                    : new AtomicFileDockLayoutStore(new File(Loader.instance().getConfigDir(),
+                            "ae2enhanced/spliced_terminal/terminals/" + storageId + "/layout.json").toPath(), codec);
             return new TerminalNbtDockLayoutStore(codec, GuiSplicedTerm.this::terminalItemStack,
                     GuiSplicedTerm.this::uploadLayout, backup);
-        }
-
-        @Override
-        public java.nio.file.Path configDir() {
-            return terminalWorkspaceDir().toPath();
-        }
-
-        private File terminalWorkspaceDir() {
-            java.util.UUID storageId = com.github.aeddddd.ae2enhanced.item.ItemOmniWirelessTerminalBase
-                    .getStorageId(terminalItemStack());
-            String identity = storageId.getMostSignificantBits() == 0L && storageId.getLeastSignificantBits() == 0L
-                    ? "unassigned-" + Integer.toHexString(System.identityHashCode(terminalItemStack()))
-                    : storageId.toString();
-            return new File(Loader.instance().getConfigDir(),
-                    "ae2enhanced/spliced_terminal/terminals/" + identity);
         }
 
         @Override

@@ -5,11 +5,13 @@ import static com.github.aeddddd.ae2enhanced.test.support.SimulationEnv.item;
 import static com.github.aeddddd.ae2enhanced.test.support.SimulationEnv.mult;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeAll;
 
 import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
@@ -22,6 +24,7 @@ import com.github.aeddddd.ae2enhanced.test.support.ExecutionHarness;
 import com.github.aeddddd.ae2enhanced.test.support.PlanView;
 import com.github.aeddddd.ae2enhanced.test.support.ProcessingPatternBuilder;
 import com.github.aeddddd.ae2enhanced.test.support.SimulationEnv;
+import com.github.aeddddd.ae2enhanced.test.util.AE2TestBootstrap;
 
 /**
  * X 组:执行层语义自动化测试(ExecutionHarness),1.12.2 移植版.
@@ -31,6 +34,27 @@ import com.github.aeddddd.ae2enhanced.test.support.SimulationEnv;
  * 假物品形式存在,与物品 key 走同一代码路径.</p>
  */
 public class ExecutionHarnessTest {
+
+    @BeforeAll
+    static void boot() {
+        AE2TestBootstrap.boot();
+    }
+
+    @Test
+    public void sharedCatalystSurvivesEveryCpuPushOrder() {
+        SimulationEnv env = new SimulationEnv();
+        IAEItemStack a = block(Blocks.STONE);
+        IAEItemStack b = block(Blocks.DIRT);
+        IAEItemStack c = block(Blocks.SAND);
+        IAEItemStack t = block(Blocks.GLASS);
+        env.addStoredItem(a);
+        ICraftingPatternDetails borrow = env.addPattern(new ProcessingPatternBuilder(b, a).addPreciseInput(1, a).build());
+        ICraftingPatternDetails spend = env.addPattern(new ProcessingPatternBuilder(c, b).addPreciseInput(1, a).build());
+        ICraftingPatternDetails finish = env.addPattern(new ProcessingPatternBuilder(t).addPreciseInput(2, b)
+                .addPreciseInput(1, c).build());
+        assertExecutesCleanly(PlanView.of(env.runIm(t)), stock(a), Arrays.asList(borrow, spend, finish),
+                1, stock(mult(a, 0)));
+    }
 
     private static Map<IAEItemStack, Long> stock(IAEItemStack... stacks) {
         Map<IAEItemStack, Long> map = new LinkedHashMap<>();

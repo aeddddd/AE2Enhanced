@@ -42,4 +42,9 @@ public interface DockLayoutPersistence {
     default boolean lastLoadNeedsRepair() {
         return false;
     }
+
+    /** True when the loaded workspace came from the retired read-only preset fallback. */
+    default boolean lastLoadFromLegacyPreset() {
+        return false;
+    }
 }

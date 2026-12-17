@@ -3,6 +3,8 @@ package com.github.aeddddd.ae2enhanced.specialcrafting.packet;
 import appeng.api.storage.data.IAEItemStack;
 import appeng.util.item.AEItemStack;
 import com.github.aeddddd.ae2enhanced.client.specialcrafting.SpecialPlanClientCache;
+import com.github.aeddddd.ae2enhanced.client.specialcrafting.SpecialPlanTooltip;
+import com.github.aeddddd.ae2enhanced.specialcrafting.ImCraftingJob;
 import com.github.aeddddd.ae2enhanced.im.RecursiveCraftingHelper;
 import com.github.aeddddd.ae2enhanced.specialcrafting.SpecialPlanExactInfo;
 import com.github.aeddddd.ae2enhanced.storage.HugeCount;
@@ -205,6 +207,35 @@ public class SpecialPlanExactCodecTest {
     }
 
     @Test
+    public void unstartedCycleDoesNotImplyOverflowBeforeOrAfterGuiSync() {
+        SimulationEnv env = new SimulationEnv();
+        IAEItemStack a = SimulationEnv.item(Items.STICK);
+        IAEItemStack b = SimulationEnv.item(Items.IRON_INGOT);
+        env.addPattern(new ProcessingPatternBuilder(SimulationEnv.mult(b, 2)).addPreciseInput(1, a).build());
+        env.addPattern(new ProcessingPatternBuilder(a).addPreciseInput(1, b).build());
+        ImCraftingJob job = (ImCraftingJob) env.runIm(a);
+        assertThat(job.isSimulation()).isTrue();
+        assertThat(job.resolvedPlan()).isNull();
+        assertThat(job.unresolvedUnits()).isPositive();
+        assertThat(job.unresolvedReasonForTest()).contains("调度", "剩余=", "需要=1", "可用=0", "输入=minecraft:");
+        SpecialPlanExactInfo info = SpecialPlanExactInfo.compute(job);
+        assertThat(info.pendingTotal.exceedsLong()).isFalse();
+        assertThat(info.pendingTotal.isZero()).isFalse();
+        try {
+            SpecialPlanClientCache.beginWindow(new Object(), 7);
+            for (PacketSpecialPlanExact packet : PacketSpecialPlanExact.split(7, 42L, SpecialPlanExactCodec.encode(info))) {
+                SpecialPlanClientCache.acceptExact(packet);
+            }
+            assertThat(SpecialPlanTooltip.byteWarningKey(0)).isEqualTo("gui.ae2enhanced.plan.exact.bytes_unavailable");
+            assertThat(SpecialPlanTooltip.byteWarningKey(job.unresolvedUnits())).isEqualTo("gui.ae2enhanced.plan.exact.unresolved");
+            SpecialPlanClientCache.closeWindow();
+            assertThat(SpecialPlanTooltip.byteWarningKey(0)).isNull();
+        } finally {
+            SpecialPlanClientCache.clear();
+        }
+    }
+
+    @Test
     public void overflowJobKeepsDistinctTaggedOutputsThroughWindowDelivery() {
         SimulationEnv env = new SimulationEnv();
         IAEItemStack root = SimulationEnv.item(Items.STICK);
@@ -236,6 +267,7 @@ public class SpecialPlanExactCodecTest {
             assertThat(SpecialPlanClientCache.totals()).isNull();
             SpecialPlanClientCache.acceptTotals(new PacketCraftPlanTotals(7, 24L, HugeCount.of(n), bytes));
             assertThat(SpecialPlanClientCache.totals().bytes()).isEqualTo(bytes);
+            assertThat(SpecialPlanTooltip.byteWarningKey(0)).isNull();
             assertThat(view.pendingTotal.toBigInteger()).isEqualTo(n.multiply(BigInteger.valueOf(6)));
             assertThat(view.missingTotal.toBigInteger()).isEqualTo(n.shiftLeft(1).subtract(BigInteger.ONE));
             assertThat(view.amountFor(a, SpecialPlanExactInfo.Kind.PENDING).toBigInteger()).isEqualTo(n.shiftLeft(1));

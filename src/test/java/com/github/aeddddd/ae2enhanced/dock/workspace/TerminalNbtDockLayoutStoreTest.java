@@ -6,6 +6,7 @@ import com.github.aeddddd.ae2enhanced.container.OmniTerminalLayoutNbt;
 import com.github.aeddddd.ae2enhanced.dock.model.DockRect;
 import com.github.aeddddd.ae2enhanced.dock.model.DockWorkspace;
 import com.github.aeddddd.ae2enhanced.dock.model.DockWorkspaceEditor;
+import com.github.aeddddd.ae2enhanced.dock.model.FixedTerminalOptions;
 import com.github.aeddddd.ae2enhanced.dock.model.FloatingRoot;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
@@ -16,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -95,6 +97,7 @@ class TerminalNbtDockLayoutStoreTest {
 
         assertEquals(1, uploader.uploads.size(), "save 必须把布局发出去");
         assertTrue(Files.isRegularFile(path), "save 也必须落一份本地兜底");
+        assertFalse(Files.exists(path.resolveSibling("presets.json")));
         assertEquals(WorkspacePersistenceFixtures.workspace().roots().size(),
                 codec.decode(uploader.uploads.get(0)).workspace().roots().size());
         assertEquals(codec.encode(WorkspacePersistenceFixtures.workspace()),
@@ -199,6 +202,77 @@ class TerminalNbtDockLayoutStoreTest {
         assertFalse(store.lastLoadWasCorrupt(), "新物品不算损坏");
         assertNotNull(store.lastQuarantinedPath());
         assertFalse(store.lastQuarantinedPath().isPresent());
+    }
+
+    @Test
+    void legacyActiveSlotIsReadOnlyAndHasLowestPriority() throws IOException {
+        DockLayoutCodec codec = new DockLayoutCodec(WorkspacePersistenceFixtures.catalog(),
+                WorkspacePersistenceFixtures.migrationContext());
+        Path backup = backupPath("legacy-active");
+        Path presets = backup.resolveSibling("presets.json");
+        Files.createDirectories(backup.getParent());
+        DockWorkspace active = shiftedWorkspace(codec).withFixedOptions(FixedTerminalOptions.defaults());
+        String bank = "{\"version\":1,\"active\":1,\"presets\":[{\"layout\":{}},{\"layout\":"
+                + codec.encode(active) + "}]}";
+        byte[] original = bank.getBytes(StandardCharsets.UTF_8);
+        Files.write(presets, original);
+        ItemStack item = new ItemStack(Items.STICK);
+        RecordingUploader uploader = new RecordingUploader();
+        TerminalNbtDockLayoutStore store = new TerminalNbtDockLayoutStore(codec, () -> item, uploader,
+                new AtomicFileDockLayoutStore(backup, codec));
+        assertEquals(active, store.load().get().workspace());
+        assertFalse(Files.exists(backup));
+        assertTrue(uploader.uploads.isEmpty());
+        DockWorkspace edited = WorkspacePersistenceFixtures.workspace().withFixedOptions(FixedTerminalOptions.defaults());
+        store.save(edited);
+        assertEquals(edited, store.load().get().workspace(), "layout.json takes priority over the old preset");
+        assertTrue(OmniTerminalLayoutNbt.write(item, nbtJson(codec, true)));
+        assertEquals(shiftedWorkspace(codec), store.load().get().workspace());
+        assertArrayEquals(original, Files.readAllBytes(presets));
+    }
+
+    @Test
+    void legacyStandaloneDocumentSurvivesCorruptPrimarySources() throws IOException {
+        DockLayoutCodec codec = new DockLayoutCodec(WorkspacePersistenceFixtures.catalog(),
+                WorkspacePersistenceFixtures.migrationContext());
+        Path backup = backupPath("legacy-document");
+        Files.createDirectories(backup.getParent());
+        Files.write(backup, new byte[] { '{' });
+        Path presets = backup.resolveSibling("presets.json");
+        byte[] original = nbtJson(codec, true).getBytes(StandardCharsets.UTF_8);
+        Files.write(presets, original);
+        ItemStack item = new ItemStack(Items.STICK);
+        assertTrue(OmniTerminalLayoutNbt.write(item, "{ invalid"));
+        TerminalNbtDockLayoutStore store = new TerminalNbtDockLayoutStore(codec, () -> item,
+                json -> fail("reading a preset must not upload it"), new AtomicFileDockLayoutStore(backup, codec));
+        assertEquals(shiftedWorkspace(codec), store.load().get().workspace());
+        assertTrue(store.lastLoadWasCorrupt());
+        assertTrue(store.lastQuarantinedPath().isPresent());
+        assertEquals("{ invalid", OmniTerminalLayoutNbt.read(item));
+        assertArrayEquals(original, Files.readAllBytes(presets));
+    }
+
+    @Test
+    void invalidOrMissingActivePresetNeverSelectsAnotherSlot() throws IOException {
+        DockLayoutCodec codec = new DockLayoutCodec(WorkspacePersistenceFixtures.catalog(),
+                WorkspacePersistenceFixtures.migrationContext());
+        Path backup = backupPath("legacy-broken");
+        Files.createDirectories(backup.getParent());
+        Path presets = backup.resolveSibling("presets.json");
+        TerminalNbtDockLayoutStore store = new TerminalNbtDockLayoutStore(codec, () -> ItemStack.EMPTY,
+                json -> fail("invalid preset uploaded"), new AtomicFileDockLayoutStore(backup, codec));
+        String first = "{\"layout\":" + nbtJson(codec, true) + "}";
+        String prefix = "{\"active\":1,\"presets\":[" + first;
+        String all = ",\"presets\":[" + first + "," + first + "," + first + "]}";
+        for (String invalid : new String[] { "{", prefix + "]}", prefix + ",{}]}",
+                prefix + ",{\"layout\":{}}]}", "{\"active\":3" + all, "{\"active\":-1" + all,
+                "{\"active\":1.5" + all, "{\"active\":null" + all }) {
+            byte[] bytes = invalid.getBytes(StandardCharsets.UTF_8);
+            Files.write(presets, bytes);
+            assertFalse(store.load().isPresent(), invalid);
+            assertFalse(store.lastQuarantinedPath().isPresent());
+            assertArrayEquals(bytes, Files.readAllBytes(presets));
+        }
     }
 
     /** 记录上传内容的假通道。 */

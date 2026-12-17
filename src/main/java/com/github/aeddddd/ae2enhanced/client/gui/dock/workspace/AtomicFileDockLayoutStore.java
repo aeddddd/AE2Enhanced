@@ -62,7 +62,7 @@ public final class AtomicFileDockLayoutStore implements DockLayoutPersistence {
      * {@link MalformedInputException}（load 依赖该分支做隔离），因此这里用 REPORT 策略严格解码，
      * 而不是用会替换为 U+FFFD 的宽松解码。
      */
-    private static String readUtf8(Path path) throws IOException {
+    static String readUtf8(Path path) throws IOException {
         byte[] bytes = Files.readAllBytes(path);
         CharsetDecoder decoder = StandardCharsets.UTF_8.newDecoder()
                 .onMalformedInput(CodingErrorAction.REPORT)

@@ -36,7 +36,7 @@ public final class SpecialPlanExactInfo {
     public final HugeCount storedTotal;
     public final HugeCount pendingTotal;
     public final HugeCount missingTotal;
-    /** false 表示计划已超出 long，原生字节统计不可信，应显示为不可用。 */
+    /** false 表示没有可用的原生字节统计，可能尚未解出或无法无损投影到 long。 */
     public final boolean bytesAvailable;
     /** 条目或字节预算超限时的显式标记；汇总仍保留。 */
     public final boolean truncated;

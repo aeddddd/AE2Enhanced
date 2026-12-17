@@ -60,10 +60,6 @@ public final class SplitNode implements LayoutNode {
         return new SplitNode(nodeId, axis, ratio, newFirst, newSecond);
     }
 
-    public SplitNode withRatio(double newRatio) {
-        return ratio == newRatio ? this : new SplitNode(nodeId, axis, newRatio, first, second);
-    }
-
     @Override
     public boolean equals(Object o) {
         if (this == o) {

@@ -17,9 +17,8 @@ import java.util.function.Supplier;
  *
  * <h3>读（零同步）</h3>
  * <p>打开终端时直接读玩家手里那份<strong>客户端副本</strong>物品栈的 {@code omni_layout}，
- * 不发任何包、不等服务端。读不到（新物品或旧存档物品）→ 交回默认布局 + reconcile。
- * 读到了但解码失败 → 尝试有效文件恢复；恢复成功时标记修复写回。没有恢复源才使用默认布局并禁止覆盖，
- * 损坏的物品 NBT 本身不会被清空。</p>
+ * 不发包。读取优先级为物品 NBT、同一终端的 layout.json、只读旧活动预设。
+ * 无有效恢复源时保留损坏标记，由宿主阻止默认布局覆盖原数据。</p>
  *
  * <h3>写（双写）</h3>
  * <ol>
@@ -46,6 +45,7 @@ public final class TerminalNbtDockLayoutStore implements DockLayoutPersistence {
 
     private boolean lastLoadCorrupt;
     private boolean repairPending;
+    private boolean lastLoadFromLegacyPreset;
     private Path lastQuarantinedPath;
 
     public TerminalNbtDockLayoutStore(DockLayoutCodec codec, Supplier<ItemStack> terminalStack,
@@ -60,6 +60,7 @@ public final class TerminalNbtDockLayoutStore implements DockLayoutPersistence {
     public Optional<DockLayoutCodec.DecodedLayout> load() throws IOException {
         this.lastLoadCorrupt = false;
         this.repairPending = false;
+        this.lastLoadFromLegacyPreset = false;
         this.lastQuarantinedPath = null;
 
         String json = OmniTerminalLayoutNbt.read(stack());
@@ -74,8 +75,14 @@ public final class TerminalNbtDockLayoutStore implements DockLayoutPersistence {
             Optional<DockLayoutCodec.DecodedLayout> fromFile = fileBackup.load();
             this.lastQuarantinedPath = fileBackup.lastQuarantinedPath().orElse(null);
             this.lastLoadCorrupt |= fileBackup.lastLoadWasCorrupt();
-            this.repairPending = json != null && fromFile.isPresent();
-            return fromFile;
+            if (fromFile.isPresent()) {
+                this.repairPending = json != null;
+                return fromFile;
+            }
+            Optional<DockLayoutCodec.DecodedLayout> legacy =
+                    LegacyLayoutPreset.load(fileBackup.path().resolveSibling("presets.json"), codec);
+            this.lastLoadFromLegacyPreset = legacy.isPresent();
+            return legacy;
         }
         return Optional.empty();
     }
@@ -89,7 +96,7 @@ public final class TerminalNbtDockLayoutStore implements DockLayoutPersistence {
                 fileBackup.saveEncoded(json);
             } catch (IOException | RuntimeException e) {
                 org.apache.logging.log4j.LogManager.getLogger(TerminalNbtDockLayoutStore.class)
-                        .warn("写入可拼接终端布局兜底文件失败(不阻断上传)", e);
+                        .warn("写入全能无线终端 II 布局兜底文件失败(不阻断上传)", e);
             }
         }
         // 2) 上传给服务端写物品 NBT
@@ -111,6 +118,11 @@ public final class TerminalNbtDockLayoutStore implements DockLayoutPersistence {
     @Override
     public boolean lastLoadNeedsRepair() {
         return repairPending;
+    }
+
+    @Override
+    public boolean lastLoadFromLegacyPreset() {
+        return lastLoadFromLegacyPreset;
     }
 
     private ItemStack stack() {

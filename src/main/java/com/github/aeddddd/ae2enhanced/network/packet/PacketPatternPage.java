@@ -1,13 +1,7 @@
 package com.github.aeddddd.ae2enhanced.network.packet;
 
-import com.github.aeddddd.ae2enhanced.AE2Enhanced;
-import com.github.aeddddd.ae2enhanced.guiapi.GuiCatalog;
-import com.github.aeddddd.ae2enhanced.tile.TileAssemblyController;
 import io.netty.buffer.ByteBuf;
-import net.minecraft.entity.player.EntityPlayerMP;
-import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.World;
 import net.minecraftforge.fml.common.network.simpleimpl.IMessage;
 import net.minecraftforge.fml.common.network.simpleimpl.IMessageHandler;
 import net.minecraftforge.fml.common.network.simpleimpl.MessageContext;
@@ -41,24 +35,7 @@ public class PacketPatternPage implements IMessage {
 
         @Override
         public IMessage onMessage(PacketPatternPage message, MessageContext ctx) {
-            // GUI 1 已退役；保留处理器只为兼容旧客户端，服务端路由会返回 null。
-            EntityPlayerMP player = ctx.getServerHandler().player;
-            player.getServerWorld().addScheduledTask(() -> {
-                World world = player.world;
-                BlockPos pos = message.pos;
-                if (player.getDistanceSq(pos) > 64.0) return;
-
-                TileEntity te = world.getTileEntity(pos);
-                if (!(te instanceof TileAssemblyController)) return;
-
-                TileAssemblyController tile = (TileAssemblyController) te;
-                int page = message.targetPage;
-                int maxPage = tile.getPatternPages() - 1;
-                if (page < 0) page = 0;
-                if (page > maxPage) page = maxPage;
-                int guiId = GuiCatalog.encodePatternId(page, tile.getPatternPages());
-                player.openGui(AE2Enhanced.instance, guiId, world, pos.getX(), pos.getY(), pos.getZ());
-            });
+            // 旧客户端仍可发送 1 号包；只保留编解码，不再查询方块或打开已退役的分页界面。
             return null;
         }
     }
