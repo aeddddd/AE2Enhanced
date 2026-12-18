@@ -273,9 +273,15 @@ public final class IntegerSolver {
 
     static Result solveProduction(IntegerModel model, List<Integer> demandRows, SearchBudget budget)
             throws InterruptedException {
+        return solveProduction(model, demandRows, demandRows, budget);
+    }
+
+    /** 联合求解时，跨单元的中间物仍须生产，但只有原始需求参与根缺料目标。 */
+    static Result solveProduction(IntegerModel model, List<Integer> demandRows, Collection<Integer> deliveryRows,
+            SearchBudget budget) throws InterruptedException {
         budget.check();
         List<Integer> production = new ArrayList<>();
-        for (int row : demandRows) {
+        for (int row : deliveryRows) {
             for (int col = 0; col < model.variables.size(); col++) {
                 if (model.columns.get(col).getOrDefault(row, BigInteger.ZERO).signum() > 0) {
                     production.add(row);
@@ -342,7 +348,7 @@ public final class IntegerSolver {
         SearchResult search = null;
         for (int stage = 0; stage < 5; stage++) {
             BigInteger[] cost = stageCost(model, demandRows, stage);
-            if ((stage == 1 && ordinary.size() == demandRows.size()) || allZero(cost)) {
+            if ((stage == 1 && ordinary.containsAll(demandRows)) || allZero(cost)) {
                 objectiveValues.add(BigInteger.ZERO);
                 continue;
             }
@@ -625,8 +631,8 @@ public final class IntegerSolver {
                     continue;
                 }
                 int col = deficits[row];
-                if (!providerRow[row]) {
-                    // 无外供时保持旧的按行汇总缺料下界。
+                if (!providerRow[row] && !model.isReturnedCatalyst(seed)) {
+                    // 自增活动独占种子。催化剂按每张已选样板分别约束同一缺料列，取最大缺口。
                     legacyShortfall[row] = legacyShortfall[row].add(shortfall);
                     continue;
                 }
@@ -1051,8 +1057,8 @@ public final class IntegerSolver {
                 }
             }
         }
-        if (model.hasOrdinarySeedProvider()) {
-            // 增量修复仍按“种子只来自库存”估算；有普通配方供种时以完整模型恢复结果为准。
+        if (model.hasOrdinarySeedProvider() || model.auxiliaryRows.stream().anyMatch(row -> row.rhs.signum() > 0)) {
+            // 单列增量修复不维护跨活动启动约束，保留已经完整复验的取整候选。
             return best;
         }
         BigInteger[][] fixedCosts = new BigInteger[fixed.size()][];

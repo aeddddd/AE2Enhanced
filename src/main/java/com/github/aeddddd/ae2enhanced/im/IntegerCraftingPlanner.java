@@ -2,6 +2,7 @@ package com.github.aeddddd.ae2enhanced.im;
 
 import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.storage.data.IAEItemStack;
+import com.github.aeddddd.ae2enhanced.storage.ResourceKey;
 
 import java.math.BigInteger;
 import java.util.*;
@@ -13,7 +14,7 @@ public final class IntegerCraftingPlanner {
     }
 
     public static IntegerPlan solve(NetworkPatternIndex index, IAEItemStack root, BigInteger target,
-            Map<IAEItemStack, BigInteger> stock, SearchBudget budget) throws InterruptedException {
+            Map<IAEItemStack, BigInteger> initialStock, SearchBudget budget) throws InterruptedException {
         long started = System.nanoTime();
         int unitsSeen = 0;
         try {
@@ -25,7 +26,7 @@ public final class IntegerCraftingPlanner {
             RecipeUnitPartition partition = index.requestPartition();
             Closure closure = index.requestClosure(rootKey, budget);
             budget.recordClosure(started);
-            Map<IAEItemStack, BigInteger> initialStock = new LinkedHashMap<>(stock);
+            Map<IAEItemStack, BigInteger> stock = new LinkedHashMap<>(initialStock);
             Map<IAEItemStack, Map<IAEItemStack, BigInteger>> demands = new HashMap<>();
             BigInteger rootStock = stock.getOrDefault(rootKey, BigInteger.ZERO);
             demands.computeIfAbsent(closure.rootUnit, ignored -> new HashMap<>())
@@ -36,7 +37,7 @@ public final class IntegerCraftingPlanner {
             Map<IAEItemStack, BigInteger> derivedStock = new LinkedHashMap<>();
             boolean approximate = false;
             boolean externalAlternative = false;
-            BigInteger totalObjective = BigInteger.ZERO;
+            boolean externalVariant = false;
             for (IAEItemStack unit : closure.order) {
                 budget.check();
                 unitsSeen++;
@@ -50,7 +51,7 @@ public final class IntegerCraftingPlanner {
                 }
                 long modelStart = System.nanoTime();
                 IntegerModel model = IntegerModelBuilder.build(index, closure.unitKeys.get(unit), stock,
-                        unitDemand, Collections.emptySet(), closure.eligible);
+                        unitDemand, Collections.emptySet(), closure.eligible, closure.weights);
                 List<Integer> demandRows = new ArrayList<>();
                 for (int row = 0; row < model.keys.size(); row++) {
                     if (model.rhs(row).signum() > 0) {
@@ -61,21 +62,16 @@ public final class IntegerCraftingPlanner {
                 UnitChoice choice = solveUnit(index, unit, model, demandRows, unitDemand, stock, budget);
                 budget.recordUnit(modelStart, built);
                 approximate |= choice.approximate;
-                totalObjective = totalObjective.add(model.shortageCost(choice.vector));
-                for (int col = 0; col < choice.executions.length; col++) {
-                    if (choice.executions[col].signum() > 0) {
-                        IntegerModel.Variable variable = model.variables.get(col);
-                        executions.add(new IntegerPlan.Execution(variable.pattern, variable.variantInputs,
-                                choice.executions[col]));
+                // 未选路线也可能从上游得到更便宜的投入，不能只检查本次实际转发的键。
+                if (model.variables.size() > 1 && model.variables.stream()
+                        .anyMatch(v -> v.externalInputs.keySet().stream().anyMatch(key -> !index.canEmit(key)))) {
+                    if (closure.unitPatterns.get(unit).size() == 1) {
+                        externalVariant = true;
+                    } else {
+                        externalAlternative = true;
                     }
                 }
-                int[] deficitColumns = model.deficitCol();
-                for (int row = 0; row < deficitColumns.length; row++) {
-                    BigInteger deficit = choice.vector[deficitColumns[row]];
-                    if (deficit.signum() > 0) {
-                        missing.merge(model.keys.get(row), deficit, BigInteger::add);
-                    }
-                }
+                collectChoice(model, choice.executions, choice.vector, executions, missing);
                 collectStockUse(model, choice.vector, stock, derivedStock, used);
                 collectDerivedSupply(model, choice.executions, stock, derivedStock);
                 Map<IAEItemStack, BigInteger> external = choice.external;
@@ -84,7 +80,6 @@ public final class IntegerCraftingPlanner {
                     external.keySet().removeIf(index::canEmit);
                 }
                 if (!external.isEmpty()) {
-                    externalAlternative |= model.hasOrdinarySeedProvider();
                     String problem = forwardCandidateBoundary(external, unit, partition::find, demands);
                     if (problem != null) {
                         return IntegerPlan.unresolved(root, target, problem, unitsSeen, budget.nodes(),
@@ -96,87 +91,110 @@ public final class IntegerCraftingPlanner {
                 return IntegerPlan.unresolved(root, target, "IM 存在未转发的上游需求", unitsSeen, budget.nodes(),
                         budget.pivots(), started);
             }
-            BigInteger rootDeficit = missing.getOrDefault(rootKey, BigInteger.ZERO);
-            if (externalAlternative && !missing.isEmpty()) {
-                IntegerPlan repaired = tryJointProduction(index, closure, initialStock, rootKey, target, budget, started);
+            // 只有同一样板的替代输入时，保留已满足订单的编码变体偏好，不宣称全局最优。
+            boolean coupled = externalAlternative || externalVariant;
+            if (missing.isEmpty() ? externalAlternative && !approximate : coupled) {
+                IntegerPlan repaired = tryJointProduction(index, closure, initialStock, target, budget, started,
+                        !approximate && !missing.isEmpty(), null);
                 if (repaired != null) {
                     return repaired;
                 }
             }
-            long scheduleStart = System.nanoTime();
+            approximate |= coupled;
             if (!missing.isEmpty()) {
-                IntegerScheduler.Result partialSchedule = approximate
-                        ? IntegerScheduler.schedulePrefix(index, executions, initialStock, rootKey, target, budget)
-                        : IntegerScheduler.schedulePartial(index, executions, initialStock, rootKey, target, budget);
-                budget.recordSchedule(scheduleStart);
-                Map<IAEItemStack, BigInteger> simulatedUsed = new LinkedHashMap<>(used);
-                Map<IAEItemStack, BigInteger> simulatedEmissions = new LinkedHashMap<>();
-                collectSimulationUse(index, executions, initialStock, rootKey, simulatedUsed, simulatedEmissions);
-                budget.check();
-                boolean hasWitness = partialSchedule.witness != null;
-                boolean hasPrefix = partialSchedule.partial != null && !partialSchedule.partial.steps.isEmpty();
-                if (!hasWitness && !hasPrefix) {
-                    if (!approximate && partialSchedule.partial != null) {
-                        // 精确缺料保留既有 INFEASIBLE 语义；空前缀只作诊断，不冒充执行。
-                        return new IntegerPlan(IntegerPlan.Status.INFEASIBLE, null, root, target, executions, missing,
-                                Collections.emptyMap(), Collections.emptyMap(), null, rootDeficit, unitsSeen,
-                                budget.nodes(), budget.pivots(), elapsedMs(started), false, partialSchedule.partial, null, null,
-                                simulatedUsed, simulatedEmissions);
-                    }
-                    return new IntegerPlan(IntegerPlan.Status.UNRESOLVED,
-                            partialSchedule.failure == null ? "缺料计划缺少可执行见证" : partialSchedule.diagnostic(),
-                            root, target, executions, missing, Collections.emptyMap(), Collections.emptyMap(), null,
-                            rootDeficit, unitsSeen, budget.nodes(), budget.pivots(), elapsedMs(started), approximate,
-                            null, null, null, simulatedUsed, simulatedEmissions);
-                }
-                if (hasPrefix) {
-                    return new IntegerPlan(IntegerPlan.Status.INFEASIBLE,
-                            approximate ? "近似候选缺料，未证明全局不可行" : null, root, target, executions, missing,
-                            Collections.emptyMap(), Collections.emptyMap(), null, rootDeficit, unitsSeen,
-                            budget.nodes(), budget.pivots(), elapsedMs(started), approximate, partialSchedule.partial,
-                            approximate ? totalObjective : null, null, simulatedUsed, simulatedEmissions);
-                }
-                return new IntegerPlan(IntegerPlan.Status.INFEASIBLE,
-                        approximate ? "近似候选缺料，未证明全局不可行" : null, root, target, executions, missing,
-                        partialSchedule.used, partialSchedule.emissions, partialSchedule.witness, rootDeficit,
-                        unitsSeen, budget.nodes(), budget.pivots(), elapsedMs(started), approximate, null,
-                        approximate ? totalObjective : null, null, simulatedUsed, simulatedEmissions);
+                return finishShortage(index, closure, initialStock, target, executions, missing, used, approximate,
+                        budget, started);
             }
+            long scheduleStart = System.nanoTime();
             IntegerScheduler.Result scheduled = approximate
                     ? IntegerScheduler.schedulePartial(index, executions, initialStock, rootKey, target, budget)
                     : IntegerScheduler.schedule(index, executions, initialStock, rootKey, target, budget);
             budget.recordSchedule(scheduleStart);
             budget.check();
             if (scheduled.witness == null) {
+                IntegerPlan repaired = tryJointProduction(index, closure, initialStock, target, budget, started,
+                        false, executions);
+                if (repaired != null) return repaired;
                 Map<IAEItemStack, BigInteger> simulatedEmissions = new LinkedHashMap<>();
                 collectSimulationUse(index, executions, initialStock, rootKey, used, simulatedEmissions);
                 return new IntegerPlan(IntegerPlan.Status.UNRESOLVED, scheduled.diagnostic(), root, target,
                         executions, missing, Collections.emptyMap(), Collections.emptyMap(), null,
                         BigInteger.ZERO, unitsSeen, budget.nodes(), budget.pivots(), elapsedMs(started), approximate,
-                        scheduled.partial, approximate ? totalObjective : null, null, used, simulatedEmissions);
+                        scheduled.partial, approximate ? BigInteger.ZERO : null, null, used, simulatedEmissions);
             }
             return new IntegerPlan(approximate ? IntegerPlan.Status.FEASIBLE : IntegerPlan.Status.OPTIMAL,
-                    approximate ? "近似单元候选；完整调度见证" : null, root, target, executions, missing,
+                    approximate ? "近似单元候选，完整调度见证" : null, root, target, executions, missing,
                     scheduled.used, scheduled.emissions, scheduled.witness, BigInteger.ZERO, unitsSeen,
                     budget.nodes(), budget.pivots(), elapsedMs(started), approximate, null,
-                    approximate ? totalObjective : null, null);
+                    approximate ? BigInteger.ZERO : null, null);
         } catch (SearchBudget.BudgetException | ArithmeticException | IllegalStateException e) {
             return IntegerPlan.unresolved(root, target, e.getMessage(), unitsSeen, budget.nodes(), budget.pivots(),
                     started);
         }
     }
 
+    private static void collectChoice(IntegerModel model, BigInteger[] counts, BigInteger[] vector,
+            List<IntegerPlan.Execution> executions, Map<IAEItemStack, BigInteger> missing) {
+        for (int col = 0; col < counts.length; col++) {
+            if (counts[col].signum() > 0) {
+                IntegerModel.Variable variable = model.variables.get(col);
+                executions.add(new IntegerPlan.Execution(variable.pattern, variable.variantInputs, counts[col]));
+            }
+        }
+        int[] deficits = model.deficitCol();
+        for (int row = 0; row < deficits.length; row++) {
+            BigInteger deficit = vector[deficits[row]];
+            if (deficit.signum() > 0) missing.merge(model.keys.get(row), deficit, BigInteger::add);
+        }
+    }
+
+    private static IntegerPlan finishShortage(NetworkPatternIndex index, Closure closure,
+            Map<IAEItemStack, BigInteger> initialStock, BigInteger target, List<IntegerPlan.Execution> executions,
+            Map<IAEItemStack, BigInteger> missing, Map<IAEItemStack, BigInteger> used, boolean approximate,
+            SearchBudget budget, long started) throws InterruptedException {
+        IAEItemStack root = closure.root;
+        BigInteger rootDeficit = missing.getOrDefault(root, BigInteger.ZERO);
+        long scheduleStart = System.nanoTime();
+        IntegerScheduler.Result result = approximate
+                ? IntegerScheduler.schedulePrefix(index, executions, initialStock, root, target, budget)
+                : IntegerScheduler.schedulePartial(index, executions, initialStock, root, target, budget);
+        budget.recordSchedule(scheduleStart);
+        Map<IAEItemStack, BigInteger> simulatedEmissions = new LinkedHashMap<>();
+        collectSimulationUse(index, executions, initialStock, root, used, simulatedEmissions);
+        budget.check();
+        // 精确缺料允许空前缀。近似缺料必须有可重放的实际步骤。
+        if (result.witness == null && (result.partial == null || approximate && result.partial.steps.isEmpty())) {
+            return new IntegerPlan(IntegerPlan.Status.UNRESOLVED,
+                    result.failure == null ? "缺料计划缺少可执行见证" : result.diagnostic(),
+                    root, target, executions, missing, Collections.emptyMap(), Collections.emptyMap(), null,
+                    rootDeficit, closure.order.size(), budget.nodes(), budget.pivots(), elapsedMs(started), approximate,
+                    null, null, null, used, simulatedEmissions);
+        }
+        BigInteger upperBound = null;
+        if (approximate) {
+            upperBound = BigInteger.ZERO;
+            for (Map.Entry<IAEItemStack, BigInteger> entry : missing.entrySet()) {
+                BigInteger weight = closure.weights.getOrDefault(ResourceKey.from(entry.getKey()), BigInteger.ONE);
+                upperBound = upperBound.add(weight.multiply(entry.getValue()));
+            }
+        }
+        return new IntegerPlan(IntegerPlan.Status.INFEASIBLE, approximate ? "近似候选缺料，未证明全局不可行" : null,
+                root, target, executions, missing, result.used, result.emissions, result.witness, rootDeficit,
+                closure.order.size(), budget.nodes(), budget.pivots(), elapsedMs(started), approximate, result.partial,
+                upperBound, null, used, simulatedEmissions);
+    }
+
     private static long elapsedMs(long started) {
         return (System.nanoTime() - started) / 1_000_000L;
     }
 
-    /** 局部同成本的普通生产可能耗尽上游原料。仅在预算足够时合并原闭包，
-     * 用同一库存、种子和交付约束寻找可完整重放的替代方案。 */
+    /** 跨单元选路时复核整单目标。调度停滞后只尝试具有新启动约束的无缺料方案。 */
     private static IntegerPlan tryJointProduction(NetworkPatternIndex index, Closure closure,
-            Map<IAEItemStack, BigInteger> stock, IAEItemStack root, BigInteger target,
-            SearchBudget budget, long started) throws InterruptedException {
+            Map<IAEItemStack, BigInteger> stock, BigInteger target, SearchBudget budget, long started,
+            boolean acceptShortage, List<IntegerPlan.Execution> stalled) throws InterruptedException {
+        IAEItemStack root = closure.root;
         int size = closure.unitKeys.values().stream().mapToInt(List::size).sum();
-        if (closure.order.size() <= 1 || !budget.canRefine(size, size + closure.eligible.size())) {
+        if (!budget.canRefine(size, size + closure.eligible.size())) {
             return null;
         }
         long begin = System.nanoTime();
@@ -185,42 +203,91 @@ public final class IntegerCraftingPlanner {
             keys.addAll(closure.unitKeys.get(unit));
         }
         BigInteger demand = target.add(stock.getOrDefault(root, BigInteger.ZERO));
-        IntegerModel joint = IntegerModelBuilder.build(index, keys, stock, Collections.singletonMap(root, demand),
-                Collections.emptySet(), closure.eligible);
-        if (!budget.canRefine(joint)) {
-            return null;
-        }
-        long built = System.nanoTime();
         try {
-            IntegerSolver.Result solution = IntegerSolver.solveProduction(joint,
-                    Collections.singletonList(joint.keys.indexOf(root)), budget);
-            budget.recordUnit(begin, built);
-            if (solution.status != IntegerSolver.Status.OPTIMAL && solution.status != IntegerSolver.Status.FEASIBLE) {
-                return null;
+            IntegerModel joint = IntegerModelBuilder.build(index, keys, stock, Collections.singletonMap(root, demand),
+                    Collections.emptySet(), closure.eligible, closure.weights);
+            List<Integer> demandRows = Collections.singletonList(joint.keys.indexOf(root));
+            // 合并只改变求解范围，所有可能跨单元转发的需求仍按直接生产约束处理。
+            List<Integer> deliveryRows = new ArrayList<>(demandRows);
+            for (int row = 0; row < joint.keys.size(); row++) {
+                IAEItemStack key = joint.keys.get(row);
+                if (!key.equals(root) && closure.boundaryInputs.contains(key)) deliveryRows.add(row);
             }
-            for (int deficit : joint.deficitCol()) {
-                if (solution.vector[deficit].signum() != 0) return null;
-            }
-            List<IntegerPlan.Execution> jobs = new ArrayList<>();
-            for (int col = 0; col < solution.executions.length; col++) {
-                if (solution.executions[col].signum() > 0) {
-                    IntegerModel.Variable variable = joint.variables.get(col);
-                    jobs.add(new IntegerPlan.Execution(variable.pattern, variable.variantInputs, solution.executions[col]));
+            while (budget.canRefine(joint)) {
+                if (stalled != null) {
+                    joint = requireStartup(index, joint, stock, stalled, root, budget);
+                    if (joint == null) return null;
                 }
+                long built = System.nanoTime();
+                IntegerSolver.Result solution = IntegerSolver.solveProduction(joint, demandRows, deliveryRows, budget);
+                budget.recordUnit(begin, built);
+                if (solution.status != IntegerSolver.Status.OPTIMAL && solution.status != IntegerSolver.Status.FEASIBLE) {
+                    return null;
+                }
+                List<IntegerPlan.Execution> jobs = new ArrayList<>();
+                Map<IAEItemStack, BigInteger> missing = new LinkedHashMap<>();
+                collectChoice(joint, solution.executions, solution.vector, jobs, missing);
+                if (!missing.isEmpty()) {
+                    if (stalled != null || !acceptShortage || solution.status != IntegerSolver.Status.OPTIMAL) return null;
+                    Map<IAEItemStack, BigInteger> used = new LinkedHashMap<>();
+                    collectStockUse(joint, solution.vector, stock, Collections.emptyMap(), used);
+                    return finishShortage(index, closure, stock, target, jobs, missing, used, false, budget, started);
+                }
+                long schedule = System.nanoTime();
+                IntegerScheduler.Result result = IntegerScheduler.schedule(index, jobs, stock, root, target, budget);
+                budget.recordSchedule(schedule);
+                budget.check();
+                if (result.witness != null) {
+                    boolean approximate = stalled != null || solution.status != IntegerSolver.Status.OPTIMAL;
+                    return new IntegerPlan(approximate ? IntegerPlan.Status.FEASIBLE : IntegerPlan.Status.OPTIMAL,
+                            null, root, target, jobs, Collections.emptyMap(), result.used, result.emissions, result.witness,
+                            BigInteger.ZERO, closure.order.size(), budget.nodes(), budget.pivots(), elapsedMs(started),
+                            approximate, null, approximate ? BigInteger.ZERO : null, null);
+                }
+                // 多步启动链可能要跨越多个不可达边界。每轮新增一条当前解违反的约束。
+                if (result.blocked == null) return null;
+                stalled = jobs;
+                begin = System.nanoTime();
             }
-            long schedule = System.nanoTime();
-            IntegerScheduler.Result result = IntegerScheduler.schedule(index, jobs, stock, root, target, budget);
-            budget.recordSchedule(schedule);
-            if (result.witness == null) return null;
-            boolean approximate = solution.status != IntegerSolver.Status.OPTIMAL;
-            return new IntegerPlan(approximate ? IntegerPlan.Status.FEASIBLE : IntegerPlan.Status.OPTIMAL,
-                    null, root, target, jobs, Collections.emptyMap(), result.used, result.emissions, result.witness,
-                    BigInteger.ZERO, closure.order.size(), budget.nodes(), budget.pivots(), elapsedMs(started),
-                    approximate, null, approximate ? BigInteger.ZERO : null, null);
-        } catch (SearchBudget.BudgetException exhausted) {
+            return null;
+        } catch (SearchBudget.BudgetException | ArithmeticException exhausted) {
             budget.check();
             return null;
         }
+    }
+
+    /** 从原始库存展开已选执行的可达键。即使忽略数量限制也到不了根时，
+     * 任何可执行方案都要先启用一个投入可达的新活动。只加这条必要条件，不删除环上路线。 */
+    private static IntegerModel requireStartup(NetworkPatternIndex index, IntegerModel model,
+            Map<IAEItemStack, BigInteger> stock, List<IntegerPlan.Execution> stalled, IAEItemStack root,
+            SearchBudget budget) throws InterruptedException {
+        Set<IAEItemStack> reachable = new HashSet<>();
+        for (IAEItemStack key : model.keys) {
+            if (index.canEmit(key) || stock.getOrDefault(key, BigInteger.ZERO).signum() > 0) reachable.add(key);
+        }
+        List<IntegerPlan.Execution> remaining = new ArrayList<>(stalled);
+        boolean changed;
+        do {
+            budget.check();
+            changed = false;
+            for (Iterator<IntegerPlan.Execution> it = remaining.iterator(); it.hasNext();) {
+                IntegerPlan.Execution job = it.next();
+                if (reachable.containsAll(RecipeMathematics.condensedInputs(job.pattern, job.variantInputs).keySet())) {
+                    changed |= reachable.addAll(NetworkPatternIndex.graphOutputs(job.pattern));
+                    it.remove();
+                }
+            }
+        } while (changed);
+        if (reachable.contains(root)) return null;
+        Map<Integer, BigInteger> starters = new LinkedHashMap<>();
+        for (int col = 0; col < model.variables.size(); col++) {
+            IntegerModel.Variable variable = model.variables.get(col);
+            if (reachable.containsAll(RecipeMathematics.condensedInputs(variable.pattern, variable.variantInputs).keySet())
+                    && !reachable.containsAll(NetworkPatternIndex.graphOutputs(variable.pattern))) {
+                starters.put(col, BigInteger.ONE);
+            }
+        }
+        return starters.isEmpty() ? null : model.requiringOneOf(starters);
     }
 
     private static void solveRawUnit(NetworkPatternIndex index, Map<IAEItemStack, BigInteger> demands,
@@ -611,6 +678,7 @@ public final class IntegerCraftingPlanner {
             RecipeUnitPartition partition, SearchBudget budget) throws InterruptedException {
         IAEItemStack rootUnit = partition.find(rootKey);
         Set<ICraftingPatternDetails> eligible = index.primaryDemandClosure(Collections.singleton(rootKey));
+        Set<IAEItemStack> boundaryInputs = new HashSet<>();
         Map<IAEItemStack, List<IAEItemStack>> unitKeys = new LinkedHashMap<>();
         Map<IAEItemStack, Set<IAEItemStack>> upstream = new LinkedHashMap<>();
         Map<IAEItemStack, Integer> remainingDownstream = new HashMap<>();
@@ -630,7 +698,9 @@ public final class IntegerCraftingPlanner {
             for (ICraftingPatternDetails pattern : patterns) {
                 for (IAEItemStack input : index.inputsFor(pattern)) {
                     IAEItemStack upstreamUnit = partition.find(input);
-                    if (!upstreamUnit.equals(unit) && unitUpstream.add(upstreamUnit)) {
+                    if (upstreamUnit.equals(unit)) continue;
+                    boundaryInputs.add(input);
+                    if (unitUpstream.add(upstreamUnit)) {
                         remainingDownstream.merge(upstreamUnit, 1, Integer::sum);
                         if (seen.add(upstreamUnit)) {
                             queue.add(upstreamUnit);
@@ -659,7 +729,10 @@ public final class IntegerCraftingPlanner {
         if (order.size() != upstream.size()) {
             throw new IllegalStateException("IM 完整配方图存在未划分单元环");
         }
-        return new Closure(rootKey, rootUnit, order, unitKeys, unitPatterns, eligible);
+        Map<ResourceKey, BigInteger> weights = IntegerModelBuilder.shortageWeights(index, eligible,
+                Collections.singleton(rootKey), budget);
+        budget.check();
+        return new Closure(rootKey, rootUnit, order, unitKeys, unitPatterns, eligible, weights, boundaryInputs);
     }
 
     private static List<ICraftingPatternDetails> patterns(NetworkPatternIndex index, List<IAEItemStack> keys,
@@ -683,17 +756,21 @@ public final class IntegerCraftingPlanner {
         final Map<IAEItemStack, List<IAEItemStack>> unitKeys;
         final Map<IAEItemStack, List<ICraftingPatternDetails>> unitPatterns;
         final Set<ICraftingPatternDetails> eligible;
+        final Map<ResourceKey, BigInteger> weights;
+        final Set<IAEItemStack> boundaryInputs;
 
         Closure(IAEItemStack root, IAEItemStack rootUnit, List<IAEItemStack> order,
                 Map<IAEItemStack, List<IAEItemStack>> unitKeys,
                 Map<IAEItemStack, List<ICraftingPatternDetails>> unitPatterns,
-                Set<ICraftingPatternDetails> eligible) {
+                Set<ICraftingPatternDetails> eligible, Map<ResourceKey, BigInteger> weights, Set<IAEItemStack> boundaryInputs) {
             this.root = root;
             this.rootUnit = rootUnit;
             this.order = order;
             this.unitKeys = unitKeys;
             this.unitPatterns = unitPatterns;
             this.eligible = eligible;
+            this.weights = weights;
+            this.boundaryInputs = Collections.unmodifiableSet(boundaryInputs);
         }
     }
 }

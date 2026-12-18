@@ -25,12 +25,13 @@ public final class IntegerModelBuilder {
             Map<IAEItemStack, BigInteger> stock, Map<IAEItemStack, BigInteger> demands,
             Set<IAEItemStack> excludedPrimaryKeys) {
         return build(index, keys, stock, demands, excludedPrimaryKeys,
-                index.primaryDemandClosure(demands.keySet()));
+                index.primaryDemandClosure(demands.keySet()), null);
     }
 
     static IntegerModel build(NetworkPatternIndex index, List<IAEItemStack> keys,
             Map<IAEItemStack, BigInteger> stock, Map<IAEItemStack, BigInteger> demands,
-            Set<IAEItemStack> excludedPrimaryKeys, Set<ICraftingPatternDetails> eligible) {
+            Set<IAEItemStack> excludedPrimaryKeys, Set<ICraftingPatternDetails> eligible,
+            Map<ResourceKey, BigInteger> requestWeights) {
         keys = StableOrder.sortedKeys(keys);
         Map<IAEItemStack, Integer> rowOf = new LinkedHashMap<>();
         for (int row = 0; row < keys.size(); row++) {
@@ -278,18 +279,21 @@ public final class IntegerModelBuilder {
             upper.add(infiniteSupply[row] ? BigInteger.ZERO : null);
         }
         List<ResourceKey> resources = IntegerModel.resourceSnapshots(allKeys);
-        Map<ResourceKey, Integer> depth = depths(patterns, variantsByPattern, demands.keySet());
-        int maxDepth = 0;
-        for (int value : depth.values()) {
-            maxDepth = Math.max(maxDepth, value);
+        Map<ResourceKey, BigInteger> weights = requestWeights;
+        if (weights == null) {
+            // 独立模型没有整单预算，调用方仍使用原有的同步建模接口。
+            try {
+                weights = shortageWeights(index, patterns, demands.keySet(), null);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("IM 独立模型建图被中断", e);
+            }
         }
         BigInteger[] cost = new BigInteger[columns.size()];
         java.util.Arrays.fill(cost, BigInteger.ZERO);
         for (int row = 0; row < deficitCol.length; row++) {
             if (!infiniteSupply[row]) {
-                int value = depth.getOrDefault(resources.get(row), maxDepth);
-                int weight = maxDepth - value + 1;
-                cost[deficitCol[row]] = BigInteger.valueOf(Math.max(1, weight));
+                cost[deficitCol[row]] = weights.getOrDefault(resources.get(row), BigInteger.ONE);
             }
         }
         return new IntegerModel(resources, allKeys, variables, structural, kindArray,
@@ -298,11 +302,12 @@ public final class IntegerModelBuilder {
     }
 
     /** 资源到根需求的最短样板深度；缺料越接近根，权重越大。 */
-    private static Map<ResourceKey, Integer> depths(List<ICraftingPatternDetails> patterns,
-            Map<ICraftingPatternDetails, List<Map<IAEItemStack, Long>>> variantsByPattern,
-            Set<IAEItemStack> roots) {
+    static Map<ResourceKey, BigInteger> shortageWeights(NetworkPatternIndex index,
+            Collection<ICraftingPatternDetails> patterns, Set<IAEItemStack> roots, SearchBudget budget)
+            throws InterruptedException {
         Map<ResourceKey, Set<ResourceKey>> edges = new HashMap<>();
         for (ICraftingPatternDetails pattern : patterns) {
+            if (budget != null) budget.check();
             IAEItemStack[] outputs = pattern.getCondensedOutputs();
             if (outputs == null) continue;
             List<Set<ResourceKey>> inputsByOutput = new ArrayList<>(outputs.length);
@@ -312,13 +317,13 @@ public final class IntegerModelBuilder {
                     inputsByOutput.add(edges.computeIfAbsent(to, ignored -> new java.util.LinkedHashSet<>()));
                 }
             }
-            for (Map<IAEItemStack, Long> variant : variantsByPattern.get(pattern)) {
-                for (IAEItemStack input : RecipeMathematics.condensedInputs(pattern, variant).keySet()) {
-                    ResourceKey from = ResourceKey.from(input);
-                    if (from == null) continue;
-                    for (Set<ResourceKey> inputs : inputsByOutput) {
-                        inputs.add(from);
-                    }
+            // 快照包含编码输入和全部替代键，不必在每个单元展开整单的变体组合。
+            for (IAEItemStack input : index.inputsFor(pattern)) {
+                if (budget != null) budget.check();
+                ResourceKey from = ResourceKey.from(input);
+                if (from == null) continue;
+                for (Set<ResourceKey> inputs : inputsByOutput) {
+                    inputs.add(from);
                 }
             }
         }
@@ -332,6 +337,7 @@ public final class IntegerModelBuilder {
             }
         }
         while (!queue.isEmpty()) {
+            if (budget != null) budget.check();
             ResourceKey current = queue.removeFirst();
             int next = depth.get(current) + 1;
             for (ResourceKey child : edges.getOrDefault(current, Collections.<ResourceKey>emptySet())) {
@@ -341,7 +347,10 @@ public final class IntegerModelBuilder {
                 }
             }
         }
-        return depth;
+        int maxDepth = depth.isEmpty() ? 0 : Collections.max(depth.values());
+        Map<ResourceKey, BigInteger> weights = new HashMap<>();
+        depth.forEach((key, value) -> weights.put(key, BigInteger.valueOf(maxDepth - value + 1L)));
+        return Collections.unmodifiableMap(weights);
     }
 
     private static Map<Integer, BigInteger> remapColumns(Map<Integer, BigInteger> source, int[] columnMap) {

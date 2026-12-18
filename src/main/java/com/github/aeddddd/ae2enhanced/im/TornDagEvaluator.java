@@ -75,15 +75,22 @@ final class TornDagEvaluator {
         }
         BigInteger[] seedRequirements = new BigInteger[rows];
         Arrays.fill(seedRequirements, BigInteger.ZERO);
+        BigInteger[] catalysts = new BigInteger[rows];
+        Arrays.fill(catalysts, BigInteger.ZERO);
         for (IntegerModel.SeedActivation seed : model.seedActivations) {
             if (!fixed[seed.executionColumn]) {
                 return new Result(null, Reason.RESIDUAL_SEED, seed.executionColumn, 0, variables - fixedCount);
             }
             if (executions[seed.executionColumn].signum() > 0) {
-                seedRequirements[seed.resourceRow] = seedRequirements[seed.resourceRow].add(seed.amount);
+                if (model.isReturnedCatalyst(seed)) {
+                    catalysts[seed.resourceRow] = catalysts[seed.resourceRow].max(seed.amount);
+                } else {
+                    seedRequirements[seed.resourceRow] = seedRequirements[seed.resourceRow].add(seed.amount);
+                }
             }
         }
         for (int row = 0; row < rows; row++) {
+            seedRequirements[row] = seedRequirements[row].max(catalysts[row]);
             if (model.stockLimit(row).compareTo(seedRequirements[row]) < 0) {
                 return new Result(null, Reason.FIXED_BOUNDS, row, 0, variables - fixedCount);
             }

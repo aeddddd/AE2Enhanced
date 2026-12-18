@@ -37,6 +37,7 @@ public final class IntegerModel {
     private final int[] startRounds;
     /** 资源行 -> 已可启动活动列 -> 每次执行对该行的净产出。 */
     private final Map<Integer, Map<Integer, BigInteger>> startableOutputs;
+    private final BitSet returnedCatalysts = new BitSet();
     IntegerModel(List<ResourceKey> resources, List<IAEItemStack> keys, List<Variable> variables,
             int structuralColumns, ActivityKind[] kinds, List<Map<Integer, BigInteger>> columns,
             List<ActivityLink> activityLinks, List<SeedActivation> seedActivations, List<CoverRow> auxiliaryRows,
@@ -70,12 +71,27 @@ public final class IntegerModel {
             this.startableOutputs = collectStartableOutputs(outputs);
             // 没有库存也没有普通配方供种时，保持原先“激活恒为零”的硬约束。
             for (SeedActivation seed : this.seedActivations) {
+                // 只有完整返还且净产量为零的投入可在不同样板间顺序借用。
+                if (!outputs.get(seed.executionColumn).containsKey(seed.resourceRow)) {
+                    returnedCatalysts.set(seed.activationColumn);
+                }
                 if (this.sourceCol[seed.resourceRow] < 0
                         && seedProviders(seed.resourceRow, startRounds[seed.executionColumn]).isEmpty()) {
                     this.upper[seed.activationColumn] = BigInteger.ZERO;
                 }
             }
         }
+    }
+
+    boolean isReturnedCatalyst(SeedActivation seed) {
+        return returnedCatalysts.get(seed.activationColumn);
+    }
+
+    IntegerModel requiringOneOf(Map<Integer, BigInteger> starters) {
+        List<CoverRow> rows = new ArrayList<>(auxiliaryRows);
+        rows.add(new CoverRow(starters, BigInteger.ONE));
+        return new IntegerModel(resources, keys, variables, structuralColumns, kinds, columns, activityLinks,
+                seedActivations, rows, b, cost, lower, upper, deficitCol, sourceCol, infiniteSupply, rawRows);
     }
 
     private static void verifyCover(Map<Integer, BigInteger> coefficients, BigInteger rhs, BigInteger[] vector) {
@@ -474,15 +490,15 @@ public final class IntegerModel {
                 if (covered) {
                     result[seed.activationColumn] = BigInteger.ONE;
                 }
-                // 无外供时沿用旧的按行汇总缺料；有外供时多个种子可顺序复用同一份种子。
-                seedNeedByRow[row] = seedNeedByRow[row].add(need);
+                // 自增活动保留独立种子。完整返还的催化剂只要求峰值，先后顺序由调度器证明。
+                if (!isReturnedCatalyst(seed)) {
+                    seedNeedByRow[row] = seedNeedByRow[row].add(need);
+                }
                 seedNeedMax[row] = seedNeedMax[row].max(need);
                 providerRow[row] |= !providers.isEmpty();
             }
             for (int row = 0; row < seedNeedByRow.length; row++) {
-                if (providerRow[row]) {
-                    seedNeedByRow[row] = seedNeedMax[row];
-                }
+                seedNeedByRow[row] = providerRow[row] ? seedNeedMax[row] : seedNeedByRow[row].max(seedNeedMax[row]);
             }
         }
         BigInteger[] sums = activities(result);
@@ -548,7 +564,9 @@ public final class IntegerModel {
         }
         for (CoverRow row : this.auxiliaryRows) {
             verifyCover(row.coefficients, row.rhs, vector);
-            verifyCover(row.reverseCoefficients, row.rhs, vector);
+            if (!row.reverseCoefficients.isEmpty()) {
+                verifyCover(row.reverseCoefficients, row.rhs, vector);
+            }
         }
         for (ActivityLink link : this.activityLinks) {
             if (!vector[link.outputColumn].equals(vector[link.executionColumn])) {

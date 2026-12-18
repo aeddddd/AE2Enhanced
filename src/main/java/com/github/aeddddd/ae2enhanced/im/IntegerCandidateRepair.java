@@ -268,12 +268,17 @@ final class IntegerCandidateRepair {
 
     private BigInteger seedRequirement(int row, int changedColumn, BigInteger count) {
         BigInteger result = BigInteger.ZERO;
+        BigInteger catalyst = BigInteger.ZERO;
         for (IntegerModel.SeedActivation seed : this.seeds.getOrDefault(row, java.util.Collections.emptyList())) {
             BigInteger execution = seed.executionColumn == changedColumn ? count : this.executions[seed.executionColumn];
             if (execution.signum() > 0) {
-                result = result.add(seed.amount);
+                if (model.isReturnedCatalyst(seed)) {
+                    catalyst = catalyst.max(seed.amount);
+                } else {
+                    result = result.add(seed.amount);
+                }
             }
         }
-        return result;
+        return result.max(catalyst);
     }
 }
