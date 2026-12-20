@@ -280,7 +280,7 @@ public class TargetSession {
 
     private void reset(boolean complete) {
         if (complete) this.owner.completePhysicalSession(this.sessionId);
-        TargetOwnershipTracker.instance().release(binding, owner);
+        TargetOwnershipTracker.existing().ifPresent(tracker -> tracker.release(binding, owner));
         this.sessionId = null;
         this.state = TargetState.IDLE;
         this.startTime = 0;

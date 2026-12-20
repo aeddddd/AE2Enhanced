@@ -169,7 +169,7 @@ gui.ae2enhanced.tooltip.upgrades.empty=Empty slot - insert matching upgrade card
 gui.ae2enhanced.tooltip.upgrades.parallel.status=Current parallel cap: %s | ×32 per tier
 gui.ae2enhanced.tooltip.upgrades.speed.status=Current cooldown: %d tick | halved per tier
 gui.ae2enhanced.tooltip.upgrades.efficiency.status=%d installed | Per craft: %s FE
-gui.ae2enhanced.tooltip.upgrades.capacity.status=Current capacity: %d pages (%d slots) | +5 pages per tier
+gui.ae2enhanced.tooltip.upgrades.capacity.status=Installed: %d | Capacity: %d slots | +256 slots per module until tier 10
 gui.ae2enhanced.tooltip.upgrades.upload.status=Enabled | Auto-imports encoded patterns
 gui.ae2enhanced.tooltip.upgrades.reserved2.status=Concurrent recipes: %s | ×2 per tier
 gui.ae2enhanced.tooltip.upgrades.parallel.empty=Empty | Increases batch crafting parallel cap
@@ -195,7 +195,7 @@ item.ae2enhanced.upgrade_card.efficiency.tooltip=§b§lEnergy Optimization Modul
 item.ae2enhanced.upgrade_card.efficiency.tooltip.detail=§7Restrains the gravitational debt of the hub's singularity to lower its crafting power draw. Each tier halves it.\n§7Rated power ceiling: §e2.1G FE §7per tick\n§7Maxed (§b5 §7cards): §afree crafting\n§7Stack Limit: §b%d §7cards\n §b§l"Entropy never decreases; every debt is paid"
 item.ae2enhanced.upgrade_card.capacity.name=Dimensional Fold Module
 item.ae2enhanced.upgrade_card.capacity.tooltip=§b§lDimensional Fold Module §r§8[Type: Capacity]
-item.ae2enhanced.upgrade_card.capacity.tooltip.detail=§7Expands pattern storage dimensional capacity. Each card adds §e256 §7slots; at §b10 §7cards the capacity becomes unlimited.\n§7Stack Limit: §b%d §7cards
+item.ae2enhanced.upgrade_card.capacity.tooltip.detail=§7Each module adds §e256 §7pattern slots. At §b10 §7modules, ∞ has a safety limit of §e100,000 §7slots.\n§7Stack Limit: §b%d §7cards
 item.ae2enhanced.upgrade_card.reserved1.name=Auto-Upload Module
 item.ae2enhanced.upgrade_card.upload.tooltip=§b§lAuto-Upload Module §r§8[Type: Upload]
 item.ae2enhanced.upgrade_card.upload.tooltip.detail=§7Automatically uploads §eencoded crafting patterns §7from the ME Pattern Terminal to the nearest Assembly Hub.\n§7§8(Processing patterns will not be auto-uploaded)\n§7Requires the controller to be assembled and this upgrade installed.\n§7Stack Limit: §b%d §7cards\n §b§l"Knowledge is power"
@@ -876,6 +876,8 @@ item.ae2enhanced.network_link_credential.hint=RMB: config | Shift+V: fly | B: he
 
 # Diagnostics & Performance (/ae2e diag|debug|perf|plan)
 chat.ae2enhanced.command.no_permission=[AE2E] You do not have permission to use this subcommand.
+chat.ae2enhanced.command.recipes_usage=/ae2e dumprecipes [all|blackhole|ritual|chamber] — Log current recipe IDs (OP).
+chat.ae2enhanced.command.recipes_done=[AE2E] Wrote %d recipe IDs to the server log.
 
 chat.ae2enhanced.diag.all_done=[AE2E-Diag] All system checks complete: WARN=%d ERROR=%d
 chat.ae2enhanced.diag.unknown_system=[AE2E-Diag] Unknown system: %s (available: %s)
@@ -1077,6 +1079,7 @@ chat.ae2enhanced.interface_locate.card_missing=§cInstall the Interface Teleport
 gui.ae2enhanced.huge_exact=Exact amount: %s
 gui.ae2enhanced.plan_compute_time=Calc %s ms
 gui.ae2enhanced.jei.no_ingredients=§cThis recipe has no transferable ingredients
+gui.ae2enhanced.jei.invalid_choices=§cCannot transfer this ingredient list. Check the terminal session and recipe size.
 gui.ae2enhanced.jei.no_visible_target=§cNo visible crafting or pattern panel can accept this recipe
 gui.ae2enhanced.spliced_term.crafting.craft_to_network=Craft output to network
 gui.ae2enhanced.plan.stats.title=Craft stats

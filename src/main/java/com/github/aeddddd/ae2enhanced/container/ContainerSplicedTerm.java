@@ -508,6 +508,11 @@ public class ContainerSplicedTerm extends ContainerOmniTerm {
     }
 
     @Override
+    public void loadCraftingChoices(Map<Integer, List<ItemStack>> choices) {
+        if (adjustRecipeTransferMode(panelMask, 2, true) == 2) super.loadCraftingChoices(choices);
+    }
+
+    @Override
     public void loadPattern(byte mode, boolean isCrafting, int gridSize,
             Map<Integer, ItemStack> inputs, Map<Integer, ItemStack> outputs) {
         int adjusted = adjustRecipeTransferMode(panelMask, mode, isCrafting);

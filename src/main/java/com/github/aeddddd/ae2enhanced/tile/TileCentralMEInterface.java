@@ -316,22 +316,29 @@ public class TileCentralMEInterface extends TileAENetworkBase
     @Override
     public void validate() {
         super.validate();
-        ACTIVE_INTERFACES.add(this);
+        if (world != null && world.isRemote) {
+            ACTIVE_INTERFACES.add(this);
+        }
     }
 
     @Override
     public void invalidate() {
         super.invalidate();
-        ACTIVE_INTERFACES.remove(this);
-        if (this.duality != null) {
-            this.duality.destroy();
-        }
+        detachInterface();
     }
 
     @Override
     public void onChunkUnload() {
         super.onChunkUnload();
-        if (this.duality != null) {
+        detachInterface();
+    }
+
+    private void detachInterface() {
+        if (world == null) return;
+        if (world.isRemote) {
+            // 描边快照也会创建 duality。即使单机有集成服务器，客户端也不持有物理会话。
+            ACTIVE_INTERFACES.remove(this);
+        } else if (this.duality != null) {
             this.duality.destroy();
         }
     }

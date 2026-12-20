@@ -4,9 +4,13 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import org.junit.jupiter.api.Test;
 
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -16,9 +20,10 @@ class Nae2CraftIntegrationTest {
     @Test
     void recipeTagUsesAe2WireFormatAndNae2Switches() {
         com.github.aeddddd.ae2enhanced.test.util.AE2TestBootstrap.boot();
-        Map<Integer, ItemStack> inputs = new LinkedHashMap<Integer, ItemStack>();
-        inputs.put(0, new ItemStack(net.minecraft.init.Items.IRON_INGOT, 2));
-        inputs.put(4, new ItemStack(net.minecraft.init.Items.DIAMOND, 1));
+        Map<Integer, List<ItemStack>> inputs = new LinkedHashMap<>();
+        inputs.put(0, Arrays.asList(new ItemStack(net.minecraft.init.Items.IRON_INGOT, 2),
+                new ItemStack(net.minecraft.init.Items.GOLD_INGOT, 2)));
+        inputs.put(4, Collections.singletonList(new ItemStack(net.minecraft.init.Items.DIAMOND, 1)));
         Map<Integer, ItemStack> outputs = new LinkedHashMap<Integer, ItemStack>();
         outputs.put(0, new ItemStack(net.minecraft.init.Blocks.GOLD_BLOCK, 1));
 
@@ -28,6 +33,8 @@ class Nae2CraftIntegrationTest {
             assertTrue(tag.hasKey("#" + slot), "missing recipe slot #" + slot);
         }
         assertTrue(tag.hasKey("outputs"));
+        assertEquals(2, tag.getTagList("#0", 10).tagCount());
+        assertEquals(0, tag.getTagList("#1", 10).tagCount());
         assertTrue(Nae2CraftIntegration.hasCraftTagForTest(tag));
         assertTrue(tag.getCompoundTag("nae2").getBoolean("autoStart"));
 
@@ -41,6 +48,6 @@ class Nae2CraftIntegrationTest {
         // 当前测试环境没有 NAE2 jar：路径必须明确报告不可用，而不是伪造成功。
         assertFalse(Nae2CraftIntegration.isAvailable());
         assertFalse(Nae2CraftIntegration.sendCraftRequest(
-                new LinkedHashMap<Integer, ItemStack>(), new LinkedHashMap<Integer, ItemStack>(), false));
+                new LinkedHashMap<>(), new LinkedHashMap<>(), false));
     }
 }

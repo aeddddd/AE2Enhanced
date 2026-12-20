@@ -5,6 +5,8 @@ import appeng.api.networking.IGrid;
 import appeng.api.networking.IGridNode;
 import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.me.helpers.AENetworkProxy;
+import appeng.parts.CableBusContainer;
+import appeng.tile.networking.TileCableBus;
 import appeng.util.item.AEItemStack;
 import com.github.aeddddd.ae2enhanced.crafting.AssemblyImportBudget;
 import com.github.aeddddd.ae2enhanced.container.ContainerAssemblyFormed;
@@ -13,6 +15,7 @@ import net.minecraft.inventory.IContainerListener;
 import com.github.aeddddd.ae2enhanced.test.support.ReusePatternBuilder;
 import com.github.aeddddd.ae2enhanced.test.util.AE2TestBootstrap;
 import net.minecraft.init.Blocks;
+import net.minecraft.block.BlockFurnace;
 import net.minecraft.init.Items;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
@@ -187,8 +190,50 @@ class AssemblyPatternImportTest {
     }
 
     @Test
+    void lateInterfaceRechecksLoadedCablesAndPublishesAfterActivation() {
+        Fixture fixture = new Fixture();
+        BlockPos old = new BlockPos(1, 2, 3);
+        BlockPos me = new BlockPos(7, 0, 7);
+        BlockPos cablePos = me.up();
+        TileCableBus cable = mock(TileCableBus.class);
+        CableBusContainer bus = mock(CableBusContainer.class);
+        when(cable.getCableBus()).thenReturn(bus);
+        when(fixture.world.getTileEntity(cablePos)).thenReturn(cable);
+        when(fixture.node.isActive()).thenReturn(false);
+        fixture.tile.validate();
+        fixture.tile.update();
+        verify(fixture.world, never()).getTileEntity(old);
+        verify(fixture.world, never()).getTileEntity(me);
+        verify(fixture.grid, never()).postEvent(any());
+        fixture.bind(me);
+        when(fixture.world.isBlockLoaded(cablePos)).thenReturn(true);
+        for (int tick = 0; tick < 20; tick++) fixture.tile.update();
+        verify(bus).updateConnections();
+        verify(fixture.world, never()).getTileEntity(me.down());
+        verify(fixture.grid, never()).postEvent(any());
+        when(fixture.node.isActive()).thenReturn(true);
+        fixture.tile.update();
+        fixture.tile.update();
+        verify(fixture.grid).postEvent(any());
+    }
+
+    @Test
+    void interfacePositionsRotateWithTheController() {
+        Fixture fixture = new Fixture();
+        when(fixture.world.getBlockState(BlockPos.ORIGIN)).thenReturn(
+                Blocks.FURNACE.getDefaultState().withProperty(BlockFurnace.FACING, EnumFacing.EAST));
+        BlockPos eastBack = new BlockPos(-14, 0, 0);
+        fixture.bind(eastBack);
+        fixture.tile.validate();
+        fixture.tile.update();
+        verify(fixture.grid).postEvent(any());
+        verify(fixture.world, never()).getTileEntity(new BlockPos(-7, 0, 7));
+    }
+
+    @Test
     void patternRefreshIsPublishedOnceWhenTheSessionEnds() {
         Fixture fixture = new Fixture();
+        fixture.bind(new BlockPos(1, 2, 3));
         ItemStackHandler source = sourceWith(130, pattern());
 
         assertThat(importOnce(fixture.tile, source)).isEqualTo(64);
@@ -282,6 +327,13 @@ class AssemblyPatternImportTest {
             this(new TileAssemblyController());
         }
 
+        void bind(BlockPos at) {
+            TileAssemblyMeInterface me = mock(TileAssemblyMeInterface.class);
+            when(me.getControllerPos()).thenReturn(tile.getPos());
+            when(world.isBlockLoaded(at)).thenReturn(true);
+            when(world.getTileEntity(at)).thenReturn(me);
+        }
+
         Fixture(TileAssemblyController tile) {
             this.tile = tile;
             when(world.getTotalWorldTime()).thenAnswer(invocation -> totalWorldTime);
@@ -303,6 +355,7 @@ class AssemblyPatternImportTest {
             tile.proxy = mock(AENetworkProxy.class);
             when(tile.proxy.getNode()).thenReturn(node);
             when(node.getGrid()).thenReturn(grid);
+            when(node.isActive()).thenReturn(true);
             tile.assemble();
             setField(tile, "patternStoreLoaded", true);
             setField(tile, "activeMeInterfacePos", new BlockPos(1, 2, 3));

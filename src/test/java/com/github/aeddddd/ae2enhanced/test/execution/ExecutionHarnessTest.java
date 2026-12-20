@@ -41,6 +41,27 @@ public class ExecutionHarnessTest {
     }
 
     @Test
+    public void unequalPartialReturnsSurviveEveryCpuPushOrder() {
+        for (int q : new int[] { 1, 3 }) {
+            SimulationEnv env = new SimulationEnv();
+            IAEItemStack a = block(Blocks.STONE);
+            IAEItemStack x = block(Blocks.SAND);
+            IAEItemStack y = block(Blocks.GRAVEL);
+            IAEItemStack t = block(Blocks.GLASS);
+            ICraftingPatternDetails larger = env.addPattern(new ProcessingPatternBuilder(x, mult(a, 3))
+                    .addPreciseInput(4, a).build());
+            ICraftingPatternDetails smaller = env.addPattern(new ProcessingPatternBuilder(y, a)
+                    .addPreciseInput(2, a).build());
+            ICraftingPatternDetails finish = env.addPattern(new ProcessingPatternBuilder(t)
+                    .addPreciseInput(1, x).addPreciseInput(1, y).build());
+            IAEItemStack start = mult(a, Math.max(q + 3, 2 * q + 1));
+            env.addStoredItem(start);
+            assertExecutesCleanly(PlanView.of(env.runIm(mult(t, q))), stock(start),
+                    Arrays.asList(larger, smaller, finish), q, stock(mult(a, start.getStackSize() - 2 * q)));
+        }
+    }
+
+    @Test
     public void sharedCatalystSurvivesEveryCpuPushOrder() {
         SimulationEnv env = new SimulationEnv();
         IAEItemStack a = block(Blocks.STONE);

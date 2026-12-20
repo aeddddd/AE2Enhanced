@@ -25,9 +25,8 @@ The controller GUI can fill in missing structure blocks automatically: free in c
 
 ## Pattern Slots
 
-- 102 slots per page (17 columns x 6 rows), 5 pages by default.
-- Each **Dimensional Fold Module** (capacity) adds 5 pages, up to 30 pages.
-- Maximum total: 2880 slots. Only crafting patterns are accepted.
+- The hub starts with 510 pattern slots. Each **Dimensional Fold Module** adds 256 slots.
+- With 10 modules, the capacity indicator shows ∞. A safety limit of 100,000 slots applies. The hub accepts crafting patterns only.
 - Up to 4096 pending outputs are buffered.
 
 ## Upgrade Cards
@@ -45,4 +44,4 @@ Custom parallel/speed upgrade cards can be registered via CraftTweaker (see [Bla
 
 ## Black Hole Overflow
 
-When the hub crafts with a stable black hole, items within the 3x3x3 event horizon are pulled in as ingredients, and entities inside are killed (damage type "spacetime", throttled to every 5 ticks). Up to 5 overflow item types are supported.
+The hub collects items in the central 3×3×3 area. Every five ticks it checks living entities in the 5×5×5 event horizon. The server's `Server.BlackHole.damageMode` controls damage: `NONE` disables it and `NON_CREATIVE` protects creative players. The buffer accepts up to five item types.

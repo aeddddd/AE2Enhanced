@@ -201,6 +201,8 @@ final class PacketWireCases {
         cases.put(79, new PacketAssemblyFilter(10, 0x3FFL));
         cases.put(80, new PacketCraftRequestHuge(10, huge));
         cases.put(81, new PacketCraftPlanTotals(10, 1L, HugeCount.of(2L), huge));
+        cases.put(82, new PacketOmniCraftingChoices(7L, Collections.singletonMap(0,
+                Arrays.asList(inputs.get(0), inputs.get(4)))));
         return Collections.unmodifiableMap(cases);
     }
 

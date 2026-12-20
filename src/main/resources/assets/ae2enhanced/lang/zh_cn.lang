@@ -169,7 +169,7 @@ gui.ae2enhanced.tooltip.upgrades.empty=空槽 - 可插入对应升级卡
 gui.ae2enhanced.tooltip.upgrades.parallel.status=当前并行上限: %s | 每级 ×32
 gui.ae2enhanced.tooltip.upgrades.speed.status=当前冷却: %d tick | 每级减半
 gui.ae2enhanced.tooltip.upgrades.efficiency.status=已安装 %d 张 | 单份能耗: %s FE
-gui.ae2enhanced.tooltip.upgrades.capacity.status=当前容量: %d 页 (%d 槽) | 每级 +5 页
+gui.ae2enhanced.tooltip.upgrades.capacity.status=已安装 %d 张 | 容量 %d 槽 | 每张 +256 槽，10 张达到上限
 gui.ae2enhanced.tooltip.upgrades.upload.status=已启用 | 编码样板自动导入
 gui.ae2enhanced.tooltip.upgrades.reserved2.status=当前并发配方数: %s | 每级 ×2
 gui.ae2enhanced.tooltip.upgrades.parallel.empty=空槽 | 安装后可提升批量合成并行上限
@@ -195,7 +195,7 @@ item.ae2enhanced.upgrade_card.efficiency.tooltip=§b§l能量优化模块 §r§8
 item.ae2enhanced.upgrade_card.efficiency.tooltip.detail=§7为装配枢纽约束黑洞的引力债,降低其合成能耗. 每级减半.\n§7单 tick 额定功耗上限: §e2.1G FE\n§7满级(§b5 §7张): §a不耗能\n§7堆叠上限: §b%d §7张\n §b§l熵不增,债必偿
 item.ae2enhanced.upgrade_card.capacity.name=维度折叠模块
 item.ae2enhanced.upgrade_card.capacity.tooltip=§b§l维度折叠模块 §r§8[类型: 扩容]
-item.ae2enhanced.upgrade_card.capacity.tooltip.detail=§7扩展样板存储的维度容量. 每张增加 §e256 §7槽位; 满 §b10 §7张后容量无上限.\n§7堆叠上限: §b%d §7张
+item.ae2enhanced.upgrade_card.capacity.tooltip.detail=§7每张增加 §e256 §7个样板槽位；装满 §b10 §7张后显示 ∞，安全上限为 §e100,000 §7槽。\n§7堆叠上限: §b%d §7张
 item.ae2enhanced.upgrade_card.reserved1.name=自动上传模块
 item.ae2enhanced.upgrade_card.upload.tooltip=§b§l自动上传模块 §r§8[类型: 上传]
 item.ae2enhanced.upgrade_card.upload.tooltip.detail=§7将 ME 样板编码终端编码完成的 §e合成样板 §7自动上传到最近的装配枢纽.\n§7§8(处理样板不会被自动上传)\n§7需要控制器已组装并放入此升级模块.\n§7堆叠上限: §b%d §7张\n §b§l知识即力量
@@ -875,6 +875,8 @@ item.ae2enhanced.network_link_credential.hint=右键打开配置
 
 # 诊断与性能分析 (/ae2e diag|debug|perf|plan)
 chat.ae2enhanced.command.no_permission=[AE2E] 你没有权限使用该子命令。
+chat.ae2enhanced.command.recipes_usage=/ae2e dumprecipes [all|blackhole|ritual|chamber] — 将当前配方 ID 写入日志（管理员）。
+chat.ae2enhanced.command.recipes_done=[AE2E] 已将 %d 个配方 ID 写入服务端日志。
 
 chat.ae2enhanced.diag.all_done=[AE2E-Diag] 全部系统检查完成: WARN=%d ERROR=%d
 chat.ae2enhanced.diag.unknown_system=[AE2E-Diag] 未知系统: %s (可用: %s)
@@ -1076,6 +1078,7 @@ chat.ae2enhanced.interface_locate.card_missing=§c请先在本终端的升级栏
 gui.ae2enhanced.huge_exact=精确数量: %s
 gui.ae2enhanced.plan_compute_time=计算 %s ms
 gui.ae2enhanced.jei.no_ingredients=§c这个配方没有可转移的物品
+gui.ae2enhanced.jei.invalid_choices=§c无法转移这组候选材料，请检查终端会话和配方大小。
 gui.ae2enhanced.jei.no_visible_target=§c没有可见的合成/编码面板，无法接收这个配方
 gui.ae2enhanced.spliced_term.crafting.craft_to_network=合成产物送入网络
 gui.ae2enhanced.plan.stats.title=合成统计

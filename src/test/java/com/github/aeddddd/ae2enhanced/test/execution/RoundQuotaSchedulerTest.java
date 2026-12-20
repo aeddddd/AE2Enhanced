@@ -32,6 +32,68 @@ public class RoundQuotaSchedulerTest {
     }
 
     @Test
+    public void bothPushPathsWaitForLargerReturnsAndReleaseOnLastCall() {
+        IAEItemStack a = SimulationEnv.block(Blocks.STONE);
+        IAEItemStack t = SimulationEnv.block(Blocks.GLASS);
+        ICraftingPatternDetails borrow = new ReusePatternBuilder(t).addPreciseInput(1, a).reused(a).build();
+        ICraftingPatternDetails larger = new ProcessingPatternBuilder(t, SimulationEnv.mult(a, 3))
+                .addPreciseInput(4, a).build();
+        ICraftingPatternDetails smaller = new ProcessingPatternBuilder(t, a).addPreciseInput(2, a).build();
+        Map<ICraftingPatternDetails, Long> totals = new LinkedHashMap<>();
+        totals.put(smaller, 3L);
+        totals.put(larger, 3L);
+        totals.put(borrow, 3L);
+        RoundQuotaScheduler.Quota quota = RoundQuotaScheduler.deriveQuota(totals, t);
+        Map<ICraftingPatternDetails, Long> remaining = new LinkedHashMap<>(totals);
+        assertThat(RoundQuotaScheduler.vetoedSet(quota, totals, remaining)).containsExactlyInAnyOrder(larger, smaller);
+        assertThat(RoundQuotaScheduler.allowance(quota, totals, remaining, borrow)).isEqualTo(3L);
+        remaining.remove(borrow);
+        remaining.put(larger, 1L);
+        assertThat(RoundQuotaScheduler.vetoedSet(quota, totals, remaining)).contains(smaller).doesNotContain(larger);
+        assertThat(RoundQuotaScheduler.allowance(quota, totals, remaining, smaller)).isZero();
+        assertThat(RoundQuotaScheduler.allowance(quota, totals, remaining, larger)).isOne();
+        remaining.put(larger, 0L);
+        assertThat(RoundQuotaScheduler.vetoedSet(quota, totals, remaining)).doesNotContain(smaller);
+        assertThat(RoundQuotaScheduler.allowance(quota, totals, remaining, smaller)).isEqualTo(3L);
+    }
+
+    @Test
+    public void distinctKeysInTheSameCycleMustKeepTheirRoundQuotas() {
+        IAEItemStack a = SimulationEnv.block(Blocks.STONE);
+        IAEItemStack b = SimulationEnv.block(Blocks.DIRT);
+        ICraftingPatternDetails ab = new ProcessingPatternBuilder(b, SimulationEnv.mult(a, 3))
+                .addPreciseInput(4, a).build();
+        ICraftingPatternDetails ba = new ProcessingPatternBuilder(a, b).addPreciseInput(2, b).build();
+        Map<ICraftingPatternDetails, Long> totals = new LinkedHashMap<>();
+        totals.put(ab, 3L);
+        totals.put(ba, 3L);
+        RoundQuotaScheduler.Quota quota = RoundQuotaScheduler.deriveQuota(totals, a);
+        assertThat(quota.rounds).isEqualTo(3L);
+        assertThat(RoundQuotaScheduler.vetoedSet(quota, totals, totals)).isEmpty();
+        assertThat(RoundQuotaScheduler.allowance(quota, totals, totals, ba)).isOne();
+    }
+
+    @Test
+    public void extraInputDisablesReturnOrderingForTheEntireComponent() {
+        IAEItemStack a = SimulationEnv.block(Blocks.STONE);
+        IAEItemStack b = SimulationEnv.block(Blocks.DIRT);
+        IAEItemStack t = SimulationEnv.block(Blocks.GLASS);
+        ICraftingPatternDetails larger = new ProcessingPatternBuilder(t, SimulationEnv.mult(a, 3))
+                .addPreciseInput(4, a).build();
+        ICraftingPatternDetails smaller = new ProcessingPatternBuilder(t, a).addPreciseInput(2, a).build();
+        ICraftingPatternDetails mixed = new ProcessingPatternBuilder(t, a)
+                .addPreciseInput(2, a).addPreciseInput(1, b).build();
+        Map<ICraftingPatternDetails, Long> totals = new LinkedHashMap<>();
+        totals.put(larger, 3L);
+        totals.put(smaller, 3L);
+        totals.put(mixed, 3L);
+        RoundQuotaScheduler.Quota quota = RoundQuotaScheduler.deriveQuota(totals, t);
+        assertThat(quota.rounds).isEqualTo(3L);
+        assertThat(RoundQuotaScheduler.vetoedSet(quota, totals, totals)).isEmpty();
+        assertThat(RoundQuotaScheduler.allowance(quota, totals, totals, smaller)).isOne();
+    }
+
+    @Test
     public void downstreamLoopWaitsForUpstreamCatalystWithoutHoldingItsRound() {
         IAEItemStack a = SimulationEnv.block(Blocks.STONE);
         IAEItemStack b = SimulationEnv.block(Blocks.DIRT);

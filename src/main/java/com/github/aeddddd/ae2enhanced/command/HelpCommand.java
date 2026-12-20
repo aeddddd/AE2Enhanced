@@ -27,6 +27,7 @@ final class HelpCommand implements CommandAdapter {
         line(sender, TextFormatting.YELLOW, "/ae2e migratefluids");
         line(sender, TextFormatting.GRAY, "  Convert legacy AE2E fluid_drop items in all ME networks to ae2fc format.");
         line(sender, TextFormatting.GRAY, "  Requires ae2fc to be loaded and OP permission.");
+        sender.sendMessage(CommandSupport.msg(TextFormatting.YELLOW, "chat.ae2enhanced.command.recipes_usage"));
         line(sender, TextFormatting.YELLOW, "/ae2e pd list|info [player|personal|team]|delete [player|team]|tp <player>");
         line(sender, TextFormatting.YELLOW, "/ae2e pd enter [auto|team|personal]|mode [auto|team|personal]|floor [style <id>|color <0-15> <dye>|apply]");
         line(sender, TextFormatting.GRAY, "  Manage personal dimensions. Deleting another player's dimension or managing a team dimension requires permission.");

@@ -2,7 +2,7 @@
 
 AE2Enhanced is a late-game addon for **AE2 Unofficial Extended Life (AE2-UEL)** that introduces multiple massive multiblock structures, a powerful central automation interface, and a series of utility items for the endgame.
 
-*Current version: 1.8.1.1*
+*Current version: 1.8.1.2*
 
 [中文版本 (Chinese)](/README_zh.md)
 
@@ -84,6 +84,8 @@ A unique crafting system that allows players to create a **Micro Singularity** a
 **Warning**: The Micro Singularity only lasts for `300 seconds`. Right-click it to activate crafting. **Do not stand too close!!!**
 
 Full **CraftTweaker** support:
+
+Operators can use `/ae2e dumprecipes [all|blackhole|ritual|chamber]` to list the current recipe IDs in the server log. Keep the quotation marks when using an ID in a script.
 ```zenscript
 import mods.ae2enhanced.BlackHole;
 BlackHole.addRecipe(IItemStack output, IItemStack[] inputs);

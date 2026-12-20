@@ -669,15 +669,14 @@ public final class IntegerSolver {
                 BigInteger returned = model.partialReturn(link, row);
                 if (returned.signum() > 0) {
                     Rational[] cover = resourceCover(model, row);
-                    // 其他已执行活动的投入能消化末轮返还，未选路线不能抵扣。
-                    for (int col = 0; col < model.variables.size(); col++) {
-                        if (col != link.executionColumn && cover[col].signum() < 0) {
-                            cover[col] = Rational.ZERO;
-                        }
+                    // 与 previewDemand 使用相同的返还阈值。链接列仍计产出，只抵扣后续净消耗。
+                    for (Map.Entry<Integer, BigInteger> loss : model.laterLosses(row, returned).entrySet()) {
+                        int col = loss.getKey();
+                        cover[col] = cover[col].add(Rational.of(loss.getValue()));
                     }
                     cover[deficits[row]] = Rational.ONE;
                     rows.add(cover);
-                    rhs.add(Rational.of(model.rhs(row).add(returned)));
+                    rhs.add(Rational.of(returned));
                 }
             }
         }

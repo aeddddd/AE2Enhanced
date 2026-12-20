@@ -7,6 +7,8 @@ import net.minecraftforge.fml.client.event.ConfigChangedEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 
+import java.util.Locale;
+
 /**
  * Central configuration for AE2Enhanced.
  * File location: config/ae2enhanced.cfg
@@ -66,8 +68,7 @@ public class AE2EnhancedConfig {
 
         @Config.Name("BlackHole")
         @Config.Comment({
-        "Event-horizon behavior for Micro Singularity black holes.",
-        "Controls whether entities inside the 3x3x3 horizon take damage."
+        "Event-horizon damage for the Micro Singularity (3x3x3) and Assembly Hub (5x5x5)."
         })
         public BlackHole blackHole = new BlackHole();
 
@@ -346,7 +347,7 @@ public class AE2EnhancedConfig {
 
     public static class BlackHole {
         @Config.Comment({
-            "Damage dealt by the Micro Singularity event horizon.",
+            "Damage dealt by Micro Singularity and Assembly Hub event horizons.",
             "  ALL          - All living entities are instantly killed, including creative-mode players.",
             "  NON_CREATIVE - Only non-creative entities are killed; creative players are immune.",
             "  NONE         - No damage is dealt; the black hole only decays after its lifetime expires.",
@@ -357,7 +358,7 @@ public class AE2EnhancedConfig {
         private static DamageMode parseDamageMode(String raw) {
             if (raw == null) return DamageMode.ALL;
             try {
-                return DamageMode.valueOf(raw.trim().toUpperCase());
+                return DamageMode.valueOf(raw.trim().toUpperCase(Locale.ROOT));
             } catch (IllegalArgumentException e) {
                 return DamageMode.ALL;
             }

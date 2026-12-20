@@ -60,6 +60,7 @@ public final class IntegerModelBuilder {
             for (Map<IAEItemStack, Long> variant : variants) {
                 for (IAEItemStack key : RecipeMathematics.condensedInputs(pattern, variant).keySet()) {
                     if (!rowOf.containsKey(key) && !index.canEmit(key) && !hasProducer(index, key)
+                            && !index.hasExternalByproduct(key, eligible, patternSet)
                             && consumersAllInUnit(index, key, patternSet)) {
                         internalRaw.add(key);
                     }

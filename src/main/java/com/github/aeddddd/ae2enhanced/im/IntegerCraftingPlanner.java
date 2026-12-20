@@ -213,22 +213,37 @@ public final class IntegerCraftingPlanner {
                 IAEItemStack key = joint.keys.get(row);
                 if (!key.equals(root) && closure.boundaryInputs.contains(key)) deliveryRows.add(row);
             }
+            // 不同资源的门槛是备选条件。深度优先，只为当前路径创建联合模型。
+            Deque<Iterator<IntegerModel.CoverRow>> choices = new ArrayDeque<>();
+            List<IntegerModel.CoverRow> path = new ArrayList<>();
+            if (stalled != null && budget.canRefine(joint)) {
+                choices.push(startupChoices(index, joint, stock, stalled, root, demand, budget).iterator());
+            }
             while (budget.canRefine(joint)) {
+                IntegerModel candidate = joint;
                 if (stalled != null) {
-                    joint = requireStartup(index, joint, stock, stalled, root, budget);
-                    if (joint == null) return null;
+                    while (!choices.isEmpty() && !choices.peek().hasNext()) choices.pop();
+                    if (choices.isEmpty()) return null;
+                    // 保留当前层以上的条件，撤掉上一条分支的全部条件。
+                    path.subList(choices.size() - 1, path.size()).clear();
+                    path.add(choices.peek().next());
+                    budget.enterNode();
+                    candidate = joint.requiringStartup(path);
                 }
                 long built = System.nanoTime();
-                IntegerSolver.Result solution = IntegerSolver.solveProduction(joint, demandRows, deliveryRows, budget);
+                IntegerSolver.Result solution = IntegerSolver.solveProduction(candidate, demandRows, deliveryRows, budget);
                 budget.recordUnit(begin, built);
+                begin = System.nanoTime();
                 if (solution.status != IntegerSolver.Status.OPTIMAL && solution.status != IntegerSolver.Status.FEASIBLE) {
-                    return null;
+                    if (stalled == null) return null;
+                    continue;
                 }
                 List<IntegerPlan.Execution> jobs = new ArrayList<>();
                 Map<IAEItemStack, BigInteger> missing = new LinkedHashMap<>();
-                collectChoice(joint, solution.executions, solution.vector, jobs, missing);
+                collectChoice(candidate, solution.executions, solution.vector, jobs, missing);
                 if (!missing.isEmpty()) {
-                    if (stalled != null || !acceptShortage || solution.status != IntegerSolver.Status.OPTIMAL) return null;
+                    if (stalled != null) continue;
+                    if (!acceptShortage || solution.status != IntegerSolver.Status.OPTIMAL) return null;
                     Map<IAEItemStack, BigInteger> used = new LinkedHashMap<>();
                     collectStockUse(joint, solution.vector, stock, Collections.emptyMap(), used);
                     return finishShortage(index, closure, stock, target, jobs, missing, used, false, budget, started);
@@ -244,10 +259,12 @@ public final class IntegerCraftingPlanner {
                             BigInteger.ZERO, closure.order.size(), budget.nodes(), budget.pivots(), elapsedMs(started),
                             approximate, null, approximate ? BigInteger.ZERO : null, null);
                 }
-                // 多步启动链可能要跨越多个不可达边界。每轮新增一条当前解违反的约束。
-                if (result.blocked == null) return null;
+                if (result.blocked == null && stalled == null) return null;
                 stalled = jobs;
                 begin = System.nanoTime();
+                if (result.blocked != null && budget.canRefine(candidate)) {
+                    choices.push(startupChoices(index, joint, stock, jobs, root, demand, budget).iterator());
+                }
             }
             return null;
         } catch (SearchBudget.BudgetException | ArithmeticException exhausted) {
@@ -256,38 +273,118 @@ public final class IntegerCraftingPlanner {
         }
     }
 
-    /** 从原始库存展开已选执行的可达键。即使忽略数量限制也到不了根时，
-     * 任何可执行方案都要先启用一个投入可达的新活动。只加这条必要条件，不删除环上路线。 */
-    private static IntegerModel requireStartup(NetworkPatternIndex index, IntegerModel model,
+    /** 按已选次数累计可启动活动的正净产出，得到各键在首次执行受阻样板前的库存上界。 */
+    private static List<IntegerModel.CoverRow> startupChoices(NetworkPatternIndex index, IntegerModel model,
             Map<IAEItemStack, BigInteger> stock, List<IntegerPlan.Execution> stalled, IAEItemStack root,
-            SearchBudget budget) throws InterruptedException {
-        Set<IAEItemStack> reachable = new HashSet<>();
-        for (IAEItemStack key : model.keys) {
-            if (index.canEmit(key) || stock.getOrDefault(key, BigInteger.ZERO).signum() > 0) reachable.add(key);
-        }
-        List<IntegerPlan.Execution> remaining = new ArrayList<>(stalled);
-        boolean changed;
-        do {
+            BigInteger demand, SearchBudget budget) throws InterruptedException {
+        if (index.canEmit(root)) return Collections.emptyList();
+        Map<ICraftingPatternDetails, Map<Map<IAEItemStack, Long>, BigInteger>> selected = new IdentityHashMap<>();
+        for (IntegerPlan.Execution job : stalled) {
             budget.check();
-            changed = false;
-            for (Iterator<IntegerPlan.Execution> it = remaining.iterator(); it.hasNext();) {
-                IntegerPlan.Execution job = it.next();
-                if (reachable.containsAll(RecipeMathematics.condensedInputs(job.pattern, job.variantInputs).keySet())) {
-                    changed |= reachable.addAll(NetworkPatternIndex.graphOutputs(job.pattern));
-                    it.remove();
+            selected.computeIfAbsent(job.pattern, ignored -> new HashMap<>())
+                    .merge(job.variantInputs, job.count, BigInteger::add);
+        }
+        int size = model.variables.size();
+        List<Map<IAEItemStack, Long>> inputs = new ArrayList<>(size);
+        BigInteger[] counts = new BigInteger[size];
+        BitSet ready = new BitSet(size);
+        for (int col = 0; col < size; col++) {
+            if ((col & 63) == 0) budget.check();
+            IntegerModel.Variable variable = model.variables.get(col);
+            inputs.add(RecipeMathematics.condensedInputs(variable.pattern, variable.variantInputs));
+            // 不同替代槽组合可能折叠到相同的投入变体，总次数只分配一次。
+            Map<Map<IAEItemStack, Long>, BigInteger> variants = selected.get(variable.pattern);
+            BigInteger count = variants == null ? null : variants.remove(variable.variantInputs);
+            counts[col] = count == null ? BigInteger.ZERO : count;
+            if (canStart(index, inputs.get(col), stock)) ready.set(col);
+        }
+        if (ready.isEmpty()) return Collections.emptyList();
+        Map<Integer, Map<Integer, BigInteger>> changes = model.executionChanges();
+        Map<IAEItemStack, BigInteger> base = new HashMap<>();
+        for (IAEItemStack key : model.keys) base.put(key, stock.getOrDefault(key, BigInteger.ZERO));
+        // 只有一个首批选择时，任一非空调度都必须支付它的净损耗。正产出仍按总次数计入。
+        if (ready.cardinality() == 1) {
+            int first = ready.nextSetBit(0);
+            if (counts[first].signum() == 0) {
+                return Collections.singletonList(new IntegerModel.CoverRow(Collections.singletonMap(first, BigInteger.ONE),
+                        BigInteger.ONE));
+            }
+            for (Map.Entry<Integer, BigInteger> change : changes.get(first).entrySet()) {
+                if (change.getValue().signum() < 0) {
+                    base.merge(model.keys.get(change.getKey()), change.getValue(), BigInteger::add);
                 }
             }
-        } while (changed);
-        if (reachable.contains(root)) return null;
-        Map<Integer, BigInteger> starters = new LinkedHashMap<>();
-        for (int col = 0; col < model.variables.size(); col++) {
-            IntegerModel.Variable variable = model.variables.get(col);
-            if (reachable.containsAll(RecipeMathematics.condensedInputs(variable.pattern, variable.variantInputs).keySet())
-                    && !reachable.containsAll(NetworkPatternIndex.graphOutputs(variable.pattern))) {
-                starters.put(col, BigInteger.ONE);
+        }
+        Map<IAEItemStack, BigInteger> available = new HashMap<>(base);
+        BitSet wave = (BitSet) ready.clone();
+        while (!wave.isEmpty()) {
+            budget.enterNode();
+            for (int col = wave.nextSetBit(0); col >= 0; col = wave.nextSetBit(col + 1)) {
+                budget.check();
+                if (counts[col].signum() == 0) continue;
+                for (Map.Entry<Integer, BigInteger> change : changes.get(col).entrySet()) {
+                    if (change.getValue().signum() <= 0) continue;
+                    available.merge(model.keys.get(change.getKey()), change.getValue().multiply(counts[col]),
+                            BigInteger::add);
+                }
+            }
+            if (available.get(root).compareTo(demand) >= 0) return Collections.emptyList();
+            wave.clear();
+            for (int col = 0; col < size; col++) {
+                if ((col & 63) == 0) budget.check();
+                if (!ready.get(col) && canStart(index, inputs.get(col), available)) {
+                    ready.set(col);
+                    if (counts[col].signum() > 0) wave.set(col);
+                }
             }
         }
-        return starters.isEmpty() ? null : model.requiringOneOf(starters);
+
+        return startupCovers(index, model, ready, inputs, changes, base, available, root, demand, budget);
+    }
+
+    /** 首次执行受阻活动或交付根之前，必须由可启动活动补足至少一个门槛。
+     * 各键单独分支，避免用其他键的盈余抵扣当前键的首批需求。 */
+    private static List<IntegerModel.CoverRow> startupCovers(NetworkPatternIndex index, IntegerModel model,
+            BitSet ready, List<Map<IAEItemStack, Long>> inputs, Map<Integer, Map<Integer, BigInteger>> changes,
+            Map<IAEItemStack, BigInteger> base, Map<IAEItemStack, BigInteger> available, IAEItemStack root,
+            BigInteger demand, SearchBudget budget) throws InterruptedException {
+        Map<IAEItemStack, BigInteger> thresholds = new LinkedHashMap<>();
+        thresholds.put(root, demand.subtract(base.get(root)));
+        for (int col = 0; col < inputs.size(); col++) {
+            if ((col & 63) == 0) budget.check();
+            if (ready.get(col)) continue;
+            for (Map.Entry<IAEItemStack, Long> input : inputs.get(col).entrySet()) {
+                IAEItemStack key = input.getKey();
+                BigInteger need = BigInteger.valueOf(input.getValue());
+                if (!index.canEmit(key) && available.getOrDefault(key, BigInteger.ZERO).compareTo(need) < 0) {
+                    thresholds.merge(key, need.subtract(base.getOrDefault(key, BigInteger.ZERO)), BigInteger::min);
+                }
+            }
+        }
+        Map<IAEItemStack, Map<Integer, BigInteger>> gains = new HashMap<>();
+        for (int col = ready.nextSetBit(0); col >= 0; col = ready.nextSetBit(col + 1)) {
+            budget.check();
+            for (Map.Entry<Integer, BigInteger> output : changes.get(col).entrySet()) {
+                IAEItemStack key = model.keys.get(output.getKey());
+                if (thresholds.containsKey(key) && output.getValue().signum() > 0) {
+                    gains.computeIfAbsent(key, ignored -> new TreeMap<>()).put(col, output.getValue());
+                }
+            }
+        }
+        List<IntegerModel.CoverRow> alternatives = new ArrayList<>();
+        thresholds.forEach((key, amount) -> {
+            if (gains.containsKey(key)) alternatives.add(new IntegerModel.CoverRow(gains.get(key), amount));
+        });
+        return alternatives;
+    }
+
+    private static boolean canStart(NetworkPatternIndex index, Map<IAEItemStack, Long> inputs,
+            Map<IAEItemStack, BigInteger> available) {
+        for (Map.Entry<IAEItemStack, Long> input : inputs.entrySet()) {
+            if (!index.canEmit(input.getKey()) && available.getOrDefault(input.getKey(), BigInteger.ZERO)
+                    .compareTo(BigInteger.valueOf(input.getValue())) < 0) return false;
+        }
+        return true;
     }
 
     private static void solveRawUnit(NetworkPatternIndex index, Map<IAEItemStack, BigInteger> demands,

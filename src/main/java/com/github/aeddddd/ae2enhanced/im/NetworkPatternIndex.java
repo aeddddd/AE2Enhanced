@@ -241,6 +241,15 @@ public final class NetworkPatternIndex {
         return this.byproduct;
     }
 
+    /** 仅用于确定资源归属。副产物索引不能扩展本单的主产物需求闭包。 */
+    boolean hasExternalByproduct(IAEItemStack key, Set<ICraftingPatternDetails> eligible,
+            Set<ICraftingPatternDetails> localPatterns) {
+        for (ICraftingPatternDetails pattern : byproduct.getOrDefault(key, Collections.emptyList())) {
+            if (eligible.contains(pattern) && !localPatterns.contains(pattern)) return true;
+        }
+        return false;
+    }
+
     /**
      * canon 键的主索引样板表(构建时一致性快照,与 getCraftingFor 同语义).
      * 求解期读取一律走此方法——禁止回调 cc.getCraftingFor(recalc 重建空窗竞态).

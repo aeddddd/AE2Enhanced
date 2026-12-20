@@ -1,6 +1,7 @@
 package com.github.aeddddd.ae2enhanced.specialcrafting;
 
 import com.github.aeddddd.ae2enhanced.im.NetworkPatternIndex;
+import com.github.aeddddd.ae2enhanced.im.RecipeMathematics;
 import com.github.aeddddd.ae2enhanced.im.RecursiveCraftingHelper;
 import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.storage.data.IAEItemStack;
@@ -34,6 +35,7 @@ public final class RoundQuotaScheduler {
         private final Map<ICraftingPatternDetails, Integer> component = new LinkedHashMap<>();
         private final Map<ICraftingPatternDetails, Set<IAEItemStack>> circulating = new LinkedHashMap<>();
         private final Map<ICraftingPatternDetails, Set<IAEItemStack>> drains = new LinkedHashMap<>();
+        private final Map<ICraftingPatternDetails, Long> returnPriority = new LinkedHashMap<>();
 
         Quota(Map<ICraftingPatternDetails, Long> perRound, Map<Integer, Long> roundsByComponent) {
             this.perRound = perRound;
@@ -52,6 +54,20 @@ public final class RoundQuotaScheduler {
                 if (remaining.getOrDefault(pattern, 0L) > 0) keys.addAll(inputs);
             });
             return keys;
+        }
+
+        private Map<Integer, Long> leadingReturns(Map<ICraftingPatternDetails, Long> remaining) {
+            if (returnPriority.isEmpty()) return Collections.emptyMap();
+            Map<Integer, Long> leading = new HashMap<>();
+            returnPriority.forEach((pattern, priority) -> {
+                if (remaining.getOrDefault(pattern, 0L) > 0) leading.merge(component.get(pattern), priority, Math::max);
+            });
+            return leading;
+        }
+
+        private boolean waitsForReturn(ICraftingPatternDetails pattern, Map<Integer, Long> leading) {
+            Long priority = returnPriority.get(pattern);
+            return priority != null && priority < leading.getOrDefault(component.get(pattern), 0L);
         }
     }
 
@@ -172,13 +188,61 @@ public final class RoundQuotaScheduler {
         // 不同环可以单向供料。跨环锁步时下游等上游释放种子，上游又会等下游推进轮次。
         if (component.isEmpty() || Collections.min(minimum.values()) <= 0) return null;
         divisors.replaceAll((id, divisor) -> divisor == 1L ? minimum.get(id) : divisor);
+        Map<ICraftingPatternDetails, Long> priority = independentReturns(component);
+        // 一组返还较多的样板必须可以全部投完，不能被尚未放行的样板锁在第一轮。
+        priority.keySet().forEach(pattern -> divisors.put(component.get(pattern), 1L));
         Map<ICraftingPatternDetails, Long> perRound = new LinkedHashMap<>();
         component.forEach((pattern, id) -> perRound.put(pattern, totals.get(pattern) / divisors.get(id)));
         Quota quota = new Quota(perRound, divisors);
         quota.component.putAll(component);
         quota.circulating.putAll(circulating);
         quota.drains.putAll(drains);
+        quota.returnPriority.putAll(priority);
         return quota;
+    }
+
+    /** 仅对整个分量都只消耗同一固定键并返还该键的样板排序。多键环仍按原配额推进。 */
+    private static Map<ICraftingPatternDetails, Long> independentReturns(Map<ICraftingPatternDetails, Integer> component) {
+        Map<ICraftingPatternDetails, Long> priority = new LinkedHashMap<>();
+        Set<Integer> excluded = new HashSet<>();
+        Map<Integer, IAEItemStack> sharedKey = new HashMap<>();
+        Map<Integer, Long> first = new HashMap<>();
+        Set<Integer> unequal = new HashSet<>();
+        component.forEach((pattern, id) -> {
+            IAEItemStack[] inputs = pattern.getCondensedInputs();
+            if (excluded.contains(id) || pattern.canSubstitute() || inputs.length != 1 || inputs[0] == null) {
+                excluded.add(id);
+                return;
+            }
+            IAEItemStack key = RecursiveCraftingHelper.canon(inputs[0]);
+            IAEItemStack previous = sharedKey.putIfAbsent(id, key);
+            if (previous != null && !previous.equals(key)) {
+                excluded.add(id);
+                return;
+            }
+            long input = inputs[0].getStackSize();
+            long returned = RecipeMathematics.returnsPerCraft(pattern).getOrDefault(key, 0L);
+            for (IAEItemStack product : pattern.getCondensedOutputs()) {
+                if (product == null || !key.equals(product)) continue;
+                if (product.getStackSize() > input - returned) {
+                    excluded.add(id);
+                    return;
+                }
+                returned += product.getStackSize();
+            }
+            if (returned <= 0 || returned > input) {
+                excluded.add(id);
+                return;
+            }
+            // 完整返还的工具先借用，净消耗样板按每次返还量从大到小推进。
+            long rank = returned == input ? Long.MAX_VALUE : returned;
+            Long prior = first.putIfAbsent(id, rank);
+            if (prior != null && prior != rank) unequal.add(id);
+            priority.put(pattern, rank);
+        });
+        unequal.removeAll(excluded);
+        priority.keySet().removeIf(pattern -> !unequal.contains(component.get(pattern)));
+        return priority;
     }
 
     /**
@@ -241,6 +305,7 @@ public final class RoundQuotaScheduler {
             rounds.merge(quota.component.get(entry.getKey()), pushed / entry.getValue(), Math::min);
         }
         Set<ICraftingPatternDetails> vetoed = new HashSet<>();
+        Map<Integer, Long> leading = quota.leadingReturns(remaining);
         Set<IAEItemStack> reserved = quota.reserved(remaining);
         quota.drains.forEach((pattern, inputs) -> {
             if (totals.containsKey(pattern) && !Collections.disjoint(inputs, reserved)) vetoed.add(pattern);
@@ -252,7 +317,7 @@ public final class RoundQuotaScheduler {
             }
             long pushed = totals.get(pattern) - remaining.getOrDefault(pattern, 0L);
             long round = rounds.get(quota.component.get(pattern));
-            if (pushed >= roundCap(entry.getValue(), round)) {
+            if (quota.waitsForReturn(pattern, leading) || pushed >= roundCap(entry.getValue(), round)) {
                 vetoed.add(pattern);
             }
         }
@@ -298,6 +363,9 @@ public final class RoundQuotaScheduler {
     public static long allowance(Quota quota, Map<ICraftingPatternDetails, Long> totals,
             Map<ICraftingPatternDetails, Long> remaining, ICraftingPatternDetails details) {
         if (!totals.containsKey(details)) return Long.MAX_VALUE;
+        if (quota.returnPriority.containsKey(details) && quota.waitsForReturn(details, quota.leadingReturns(remaining))) {
+            return 0L;
+        }
         Set<IAEItemStack> inputs = quota.drains.get(details);
         if (inputs != null && !Collections.disjoint(inputs, quota.reserved(remaining))) return 0L;
         Long t = quota.perRound.get(details);

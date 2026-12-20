@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.Locale;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -40,6 +41,26 @@ class ConfigLifecycleTest {
             assertThat(RequestConfigSnapshot.capture().serverConfigVersion).isEqualTo(second.version);
         } finally {
             AE2EnhancedConfig.server.crafting.specialCrafting = originalSpecial;
+        }
+    }
+
+    @Test
+    void blackHoleModesSurviveServerReloadAndLocaleSpecificCaseConversion() {
+        String previous = AE2EnhancedConfig.server.blackHole.damageMode;
+        Locale locale = Locale.getDefault();
+        try {
+            Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+            RuntimeScopes.startServer();
+            AE2EnhancedConfig.server.blackHole.damageMode = " non_creative ";
+            ServerConfig first = ServerConfig.publish();
+            assertThat(first.blackHole.getDamageMode()).isEqualTo(AE2EnhancedConfig.BlackHole.DamageMode.NON_CREATIVE);
+            AE2EnhancedConfig.server.blackHole.damageMode = "NONE";
+            ServerConfig.publish();
+            assertThat(ServerConfig.current().blackHole.getDamageMode()).isEqualTo(AE2EnhancedConfig.BlackHole.DamageMode.NONE);
+            assertThat(first.blackHole.getDamageMode()).isEqualTo(AE2EnhancedConfig.BlackHole.DamageMode.NON_CREATIVE);
+        } finally {
+            Locale.setDefault(locale);
+            AE2EnhancedConfig.server.blackHole.damageMode = previous;
         }
     }
 

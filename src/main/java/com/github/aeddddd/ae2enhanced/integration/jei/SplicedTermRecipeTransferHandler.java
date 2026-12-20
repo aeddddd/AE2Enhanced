@@ -16,8 +16,7 @@ import net.minecraft.entity.player.EntityPlayer;
  * 不会沿继承链回退。{@code ContainerSplicedTerm} 虽然继承自 {@code ContainerOmniTerm}，
  * 但只注册 {@code ContainerOmniTerm} 的处理器在拼接终端里查不到 → {@code [+]}
  * 按钮变成"不支持转移"。逻辑与 AE2 原生终端完全共用
- * {@link OmniTermRecipeTransferHandler}，服务端也共用同一个 {@code PacketLoadOmniRecipe}
- * （其 Handler 用 {@code instanceof ContainerOmniTerm} 判断，子类自然通过）。</p>
+ * {@link OmniTermRecipeTransferHandler}，服务端按可见工作区校验普通转移及多候选转移。</p>
  */
 public class SplicedTermRecipeTransferHandler implements IRecipeTransferHandler<ContainerSplicedTerm> {
 

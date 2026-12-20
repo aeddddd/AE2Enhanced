@@ -24,6 +24,7 @@ Link the <ItemLink id="omni_wireless_terminal_ii" /> **Omni Wireless Terminal II
 - Extract items from the network and use the 3x3 crafting grid.
 - The Interface Terminal uses AE2's native provider list, pattern synchronization and slot actions rather than a parallel protocol.
 - Encode crafting and processing patterns, with JEI/HEI recipe transfer support.
+- In the direct crafting grid, JEI transfer fills as many slots as possible, using ME stock before your inventory. Among available ME alternatives it prefers the displayed ingredient. Pattern encoding keeps the displayed stack. With NAE2 installed, Ctrl-click uses its crafting request.
 - Search and repository pages are synchronized with the server; separate clients have independent sessions.
 
 ## Legacy terminals

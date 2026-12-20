@@ -1,13 +1,17 @@
 package com.github.aeddddd.ae2enhanced.integration.jei;
 
+import com.github.aeddddd.ae2enhanced.test.util.AE2TestBootstrap;
 import mezz.jei.api.gui.IGuiIngredient;
 import mezz.jei.api.gui.IGuiItemStackGroup;
 import mezz.jei.api.gui.IRecipeLayout;
 import mezz.jei.gui.ingredients.GuiIngredient;
+import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
 import org.junit.jupiter.api.Test;
 
 import java.awt.Rectangle;
+import java.util.Arrays;
+import java.util.List;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -76,6 +80,32 @@ class OmniTermRecipeTransferHandlerTest {
         for (int slot : new int[] {0, 1, 3, 4, 6, 7}) {
             assertTrue(mapped.inputs.containsKey(slot), "缺少槽位 " + slot);
         }
+    }
+
+    @Test
+    void positionedChoicesKeepDisplayedFirstAndPreserveTheCompleteSlotList() {
+        AE2TestBootstrap.boot();
+        IRecipeLayout layout = mock(IRecipeLayout.class);
+        IGuiItemStackGroup group = mock(IGuiItemStackGroup.class);
+        when(layout.getItemStacks()).thenReturn(group);
+        Map<Integer, IGuiIngredient<ItemStack>> ingredients = new HashMap<>();
+        ItemStack oak = new ItemStack(Blocks.PLANKS);
+        ItemStack birch = new ItemStack(Blocks.PLANKS, 1, 2);
+        GuiIngredient<ItemStack> top = ingredient(18, 0);
+        GuiIngredient<ItemStack> bottom = ingredient(18, 18);
+        when(top.getDisplayedIngredient()).thenReturn(oak);
+        when(bottom.getDisplayedIngredient()).thenReturn(birch);
+        when(bottom.getAllIngredients()).thenReturn(Arrays.asList(ItemStack.EMPTY, oak, birch, oak.copy()));
+        ingredients.put(1, top);
+        ingredients.put(2, bottom);
+        doReturn(ingredients).when(group).getGuiIngredients();
+        OmniTermRecipeTransferHandler.GridInputs mapped = OmniTermRecipeTransferHandler.mapInputsByPosition(layout, true, 3);
+        Map<Integer, List<ItemStack>> choices = OmniTermRecipeTransferHandler.craftingChoices(mapped.inputs, mapped.sources);
+        assertEquals(1, choices.get(0).size());
+        assertEquals(2, choices.get(3).size());
+        assertEquals(2, choices.get(3).get(0).getMetadata());
+        assertEquals(0, choices.get(3).get(1).getMetadata());
+        assertEquals(2, mapped.inputs.get(3).getMetadata());
     }
 
     @Test

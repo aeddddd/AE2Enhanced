@@ -18,6 +18,10 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Field;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -39,6 +43,38 @@ class OmniRestoredCraftingOutputTest {
         Field field = ContainerOmniTerm.class.getDeclaredField(name);
         field.setAccessible(true);
         field.set(container, value);
+    }
+
+    @Test
+    void realChoicesUseBackpackAlternativesAndRecomputeOutputWithoutChangingEncoding() throws Exception {
+        ContainerOmniTerm container = mock(ContainerOmniTerm.class, CALLS_REAL_METHODS);
+        EntityPlayer player = mock(EntityPlayer.class);
+        player.world = mock(World.class);
+        InventoryPlayer bag = new InventoryPlayer(player);
+        bag.setInventorySlotContents(1, new ItemStack(Blocks.PLANKS, 2, 2));
+        doReturn(bag).when(container).getPlayerInv();
+        doReturn(null).when(container).getCellInventory();
+        doReturn(null).when(container).getNetworkNode();
+        doReturn(null).when(container).getPowerSource();
+        doNothing().when(container).detectAndSendChanges();
+        OmniTerminalInventory grid = new OmniTerminalInventory(9);
+        AppEngInternalInventory output = new AppEngInternalInventory(container, 1);
+        set(container, "craftingInv", grid);
+        set(container, "craftingOutput", output);
+        set(container, "craftOutputSlot", mock(SlotCraftingTerm.class));
+        container.patternCraftingInv = new OmniTerminalInventory(81);
+        container.patternCraftingInv.setStackInSlot(0, new ItemStack(Items.APPLE));
+        Map<Integer, List<ItemStack>> choices = new LinkedHashMap<>();
+        choices.put(0, Arrays.asList(new ItemStack(Blocks.PLANKS), new ItemStack(Blocks.PLANKS, 1, 2)));
+        choices.put(3, choices.get(0));
+        container.loadCraftingChoices(choices);
+        assertThat(bag.getStackInSlot(1).isEmpty()).isTrue();
+        assertThat(grid.getStackInSlot(0).getMetadata()).isEqualTo(2);
+        assertThat(grid.getStackInSlot(3).getMetadata()).isEqualTo(2);
+        assertThat(output.getStackInSlot(0).getItem()).isEqualTo(Items.STICK);
+        assertThat(output.getStackInSlot(0).getCount()).isEqualTo(4);
+        assertThat(container.patternCraftingInv.getStackInSlot(0).getItem()).isEqualTo(Items.APPLE);
+        verify(container).detectAndSendChanges();
     }
 
     @Test

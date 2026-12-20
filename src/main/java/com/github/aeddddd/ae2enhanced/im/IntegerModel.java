@@ -87,9 +87,9 @@ public final class IntegerModel {
         return returnedCatalysts.get(seed.activationColumn);
     }
 
-    IntegerModel requiringOneOf(Map<Integer, BigInteger> starters) {
+    IntegerModel requiringStartup(List<CoverRow> startup) {
         List<CoverRow> rows = new ArrayList<>(auxiliaryRows);
-        rows.add(new CoverRow(starters, BigInteger.ONE));
+        rows.addAll(startup);
         return new IntegerModel(resources, keys, variables, structuralColumns, kinds, columns, activityLinks,
                 seedActivations, rows, b, cost, lower, upper, deficitCol, sourceCol, infiniteSupply, rawRows);
     }
@@ -387,7 +387,7 @@ public final class IntegerModel {
         return true;
     }
 
-    private Map<Integer, Map<Integer, BigInteger>> executionOutputs() {
+    Map<Integer, Map<Integer, BigInteger>> executionChanges() {
         Map<Integer, Map<Integer, BigInteger>> result = new HashMap<>();
         for (int col = 0; col < this.variables.size(); col++) {
             result.put(col, new TreeMap<>(this.columns.get(col)));
@@ -398,6 +398,11 @@ public final class IntegerModel {
                 net.merge(output.getKey(), output.getValue(), BigInteger::add);
             }
         }
+        return result;
+    }
+
+    private Map<Integer, Map<Integer, BigInteger>> executionOutputs() {
+        Map<Integer, Map<Integer, BigInteger>> result = executionChanges();
         for (Map<Integer, BigInteger> net : result.values()) {
             net.values().removeIf(amount -> amount.signum() <= 0);
         }
@@ -424,23 +429,46 @@ public final class IntegerModel {
     BigInteger partialReturn(ActivityLink link, int row) {
         BigInteger returned = this.columns.get(link.outputColumn).get(row);
         BigInteger input = this.columns.get(link.executionColumn).get(row);
-        if (input == null || input.add(returned).signum() >= 0 || this.b[row].signum() > 0) {
+        if (input == null || input.add(returned).signum() >= 0 || this.b[row].compareTo(returned) >= 0) {
             return BigInteger.ZERO;
         }
         return returned;
     }
 
-    private BigInteger unusedReturn(ActivityLink link, int row, BigInteger[] counts) {
-        BigInteger remaining = partialReturn(link, row);
-        for (int col = 0; col < counts.length && remaining.signum() > 0; col++) {
-            if (col != link.executionColumn && counts[col].signum() > 0) {
-                BigInteger input = this.columns.get(col).getOrDefault(row, BigInteger.ZERO);
-                if (input.signum() < 0) {
-                    remaining = remaining.add(input.multiply(counts[col]));
+    /** 对同一键，返还多的净消耗活动先做可使所需初始量最小。最后一次返还至少 R 的
+     * 活动结束时仍有 R，之后只有返还少于 R 的活动能净消耗这部分余量。 */
+    Map<Integer, BigInteger> laterLosses(int row, BigInteger threshold) {
+        Map<Integer, BigInteger> returned = new HashMap<>();
+        for (ActivityLink link : activityLinks) {
+            BigInteger amount = columns.get(link.outputColumn).get(row);
+            if (amount != null) returned.put(link.executionColumn, amount);
+        }
+        Map<Integer, BigInteger> losses = new LinkedHashMap<>();
+        for (int col = 0; col < variables.size(); col++) {
+            BigInteger input = columns.get(col).get(row);
+            if (input == null || input.signum() >= 0) continue;
+            BigInteger credit = returned.getOrDefault(col, BigInteger.ZERO);
+            BigInteger loss = input.negate().subtract(credit);
+            if (loss.signum() > 0 && credit.compareTo(threshold) < 0) losses.put(col, loss);
+        }
+        return losses;
+    }
+
+    private void reserveLastReturns(BigInteger[] sums, BigInteger[] executions) {
+        Map<Integer, BigInteger> reserve = new HashMap<>();
+        for (ActivityLink link : activityLinks) {
+            if (executions[link.executionColumn].signum() == 0) continue;
+            for (int row : columns.get(link.outputColumn).keySet()) {
+                BigInteger returned = partialReturn(link, row);
+                if (returned.signum() == 0) continue;
+                BigInteger remaining = returned.subtract(b[row]);
+                for (Map.Entry<Integer, BigInteger> loss : laterLosses(row, returned).entrySet()) {
+                    remaining = remaining.subtract(loss.getValue().multiply(executions[loss.getKey()]));
                 }
+                if (remaining.signum() > 0) reserve.merge(row, remaining, BigInteger::max);
             }
         }
-        return remaining.max(BigInteger.ZERO);
+        reserve.forEach((row, amount) -> sums[row] = sums[row].subtract(amount));
     }
 
     // 模拟时未备齐的种子只进入缺料，不能用当轮产出激活。
@@ -502,15 +530,7 @@ public final class IntegerModel {
             }
         }
         BigInteger[] sums = activities(result);
-        if (preview) {
-            for (ActivityLink link : this.activityLinks) {
-                if (executions[link.executionColumn].signum() > 0) {
-                    for (int row : this.columns.get(link.outputColumn).keySet()) {
-                        sums[row] = sums[row].subtract(unusedReturn(link, row, executions));
-                    }
-                }
-            }
-        }
+        if (preview && !activityLinks.isEmpty()) reserveLastReturns(sums, executions);
         for (int row = 0; row < this.keys.size(); row++) {
             if (this.infiniteSupply[row]) {
                 continue;

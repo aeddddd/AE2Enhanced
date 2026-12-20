@@ -8,6 +8,7 @@ import net.minecraft.nbt.NBTTagList;
 import net.minecraftforge.common.util.Constants;
 import net.minecraftforge.fml.common.Loader;
 
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -38,14 +39,16 @@ public final class Nae2CraftIntegration {
      * 组装 {@code PacketJEIRecipe} 的 NBT：{@code #0..#8} 是合成格候选、{@code outputs} 是产物、
      * {@code nae2} 是 NAE2 的合成开关。
      */
-    public static NBTTagCompound buildRecipeTag(Map<Integer, ItemStack> inputs,
+    public static NBTTagCompound buildRecipeTag(Map<Integer, List<ItemStack>> inputs,
             Map<Integer, ItemStack> outputs, boolean autoStart) {
         NBTTagCompound compound = new NBTTagCompound();
         for (int slot = 0; slot < 9; slot++) {
             NBTTagList list = new NBTTagList();
-            ItemStack stack = inputs.get(slot);
-            if (stack != null && !stack.isEmpty()) {
-                list.appendTag(stack.writeToNBT(new NBTTagCompound()));
+            List<ItemStack> candidates = inputs.get(slot);
+            if (candidates != null) {
+                for (ItemStack stack : candidates) {
+                    if (stack != null && !stack.isEmpty()) list.appendTag(stack.serializeNBT());
+                }
             }
             compound.setTag("#" + slot, list);
         }
@@ -66,7 +69,7 @@ public final class Nae2CraftIntegration {
     }
 
     /** 发送真实合成请求；NAE2 未安装或组装失败时返回 false（调用方回退到本终端路径）。 */
-    public static boolean sendCraftRequest(Map<Integer, ItemStack> inputs,
+    public static boolean sendCraftRequest(Map<Integer, List<ItemStack>> inputs,
             Map<Integer, ItemStack> outputs, boolean autoStart) {
         if (!isAvailable()) {
             return false;

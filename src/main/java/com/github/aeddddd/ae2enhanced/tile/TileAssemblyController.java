@@ -17,7 +17,9 @@ import appeng.api.storage.data.IAEItemStack;
 import appeng.api.util.AECableType;
 import appeng.api.util.AEPartLocation;
 import appeng.me.helpers.AENetworkProxy;
+import appeng.parts.CableBusContainer;
 import appeng.tile.misc.TileInterface;
+import appeng.tile.networking.TileCableBus;
 import appeng.util.item.AEItemStack;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import com.github.aeddddd.ae2enhanced.config.AE2EnhancedConfig;
@@ -160,7 +162,6 @@ public class TileAssemblyController extends TileAENetworkBase implements ICrafti
     private final List<Integer> jobTimers = new ArrayList<>();
     // eventHorizonStrikes removed: banish-to-overworld fallback no longer exists
     private boolean patternsDirty = false;
-    private int patternRefreshTicks = 0;
     /** 槽位变化的客户端同步脏标记：onContentsChanged 置位,update() 中每 tick 最多合并通知一次 */
     private boolean clientSyncDirty = false;
     /** 事件视界实体扫描/物品吸入的 tick 节流计数器,每 5 tick 执行一次以减轻 TPS 压力 */
@@ -1147,7 +1148,7 @@ public class TileAssemblyController extends TileAENetworkBase implements ICrafti
         if (activeMeInterfacePos != null && activeMeInterfacePos.equals(mePos)) {
             return true;
         }
-        if (activeMeInterfacePos != null) {
+        if (activeMeInterfacePos != null && world.isBlockLoaded(activeMeInterfacePos)) {
             if (world.getTileEntity(activeMeInterfacePos) instanceof TileAssemblyMeInterface) {
                 TileAssemblyMeInterface activeMe = (TileAssemblyMeInterface) world.getTileEntity(activeMeInterfacePos);
                 if (activeMe.getControllerPos() != null && activeMe.getControllerPos().equals(pos)) {
@@ -1468,6 +1469,11 @@ public class TileAssemblyController extends TileAENetworkBase implements ICrafti
         if (needsReady && formed) {
             clearNeedsReady();
             getProxy().onReady();
+            patternsDirty = true;
+            refreshInterfaceCables();
+        } else if (formed && tickCounter % 20 == 0 && !getProxy().isActive()) {
+            // 接口或相邻线缆可能比控制器更晚加载，离线时按秒补连。
+            refreshInterfaceCables();
         }
 
         // 黑洞事件视界：秒杀进入中心区域的生物(每 5 tick 节流,仅节流本块,不影响后续每 tick 逻辑)
@@ -1542,22 +1548,12 @@ public class TileAssemblyController extends TileAENetworkBase implements ICrafti
             world.notifyBlockUpdate(pos, world.getBlockState(pos), world.getBlockState(pos), 2);
         }
 
-        // 样板变化时触发 AE 网络重新扫描,1 tick 延迟合并同一 tick 内的连续变化。
-        // activeMeInterfacePos 可能粘滞或指向尚未加载的接口,每 20 tick 校验一次。
-        if (formed && !importInProgress
-                && (activeMeInterfacePos == null || patternsDirty
-                        || world.getTotalWorldTime() % 20L == 0L)) {
-            resolveActiveMeInterface();
-        }
-        if (patternsDirty && !importInProgress && activeMeInterfacePos != null) {
-            patternsDirty = false;
-            patternRefreshTicks = 1;
-        }
-        if (!importInProgress && patternRefreshTicks > 0) {
-            if (--patternRefreshTicks == 0) {
-                AENetworkProxy proxy = getProxy();
-                IGridNode node = proxy.getNode();
-                if (node != null && node.getGrid() != null) {
+        if (formed && !importInProgress && (patternsDirty || tickCounter % 20 == 0)) {
+            TileAssemblyMeInterface medium = resolveActiveMeInterface();
+            if (patternsDirty && medium != null) {
+                IGridNode node = getProxy().getNode();
+                if (node != null && node.isActive() && node.getGrid() != null) {
+                    patternsDirty = false;
                     node.getGrid().postEvent(new appeng.api.networking.events.MENetworkCraftingPatternChange(this, node));
                 }
             }
@@ -2213,66 +2209,67 @@ public class TileAssemblyController extends TileAENetworkBase implements ICrafti
         endImportSession();
     }
 
-    /**
-     * 校验/恢复当前 ME 接口坐标；粘滞坐标或接口尚未加载时清空并重扫。
-     */
-    private void resolveActiveMeInterface() {
-        if (world == null || world.isRemote) {
-            return;
-        }
-        if (activeMeInterfacePos != null) {
-            if (!world.isBlockLoaded(activeMeInterfacePos)) {
-                // 接口所在区块尚未加载：保留坐标，等加载后再校验。
-                return;
-            }
-            TileEntity current = world.getTileEntity(activeMeInterfacePos);
-            if (current instanceof TileAssemblyMeInterface
-                    && pos.equals(((TileAssemblyMeInterface) current).getControllerPos())) {
-                return;
-            }
-            activeMeInterfacePos = null;
-            patternsDirty = true;
-            markDirty();
-        }
-        if (!formed) {
-            return;
-        }
-        EnumFacing controllerFacing = TileBlockStates.facing(world.getBlockState(pos));
-        BlockPos origin = AssemblyStructure.getOriginFromController(pos, controllerFacing);
+    @Override
+    public void gridChanged() {
+        patternsDirty = true;
+    }
+
+    private TileAssemblyMeInterface boundInterface(BlockPos at) {
+        if (at == null || !world.isBlockLoaded(at)) return null;
+        TileEntity tile = world.getTileEntity(at);
+        if (!(tile instanceof TileAssemblyMeInterface) || tile.isInvalid()) return null;
+        TileAssemblyMeInterface me = (TileAssemblyMeInterface) tile;
+        return pos.equals(me.getControllerPos()) ? me : null;
+    }
+
+    /** 节点属于控制器，连接检查必须从真实接口相邻的线缆发起。 */
+    private void refreshInterfaceCables() {
+        EnumFacing facing = TileBlockStates.facing(world.getBlockState(pos));
+        BlockPos origin = AssemblyStructure.getOriginFromController(pos, facing);
         for (BlockPos rel : AssemblyStructure.PART1_SET) {
-            BlockPos mePos = origin.add(rel);
-            TileEntity te = world.getTileEntity(mePos);
-            if (te instanceof TileAssemblyMeInterface) {
-                TileAssemblyMeInterface me = (TileAssemblyMeInterface) te;
-                if (me.getControllerPos() != null && me.getControllerPos().equals(pos)) {
-                    activeMeInterfacePos = mePos;
-                    patternsDirty = true;
-                    patternRefreshTicks = 1;
-                    markDirty();
-                    break;
+            BlockPos at = origin.add(AssemblyStructure.rotate(rel, facing));
+            if (boundInterface(at) == null) continue;
+            for (EnumFacing dir : EnumFacing.VALUES) {
+                BlockPos neighbor = at.offset(dir);
+                if (!world.isBlockLoaded(neighbor)) continue;
+                TileEntity tile = world.getTileEntity(neighbor);
+                if (tile instanceof TileCableBus && !tile.isInvalid()) {
+                    CableBusContainer bus = ((TileCableBus) tile).getCableBus();
+                    if (bus != null) bus.updateConnections();
                 }
             }
         }
+    }
+
+    /** 优先保留已绑定接口，分块加载时只检查已加载的其他候选。 */
+    private TileAssemblyMeInterface resolveActiveMeInterface() {
+        if (!formed || world == null || world.isRemote) return null;
+        TileAssemblyMeInterface current = boundInterface(activeMeInterfacePos);
+        if (current != null) return current;
+        if (activeMeInterfacePos != null) patternsDirty = true;
+        EnumFacing controllerFacing = TileBlockStates.facing(world.getBlockState(pos));
+        BlockPos origin = AssemblyStructure.getOriginFromController(pos, controllerFacing);
+        for (BlockPos rel : AssemblyStructure.PART1_SET) {
+            BlockPos mePos = origin.add(AssemblyStructure.rotate(rel, controllerFacing));
+            TileAssemblyMeInterface me = boundInterface(mePos);
+            if (me != null) {
+                activeMeInterfacePos = mePos;
+                patternsDirty = true;
+                markDirty();
+                return me;
+            }
+        }
+        return null;
     }
 
     @Override
     public void provideCrafting(ICraftingProviderHelper craftingTracker) {
         if (world == null || world.isRemote) return;
 
-        resolveActiveMeInterface();
-
-        // 使用 TileAssemblyMeInterface 作为 medium 注册样板,
-        // 这样 CraftingGridCache.getMediums() 返回的是 TileAssemblyMeInterface 而不是 TileAssemblyController
-        ICraftingMedium medium = this;
-        if (activeMeInterfacePos != null) {
-            TileEntity te = world.getTileEntity(activeMeInterfacePos);
-            if (te instanceof TileAssemblyMeInterface) {
-                medium = (TileAssemblyMeInterface) te;
-            }
-        }
+        TileAssemblyMeInterface medium = resolveActiveMeInterface();
 
         ensurePatternStorage();
-        ICraftingMedium providedMedium = medium;
+        ICraftingMedium providedMedium = medium == null ? this : medium;
         patterns.forEachUnique(record -> {
             CompactPatternDetails pattern = record.details();
             if (!pattern.isCraftable() && !record.isFluid()) {
@@ -2293,6 +2290,7 @@ public class TileAssemblyController extends TileAENetworkBase implements ICrafti
         this.formed = compound.getBoolean("formed");
         this.networkActive = compound.getBoolean("networkActive");
         this.networkPowered = compound.getBoolean("networkPowered");
+        activeMeInterfacePos = null;
         if (compound.hasKey("activeMeX")) {
             activeMeInterfacePos = new BlockPos(
                 compound.getInteger("activeMeX"),

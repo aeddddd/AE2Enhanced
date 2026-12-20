@@ -19,6 +19,7 @@ navigation:
 - `/ae2e migratefluids`: 把 AE2E 流体假物品迁移为 ae2fc 格式 (已弃用,仅用于旧存档迁移).
 - `/ae2e pd <list|info|delete|tp|enter|mode|floor>`: [个人维度](systems/personal-dimension.md)管理.
 - `/ae2e help`: 显示帮助.
+- `/ae2e dumprecipes [all|blackhole|ritual|chamber]`：管理员将当前黑洞合成、奇点仪式和奇点处理仓配方 ID 分组写入服务端日志。不指定类别时列出全部。脚本中的 ID 需要保留引号，例如 `BlackHole.removeRecipe("stable_spacetime_manifold");`。处理仓派生的 `blackhole:` 条目应修改原黑洞配方。
 
 ## 按键绑定
 

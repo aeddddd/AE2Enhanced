@@ -4,7 +4,7 @@ AE2Enhanced 是 **AE2 Unofficial Extended Life (AE2-UEL)** 的终局扩展模组
 
 模组反馈和交流QQ群:529037440
 
-*当前测试版本:1.8.1.1*
+*当前测试版本:1.8.1.2*
 
 ## 文档
 
@@ -83,6 +83,8 @@ AE2Enhanced 是 **AE2 Unofficial Extended Life (AE2-UEL)** 的终局扩展模组
 **注意**: 微型奇点只会维持 `300s`, 需要右键来开启合成, **不要离它太近!!!**
 
 支持 **CraftTweaker** 修改配方:
+
+管理员可用 `/ae2e dumprecipes [all|blackhole|ritual|chamber]` 将当前配方 ID 分组写入服务端日志。将 ID 用于脚本时请保留引号。
 ```zenscript
 import mods.ae2enhanced.BlackHole;
 BlackHole.addRecipe(IItemStack output, IItemStack[] inputs);

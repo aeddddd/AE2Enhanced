@@ -5,6 +5,7 @@ import com.github.aeddddd.ae2enhanced.runtime.RuntimeScopes;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * 每服务器坐标所有权跟踪器.
@@ -28,6 +29,11 @@ public final class TargetOwnershipTracker implements AutoCloseable {
 
     public static TargetOwnershipTracker instance() {
         return RuntimeScopes.requireServer().service(TargetOwnershipTracker.class, TargetOwnershipTracker::new);
+    }
+
+    /** 卸载可能晚于 stopAcceptingWork；释放已有所有权不应触发服务创建。 */
+    static Optional<TargetOwnershipTracker> existing() {
+        return RuntimeScopes.currentServer().flatMap(scope -> scope.existingService(TargetOwnershipTracker.class));
     }
 
     /**

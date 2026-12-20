@@ -6,6 +6,7 @@ import com.github.aeddddd.ae2enhanced.container.ContainerSplicedTerm;
 import com.github.aeddddd.ae2enhanced.container.SplicedTermModules;
 import com.github.aeddddd.ae2enhanced.integration.nae2.Nae2CraftIntegration;
 import com.github.aeddddd.ae2enhanced.network.packet.PacketLoadOmniRecipe;
+import com.github.aeddddd.ae2enhanced.network.packet.PacketOmniCraftingChoices;
 import com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper;
 import mezz.jei.api.gui.IGuiIngredient;
 import mezz.jei.api.gui.IRecipeLayout;
@@ -14,6 +15,7 @@ import mezz.jei.api.recipe.transfer.IRecipeTransferHandler;
 import mezz.jei.api.recipe.transfer.IRecipeTransferHandlerHelper;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraftforge.fluids.FluidStack;
 import org.lwjgl.input.Keyboard;
 
@@ -84,31 +86,36 @@ public class OmniTermRecipeTransferHandler implements IRecipeTransferHandler<Con
 
         // 使用 Map 保留 JEI slot index
         Map<Integer, ItemStack> inputs = new HashMap<>();
+        Map<Integer, IGuiIngredient<ItemStack>> sources = new HashMap<>();
         Map<Integer, ItemStack> outputs = new HashMap<>();
 
         // 收集物品 ingredients
-        collectItemIngredients(recipeLayout, inputs, outputs);
+        collectItemIngredients(recipeLayout, inputs, outputs, sources);
 
         // 优先按 ingredient 的 GUI 坐标还原网格槽位：第三方配方页的 key 可能是连续序号，
         // 直接拿来当槽位会把手作配方压成左上角一排。
         GridInputs positioned = mapInputsByPosition(recipeLayout, isCrafting, gridSize);
         if (positioned != null) {
             inputs = positioned.inputs;
+            sources = positioned.sources;
             if (isCrafting) {
                 gridSize = positioned.gridSize;
             }
         } else if (isCrafting && outputs.containsKey(0)) {
             // 回退：原生 key 偏移，某些 recipe category 的 output 占用 key 0、inputs 从 1 开始。
             Map<Integer, ItemStack> shifted = new HashMap<>();
+            Map<Integer, IGuiIngredient<ItemStack>> shiftedSources = new HashMap<>();
             for (Map.Entry<Integer, ItemStack> entry : inputs.entrySet()) {
                 shifted.put(entry.getKey() - 1, entry.getValue());
+                shiftedSources.put(entry.getKey() - 1, sources.get(entry.getKey()));
             }
             inputs = shifted;
+            sources = shiftedSources;
         }
 
         // 收集流体 ingredients(ae2fc)；流体槽位不参与物品网格重排
         if (Ae2fcFluidHelper.isLoaded()) {
-            collectFluidIngredients(recipeLayout, inputs, outputs);
+            collectFluidIngredients(recipeLayout, inputs, outputs, sources);
         }
 
         if (inputs.isEmpty()) {
@@ -153,13 +160,48 @@ public class OmniTermRecipeTransferHandler implements IRecipeTransferHandler<Con
             return null;
         }
 
-        // Ctrl + 工作台配方优先走 NAE2；缺席或发送失败都回退到本终端的 mode 2。
-        if (isCtrl && isCrafting && Nae2CraftIntegration.sendCraftRequest(inputs, outputs, maxTransfer)) {
-            return null;
+        // 编码保持展示栈；仅真实工作台和 NAE2 请求需要候选集合。
+        if (isCrafting && (mode == 2 || isCtrl)) {
+            Map<Integer, List<ItemStack>> choices = craftingChoices(inputs, sources);
+            if (isCtrl && Nae2CraftIntegration.sendCraftRequest(choices, outputs, maxTransfer)) {
+                return null;
+            }
+            if (mode == 2 && gridSize == 3 && choices.values().stream().anyMatch(list -> list.size() > 1)) {
+                PacketOmniCraftingChoices packet;
+                try {
+                    packet = new PacketOmniCraftingChoices(container.getContainerSessionId(), choices);
+                } catch (IllegalArgumentException invalid) {
+                    return helper == null ? null : helper.createUserErrorWithTooltip(net.minecraft.client.resources.I18n.format(
+                            "gui.ae2enhanced.jei.invalid_choices"));
+                }
+                AE2Enhanced.network.sendToServer(packet);
+                return null;
+            }
         }
 
         AE2Enhanced.network.sendToServer(new PacketLoadOmniRecipe(mode, isCrafting, gridSize, inputs, outputs));
         return null;
+    }
+
+    /** 先保留当前展示栈，再按 JEI 顺序去重。流体覆盖同一槽时不能混入原物品候选。 */
+    static Map<Integer, List<ItemStack>> craftingChoices(Map<Integer, ItemStack> inputs,
+            Map<Integer, IGuiIngredient<ItemStack>> sources) {
+        Map<Integer, List<ItemStack>> result = new TreeMap<>();
+        inputs.forEach((slot, displayed) -> {
+            Map<NBTTagCompound, ItemStack> unique = new LinkedHashMap<>();
+            unique.put(displayed.serializeNBT(), displayed);
+            IGuiIngredient<ItemStack> source = sources.get(slot);
+            if (source != null) {
+                List<ItemStack> all = source.getAllIngredients();
+                if (all != null) {
+                    for (ItemStack stack : all) {
+                        if (stack != null && !stack.isEmpty()) unique.putIfAbsent(stack.serializeNBT(), stack);
+                    }
+                }
+            }
+            result.put(slot, new ArrayList<>(unique.values()));
+        });
+        return result;
     }
 
     /**
@@ -251,6 +293,7 @@ public class OmniTermRecipeTransferHandler implements IRecipeTransferHandler<Con
             return null;
         }
         Map<Integer, ItemStack> mapped = new HashMap<>();
+        Map<Integer, IGuiIngredient<ItemStack>> sources = new HashMap<>();
         for (Map.Entry<Integer, ? extends IGuiIngredient<ItemStack>> entry : inputEntries) {
             ItemStack stack = getFirstNonEmpty(entry.getValue());
             if (stack.isEmpty()) {
@@ -264,8 +307,9 @@ public class OmniTermRecipeTransferHandler implements IRecipeTransferHandler<Con
                 return null;
             }
             mapped.put(slot, stack.copy());
+            sources.put(slot, entry.getValue());
         }
-        return new GridInputs(mapped, isCrafting ? width : declaredGridSize);
+        return new GridInputs(mapped, sources, isCrafting ? width : declaredGridSize);
     }
 
     /** JEI/HEI 内部 {@code GuiIngredient#getRect()}；缺失时由调用方回退到 key。 */
@@ -280,15 +324,18 @@ public class OmniTermRecipeTransferHandler implements IRecipeTransferHandler<Con
 
     static final class GridInputs {
         final Map<Integer, ItemStack> inputs;
+        final Map<Integer, IGuiIngredient<ItemStack>> sources;
         final int gridSize;
 
-        GridInputs(Map<Integer, ItemStack> inputs, int gridSize) {
+        GridInputs(Map<Integer, ItemStack> inputs, Map<Integer, IGuiIngredient<ItemStack>> sources, int gridSize) {
             this.inputs = inputs;
+            this.sources = sources;
             this.gridSize = gridSize;
         }
     }
 
-    private static void collectItemIngredients(IRecipeLayout recipeLayout, Map<Integer, ItemStack> inputs, Map<Integer, ItemStack> outputs) {
+    private static void collectItemIngredients(IRecipeLayout recipeLayout, Map<Integer, ItemStack> inputs,
+            Map<Integer, ItemStack> outputs, Map<Integer, IGuiIngredient<ItemStack>> sources) {
         List<Map.Entry<Integer, ? extends IGuiIngredient<ItemStack>>> sorted = new ArrayList<>();
         Map<Integer, ? extends IGuiIngredient<ItemStack>> ingredients = recipeLayout.getItemStacks().getGuiIngredients();
         for (Map.Entry<Integer, ? extends IGuiIngredient<ItemStack>> entry : ingredients.entrySet()) {
@@ -303,13 +350,15 @@ public class OmniTermRecipeTransferHandler implements IRecipeTransferHandler<Con
             if (toUse.isEmpty()) continue;
             if (ing.isInput()) {
                 inputs.put(slotIndex, toUse.copy());
+                sources.put(slotIndex, ing);
             } else {
                 outputs.put(slotIndex, toUse.copy());
             }
         }
     }
 
-    private static void collectFluidIngredients(IRecipeLayout recipeLayout, Map<Integer, ItemStack> inputs, Map<Integer, ItemStack> outputs) {
+    private static void collectFluidIngredients(IRecipeLayout recipeLayout, Map<Integer, ItemStack> inputs,
+            Map<Integer, ItemStack> outputs, Map<Integer, IGuiIngredient<ItemStack>> sources) {
         Map<Integer, ? extends IGuiIngredient<FluidStack>> fluidIngredients = recipeLayout.getFluidStacks().getGuiIngredients();
         for (Map.Entry<Integer, ? extends IGuiIngredient<FluidStack>> entry : fluidIngredients.entrySet()) {
             int slotIndex = entry.getKey();
@@ -331,6 +380,7 @@ public class OmniTermRecipeTransferHandler implements IRecipeTransferHandler<Con
             if (drop == null || drop.isEmpty()) continue;
             if (ing.isInput()) {
                 inputs.put(slotIndex, drop);
+                sources.remove(slotIndex);
             } else {
                 outputs.put(slotIndex, drop);
             }

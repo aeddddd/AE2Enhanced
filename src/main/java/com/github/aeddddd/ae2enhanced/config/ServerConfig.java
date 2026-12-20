@@ -170,14 +170,13 @@ public final class ServerConfig {
 
     public static final class BlackHole {
         public final String damageMode;
-        private BlackHole(AE2EnhancedConfig.BlackHole source) { damageMode = source.damageMode; }
+        private final AE2EnhancedConfig.BlackHole.DamageMode mode;
+        private BlackHole(AE2EnhancedConfig.BlackHole source) {
+            damageMode = source.damageMode;
+            mode = source.getDamageMode();
+        }
         public AE2EnhancedConfig.BlackHole.DamageMode getDamageMode() {
-            if (damageMode == null) return AE2EnhancedConfig.BlackHole.DamageMode.ALL;
-            try {
-                return AE2EnhancedConfig.BlackHole.DamageMode.valueOf(damageMode.trim().toUpperCase());
-            } catch (IllegalArgumentException exception) {
-                return AE2EnhancedConfig.BlackHole.DamageMode.ALL;
-            }
+            return mode;
         }
     }
 

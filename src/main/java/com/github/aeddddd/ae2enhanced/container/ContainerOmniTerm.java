@@ -5,6 +5,7 @@ import appeng.api.config.Actionable;
 import appeng.api.config.PowerMultiplier;
 import appeng.api.implementations.ICraftingPatternItem;
 import appeng.api.networking.crafting.ICraftingPatternDetails;
+import appeng.api.storage.IMEInventoryHandler;
 import appeng.api.storage.ITerminalHost;
 import appeng.api.storage.channels.IItemStorageChannel;
 import appeng.api.storage.data.IAEItemStack;
@@ -25,6 +26,7 @@ import appeng.util.Platform;
 import appeng.util.inv.IAEAppEngInventory;
 import appeng.util.inv.InvOperation;
 import appeng.util.prioritylist.IPartitionList;
+import com.github.aeddddd.ae2enhanced.container.omni.CraftingChoiceTransfer;
 import com.github.aeddddd.ae2enhanced.container.slot.RCSlotFakeCraftingMatrix;
 import com.github.aeddddd.ae2enhanced.container.slot.RCSlotPatternOutputs;
 import com.github.aeddddd.ae2enhanced.container.slot.SlotHighCapacity;
@@ -1082,7 +1084,9 @@ public class ContainerOmniTerm extends ContainerMEMonitorable
 
             // 1. 填充左边真实合成台(mode=0 或 mode=2),只支持 3x3
             if (mode == 0 || mode == 2) {
-                this.fillCraftingGridFromJEI(inputs);
+                Map<Integer, List<ItemStack>> choices = new TreeMap<>();
+                inputs.forEach((slot, stack) -> choices.put(slot, Collections.singletonList(stack)));
+                this.fillCraftingGridFromJEI(choices);
             }
 
             // 2. 填充右边编码区(mode=0 或 mode=1)
@@ -1124,72 +1128,19 @@ public class ContainerOmniTerm extends ContainerMEMonitorable
         this.detectAndSendChanges();
     }
 
-    /**
-     * 从 JEI 配方填充左侧真实合成台.先尝试从网络提取物品,网络中没有则从玩家背包移动.
-     */
-    private void fillCraftingGridFromJEI(java.util.Map<Integer, ItemStack> inputs) {
-        appeng.api.storage.IMEInventoryHandler<appeng.api.storage.data.IAEItemStack> network = networkStorage();
-        // 1. 清空现有物品并返还网络/背包
-        for (int i = 0; i < 9; i++) {
-            ItemStack existing = this.craftingInv.extractItem(i, Integer.MAX_VALUE, false);
-            if (!existing.isEmpty()) {
-                this.returnToNetworkOrPlayer(existing, network);
-            }
-        }
-        this.craftingOutput.setStackInSlot(0, ItemStack.EMPTY);
-
-        // 2. 按 JEI slot index 提取并放入所需物品
-        for (java.util.Map.Entry<Integer, ItemStack> entry : inputs.entrySet()) {
-            int slot = entry.getKey();
-            if (slot < 0 || slot >= 9) continue;
-            ItemStack needed = entry.getValue().copy();
-
-            // 先尝试从 AE 网络提取
-            boolean filled = false;
-            if (this.getPowerSource() != null && network != null) {
-                IItemStorageChannel channel = AEApi.instance().storage().getStorageChannel(IItemStorageChannel.class);
-                IAEItemStack toExtract = channel.createStack(needed);
-                if (toExtract != null) {
-                    toExtract.setStackSize(needed.getCount());
-                    IAEItemStack extracted = Platform.poweredExtraction(this.getPowerSource(), network, toExtract, this.getActionSource());
-                    if (extracted != null && extracted.getStackSize() > 0) {
-                        this.craftingInv.setStackInSlot(slot, extracted.createItemStack());
-                        filled = true;
-                    }
-                }
-            }
-            if (filled) continue;
-
-            // 网络没有,尝试从玩家背包移动
-            if (this.moveFromPlayerToCrafting(slot, needed)) {
-                continue;
-            }
-
-            // 都没有,slot 保持为空
-        }
-
-        this.updateRealCraftingRecipe();
+    public void loadCraftingChoices(Map<Integer, List<ItemStack>> choices) {
+        fillCraftingGridFromJEI(choices);
+        detectAndSendChanges();
     }
 
-    /**
-     * 从玩家背包寻找匹配物品并移动到 craftingInv 的指定 slot.
-     */
-    private boolean moveFromPlayerToCrafting(int craftingSlot, ItemStack needed) {
-        for (int i = 0; i < this.getPlayerInv().getSizeInventory(); i++) {
-            ItemStack playerStack = this.getPlayerInv().getStackInSlot(i);
-            if (!playerStack.isEmpty() && playerStack.isItemEqual(needed) && ItemStack.areItemStackTagsEqual(playerStack, needed)) {
-                int toMove = Math.min(playerStack.getCount(), needed.getCount());
-                playerStack.shrink(toMove);
-                if (playerStack.getCount() <= 0) {
-                    this.getPlayerInv().setInventorySlotContents(i, ItemStack.EMPTY);
-                }
-                ItemStack placed = needed.copy();
-                placed.setCount(toMove);
-                this.craftingInv.setStackInSlot(craftingSlot, placed);
-                return true;
-            }
-        }
-        return false;
+    private void fillCraftingGridFromJEI(Map<Integer, List<ItemStack>> choices) {
+        IMEInventoryHandler<IAEItemStack> network = networkStorage();
+        int locked = wirelessObject == null || wirelessObject.isBaubleSlot() ? -1 : wirelessObject.getInventorySlot();
+        new CraftingChoiceTransfer(getPlayerInv(), locked,
+                stack -> extractFromNetwork(stack, network, Actionable.SIMULATE).getCount(),
+                stack -> extractFromNetwork(stack, network, Actionable.MODULATE),
+                stack -> returnToNetworkOrPlayer(stack, network)).replace(craftingInv, choices);
+        updateRealCraftingRecipe();
     }
 
     // ================== 清除 ==================
@@ -1242,7 +1193,10 @@ public class ContainerOmniTerm extends ContainerMEMonitorable
     }
 
     private ItemStack extractFromNetwork(ItemStack stack) {
-        appeng.api.storage.IMEInventoryHandler<appeng.api.storage.data.IAEItemStack> storage = networkStorage();
+        return extractFromNetwork(stack, networkStorage(), Actionable.MODULATE);
+    }
+
+    private ItemStack extractFromNetwork(ItemStack stack, IMEInventoryHandler<IAEItemStack> storage, Actionable mode) {
         if (this.getPowerSource() == null || storage == null) {
             return ItemStack.EMPTY;
         }
@@ -1252,7 +1206,7 @@ public class ContainerOmniTerm extends ContainerMEMonitorable
             return ItemStack.EMPTY;
         }
         IAEItemStack extracted = Platform.poweredExtraction(
-                this.getPowerSource(), storage, request, this.getActionSource());
+                this.getPowerSource(), storage, request, this.getActionSource(), mode);
         return extracted == null ? ItemStack.EMPTY : extracted.createItemStack();
     }
 

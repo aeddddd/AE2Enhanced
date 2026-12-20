@@ -880,7 +880,7 @@ public class DualityCentralInterface implements appeng.util.inv.IAEAppEngInvento
         this.bindings.clear();
         this.sessions.clear();
         this.boundBlockId = null;
-        TargetOwnershipTracker.instance().releaseAll(this);
+        TargetOwnershipTracker.existing().ifPresent(tracker -> tracker.releaseAll(this));
         postPatternChangeEvent();
     }
 
@@ -907,7 +907,7 @@ public class DualityCentralInterface implements appeng.util.inv.IAEAppEngInvento
         for (TargetSession session : new ArrayList<>(this.sessions.values())) {
             deferPhysicalSession(session);
         }
-        TargetOwnershipTracker.instance().releaseAll(this);
+        TargetOwnershipTracker.existing().ifPresent(tracker -> tracker.releaseAll(this));
     }
 
     /** 紧急收集指定目标的产物(用于移除绑定前清理),收集失败则暂存到 storage slots */

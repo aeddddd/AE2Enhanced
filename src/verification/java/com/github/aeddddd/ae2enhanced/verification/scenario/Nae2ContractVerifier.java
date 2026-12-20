@@ -109,8 +109,8 @@ public final class Nae2ContractVerifier implements ScenarioVerifier {
                 "loaded=false available=false",
                 "loaded=" + loaderSaysLoaded + " available=" + available));
 
-        Map<Integer, ItemStack> inputs = new LinkedHashMap<>();
-        inputs.put(0, new ItemStack(item, 2));
+        Map<Integer, List<ItemStack>> inputs = new LinkedHashMap<>();
+        inputs.put(0, Collections.singletonList(new ItemStack(item, 2)));
         Map<Integer, ItemStack> outputs = new LinkedHashMap<>();
         outputs.put(0, new ItemStack(item, 1));
 
@@ -139,9 +139,9 @@ public final class Nae2ContractVerifier implements ScenarioVerifier {
         first.setTagCompound(firstTag);
         ItemStack second = new ItemStack(item, 1);
 
-        Map<Integer, ItemStack> inputs = new LinkedHashMap<>();
-        inputs.put(0, first);
-        inputs.put(4, second);
+        Map<Integer, List<ItemStack>> inputs = new LinkedHashMap<>();
+        inputs.put(0, Collections.singletonList(first));
+        inputs.put(4, Collections.singletonList(second));
         ItemStack outputA = new ItemStack(item, 3);
         ItemStack outputB = new ItemStack(item, 1);
         Map<Integer, ItemStack> outputs = new LinkedHashMap<>();
@@ -160,7 +160,7 @@ public final class Nae2ContractVerifier implements ScenarioVerifier {
                 continue;
             }
             NBTTagList list = built.getTagList(key, Constants.NBT.TAG_COMPOUND);
-            ItemStack supplied = inputs.get(slot);
+            ItemStack supplied = inputs.containsKey(slot) ? inputs.get(slot).get(0) : null;
             boolean shouldExist = supplied != null && !supplied.isEmpty();
             if (shouldExist) {
                 populated++;

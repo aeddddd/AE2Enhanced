@@ -1,6 +1,7 @@
 # AE2Enhanced 1.8.0.0-beta 包依赖基线。只许减少；新增边需同步迁移说明。
 # M8 依赖环收尾：crafting/specialcrafting 经 craftingapi，客户端执行经 clientapi，GUI ID 经 guiapi，结构结果与延期经 structureapi。
-# 当前 47 包、266 条显式导入边（AST 含通配导入）；基线保留历史边共 275 条；package_scc.py 复算 cyclic_sccs=0；禁止恢复历史反向边。
+# 当前 47 包、268 条显式导入边；基线保留历史边共 277 条；package_scc.py 复算 cyclic_sccs=0；禁止恢复历史反向边。
+# 2026-12-20：command → chamber，配方导出复用黑洞、奇点仪式目录与处理仓索引。
 # 2026-12-05：craftingapi 的 Huge 数量 codec 使用 storage 值类型；维度管理会话归 container，禁止反向依赖。
 # 2026-11-30：network.packet 经 util.compat.Ae2fcGasHelper 打包气体假物品，允许 network → util（util 不依赖 network，无环）。
 # 2026-11-30：新增 drop 包（统一掉落会话与出站路由）；drop → runtime，event/mixin/omnitool → drop，drop 不反向依赖业务包。
@@ -67,6 +68,7 @@ collector	runtime
 collector	tile
 command	AE2Enhanced
 command	block
+command	chamber
 command	config
 command	diag
 command	dimension

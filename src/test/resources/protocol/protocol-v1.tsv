@@ -1,7 +1,7 @@
 # AE2Enhanced protocol v1; ids are append-only and holes must never be reused.
-# next=82
-# expected-count=70
-# max-discriminator=81
+# next=83
+# expected-count=71
+# max-discriminator=82
 # holes=12,13,14,21,23,26,47,51,71,72,75,76
 id	direction	class	schema
 0	C2S	PacketRequestAssembly	pos:long(blockpos)
@@ -80,3 +80,4 @@ id	direction	class	schema
 79	S2C	PacketAssemblyFilter	matchCount:int,visibleMask:long
 80	C2S	PacketCraftRequestHuge	windowId:int,amount:ushort+bytes
 81	S2C	PacketCraftPlanTotals	windowId:int,planId:long,request:ushort+bytes,bytes:ushort+bytes
+82	C2S	PacketOmniCraftingChoices	session:long,paletteSize:ushort,palette:compound[paletteSize],slots:9*(size:ushort,indices:ushort[size])

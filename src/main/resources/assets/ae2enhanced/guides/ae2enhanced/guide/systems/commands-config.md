@@ -19,6 +19,7 @@ Main command `/ae2enhanced`, alias `/ae2e`, permission level 2:
 - `/ae2e migratefluids`: migrate AE2E fluid drops to ae2fc format (requires ae2fc).
 - `/ae2e pd <list|info|delete|tp|enter|mode|floor>`: [Personal Dimension](systems/personal-dimension.md) management.
 - `/ae2e help`: show help.
+- `/ae2e dumprecipes [all|blackhole|ritual|chamber]`: log current recipe IDs by category (OP). The default lists black hole crafting, singularity rituals and the processing chamber. Keep the quotes in scripts, e.g. `BlackHole.removeRecipe("stable_spacetime_manifold");`. For derived `blackhole:` entries, edit the original black hole recipe.
 
 ## Keybindings
 

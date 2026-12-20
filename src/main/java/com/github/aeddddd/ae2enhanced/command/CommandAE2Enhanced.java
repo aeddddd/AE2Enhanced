@@ -22,6 +22,7 @@ public class CommandAE2Enhanced extends CommandBase {
         register(new SpecialCraftingCommand());
         register(new RecoverHdCommand());
         register(new MigrateFluidsCommand());
+        register(new DumpRecipesCommand());
         register(new DiagCommand());
         register(new PersonalDimensionCommand());
         register(new HelpCommand());
@@ -41,7 +42,7 @@ public class CommandAE2Enhanced extends CommandBase {
     @Override
     @Nonnull
     public String getUsage(@Nonnull ICommandSender sender) {
-        return "/ae2e <channels|specialcrafting|recoverhd|migratefluids|diag|pd|help>";
+        return "/ae2e <channels|specialcrafting|recoverhd|migratefluids|dumprecipes|diag|pd|help>";
     }
 
     @Override
