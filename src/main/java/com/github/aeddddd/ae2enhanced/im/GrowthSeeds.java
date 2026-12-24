@@ -13,6 +13,7 @@ final class GrowthSeeds {
     private final Set<IAEItemStack> skipped = new HashSet<>();
     private final Map<IAEItemStack, Set<BigInteger>> direct = new LinkedHashMap<>();
     private final List<List<Move>> rounds = new ArrayList<>();
+    private boolean stockDependent;
 
     private GrowthSeeds() {
     }
@@ -61,7 +62,7 @@ final class GrowthSeeds {
 
     private boolean matches(NetworkPatternIndex index, Map<IAEItemStack, BigInteger> stock, SearchBudget budget)
             throws InterruptedException {
-        if (!Collections.disjoint(skipped, stock.keySet())) return false;
+        if (stockDependent || !Collections.disjoint(skipped, stock.keySet())) return false;
         // 网格追加发射键时不一定重建索引。
         for (Map.Entry<IAEItemStack, Boolean> e : emitters.entrySet()) {
             budget.check();
@@ -131,6 +132,11 @@ final class GrowthSeeds {
             for (List<Move> group : groups.values()) {
                 if (group.stream().noneMatch(m -> m.inputs.keySet().stream().anyMatch(stock::containsKey))) {
                     for (Move move : group) skipped.addAll(move.inputs.keySet());
+                    continue;
+                }
+                // 该排除结论依赖数量，即使键集不变也必须重新检查。
+                if (group.size() >= 32 && noReturn(group, stock, budget)) {
+                    stockDependent = true;
                     continue;
                 }
                 for (BitSet support : supports(group, budget)) {
@@ -280,6 +286,54 @@ final class GrowthSeeds {
         }
     }
 
+    // 只看当前投影。先忽略消耗，允许可达正净产出无限供应，得到真实可执行集合的超集。
+    // 任何非负回流的全部净损失都必须在回流内部得到补偿，故可反复移除无补偿的活动。
+    static boolean noReturn(List<Move> group, Map<IAEItemStack, BigInteger> stock, SearchBudget budget)
+            throws InterruptedException {
+        if (group.size() > 512) return false;
+        Set<IAEItemStack> gain = new HashSet<>();
+        List<Move> unseen = new ArrayList<>(group), usable = new ArrayList<>();
+        boolean changed;
+        do {
+            changed = false;
+            outer:
+            for (Iterator<Move> it = unseen.iterator(); it.hasNext();) {
+                Move move = it.next();
+                budget.check();
+                for (Map.Entry<IAEItemStack, BigInteger> e : move.inputs.entrySet())
+                    if (!gain.contains(e.getKey())
+                            && stock.getOrDefault(e.getKey(), BigInteger.ZERO).compareTo(e.getValue()) < 0)
+                        continue outer;
+                for (Map.Entry<IAEItemStack, BigInteger> e : move.delta.entrySet())
+                    if (e.getValue().signum() > 0) gain.add(e.getKey());
+                usable.add(move);
+                it.remove();
+                changed = true;
+            }
+        } while (changed && !unseen.isEmpty());
+        do {
+            gain.clear();
+            for (Move move : usable) {
+                budget.check();
+                for (Map.Entry<IAEItemStack, BigInteger> e : move.delta.entrySet())
+                    if (e.getValue().signum() > 0) gain.add(e.getKey());
+            }
+            changed = false;
+            for (Iterator<Move> it = usable.iterator(); it.hasNext();) {
+                Move move = it.next();
+                budget.check();
+                for (Map.Entry<IAEItemStack, BigInteger> e : move.delta.entrySet()) {
+                    if (e.getValue().signum() < 0 && !gain.contains(e.getKey())) {
+                        it.remove();
+                        changed = true;
+                        break;
+                    }
+                }
+            }
+        } while (changed);
+        return usable.isEmpty();
+    }
+
     private static final class Row {
         final Set<Column> positive = new LinkedHashSet<>();
         final Set<Column> negative = new LinkedHashSet<>();
@@ -356,16 +410,29 @@ final class GrowthSeeds {
         queue.add(start);
         seen.put(start.delta, start);
         int probes = 0;
+        boolean prioritizeClosure = false;
         while (!queue.isEmpty()) {
             budget.check();
+            // 只调整相同启动轮数和成本的队列顺序，不丢弃候选。
+            if (!prioritizeClosure && seen.size() >= 1024) {
+                prioritizeClosure = true;
+                PriorityQueue<State> retry = new PriorityQueue<>((a, b) -> {
+                    int cmp = a.priority(b);
+                    if (cmp == 0) cmp = a.debt().compareTo(b.debt());
+                    return cmp != 0 ? cmp : Integer.compare(a.order, b.order);
+                });
+                retry.addAll(queue);
+                queue = retry;
+            }
             State state = queue.remove();
             if (seen.get(state.delta) != state) continue;
             if (!state.delta.isEmpty() && state.delta.values().stream().allMatch(v -> v.signum() >= 0)) return state;
             List<Move> ready = new ArrayList<>();
             for (Move move : moves) {
                 if (++probes > 65536 || seen.size() > 8192) {
-                    throw new SearchBudget.BudgetException("IM 增殖回路启动检查超过工作预算: "
-                            + moves.size() + " 活动, " + StableOrder.keyOf(StableOrder.sortedKeys(inputs).get(0)));
+                    // 仅复查当前活动集合和开单库存。未能证明排除时保留原预算失败。
+                    requireNoReturnAfterExhaustion(moves, inputs, stock, budget);
+                    return null;
                 }
                 if (state.canStart(move, stock)) ready.add(move);
             }
@@ -384,7 +451,16 @@ final class GrowthSeeds {
         return null;
     }
 
-    private static final class Move {
+    static void requireNoReturnAfterExhaustion(List<Move> moves, Set<IAEItemStack> inputs,
+            Map<IAEItemStack, BigInteger> stock, SearchBudget budget) throws InterruptedException {
+        budget.check();
+        if (!noReturn(moves, stock, budget)) {
+            throw new SearchBudget.BudgetException("IM 增殖回路启动检查超过工作预算: "
+                    + moves.size() + " 活动, " + StableOrder.keyOf(StableOrder.sortedKeys(inputs).get(0)));
+        }
+    }
+
+    static final class Move {
         final Map<IAEItemStack, BigInteger> inputs = new LinkedHashMap<>();
         final Map<IAEItemStack, BigInteger> delta = new LinkedHashMap<>();
     }
@@ -399,11 +475,21 @@ final class GrowthSeeds {
         // 优先从富余库存启动，避免已有大量空桶时为保住混合启动组合而另造稀缺的满桶。
         @Override
         public int compareTo(State other) {
+            int cmp = priority(other);
+            return cmp != 0 ? cmp : Integer.compare(order, other.order);
+        }
+        private BigInteger debt() {
+            BigInteger unpaid = BigInteger.ZERO;
+            for (BigInteger v : delta.values())
+                if (v.signum() < 0) unpaid = unpaid.subtract(v);
+            return unpaid;
+        }
+        private int priority(State other) {
             if (batches == null && other.batches != null) return -1;
             if (batches != null && other.batches == null) return 1;
             int cmp = batches == null ? 0 : other.batches.compareTo(batches);
             if (cmp == 0) cmp = cost.compareTo(other.cost);
-            return cmp != 0 ? cmp : Integer.compare(order, other.order);
+            return cmp;
         }
 
         boolean canStart(Move move, Map<IAEItemStack, BigInteger> stock) {

@@ -3,6 +3,7 @@ package com.github.aeddddd.ae2enhanced.im;
 import java.math.BigInteger;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Collections;
 import java.util.HashMap;
@@ -379,6 +380,36 @@ final class IntegerScheduler {
                 if (entry.getValue().add(available.getOrDefault(entry.getKey(), BigInteger.ZERO)).signum() < 0) {
                     return null;
                 }
+            }
+            // 忽略其他活动的消耗，算出给定向量中每列可执行次数的上界。仅在收敛后排除。
+            Map<IAEItemStack, BigInteger> optimistic = new HashMap<>(available);
+            BigInteger[] credit = new BigInteger[remaining.length];
+            Arrays.fill(credit, BigInteger.ZERO);
+            for (int round = 0; round < 16; round++) {
+                budget.check();
+                boolean increased = false, complete = true;
+                for (int i = 0; i < credit.length; i++) {
+                    if ((i & 31) == 0) budget.check();
+                    BigInteger limit = remaining[i];
+                    if (credit[i].equals(limit)) continue;
+                    for (Map.Entry<IAEItemStack, Long> input : model.inputs.get(i).entrySet()) {
+                        IAEItemStack key = input.getKey();
+                        if (index.canEmit(key)) continue;
+                        limit = batchLimit(limit, optimistic.getOrDefault(key, BigInteger.ZERO), input.getValue(),
+                                model.netChanges.get(i).getOrDefault(key, BigInteger.ZERO));
+                        if (limit.signum() == 0) break;
+                    }
+                    if (!limit.equals(remaining[i])) complete = false;
+                    BigInteger delta = limit.subtract(credit[i]);
+                    if (delta.signum() <= 0) continue;
+                    increased = true;
+                    credit[i] = limit;
+                    for (Map.Entry<IAEItemStack, BigInteger> e : model.netChanges.get(i).entrySet())
+                        if (e.getValue().signum() > 0)
+                            optimistic.merge(e.getKey(), e.getValue().multiply(delta), BigInteger::add);
+                }
+                if (complete) break;
+                if (!increased) return null;
             }
             Choice previous = null;
             while (true) {

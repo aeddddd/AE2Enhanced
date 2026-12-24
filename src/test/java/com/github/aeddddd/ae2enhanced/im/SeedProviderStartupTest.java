@@ -58,6 +58,47 @@ public class SeedProviderStartupTest {
     }
 
     @Test
+    public void addingAStartupRequirementPreservesTheAlternativeSeedSupplier() throws Exception {
+        SimulationEnv env = new SimulationEnv();
+        IAEItemStack raw = ImTestSupport.key(1);
+        IAEItemStack root = ImTestSupport.key(2);
+        ICraftingPatternDetails source = env.addPattern(new ProcessingPatternBuilder(root)
+                .addPreciseInput(1, raw).build());
+        env.addPattern(new ProcessingPatternBuilder(SimulationEnv.mult(root, 2)).addPreciseInput(1, root).build());
+        env.addPattern(new ProcessingPatternBuilder(SimulationEnv.mult(root, 3)).addPreciseInput(2, root).build());
+        // 普通样板只能供一件，两个同层增殖样板须按 1→2→3 的顺序执行。
+        IntegerModel original = model(env, Arrays.asList(raw, root), root,
+                Collections.singletonMap(raw, ONE), BigInteger.valueOf(3));
+        BigInteger[] once = { ONE, ONE, ONE };
+        assertThrows(ArithmeticException.class, () -> original.complete(once));
+        IntegerModel alternate = original.alternateSources(budget());
+        assertNotNull(alternate);
+        assertThrows(SearchBudget.BudgetException.class, () ->
+                original.alternateSources(new SearchBudget(100, 100, 1000, System.nanoTime() - 1)));
+        BigInteger[] expected = alternate.complete(once);
+        int column = 0;
+        while (original.variables.get(column).pattern != source) column++;
+        IntegerModel.CoverRow requireSource = new IntegerModel.CoverRow(Collections.singletonMap(column, ONE), ONE);
+        IntegerModel retry = alternate.requiringStartup(Collections.singletonList(requireSource));
+        assertArrayEquals(expected, retry.complete(once));
+        assertThrows(ArithmeticException.class, () -> original.complete(once));
+
+        // 没有普通供应时，私有模型允许低门槛列供种，但这种放宽不能凭空启动第一批。
+        SimulationEnv loop = new SimulationEnv();
+        loop.addPattern(new ProcessingPatternBuilder(SimulationEnv.mult(root, 2)).addPreciseInput(1, root).build());
+        loop.addPattern(new ProcessingPatternBuilder(SimulationEnv.mult(root, 3)).addPreciseInput(2, root).build());
+        IntegerModel closed = model(loop, root, Collections.emptyMap(), ONE);
+        IntegerModel relaxed = closed.alternateSources(budget());
+        assertNotNull(relaxed);
+        IntegerModel.SeedActivation larger = closed.seedActivations.stream()
+                .filter(seed -> seed.amount.equals(BigInteger.valueOf(2))).findFirst().get();
+        assertEquals(BigInteger.ZERO, closed.upper()[larger.activationColumn]);
+        assertEquals(ONE, relaxed.upper()[larger.activationColumn]);
+        assertArrayEquals(relaxed.upper(), relaxed.requiringStartup(Collections.emptyList()).upper());
+        assertFalse(solve(loop, root, ONE).materializable());
+    }
+
+    @Test
     public void ordinaryRecipeProvidesStartupForSelfSustainingRoute() throws Exception {
         SimulationEnv env = new SimulationEnv();
         IAEItemStack fluid = ImTestSupport.key(1);

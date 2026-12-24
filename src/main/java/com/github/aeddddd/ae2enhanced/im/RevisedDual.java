@@ -266,7 +266,14 @@ final class RevisedDual {
         if (reoptimized && (!verifyBasisSolution() || !verifySeededBasisColumns())) {
             return unresolved("父基扩展后原约束或基逆不一致");
         }
-        Rational[] pi = btran(costOfBasics());
+        Rational[] pi;
+        // 只有经 KKT 认证的父基可传入；同目标追加松弛基本列时，新增行的初始对偶价为零。
+        if (seedBasis != null && seedBasis.basis.prices != null && cost == seedBasis.cost) {
+            pi = Arrays.copyOf(seedBasis.basis.prices, m);
+            Arrays.fill(pi, seedBasis.m, m, Rational.ZERO);
+        } else {
+            pi = btran(costOfBasics());
+        }
         while (true) {
             budget.check();
             long pivotStarted = 0L;
@@ -307,6 +314,7 @@ final class RevisedDual {
                 try {
                     updateBasis(leave, scan, d);
                     for (int row = 0; row < m; row++) {
+                        if (scan.ratio.signum() == 0 || w[row].signum() == 0) continue;
                         pi[row] = subtractProduct(pi[row], scan.ratio, w[row]);
                         observe(pi[row]);
                     }
@@ -566,14 +574,16 @@ final class RevisedDual {
                 }
                 Eta eta = etas.get(k);
                 Rational pivot = eta.pivot;
-                Rational.Accumulator acc = new Rational.Accumulator(out[eta.row]);
+                Rational.Accumulator acc = null;
                 for (int at = 0; at < eta.rows.length; at++) {
                     int row = eta.rows[at];
                     if (out[row].signum() != 0) {
+                        if (acc == null) acc = new Rational.Accumulator(out[eta.row]);
                         acc.subtractProduct(eta.values[at], out[row]);
                     }
                 }
-                out[eta.row] = acc.value().divide(pivot);
+                if (acc == null && out[eta.row].signum() == 0 && pivot.signum() != 0) continue;
+                out[eta.row] = (acc == null ? out[eta.row] : acc.value()).divide(pivot);
                 observe(out[eta.row]);
             }
             long luStarted = 0L;
@@ -625,9 +635,6 @@ final class RevisedDual {
         } else {
             Rational[] parentInput = Arrays.copyOf(input, seedBasis.m);
             Rational.Accumulator[] parentSums = new Rational.Accumulator[seedBasis.m];
-            for (int row = 0; row < seedBasis.m; row++) {
-                parentSums[row] = new Rational.Accumulator(parentInput[row]);
-            }
             for (BorderRow border : borderRows) {
                 int row = border.row;
                 if ((row & 15) == 0) {
@@ -636,12 +643,14 @@ final class RevisedDual {
                 for (int index = 0; index < border.columns.length; index++) {
                     int parentRow = seedBasis.basicPosition[border.columns[index]];
                     if (parentRow >= 0 && input[row].signum() != 0) {
+                        if (parentSums[parentRow] == null)
+                            parentSums[parentRow] = new Rational.Accumulator(parentInput[parentRow]);
                         parentSums[parentRow].addProduct(border.values[index], input[row]);
                     }
                 }
             }
             for (int row = 0; row < seedBasis.m; row++) {
-                parentInput[row] = parentSums[row].value();
+                if (parentSums[row] != null) parentInput[row] = parentSums[row].value();
             }
             Rational[] parentOut = seedBasis.applyInverse(parentInput, true, activeBudget);
             System.arraycopy(parentOut, 0, result, 0, seedBasis.m);
@@ -686,7 +695,10 @@ final class RevisedDual {
         }
     }
 
+    private Rational[] prices;
+
     private ExactRelaxation.Result finishOptimal(Rational[] pi) {
+        prices = pi.clone();
         Rational[] x = new Rational[n];
         Arrays.fill(x, Rational.ZERO);
         for (int row = 0; row < m; row++) {

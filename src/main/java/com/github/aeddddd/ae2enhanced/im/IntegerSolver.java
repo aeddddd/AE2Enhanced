@@ -303,11 +303,30 @@ public final class IntegerSolver {
         }
         if (model.variables.size() == 1) {
             BigInteger count = BigInteger.ZERO;
+            Map<Integer, BigInteger> changes = model.executionChanges().get(0);
             for (int row : production) {
                 BigInteger need = model.rhs(row).subtract(model.stockLimit(row)).max(BigInteger.ZERO);
-                BigInteger output = model.columns.get(0).get(row);
+                BigInteger output = changes.getOrDefault(row, BigInteger.ZERO);
+                if (output.signum() <= 0)
+                    return branchStages(model, demandRows, budget, budget.nodes(), budget.pivots(), false, false,
+                            production, boundedTieBreak);
                 count = count.max(need.add(output).subtract(BigInteger.ONE).divide(output));
             }
+            BigInteger limit = model.upper()[0];
+            boolean simple = model.auxiliaryRows.size() == model.activityLinks.size() + model.seedActivations.size()
+                    && model.lower()[0].signum() == 0
+                    && (limit == null || count.compareTo(limit) <= 0);
+            for (Map.Entry<Integer, BigInteger> e : changes.entrySet()) {
+                int row = e.getKey();
+                // 只用主产物正产量强制增加执行次数，联产物按实际执行量入账。
+                if (model.columns.get(0).getOrDefault(row, BigInteger.ZERO).signum() > 0
+                        && e.getValue().signum() > 0
+                        && model.stockLimit(row).add(e.getValue().multiply(count)).compareTo(model.rhs(row)) < 0)
+                    simple = false;
+            }
+            if (!simple)
+                return branchStages(model, demandRows, budget, budget.nodes(), budget.pivots(), false, false,
+                        production, boundedTieBreak);
             BigInteger[] vector = model.previewDemand(new BigInteger[] { count });
             List<BigInteger> objectives = evaluateObjectives(model, demandFlags(model, demandRows), vector);
             return result(model, vector, objectives, objectives, 0, 0, true);
@@ -460,9 +479,12 @@ public final class IntegerSolver {
         }
         List<BigInteger> objectiveValues = new ArrayList<>();
         SearchResult search = null;
-        // 多交付或有启动约束时，各阶段共用完整生产约束。简单单交付与专用结构保留原分支顺序。
-        boolean splitBatches = (productionRows.size() > 1 || planStartup) && branchOrder == null;
+        // 各阶段共用完整生产约束。小型单交付和专用结构保留原分支顺序。
+        boolean splitBatches = branchOrder == null && !productionRows.isEmpty()
+                && (productionRows.size() > 1 || planStartup || model.variables.size() >= 6);
+        boolean combined = false;
         for (int stage = 0; stage < 5; stage++) {
+            if (combined && stage == 3) continue;
             BigInteger[] cost = stageCost(model, demandRows, stage);
             if ((stage == 1 && ordinary.containsAll(demandRows)) || allZero(cost)) {
                 objectiveValues.add(BigInteger.ZERO);
@@ -494,7 +516,53 @@ public final class IntegerSolver {
                 initial = search.vector;
                 verifyFixed(model, initial, fixed);
             }
+            if (stage == 2 && splitBatches && !boundedTieBreak && initial != null && model.variables.size() >= 6) {
+                // 只需比较执行次数不超过已验证候选的解，其排名总和严格小于 scale。
+                BigInteger[] rank = stageCost(model, demandRows, 3);
+                BigInteger maxRank = BigInteger.ZERO;
+                for (BigInteger rankCost : rank) maxRank = maxRank.max(rankCost);
+                BigInteger scale = dot(cost, initial).multiply(maxRank).add(BigInteger.ONE);
+                for (int k = 0; k < cost.length; k++) cost[k] = cost[k].multiply(scale).add(rank[k]);
+                if (objectiveValues.get(0).signum() > 0 && objectiveValues.get(1).signum() == 0
+                        && ordinary.containsAll(demandRows) && fixed.size() == 2
+                        && Arrays.equals(fixed.get(1).cost, model.cost())) {
+                    // 缺料成本已闭合。增加一单位的代价超过该候选全部后续成本。
+                    BigInteger shortageScale = dot(cost, initial).add(BigInteger.ONE);
+                    BigInteger[] price = model.cost();
+                    for (int j = 0; j < cost.length; j++) cost[j] = cost[j].add(shortageScale.multiply(price[j]));
+                    fixed.remove(1);
+                }
+                combined = true;
+            }
             Incumbent best = new Incumbent(cost, initial);
+            if (stage == 0 && splitBatches && model.variables.size() >= 6 && !problem.implicitDeficits
+                    && budget.canRefine(model) && hasStock(model)) {
+                // 在独立松弛中试探零缺料候选，工作量回计整单。
+                Incumbent probe = new Incumbent(cost, null);
+                List<Objective> requireZero = new ArrayList<>(fixed);
+                requireZero.add(new Objective(cost, BigInteger.ZERO));
+                Problem trial = baseProblem(model);
+                trial.rows.addAll(problem.rows.subList(trial.rows.size(), problem.rows.size()));
+                trial.rhs.addAll(problem.rhs.subList(trial.rhs.size(), problem.rhs.size()));
+                SearchBudget pocket = budget.probe(trial.variables);
+                if (pocket != null) {
+                    try {
+                        search(model, trial, cost, requireZero, pocket, probe, null, planStartup ? startup : null,
+                                true, true);
+                    } catch (SearchBudget.BudgetException | ArithmeticException ex) {
+                        probe.vector = null;
+                    } finally {
+                        budget.charge(pocket);
+                    }
+                }
+                if (probe.vector != null && probe.value.signum() == 0) {
+                    verifyFixed(model, probe.vector, requireZero);
+                    search = new SearchResult(Status.OPTIMAL, probe.vector, BigInteger.ZERO, null);
+                    objectiveValues.add(BigInteger.ZERO);
+                    fixed.add(new Objective(cost, BigInteger.ZERO));
+                    continue;
+                }
+            }
             try {
                 search = search(model, problem, cost, fixed, budget, best, branchOrder,
                         planStartup ? startup : null, tie, splitBatches);
@@ -515,6 +583,18 @@ public final class IntegerSolver {
                 Status exposed = search.status == Status.FEASIBLE ? Status.UNRESOLVED : search.status;
                 return Result.failure(exposed, "整数候选未闭合最优证书: " + search.reason,
                         budget.nodes() - startNodes, budget.pivots() - startPivots);
+            }
+            if (combined && stage == 2) {
+                if (!dot(model.cost(), search.vector).equals(objectiveValues.get(0)))
+                    throw new ArithmeticException("IM 合并决胜阶段改变了缺料成本");
+                if (fixed.size() == 1) fixed.add(new Objective(model.cost(), objectiveValues.get(0)));
+                for (int i = 2; i <= 3; i++) {
+                    BigInteger[] part = stageCost(model, demandRows, i);
+                    BigInteger price = dot(part, search.vector);
+                    objectiveValues.add(price);
+                    fixed.add(new Objective(part, price));
+                }
+                continue;
             }
             objectiveValues.add(search.objective);
             fixed.add(new Objective(cost, search.objective));
@@ -759,8 +839,7 @@ public final class IntegerSolver {
                 if (bounds.lower[seed.executionColumn].signum() <= 0) {
                     continue;
                 }
-                providerRow[seed.resourceRow] |= !model.seedProviders(seed.resourceRow,
-                        model.startRound(seed.executionColumn)).isEmpty();
+                providerRow[seed.resourceRow] |= !model.sourcesFor(seed).isEmpty();
             }
             BigInteger[] legacyShortfall = new BigInteger[model.keys.size()];
             Arrays.fill(legacyShortfall, BigInteger.ZERO);
@@ -779,8 +858,7 @@ public final class IntegerSolver {
                     legacyShortfall[row] = legacyShortfall[row].add(shortfall);
                     continue;
                 }
-                Map<Integer, BigInteger> providers = model.seedProviders(row,
-                        model.startRound(seed.executionColumn));
+                Map<Integer, BigInteger> providers = model.sourcesFor(seed);
                 // 外部普通配方每执行一次的净产出直接抵扣首启缺口；剩余部分才由缺料承担。
                 Rational[] cover = zeroes(model.columns.size());
                 for (Map.Entry<Integer, BigInteger> provider : providers.entrySet()) {
@@ -847,6 +925,329 @@ public final class IntegerSolver {
         }
     }
 
+    private static boolean hasStock(IntegerModel model) {
+        for (int i = 0; i < model.keys.size(); i++) {
+            if (model.stockLimit(i).signum() > 0) return true;
+        }
+        return false;
+    }
+
+    // 当前分支要严格改进已知解所必需的整数界，不能单独作为可行性证明。
+    private static final class BranchLimits {
+        final int n;
+        final List<int[]> idx = new ArrayList<>();
+        final List<BigInteger[]> val = new ArrayList<>();
+        final List<BigInteger> rhs = new ArrayList<>();
+        final List<Integer> conditional = new ArrayList<>();
+        BigInteger[] lo, hi;
+
+        BranchLimits(IntegerModel m, List<Objective> fixed, BigInteger[] cost, SearchBudget budget)
+                throws InterruptedException {
+            n = m.columns.size();
+            int[] deficit = m.deficitCol();
+            boolean[] infinite = m.infiniteSupply();
+            for (Objective f : fixed) {
+                add(f.cost, f.value);
+                add(negative(f.cost), f.value.negate());
+            }
+            // 合并等量链接并扣除库存上限。启动条件只会进一步收紧这些必要条件。
+            Map<Integer, Map<Integer, BigInteger>> net = m.executionChanges();
+            for (int i = 0; i < deficit.length; i++) {
+                if (infinite[i]) continue;
+                budget.check();
+                BigInteger[] row = new BigInteger[n];
+                Arrays.fill(row, BigInteger.ZERO);
+                for (int j = 0; j < m.variables.size(); j++) row[j] = net.get(j).getOrDefault(i, BigInteger.ZERO);
+                row[deficit[i]] = BigInteger.ONE;
+                add(row, m.rhs(i).subtract(m.stockLimit(i)));
+            }
+            for (IntegerModel.SeedActivation activation : m.seedActivations) {
+                BigInteger need = activation.amount.subtract(m.stockLimit(activation.resourceRow));
+                if (need.signum() <= 0) continue;
+                BigInteger[] row = new BigInteger[n];
+                Arrays.fill(row, BigInteger.ZERO);
+                row[deficit[activation.resourceRow]] = BigInteger.ONE;
+                for (Map.Entry<Integer, BigInteger> e : m.sourcesFor(activation).entrySet())
+                    row[e.getKey()] = e.getValue();
+                add(row, need);
+                conditional.set(conditional.size() - 1, activation.executionColumn);
+            }
+            add(negative(cost), null);
+        }
+        static BigInteger[] negative(BigInteger[] c) {
+            BigInteger[] v = c.clone();
+            for (int i = 0; i < v.length; i++) v[i] = v[i].negate();
+            return v;
+        }
+        void add(BigInteger[] v, BigInteger b) {
+            int n = 0;
+            for (BigInteger x : v)
+                if (x.signum() != 0) n++;
+            int[] id = new int[n];
+            BigInteger[] coef = new BigInteger[n];
+            for (int j = 0, k = 0; j < v.length; j++)
+                if (v[j].signum() != 0) {
+                    id[k] = j;
+                    coef[k++] = v[j];
+                }
+            idx.add(id);
+            val.add(coef);
+            rhs.add(b);
+            conditional.add(-1);
+        }
+
+        boolean possible(Bounds b, BigInteger incumbent, SearchBudget budget) throws InterruptedException {
+            lo = b.lower.clone();
+            hi = b.upper.clone();
+            return refine(incumbent, budget);
+        }
+        boolean refine(BigInteger incumbent, SearchBudget budget) throws InterruptedException {
+            for (int round = 0; round < 8; round++) {
+                budget.check();
+                boolean changed = false;
+                for (int r = rhs.size() - 1; r >= 0; r--) {
+                    BigInteger need = rhs.get(r);
+                    if (need == null) {
+                        if (incumbent == null) continue;
+                        need = BigInteger.ONE.subtract(incumbent);
+                    }
+                    int[] list = idx.get(r);
+                    BigInteger[] coef = val.get(r);
+                    BigInteger slack = need.negate();
+                    int free = -1;
+                    for (int k = 0; k < list.length; k++) {
+                        int col = list[k];
+                        BigInteger a = coef[k], x = a.signum() > 0 ? hi[col] : lo[col];
+                        if (x == null) {
+                            if (free >= 0) {
+                                free = -2;
+                                break;
+                            }
+                            free = k;
+                        } else if (x.signum() != 0)
+                            slack = slack.add(x.multiply(a));
+                    }
+                    if (free == -2) continue;
+                    int trigger = conditional.get(r);
+                    if (trigger >= 0 && lo[trigger].signum() == 0) {
+                        if (free == -1 && slack.signum() < 0 && (hi[trigger] == null || hi[trigger].signum() > 0)) {
+                            hi[trigger] = BigInteger.ZERO;
+                            changed = true;
+                        }
+                        continue;
+                    }
+                    if (free == -1 && slack.signum() < 0) return false;
+                    if (free >= 0 && slack.signum() >= 0) continue;
+                    for (int k = free >= 0 ? free : 0; k < (free >= 0 ? free + 1 : list.length); k++) {
+                        int col = list[k];
+                        BigInteger a = coef[k];
+                        if (a.signum() > 0) {
+                            BigInteger l = free >= 0 ? slack.negate().add(a).subtract(BigInteger.ONE).divide(a)
+                                                     : hi[col].subtract(slack.divide(a));
+                            if (l.compareTo(lo[col]) > 0) {
+                                lo[col] = l;
+                                changed = true;
+                            }
+                        } else {
+                            BigInteger h = lo[col].add(slack.divide(a.negate()));
+                            if (hi[col] == null || hi[col].compareTo(h) > 0) {
+                                hi[col] = h;
+                                changed = true;
+                            }
+                        }
+                        if (hi[col] != null && lo[col].compareTo(hi[col]) > 0) return false;
+                    }
+                }
+                if (!changed) break;
+            }
+            return true;
+        }
+        ExactRelaxation.Result tighten(Problem p, Bounds b, ExactRelaxation.Result rel, SearchBudget budget)
+                throws InterruptedException {
+            List<Rational[]> rows = new ArrayList<>();
+            List<Rational> right = new ArrayList<>();
+            for (int c = 0; c < n; c++) {
+                boolean l = rel.vector[c].compareTo(Rational.of(lo[c])) < 0;
+                if (!l && (hi[c] == null || rel.vector[c].compareTo(Rational.of(hi[c])) <= 0)) continue;
+                Rational[] row = zeroes(n);
+                row[c] = l ? Rational.ONE : Rational.ONE.negate();
+                rows.add(row);
+                right.add(Rational.of(l ? lo[c] : hi[c].negate()));
+            }
+            if (rows.isEmpty() || !budget.canRefine(rel.reoptimization.m + rows.size(), n)) return rel;
+            rel = ExactRelaxation.reoptimize(
+                    rel.reoptimization, rows.toArray(new Rational[0][]), right.toArray(new Rational[0]), budget);
+            return rel.status == ExactRelaxation.Status.OPTIMAL ? enforceInventoryBounds(p, b, rel, budget) : rel;
+        }
+    }
+
+    static BigInteger[] zeroDeficitCandidate(IntegerModel m, int root, SearchBudget budget, BigInteger runs)
+            throws InterruptedException {
+        boolean[] active = new boolean[m.variables.size()];
+        for (IntegerModel.SeedActivation a : m.seedActivations) active[a.executionColumn] = true;
+        for (IntegerModel.ActivityLink l : m.activityLinks)
+            for (int i : m.columns.get(l.outputColumn).keySet())
+                if (m.partialReturn(l, i).signum() > 0) active[l.executionColumn] = true;
+        List<Objective> fixed = new ArrayList<>();
+        BigInteger[] deficits = new BigInteger[m.columns.size()];
+        Arrays.fill(deficits, BigInteger.ZERO);
+        for (int d : m.deficitCol()) deficits[d] = BigInteger.ONE;
+        fixed.add(new Objective(deficits, BigInteger.ZERO));
+        BigInteger[] cost = stageCost(m, Collections.singletonList(root), 2);
+        Incumbent best = new Incumbent(cost, null);
+        try {
+            Problem probe = baseProblem(m);
+            if (runs != null) {
+                Rational[] cutoff = zeroes(probe.variables);
+                for (int j = 0; j < m.variables.size(); j++) cutoff[j] = Rational.ONE.negate();
+                probe.rows.add(cutoff);
+                probe.rhs.add(Rational.of(BigInteger.ONE.subtract(runs)));
+            }
+            try {
+                search(m, probe, cost, fixed, budget, best, null, active, m.variables.size() < 24, true);
+            } catch (SearchBudget.BudgetException exhausted) {
+                budget.check();
+            }
+            if (best.vector != null) verifyFixed(m, best.vector, fixed);
+            return best.vector;
+        } catch (ArithmeticException | SearchBudget.BudgetException ex) {
+            budget.check();
+            return null;
+        }
+    }
+
+    // 平移到非负整数变量后对单行作整数舍入；只追加当前松弛点违反的必要条件。
+    private static ExactRelaxation.Result roundRows(Problem p, Bounds b, BranchLimits l, ExactRelaxation.Result rel,
+            SearchBudget budget) throws InterruptedException {
+        List<Rational[]> rows = new ArrayList<>();
+        List<Rational> right = new ArrayList<>();
+        for (int i = l.idx.size() - 2; i >= 0 && rows.size() < 8; i--) {
+            if (l.conditional.get(i) >= 0) continue;
+            int[] id = l.idx.get(i);
+            if (id.length > 10) continue;
+            BigInteger[] a = l.val.get(i);
+            BigInteger need = l.rhs.get(i);
+            boolean[] flip = new boolean[id.length];
+            BigInteger[] anchor = new BigInteger[id.length];
+            for (int k = 0; k < id.length; k++) {
+                int j = id[k];
+                flip[k] = l.hi[j] != null && rel.vector[j].compareTo(Rational.of(l.hi[j])) >= 0;
+                anchor[k] = flip[k] ? l.hi[j] : l.lo[j];
+                need = need.subtract(a[k].multiply(anchor[k]));
+            }
+            for (BigInteger coef : a) {
+                BigInteger d = coef.abs();
+                if (d.compareTo(BigInteger.ONE) <= 0 || d.bitLength() > 8) continue;
+                BigInteger r = need.mod(d);
+                if (r.signum() == 0) continue;
+                BigInteger cut = need.subtract(r).divide(d).add(BigInteger.ONE).multiply(r);
+                Rational[] row = zeroes(p.variables);
+                Rational.Accumulator value = new Rational.Accumulator(Rational.ZERO);
+                for (int k = 0; k < id.length; k++) {
+                    int j = id[k];
+                    BigInteger v = flip[k] ? a[k].negate() : a[k];
+                    BigInteger residue = v.mod(d);
+                    BigInteger w = v.subtract(residue).divide(d).multiply(r).add(residue.min(r));
+                    if (flip[k]) w = w.negate();
+                    row[j] = Rational.of(w);
+                    cut = cut.add(w.multiply(anchor[k]));
+                    value.addProduct(row[j], rel.vector[j]);
+                }
+                if (value.value().compareTo(Rational.of(cut)) < 0) {
+                    rows.add(row);
+                    right.add(Rational.of(cut));
+                    break;
+                }
+            }
+        }
+        if (rows.isEmpty() || !budget.canRefine(rel.reoptimization.m + rows.size(), p.variables)) return rel;
+        rel = ExactRelaxation.reoptimize(
+                rel.reoptimization, rows.toArray(new Rational[0][]), right.toArray(new Rational[0]), budget);
+        return rel.status == ExactRelaxation.Status.OPTIMAL ? enforceInventoryBounds(p, b, rel, budget) : rel;
+    }
+
+    // 对整数等式 -Ax + s = -b 取基逆的一行，通分后对分母 D 取余。
+    // 右端余数为 F 时，使用 min(t(D-F), (D-t)F)，再代回 s = Ax - b。
+    private static BigInteger residue(BigInteger x, BigInteger d, BigInteger f) {
+        BigInteger t = x.mod(d);
+        return t.multiply(d.subtract(f)).min(d.subtract(t).multiply(f));
+    }
+
+    private static boolean cut(RevisedDual.ReoptimizationState seed, int r, List<Rational[]> rows, List<Rational> rhs,
+            SearchBudget budget) throws InterruptedException {
+        Rational[] unit = zeroes(seed.m);
+        unit[r] = Rational.ONE;
+        Rational[] w = seed.applyInverse(unit, true, budget);
+        BigInteger d = BigInteger.ONE;
+        for (Rational z : w) {
+            d = d.divide(d.gcd(z.denominator)).multiply(z.denominator);
+            if (d.bitLength() > 16) return false;
+        }
+        if (d.equals(BigInteger.ONE)) return false;
+        BigInteger[] a = new BigInteger[seed.n];
+        BigInteger[] wInt = new BigInteger[seed.m];
+        Arrays.fill(a, BigInteger.ZERO);
+        BigInteger b = BigInteger.ZERO;
+        for (int i = 0; i < w.length; i++) {
+            if (w[i].signum() == 0) continue;
+            BigInteger p = w[i].numerator.multiply(d.divide(w[i].denominator)).mod(d);
+            if (p.signum() == 0) continue;
+            wInt[i] = p;
+            b = b.subtract(p.multiply(seed.rhs[i].integerExact()));
+            for (int j = 0; j < a.length; j++)
+                if (seed.coverA[i][j].signum() != 0)
+                    a[j] = a[j].subtract(p.multiply(seed.coverA[i][j].integerExact()));
+        }
+        BigInteger f = b.mod(d);
+        if (f.signum() == 0) return false;
+        b = f.multiply(d.subtract(f));
+        for (int j = 0; j < a.length; j++) a[j] = residue(a[j], d, f);
+        for (int i = 0; i < w.length; i++)
+            if (wInt[i] != null) {
+                BigInteger p = residue(wInt[i], d, f);
+                b = b.add(p.multiply(seed.rhs[i].integerExact()));
+                for (int j = 0; j < a.length; j++)
+                    if (seed.coverA[i][j].signum() != 0)
+                        a[j] = a[j].add(p.multiply(seed.coverA[i][j].integerExact()));
+            }
+        BigInteger g = b.abs();
+        for (BigInteger z : a) g = g.gcd(z);
+        if (g.signum() == 0) return false;
+        Rational[] row = zeroes(a.length);
+        int nz = 0;
+        for (int j = 0; j < a.length; j++)
+            if (a[j].signum() != 0) {
+                BigInteger v = a[j].divide(g);
+                if (v.bitLength() > 10 || ++nz > 12) return false;
+                row[j] = Rational.of(v);
+            }
+        rows.add(row);
+        rhs.add(Rational.of(b.divide(g)));
+        return true;
+    }
+
+    private static ExactRelaxation.Result strengthen(Problem base, Bounds bounds, ExactRelaxation.Result rel,
+            SearchBudget budget) throws InterruptedException {
+        for (int round = 0; round < 2; round++) {
+            RevisedDual.ReoptimizationState seed = rel.reoptimization;
+            if (seed == null || seed.elasticCosts != null) return rel;
+            List<Rational[]> rows = new ArrayList<>();
+            List<Rational> rhs = new ArrayList<>();
+            for (int i = 0; i < seed.m && rows.size() < 4; i++) {
+                if (seed.basicVar[i] < base.model.variables.size() && !seed.xb[i].isInteger()) {
+                    cut(seed, i, rows, rhs, budget);
+                }
+            }
+            if (rows.isEmpty() || !budget.canRefine(seed.m + rows.size(), seed.n)) break;
+            rel = ExactRelaxation.reoptimize(
+                    seed, rows.toArray(new Rational[0][]), rhs.toArray(new Rational[0]), budget);
+            if (rel.status != ExactRelaxation.Status.OPTIMAL) return rel;
+            rel = enforceInventoryBounds(base, bounds, rel, budget);
+            if (rel.status != ExactRelaxation.Status.OPTIMAL) return rel;
+        }
+        return rel;
+    }
+
     private static SearchResult search(IntegerModel model, Problem base, BigInteger[] integerCost,
             List<Objective> fixed, SearchBudget budget, Incumbent best,
             List<Integer> branchOrder, boolean[] startup, boolean tie, boolean splitBatches) throws InterruptedException {
@@ -874,6 +1275,10 @@ public final class IntegerSolver {
         String incompleteReason = null;
         // 行内整数下界针对阶段 0 的完整成本；阶段 1-4 目标是另一线性型，不能与该阶段 incumbent 比较。
         LocalIntegerBounds localBounds = fixed.isEmpty() ? LocalIntegerBounds.create(model) : null;
+        BranchLimits limits = splitBatches && !base.implicitDeficits && (!tie || best.vector == null)
+                        && model.variables.size() >= 6
+                ? new BranchLimits(model, fixed, integerCost, budget)
+                : null;
         int stageStart = budget.nodes();
         while (!pending.isEmpty()) {
             // 每个决胜阶段最多尝试模型列数个节点；只限制优化工作，不裁剪可行域。
@@ -901,6 +1306,12 @@ public final class IntegerSolver {
             BigInteger localLower = localBounds == null ? null : localBounds.evaluate(bounds, budget);
             if (localLower != null && best.value != null && localLower.compareTo(best.value) >= 0) {
                 continue;
+            }
+            if (limits != null && !limits.possible(bounds, best.value, budget)) continue;
+            if (bounds.parent == null && tie && best.vector == null && limits != null) {
+                for (int j = 0; j < model.variables.size(); j++) {
+                    if (limits.hi[j] != null && limits.hi[j].signum() == 0) bounds.upper[j] = BigInteger.ZERO;
+                }
             }
             long assemblyStarted = 0L;
             Rational[][] matrix = null;
@@ -958,17 +1369,19 @@ public final class IntegerSolver {
             long inventoryStarted = 0L;
             try {
                 relaxation = enforceInventoryBounds(base, bounds, relaxation, budget);
+                if (limits != null && relaxation.status == ExactRelaxation.Status.OPTIMAL
+                        && (best.value == null || relaxation.objective.ceil().compareTo(best.value) < 0)
+                        && (bounds.parent == null || bounds.parent.depth < 4))
+                    relaxation = roundRows(base, bounds, limits, relaxation, budget);
+                if (limits != null && relaxation.status == ExactRelaxation.Status.OPTIMAL
+                        && (best.value == null || relaxation.objective.ceil().compareTo(best.value) < 0))
+                    relaxation = limits.tighten(base, bounds, relaxation, budget);
+                if (limits != null && !tie && model.variables.size() <= 16
+                        && (bounds.parent == null || bounds.parent.depth < 12 || bounds.parent.depth % 16 == 0)
+                        && relaxation.status == ExactRelaxation.Status.OPTIMAL
+                        && (best.value == null || relaxation.objective.ceil().compareTo(best.value) < 0))
+                    relaxation = strengthen(base, bounds, relaxation, budget);
             } finally {
-            }
-            if (relaxation.status == ExactRelaxation.Status.INFEASIBLE) {
-                continue;
-            }
-            if (relaxation.status != ExactRelaxation.Status.OPTIMAL) {
-                incomplete = true;
-                if (incompleteReason == null) {
-                    incompleteReason = relaxation.reason;
-                }
-                continue;
             }
             if (relaxation.status == ExactRelaxation.Status.INFEASIBLE) {
                 continue;
@@ -988,6 +1401,38 @@ public final class IntegerSolver {
                 } finally {
                 }
                 if (candidate != null) best.consider(candidate);
+            }
+            if (best.value != null && relaxation.objective.ceil().compareTo(best.value) >= 0) continue;
+            if (limits != null && best.value != null && relaxation.reducedCosts != null) {
+                Rational room = Rational.of(best.value.subtract(BigInteger.ONE)).subtract(relaxation.objective);
+                boolean changed = false;
+                for (int c = 0; c < width; c++) {
+                    Rational rc = relaxation.reducedCosts[c];
+                    if (rc.signum() <= 0) continue;
+                    BigInteger cap = room.divide(rc).floor();
+                    if (limits.hi[c] == null || cap.compareTo(limits.hi[c]) < 0) {
+                        if (cap.compareTo(limits.lo[c]) < 0) {
+                            changed = true;
+                            limits.hi[c] = cap;
+                            break;
+                        }
+                        limits.hi[c] = cap;
+                        changed = true;
+                    }
+                }
+                if (changed) {
+                    boolean impossible = false;
+                    for (int c = 0; c < width; c++)
+                        if (limits.hi[c] != null && limits.hi[c].compareTo(limits.lo[c]) < 0) impossible = true;
+                    if (impossible || !limits.refine(best.value, budget)) continue;
+                    relaxation = limits.tighten(base, bounds, relaxation, budget);
+                    if (relaxation.status == ExactRelaxation.Status.INFEASIBLE) continue;
+                    if (relaxation.status != ExactRelaxation.Status.OPTIMAL) {
+                        incomplete = true;
+                        incompleteReason = relaxation.reason;
+                        continue;
+                    }
+                }
             }
             if (startup == null && best.value != null && relaxation.reducedCosts != null) {
                 boolean[] basicVariables = new boolean[relaxation.vector.length];
@@ -1067,8 +1512,14 @@ public final class IntegerSolver {
                     continue;
                 }
             }
-            int fractional = splitBatches ? mostFractional(model, relaxation.vector)
-                    : fractionalDecision(model, relaxation.vector, branchOrder);
+            int fractional;
+            if (!splitBatches) {
+                fractional = fractionalDecision(model, relaxation.vector, branchOrder);
+            } else if (!tie && model.variables.size() >= 6) {
+                fractional = pricedFractional(relaxation, model);
+            } else {
+                fractional = mostFractional(model, relaxation.vector);
+            }
             if (fractional < 0) {
                 BigInteger[] executions = new BigInteger[model.variables.size()];
                 for (int col = 0; col < executions.length; col++) {
@@ -1104,7 +1555,38 @@ public final class IntegerSolver {
                 incomplete ? "incumbent 与合法下界之间仍有 gap" + detail : null);
     }
 
-    /** 生产模型优先拆离整数最远的批次，平局沿用稳定列序。 */
+    /** 对偶价与分数距离仅用于排序；非有限值回退精确距离，两个分支仍各自核对。 */
+    private static int pricedFractional(ExactRelaxation.Result rel, IntegerModel m) {
+        int chosen = -1;
+        double best = -1;
+        boolean[] infinite = m.infiniteSupply();
+        int[] mapping = new int[infinite.length];
+        int next = 0;
+        for (int i = 0; i < infinite.length; i++) mapping[i] = infinite[i] ? -1 : next++;
+        for (int j = 0; j < m.variables.size(); j++) {
+            Rational value = rel.vector[j];
+            if (value.isInteger()) continue;
+            BigInteger f = value.numerator.mod(value.denominator);
+            double distance = f.min(value.denominator.subtract(f)).doubleValue() / value.denominator.doubleValue();
+            if (!Double.isFinite(distance)) return mostFractional(m, rel.vector);
+            double gain = 0;
+            for (Map.Entry<Integer, BigInteger> t : m.columns.get(j).entrySet()) {
+                int row = mapping[t.getKey()];
+                if (t.getValue().signum() <= 0 || row < 0) continue;
+                Rational price = rel.dual[row];
+                gain += price.numerator.doubleValue() / price.denominator.doubleValue()
+                        * t.getValue().doubleValue();
+            }
+            double score = (1 + gain) * distance;
+            if (!Double.isFinite(score)) return mostFractional(m, rel.vector);
+            if (chosen < 0 || score > best) {
+                best = score;
+                chosen = j;
+            }
+        }
+        return chosen;
+    }
+
     private static int mostFractional(IntegerModel model, Rational[] vector) {
         int column = -1;
         Rational largest = Rational.ZERO;

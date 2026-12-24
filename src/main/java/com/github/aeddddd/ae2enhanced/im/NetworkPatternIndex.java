@@ -6,6 +6,7 @@ import appeng.api.networking.crafting.ICraftingGrid;
 import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.storage.data.IAEItemStack;
 import com.github.aeddddd.ae2enhanced.craftingapi.CraftingGridAccess;
+import com.github.aeddddd.ae2enhanced.storage.ResourceKey;
 
 import javax.annotation.Nullable;
 import java.util.*;
@@ -33,6 +34,7 @@ public final class NetworkPatternIndex {
     private final Map<IAEItemStack, Integer> requestSccId;
     private final Map<ICraftingPatternDetails, Boolean> cycleStepMemo = new ConcurrentHashMap<>();
     private final Map<ICraftingPatternDetails, List<IAEItemStack>> inputSnapshot;
+    private final Map<ICraftingPatternDetails, WeightEdges> weightsByPattern = new IdentityHashMap<>();
     /** 可请求单元缓存。 */
     private volatile RecipeUnitPartition requestUnitPartitionMemo;
     private volatile IntegerCraftingPlanner.Closure lastClosure;
@@ -65,6 +67,21 @@ public final class NetworkPatternIndex {
             Map<IAEItemStack, List<ICraftingPatternDetails>> patternSnapshot,
             Map<ICraftingPatternDetails, List<IAEItemStack>> inputSnapshot, CraftingGridAccess access) {
         this.inputSnapshot = inputSnapshot;
+        for (Map.Entry<ICraftingPatternDetails, List<IAEItemStack>> e : inputSnapshot.entrySet()) {
+            List<ResourceKey> outputs = new ArrayList<>(), inputs = new ArrayList<>();
+            IAEItemStack[] out = e.getKey().getCondensedOutputs();
+            if (out != null) {
+                for (IAEItemStack key : out) {
+                    ResourceKey item = ResourceKey.from(key);
+                    if (item != null) outputs.add(item);
+                }
+            }
+            for (IAEItemStack key : e.getValue()) {
+                ResourceKey item = ResourceKey.from(key);
+                if (item != null) inputs.add(item);
+            }
+            weightsByPattern.put(e.getKey(), new WeightEdges(outputs, inputs));
+        }
         this.byproduct = byproduct;
         this.consumers = consumers;
         this.sccId = sccId;
@@ -160,6 +177,24 @@ public final class NetworkPatternIndex {
         assertNoSignatureTies(snapshot);
         return new NetworkPatternIndex(byproduct, consumers, tarjanScc(orderedAdj), tarjanScc(orderedRequestAdj),
                 snapshot, inputsByPattern, access);
+    }
+
+    // 只缓存本索引样板的完整资源身份；不含库存、数量或优先级。
+    static final class WeightEdges {
+        final List<ResourceKey> outputs, inputs;
+
+        WeightEdges(List<ResourceKey> outputs, List<ResourceKey> inputs) {
+            this.outputs = Collections.unmodifiableList(outputs);
+            this.inputs = Collections.unmodifiableList(inputs);
+        }
+    }
+
+    WeightEdges edgesFor(ICraftingPatternDetails pattern) {
+        return weightsByPattern.get(pattern);
+    }
+
+    List<ICraftingPatternDetails> secondariesOf(IAEItemStack key) {
+        return byproduct.getOrDefault(key, Collections.emptyList());
     }
 
     List<IAEItemStack> inputsFor(ICraftingPatternDetails pattern) {

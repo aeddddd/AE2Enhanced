@@ -83,6 +83,52 @@ public final class IntegerModel {
         }
     }
 
+    // 仅用于零缺料候选的私有副本。首次达到门槛前，不能使用同键门槛不低于它的生产者。
+    private Map<SeedActivation, Map<Integer, BigInteger>> alternateProviders;
+
+    Map<Integer, BigInteger> sourcesFor(SeedActivation seed) {
+        return alternateProviders == null ? seedProviders(seed.resourceRow, startRound(seed.executionColumn))
+                : alternateProviders.get(seed);
+    }
+
+    IntegerModel alternateSources(SearchBudget budget) throws InterruptedException {
+        if (seedActivations.isEmpty()) return null;
+        budget.check();
+        Map<Integer, Map<Integer, BigInteger>> net = executionOutputs();
+        Map<SeedActivation, Map<Integer, BigInteger>> providers = new IdentityHashMap<>();
+        Map<Integer, Map<Integer, BigInteger>> thresholds = new HashMap<>();
+        for (SeedActivation seed : seedActivations) {
+            thresholds.computeIfAbsent(seed.executionColumn, ignored -> new HashMap<>())
+                    .merge(seed.resourceRow, seed.amount, BigInteger::max);
+        }
+        BitSet expanded = new BitSet();
+        for (SeedActivation seed : seedActivations) {
+            budget.check();
+            Map<Integer, BigInteger> sources = new TreeMap<>(sourcesFor(seed));
+            if (stockLimit(seed.resourceRow).compareTo(seed.amount) < 0) {
+                for (int j = 0; j < variables.size(); j++) {
+                    if ((j & 63) == 0) budget.check();
+                    if (j == seed.executionColumn || sources.containsKey(j)) continue;
+                    BigInteger q = net.get(j).get(seed.resourceRow);
+                    if (q == null || q.signum() <= 0) continue;
+                    BigInteger threshold = thresholds.getOrDefault(j, Collections.emptyMap()).get(seed.resourceRow);
+                    if (threshold != null && threshold.compareTo(seed.amount) >= 0) continue;
+                    sources.put(j, q);
+                    expanded.set(seed.activationColumn);
+                }
+            }
+            providers.put(seed, Collections.unmodifiableMap(sources));
+        }
+        budget.check();
+        if (expanded.isEmpty()) return null;
+        IntegerModel other = requiringStartup(Collections.emptyList());
+        other.alternateProviders = Collections.unmodifiableMap(providers);
+        for (int col = expanded.nextSetBit(0); col >= 0; col = expanded.nextSetBit(col + 1)) {
+            other.upper[col] = BigInteger.ONE;
+        }
+        return other;
+    }
+
     boolean isReturnedCatalyst(SeedActivation seed) {
         return returnedCatalysts.get(seed.activationColumn);
     }
@@ -90,8 +136,16 @@ public final class IntegerModel {
     IntegerModel requiringStartup(List<CoverRow> startup) {
         List<CoverRow> rows = new ArrayList<>(auxiliaryRows);
         rows.addAll(startup);
-        return new IntegerModel(resources, keys, variables, structuralColumns, kinds, columns, activityLinks,
+        IntegerModel copy = new IntegerModel(resources, keys, variables, structuralColumns, kinds, columns, activityLinks,
                 seedActivations, rows, b, cost, lower, upper, deficitCol, sourceCol, infiniteSupply, rawRows);
+        if (alternateProviders != null) {
+            // 添加启动行只收紧当前候选。普通构造器会按原层次封禁激活列，需恢复该候选的供种关系及界。
+            copy.alternateProviders = alternateProviders;
+            for (SeedActivation seed : seedActivations) {
+                copy.upper[seed.activationColumn] = upper[seed.activationColumn];
+            }
+        }
+        return copy;
     }
 
     private static void verifyCover(Map<Integer, BigInteger> coefficients, BigInteger rhs, BigInteger[] vector) {
@@ -507,7 +561,7 @@ public final class IntegerModel {
                 }
                 int row = seed.resourceRow;
                 // 每个种子只需在它自己的启动轮次前有库存或更早活动供种。
-                Map<Integer, BigInteger> providers = seedProviders(row, startRounds[seed.executionColumn]);
+                Map<Integer, BigInteger> providers = sourcesFor(seed);
                 BigInteger supply = providerSupply(providers, executions);
                 BigInteger need = seed.amount.subtract(supply).max(BigInteger.ZERO);
                 boolean covered = stockLimit(row).compareTo(need) >= 0;
@@ -603,7 +657,7 @@ public final class IntegerModel {
                 continue;
             }
             int row = seed.resourceRow;
-            BigInteger supply = providerSupply(seedProviders(row, startRounds[seed.executionColumn]), vector);
+            BigInteger supply = providerSupply(sourcesFor(seed), vector);
             int source = this.sourceCol[row];
             BigInteger stock = source < 0 ? BigInteger.ZERO : vector[source];
             if (stock.add(supply).compareTo(seed.amount) < 0) {

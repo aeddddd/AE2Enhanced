@@ -1,6 +1,7 @@
 package com.github.aeddddd.ae2enhanced.im;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigInteger;
@@ -40,6 +41,28 @@ public class RationalTest {
     private static void assertCanonical(Rational value) {
         assertTrue(value.denominator.signum() > 0);
         assertEquals(BigInteger.ONE, value.numerator.gcd(value.denominator));
+    }
+
+    @Test
+    void smallFractionBoundaryAndAccumulatorFallbackRemainExact() {
+        BigInteger edge = BigInteger.ONE.shiftLeft(30);
+        BigInteger d = edge.subtract(BigInteger.ONE);
+        Rational x = Rational.of(edge.negate(), d);
+        assertEquals(30, x.numerator.bitLength());
+        assertEquals(30, x.denominator.bitLength());
+        assertValue(x.add(x), edge.shiftLeft(1).negate(), d);
+        assertValue(x.divide(x.negate()), BigInteger.ONE.negate(), BigInteger.ONE);
+        Rational.Accumulator sum = new Rational.Accumulator(x);
+        sum.addProduct(x, Rational.ONE);
+        assertValue(sum.value(), edge.shiftLeft(1).negate(), d);
+        Rational.Accumulator product = new Rational.Accumulator(Rational.ONE);
+        product.addProduct(Rational.of(edge.negate()), Rational.of(BigInteger.valueOf(2)));
+        assertValue(product.value(), BigInteger.ONE.subtract(edge.shiftLeft(1)), BigInteger.ONE);
+        Rational huge = Rational.of(BigInteger.ONE.shiftLeft(512));
+        sum.addProduct(huge, x);
+        sum.subtractProduct(x, huge);
+        assertValue(sum.value(), edge.shiftLeft(1).negate(), d);
+        assertThrows(ArithmeticException.class, () -> Rational.of(BigInteger.ONE.shiftLeft(8192)));
     }
 
     @Test

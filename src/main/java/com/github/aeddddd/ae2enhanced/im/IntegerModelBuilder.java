@@ -309,22 +309,13 @@ public final class IntegerModelBuilder {
         Map<ResourceKey, Set<ResourceKey>> edges = new HashMap<>();
         for (ICraftingPatternDetails pattern : patterns) {
             if (budget != null) budget.check();
-            IAEItemStack[] outputs = pattern.getCondensedOutputs();
-            if (outputs == null) continue;
-            List<Set<ResourceKey>> inputsByOutput = new ArrayList<>(outputs.length);
-            for (IAEItemStack output : outputs) {
-                ResourceKey to = ResourceKey.from(output);
-                if (to != null) {
-                    inputsByOutput.add(edges.computeIfAbsent(to, ignored -> new java.util.LinkedHashSet<>()));
-                }
-            }
-            // 快照包含编码输入和全部替代键，不必在每个单元展开整单的变体组合。
-            for (IAEItemStack input : index.inputsFor(pattern)) {
-                if (budget != null) budget.check();
-                ResourceKey from = ResourceKey.from(input);
-                if (from == null) continue;
-                for (Set<ResourceKey> inputs : inputsByOutput) {
-                    inputs.add(from);
+            NetworkPatternIndex.WeightEdges links = index.edgesFor(pattern);
+            for (ResourceKey to : links.outputs) {
+                Set<ResourceKey> inputs = edges.computeIfAbsent(to, ignored -> new LinkedHashSet<>());
+                int checked = 0;
+                for (ResourceKey item : links.inputs) {
+                    if (budget != null && (checked++ & 63) == 0) budget.check();
+                    inputs.add(item);
                 }
             }
         }

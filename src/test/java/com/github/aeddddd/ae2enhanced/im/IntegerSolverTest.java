@@ -304,6 +304,58 @@ public class IntegerSolverTest {
     }
 
     @Test
+    public void boundedProductionWithSixColumnsMatchesAllFeasibleVectors() throws Exception {
+        Random random = new Random(24122026L);
+        boolean[] demand = { true, true, false };
+        BigInteger[] upper = { ONE, ONE, ONE, ONE, ONE, ONE };
+        int feasible = 0;
+        for (int trial = 0; trial < 48; trial++) {
+            BigInteger[][] a = new BigInteger[3][upper.length];
+            for (int j = 0; j < upper.length; j++) {
+                a[0][j] = BigInteger.valueOf(j % 2 == 0 ? 1 + random.nextInt(7) : -random.nextInt(4));
+                a[1][j] = BigInteger.valueOf(j % 2 == 1 ? 1 + random.nextInt(7) : -random.nextInt(4));
+                a[2][j] = BigInteger.valueOf(-random.nextInt(6));
+            }
+            BigInteger[] b = { BigInteger.valueOf(1 + random.nextInt(10)),
+                    BigInteger.valueOf(1 + random.nextInt(10)), ZERO };
+            List<BigInteger> best = null;
+            for (int mask = 0; mask < 1 << upper.length; mask++) {
+                BigInteger[] counts = new BigInteger[upper.length];
+                for (int j = 0; j < counts.length; j++) counts[j] = (mask & (1 << j)) == 0 ? ZERO : ONE;
+                List<BigInteger> candidate = evaluate(a, b, demand, counts);
+                if (candidate.get(1).signum() == 0 && (best == null || compare(candidate, best) < 0)) best = candidate;
+            }
+            IntegerModel m = model(a, b, demand, upper);
+            IntegerSolver.Result actual = IntegerSolver.solveProduction(m, Arrays.asList(0, 1), budget());
+            if (best == null) {
+                assertEquals(IntegerSolver.Status.INFEASIBLE, actual.status, "trial=" + trial);
+            } else {
+                feasible++;
+                assertEquals(IntegerSolver.Status.OPTIMAL, actual.status, actual.reason);
+                assertEquals(best, actual.objectives, "trial=" + trial);
+                m.verify(actual.vector);
+            }
+        }
+        assertTrue(feasible > 0 && feasible < 48);
+    }
+
+    @Test
+    public void singleActivityRespectsItsBoundAndOtherPositiveRows() throws Exception {
+        for (int cap = 0; cap <= 2; cap++) {
+            IntegerModel m = model(new BigInteger[][] {{ONE}, {ONE}}, new BigInteger[] {ONE, BigInteger.valueOf(2)},
+                    new boolean[] {true, false}, new BigInteger[] {BigInteger.valueOf(cap)});
+            IntegerSolver.Result result = IntegerSolver.solveProduction(m, Collections.singletonList(0), budget());
+            if (cap == 0) {
+                assertEquals(IntegerSolver.Status.INFEASIBLE, result.status);
+            } else {
+                assertEquals(IntegerSolver.Status.OPTIMAL, result.status);
+                assertEquals(BigInteger.valueOf(cap), result.executions[0]);
+                assertEquals(BigInteger.valueOf(2 - cap), result.objectives.get(0));
+            }
+        }
+    }
+
+    @Test
     public void arbitraryScaleUsesExactCeilingWithoutDoubleProjection() throws Exception {
         BigInteger demand = ONE.shiftLeft(53).add(ONE);
         IntegerModel model = model(new BigInteger[][] { { BigInteger.valueOf(4) } },
