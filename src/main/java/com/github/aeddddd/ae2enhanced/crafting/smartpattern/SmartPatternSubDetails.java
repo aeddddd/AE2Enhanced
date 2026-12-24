@@ -37,9 +37,17 @@ public class SmartPatternSubDetails implements ICraftingPatternDetails, ReturnsP
         this.condensedInputs = condenseStacks(recipe.getInputs());
         this.condensedOutputs = condenseStacks(recipe.getOutputs());
         int hash = Boolean.hashCode(recipe.isCrafting());
-        hash = 31 * hash + Arrays.hashCode(recipe.getInputs());
-        hash = 31 * hash + Arrays.hashCode(recipe.getOutputs());
-        this.cachedHashCode = hash;
+        hash = 31 * hash + stackHash(recipe.getInputs());
+        hash = 31 * hash + stackHash(recipe.getOutputs());
+        this.cachedHashCode = 31 * hash + recipe.getReturns().hashCode();
+    }
+
+    private static int stackHash(IAEItemStack[] slots) {
+        int hash = Arrays.hashCode(slots);
+        for (IAEItemStack stack : slots) {
+            hash = 31 * hash + (stack == null ? 0 : Long.hashCode(stack.getStackSize()));
+        }
+        return hash;
     }
 
     @Override
@@ -172,9 +180,7 @@ public class SmartPatternSubDetails implements ICraftingPatternDetails, ReturnsP
         SmartPatternSubDetails other = (SmartPatternSubDetails) obj;
         // 哈希短路:不等则必然不相等,跳过深层 NBT 比较
         if (this.cachedHashCode != other.cachedHashCode) return false;
-        return recipe.isCrafting() == other.recipe.isCrafting()
-            && Arrays.equals(recipe.getInputs(), other.recipe.getInputs())
-            && Arrays.equals(recipe.getOutputs(), other.recipe.getOutputs());
+        return SmartPatternData.recipesEqual(recipe, other.recipe);
     }
 
     @Override

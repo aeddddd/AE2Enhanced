@@ -113,6 +113,7 @@ final class IntegerScheduler {
         ready.set(0, executions.size());
         Map<IAEItemStack, List<Integer>> waiting = new HashMap<>();
         int unfinished = executions.size();
+        int nextRepeatCheck = 64;
         BigInteger fairBatch = BigInteger.ONE;
         boolean progress = true;
         while (progress) {
@@ -181,6 +182,15 @@ final class IntegerScheduler {
                 steps.add(new ScheduleWitness.Step(execution, cap));
                 progress = true;
                 progressed++;
+                if (unfinished > 1 && steps.size() >= nextRepeatCheck && steps.size() >= unfinished) {
+                    // 检查成本与后缀长度成正比。交错采样，避免只在同一轮的中间检查。
+                    nextRepeatCheck = steps.size() + unfinished + 1;
+                    if (repeatTail(patternIndex, model, steps, unfinished, remaining, network, crafted, used,
+                            targets, budget)) {
+                        return finish(patternIndex, stock, targets, steps, remaining, executions, network, crafted,
+                                used, emissions, capturePartial);
+                    }
+                }
                 if (steps.size() > STEP_LIMIT) {
                     return failure("IM 调度步数预算耗尽",
                             capturePartial ? partial(steps, remaining, executions, network, crafted, used, emissions,
@@ -219,6 +229,78 @@ final class IntegerScheduler {
         BigInteger loss = net.negate();
         return cap.min(loss.equals(gross) ? available.divide(gross)
                 : available.subtract(gross).divide(loss).add(BigInteger.ONE));
+    }
+
+    /** 只压缩能直接完成全部剩余执行的整轮；证明失败不改变库存和部分见证。 */
+    private static boolean repeatTail(NetworkPatternIndex index, Model model, List<ScheduleWitness.Step> steps,
+            int width, BigInteger[] remaining, Map<IAEItemStack, BigInteger> network,
+            Map<IAEItemStack, BigInteger> crafted, Map<IAEItemStack, BigInteger> used,
+            Map<IAEItemStack, BigInteger> targets, SearchBudget budget) throws InterruptedException {
+        int start = steps.size() - width;
+        BitSet seen = new BitSet();
+        BigInteger rounds = BigInteger.ZERO;
+        for (int j = start; j < steps.size(); j++) {
+            if ((j & 63) == 0) budget.check();
+            int slot = model.slotOf(steps.get(j).execution);
+            if (seen.get(slot) || remaining[slot].signum() == 0) return false;
+            seen.set(slot);
+            rounds = rounds.gcd(remaining[slot]);
+            if (rounds.equals(BigInteger.ONE)) return false;
+        }
+        // 末轮不满批时，按剩余次数的公约数重新取整轮，而不是要求能整除上一次投料量。
+        if (steps.size() + width > STEP_LIMIT) return false;
+        List<ScheduleWitness.Step> tail = new ArrayList<>(width);
+        Map<IAEItemStack, BigInteger> delta = new HashMap<>();
+        Map<IAEItemStack, BigInteger> minimum = new HashMap<>();
+        Map<IAEItemStack, BigInteger> draws = new HashMap<>();
+        for (int j = start; j < steps.size(); j++) {
+            if ((j & 63) == 0) budget.check();
+            ScheduleWitness.Step step = steps.get(j);
+            int slot = model.slotOf(step.execution);
+            BigInteger count = remaining[slot].divide(rounds);
+            tail.add(j == start ? new ScheduleWitness.Step(step.execution, count, width, rounds)
+                    : new ScheduleWitness.Step(step.execution, count));
+            Map<IAEItemStack, BigInteger> changes = model.netChanges.get(slot);
+            for (Map.Entry<IAEItemStack, Long> input : model.inputs.get(slot).entrySet()) {
+                IAEItemStack key = input.getKey();
+                // 与 apply 一致：自返还只需首套毛投入和其后的净损耗。
+                BigInteger loss = changes.get(key).negate().max(BigInteger.ZERO);
+                BigInteger draw = BigInteger.valueOf(input.getValue()).add(loss.multiply(count.subtract(BigInteger.ONE)));
+                draws.merge(key, draw, BigInteger::add);
+                minimum.merge(key, draw.subtract(delta.getOrDefault(key, BigInteger.ZERO)), BigInteger::max);
+            }
+            for (Map.Entry<IAEItemStack, BigInteger> change : changes.entrySet()) {
+                if (index.canEmit(change.getKey())) return false;
+                delta.merge(change.getKey(), change.getValue().multiply(count), BigInteger::add);
+            }
+        }
+        // 每个前缀库存是轮号的仿射函数；净耗键在末轮最紧，其余键在首轮最紧。
+        for (Map.Entry<IAEItemStack, BigInteger> need : minimum.entrySet()) {
+            IAEItemStack key = need.getKey();
+            BigInteger shift = delta.get(key).min(BigInteger.ZERO).multiply(rounds.subtract(BigInteger.ONE));
+            if (available(network, crafted, key).add(shift).compareTo(need.getValue()) < 0) return false;
+        }
+        Map<IAEItemStack, BigInteger> extracted = new HashMap<>();
+        Map<IAEItemStack, BigInteger> produced = new HashMap<>();
+        for (Map.Entry<IAEItemStack, BigInteger> change : delta.entrySet()) {
+            IAEItemStack key = change.getKey();
+            BigInteger take = network.getOrDefault(key, BigInteger.ZERO)
+                    .min(draws.getOrDefault(key, BigInteger.ZERO).multiply(rounds));
+            if (take.signum() > 0) extracted.put(key, take);
+            produced.put(key, crafted.getOrDefault(key, BigInteger.ZERO).add(take).add(change.getValue().multiply(rounds)));
+        }
+        for (Map.Entry<IAEItemStack, BigInteger> target : targets.entrySet()) {
+            if (produced.getOrDefault(target.getKey(), crafted.getOrDefault(target.getKey(), BigInteger.ZERO))
+                    .compareTo(target.getValue()) < 0) return false;
+        }
+        extracted.forEach((key, amount) -> {
+            network.merge(key, amount.negate(), BigInteger::add);
+            used.merge(key, amount, BigInteger::add);
+        });
+        crafted.putAll(produced);
+        for (int i = seen.nextSetBit(0); i >= 0; i = seen.nextSetBit(i + 1)) remaining[i] = BigInteger.ZERO;
+        steps.addAll(tail);
+        return true;
     }
 
     /** 只保留前几个受阻样板。库存、预留分别报告，不把临时等待当作整单缺料。 */
@@ -432,6 +514,15 @@ final class IntegerScheduler {
      */
     private static final class Model {
         final List<IntegerPlan.Execution> executions;
+        private Map<IntegerPlan.Execution, Integer> slots;
+
+        int slotOf(IntegerPlan.Execution execution) {
+            if (slots == null) {
+                slots = new IdentityHashMap<>();
+                for (int i = 0; i < executions.size(); i++) slots.put(executions.get(i), i);
+            }
+            return slots.get(execution);
+        }
         final List<Map<IAEItemStack, Long>> inputs;
         final List<Map<IAEItemStack, Long>> returns;
         final List<Map<IAEItemStack, BigInteger>> netChanges;

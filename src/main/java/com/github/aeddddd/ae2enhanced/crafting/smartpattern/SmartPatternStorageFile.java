@@ -29,6 +29,7 @@ import java.util.UUID;
  *   recipes: NBTTagList { ... }
  *   conflictMask: String (Base64)
  *   disabledMask: String (Base64)
+ *   recipeIds: int[], nextRecipeId: int, lastDeletion: long (首次删除后写入)
  * }
  */
 public class SmartPatternStorageFile {

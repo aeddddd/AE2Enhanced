@@ -54,7 +54,9 @@ public final class SmartPatternRepository implements AutoCloseable {
     /** 旧内嵌数据仅在 expectedRevision 仍匹配时迁移；已有更新 revision 不会被旧 Tile 覆盖。 */
     @Nonnull
     public UpdateResult migrate(@Nonnull SmartPatternData data, long expectedRevision) {
-        return compareAndSet(data.getPatternDataId(), expectedRevision, current -> data);
+        // 绑定/旧 Tile 迁移不能重置共享配方编号；删除与追加只经 edit 分配编号。
+        return compareAndSet(data.getPatternDataId(), expectedRevision,
+                current -> current == null || current.sameNumbering(data) ? data : null);
     }
 
     @Nonnull
@@ -88,7 +90,9 @@ public final class SmartPatternRepository implements AutoCloseable {
             }
             changed = changed.copy();
             if (current != null) {
-                changed.setDisabledMask(current.data().getDisabledMask());
+                SmartPatternData previous = current.data();
+                changed.setDisabledMask(changed.resolveDisabled(previous.getDisabledMask(), currentRevision,
+                        previous.disabledIds()));
             } else {
                 changed.setDisabledMask(new java.util.BitSet());
             }

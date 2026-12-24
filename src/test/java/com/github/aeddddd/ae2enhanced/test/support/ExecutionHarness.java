@@ -9,6 +9,7 @@ import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.storage.data.IAEItemStack;
 
 import com.github.aeddddd.ae2enhanced.im.RecursiveCraftingHelper;
+import com.github.aeddddd.ae2enhanced.craftingapi.ReturnsProvider;
 import com.github.aeddddd.ae2enhanced.specialcrafting.RoundQuotaScheduler;
 
 /**
@@ -235,6 +236,10 @@ public final class ExecutionHarness {
                 continue;
             }
             inFlight.merge(RecursiveCraftingHelper.canon(output), output.getStackSize(), Long::sum);
+        }
+        if (!pattern.isCraftable() && pattern instanceof ReturnsProvider) {
+            ((ReturnsProvider) pattern).returnsPerCraft().forEach((key, amount) ->
+                    inFlight.merge(RecursiveCraftingHelper.canon(key), amount, Math::addExact));
         }
     }
 

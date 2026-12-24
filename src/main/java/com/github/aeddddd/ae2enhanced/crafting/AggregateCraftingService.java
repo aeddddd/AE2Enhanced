@@ -16,6 +16,7 @@ import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import com.github.aeddddd.ae2enhanced.crafting.compat.MMCEAdditionReflect;
 import com.github.aeddddd.ae2enhanced.crafting.compat.RCIntelligentBlockingReflect;
 import com.github.aeddddd.ae2enhanced.craftingapi.SpecialCraftingPorts;
+import com.github.aeddddd.ae2enhanced.craftingapi.ReturnsProvider;
 import com.github.aeddddd.ae2enhanced.observation.Observations;
 import net.minecraft.inventory.InventoryCrafting;
 import net.minecraft.item.ItemStack;
@@ -60,26 +61,13 @@ public final class AggregateCraftingService {
     public static boolean dispatch(CraftingCpuAdapter cpu, boolean coreCluster, ICraftingMedium medium,
             ICraftingPatternDetails details, InventoryCrafting table, IEnergyGrid energy,
             ICreativeEnergyAccess creative, PushCall original, PushCall extractionFallback, PushCall scaledPush) {
-        if (!CpuExecutionSemantics.batchedDispatch()) {
-            return original.call(medium, details, table);
-        }
         CraftingCpuExecutionContext context = cpu.context();
-        long quotaAllowance = Long.MAX_VALUE;
-        boolean quotaTracked = false;
-        if (context.specialMarked()) {
-            Map<ICraftingPatternDetails, Long> snapshot = context.remainingSnapshot();
-            if (snapshot != null) {
-                long allowance = SpecialCraftingPorts.get().pushAllowance(context, details, cpu.finalOutput(), snapshot);
-                if (allowance != Long.MAX_VALUE) {
-                    quotaTracked = true;
-                    long pushed = context.quotaPushedThisTick() == null ? 0L
-                            : context.quotaPushedThisTick().getOrDefault(details, 0L);
-                    quotaAllowance = allowance - pushed;
-                }
-            }
-        }
+        long quotaAllowance = remainingQuota(cpu, details);
+        boolean quotaTracked = quotaAllowance != Long.MAX_VALUE;
+        if (quotaAllowance <= 0) return false;
         long batch = 1;
-        if (!DISABLE_AGGREGATE && !details.isCraftable()) {
+        boolean retrySingle = false;
+        if (CpuExecutionSemantics.batchedDispatch() && !DISABLE_AGGREGATE && !details.isCraftable()) {
             try {
                 if (isBatchTarget(medium)) {
                     batch = computeBatch(cpu, details, table, medium);
@@ -93,17 +81,18 @@ public final class AggregateCraftingService {
             if (!coreCluster) {
                 batch = Math.min(batch, Math.max(1L, cpu.remainingOperations()));
             }
+            if (quotaAllowance != Long.MAX_VALUE) {
+                batch = Math.min(batch, quotaAllowance);
+            }
             Long ceiling = context.batchCeilings().get(medium);
             if (ceiling != null) {
+                retrySingle = batch > 1 && ceiling == 1L;
                 batch = Math.min(batch, ceiling);
-            }
-            if (quotaAllowance != Long.MAX_VALUE) {
-                batch = Math.min(batch, Math.max(1L, quotaAllowance));
             }
         }
 
         double perSet = 0;
-        boolean creativeEnergy = energy != null && creative.ae2e$hasCreativeEnergy(energy);
+        boolean creativeEnergy = batch > 1 && energy != null && creative.ae2e$hasCreativeEnergy(energy);
         if (batch > 1 && !creativeEnergy) {
             for (IAEItemStack input : details.getInputs()) {
                 if (input != null) {
@@ -120,7 +109,11 @@ public final class AggregateCraftingService {
             }
         }
         if (batch <= 1) {
-            return original.call(medium, details, table);
+            boolean pushed = original.call(medium, details, table);
+            if (pushed && retrySingle) context.acceptedSingle(medium);
+            if (pushed && quotaTracked) context.recordQuotaPushed(details, 1L);
+            if (pushed) expectProcessingReturns(cpu, details, 1);
+            return pushed;
         }
 
         IMEInventory<IAEItemStack> inventory = cpu.inventory();
@@ -143,20 +136,28 @@ public final class AggregateCraftingService {
                 break;
             }
         }
+        double charged = 0;
+        if (extractedAll && !creativeEnergy && perSet > 0 && energy != null) {
+            double needed = perSet * (batch - 1);
+            charged = energy.extractAEPower(needed, Actionable.MODULATE, PowerMultiplier.CONFIG);
+            extractedAll = charged >= needed - Math.ulp(needed);
+        }
         if (!extractedAll) {
+            refundPower(energy, charged);
             for (IAEItemStack extra : extras) {
                 inventory.injectItems(extra, Actionable.MODULATE, cpu.machineSource());
             }
             debug(medium, "extras-extraction-shortfall");
-            return extractionFallback.call(medium, details, table);
+            boolean pushed = extractionFallback.call(medium, details, table);
+            if (pushed && quotaTracked) context.recordQuotaPushed(details, 1L);
+            if (pushed) expectProcessingReturns(cpu, details, 1);
+            return pushed;
         }
 
-        if (!creativeEnergy && perSet > 0 && energy != null) {
-            energy.extractAEPower(perSet * (batch - 1), Actionable.MODULATE, PowerMultiplier.CONFIG);
-        }
         boolean result = scaledPush.call(medium, details, scaleTable(table, batch));
         if (!result) {
-            context.batchCeilings().put(medium, Math.max(1L, batch / 2));
+            context.rejectedBatch(medium, batch);
+            refundPower(energy, charged);
             for (IAEItemStack extra : extras) {
                 inventory.injectItems(extra, Actionable.MODULATE, cpu.machineSource());
             }
@@ -170,13 +171,44 @@ public final class AggregateCraftingService {
         }
         Long ceiling = context.batchCeilings().get(medium);
         if (ceiling != null && batch >= ceiling && ceiling < (1L << 60)) {
-            context.batchCeilings().put(medium, Math.min(ceiling * 2, 1L << 60));
+            context.acceptedBatch(medium, ceiling);
         }
         if (quotaTracked) {
             context.recordQuotaPushed(details, batch);
         }
         correctCounts(cpu, details, batch - 1);
+        expectProcessingReturns(cpu, details, batch);
         return true;
+    }
+
+    static long remainingQuota(CraftingCpuAdapter cpu, ICraftingPatternDetails details) {
+        CraftingCpuExecutionContext context = cpu.context();
+        Map<ICraftingPatternDetails, Long> snapshot = context.remainingSnapshot();
+        if (!context.specialMarked() || snapshot == null) return Long.MAX_VALUE;
+        long allowed = SpecialCraftingPorts.get().pushAllowance(context, details, cpu.finalOutput(), snapshot);
+        if (allowed == Long.MAX_VALUE || context.quotaPushedThisTick() == null) return allowed;
+        return allowed - context.quotaPushedThisTick().getOrDefault(details, 0L);
+    }
+
+    private static void refundPower(IEnergyGrid energy, double charged) {
+        // UEL extractAEPower 按 multiplier 除回调用单位，injectPower 直接收 AE。
+        if (energy != null && charged > 0) {
+            double rejected = energy.injectPower(PowerMultiplier.CONFIG.multiply(charged), Actionable.MODULATE);
+            if (rejected > 0) AE2Enhanced.LOGGER.warn("[AE2E] CPU batch energy refund rejected: {} AE", rejected);
+        }
+    }
+
+    // UEL 负责第一套声明输出和工作台逐槽剩余物。处理机额外声明的返还涵盖首套。
+    static void expectProcessingReturns(CraftingCpuAdapter cpu, ICraftingPatternDetails details, long sets) {
+        if (!(details instanceof ReturnsProvider) || details.isCraftable() || cpu.waitingFor() == null) return;
+        ((ReturnsProvider) details).returnsPerCraft().forEach((key, amount) -> {
+            if (key == null || amount == null || amount <= 0) return;
+            IAEItemStack returned = key.copy();
+            returned.setStackSize(Math.multiplyExact(amount, sets));
+            cpu.postChange(returned.copy(), cpu.machineSource());
+            cpu.waitingFor().add(returned);
+            cpu.postCraftingStatusChange(returned.copy());
+        });
     }
 
     static boolean isBatchTarget(ICraftingMedium medium) {
@@ -256,10 +288,11 @@ public final class AggregateCraftingService {
             batch = Math.min(batch, Long.MAX_VALUE / input.getStackSize());
             if (batch <= 1) return 1;
             IAEItemStack probe = input.copy();
-            probe.setStackSize(Math.multiplyExact(input.getStackSize(), batch));
+            // 原生 executeCrafting 已将首套放入 table。这里只模拟额外提取，与实际扣料一致。
+            probe.setStackSize(Math.multiplyExact(input.getStackSize(), batch - 1));
             IAEItemStack available = inventory.extractItems(probe, Actionable.SIMULATE, cpu.machineSource());
             long availableSize = available == null ? 0 : available.getStackSize();
-            batch = Math.min(batch, availableSize / input.getStackSize());
+            batch = 1 + Math.min(batch - 1, availableSize / input.getStackSize());
             if (batch <= 1) {
                 debug(medium, "materials-insufficient per=" + input.getStackSize() + " avail=" + availableSize);
                 return 1;
@@ -269,6 +302,15 @@ public final class AggregateCraftingService {
             if (output != null && output.getStackSize() > 0) {
                 batch = Math.min(batch, Long.MAX_VALUE / output.getStackSize());
                 if (batch <= 1) return 1;
+            }
+        }
+        return limitForReturns(details, batch);
+    }
+
+    static long limitForReturns(ICraftingPatternDetails details, long batch) {
+        if (details instanceof ReturnsProvider && !details.isCraftable()) {
+            for (Long amount : ((ReturnsProvider) details).returnsPerCraft().values()) {
+                if (amount != null && amount > 0) batch = Math.min(batch, Long.MAX_VALUE / amount);
             }
         }
         return batch;

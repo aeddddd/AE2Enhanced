@@ -2,6 +2,8 @@ package com.github.aeddddd.ae2enhanced.test.lp;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -13,6 +15,9 @@ import appeng.api.storage.data.IAEItemStack;
 
 import com.github.aeddddd.ae2enhanced.diag.plansnapshot.PlanSnapshot;
 import com.github.aeddddd.ae2enhanced.im.NetworkPatternIndex;
+import com.github.aeddddd.ae2enhanced.im.IntegerCraftingPlanner;
+import com.github.aeddddd.ae2enhanced.im.IntegerPlan;
+import com.github.aeddddd.ae2enhanced.im.SearchBudget;
 import com.github.aeddddd.ae2enhanced.im.RecursiveCraftingHelper;
 import com.github.aeddddd.ae2enhanced.im.StableOrder;
 import com.github.aeddddd.ae2enhanced.test.support.SimulationEnv;
@@ -24,6 +29,53 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** 基准矩阵共享口径的聚焦测试：库存梯度、种子、NBT、请求排序与 LEAVES 兼容。 */
 public class SnapshotStockMatrixTest {
+
+    /** 20260915-211027：保留实际流体 NBT、罐产量、工作台与处理机两种明确返还。 */
+    @Test
+    void bewitchmentJarCanBeRefilledButCannotStartFromItsOwnFutureReturn() throws Exception {
+        for (boolean crafting : new boolean[]{true, false}) {
+            PlanSnapshot.StackRef target = ref(crafting ? "bewitchment:pentacle" : "bewitchment:focal_chalk", 1);
+            PlanSnapshot.StackRef jar = ref("bewitchment:empty_jar", 1);
+            PlanSnapshot.StackRef essence = ref("bewitchment:liquid_witchcraft", 1);
+            PlanSnapshot.StackRef fluid = ref("ae2fc:fluid_drop", 1000, "{Fluid:\"liquid_witchcraft\"}");
+            PlanSnapshot.StackRef first = ref(crafting ? "thermalfoundation:material" : "minecraft:gold_nugget", crafting ? 4 : 1);
+            first.meta = crafting ? 194 : 0;
+            PlanSnapshot.StackRef second = ref(crafting ? "minecraft:iron_nugget" : "bewitchment:ritual_chalk", crafting ? 4 : 1);
+            PlanSnapshot.PatternEntry use = pattern(Collections.singletonList(target), essence, first, second);
+            use.craftable = crafting;
+            use.returns = Collections.singletonList(jar);
+            PlanSnapshot.PatternEntry fill = pattern(Collections.singletonList(essence), jar, fluid);
+            PlanSnapshot.StackRef clay = ref("minecraft:clay_ball", 2);
+            PlanSnapshot.StackRef chunk = ref("aoa3:charged_runium_chunk", 1);
+            PlanSnapshot.StackRef material = ref("appliedenergistics2:material", 1);
+            material.meta = 1;
+            PlanSnapshot.PatternEntry make = pattern(Collections.singletonList(ref(jar.id, 4)), clay, chunk, material);
+            make.craftable = true;
+            PlanSnapshot snap = snapshot(target, Arrays.asList(use, fill, make));
+            int n = 100001;
+            for (PlanSnapshot.StackRef input : Arrays.asList(first, second, fluid)) {
+                PlanSnapshot.StackRef supply = ref(input.id, input.count * n, input.nbt);
+                supply.meta = input.meta;
+                snap.stock.add(supply);
+            }
+            Fixture f = new Fixture(snap);
+            Map<IAEItemStack, BigInteger> stock = new HashMap<>(SnapshotPlanSupport.stockFor(
+                    SnapshotPlanSupport.StockMode.SNAPSHOT, snap, f.env, f.index, null, f.items, f.root()).stock);
+            for (int jars : new int[]{0, 1, 0}) {
+                IAEItemStack empty = key(jar, f.items);
+                stock.put(empty, BigInteger.valueOf(jars));
+                boolean noStarter = jars == 0 && !stock.containsKey(key(clay, f.items));
+                IntegerPlan plan = IntegerCraftingPlanner.solve(f.index, f.root(), BigInteger.valueOf(n), stock,
+                        new SearchBudget(20000, 200000, 1000000, Long.MAX_VALUE));
+                assertEquals(!noStarter, plan.materializable(), plan.status + " " + plan.reason + plan.missing);
+                if (!noStarter) {
+                    assertEquals(BigInteger.valueOf(n), plan.witness.finalStock.get(f.root()));
+                    assertEquals(BigInteger.valueOf(jars == 0 ? 4 : 1), plan.witness.finalStock.get(empty));
+                }
+                for (PlanSnapshot.StackRef raw : make.inputs) stock.put(key(raw, f.items), BigInteger.valueOf(raw.count));
+            }
+        }
+    }
 
     private static PlanSnapshot.StackRef ref(String id, long count) {
         return ref(id, count, null);

@@ -37,6 +37,14 @@ public final class NetworkPatternIndex {
     private volatile RecipeUnitPartition requestUnitPartitionMemo;
     private volatile IntegerCraftingPlanner.Closure lastClosure;
 
+    /** 包含备选投入、同单元副产物和原料；库存只按此集合过滤，仍由原始库存快照定量。 */
+    public Set<IAEItemStack> requestKeys(IAEItemStack root, SearchBudget budget) throws InterruptedException {
+        IntegerCraftingPlanner.Closure closure = requestClosure(RecursiveCraftingHelper.canon(root), budget);
+        Set<IAEItemStack> keys = new HashSet<>();
+        for (List<IAEItemStack> members : closure.unitKeys.values()) keys.addAll(members);
+        return keys;
+    }
+
     IntegerCraftingPlanner.Closure requestClosure(IAEItemStack root, SearchBudget budget) throws InterruptedException {
         IntegerCraftingPlanner.Closure current = this.lastClosure;
         if (current == null || !current.root.equals(root)) {

@@ -19,7 +19,8 @@ public final class ScheduleWitness {
             Map<IAEItemStack, BigInteger> finalStock) {
         this.steps = Collections.unmodifiableList(new ArrayList<>(steps));
         this.initialStock = immutable(initialStock);
-        this.finalStock = immutable(finalStock);
+        // 调度结束后移交独占的规范键库存表，不再次复制全网物品。
+        this.finalStock = Collections.unmodifiableMap(finalStock);
     }
 
     private static Map<IAEItemStack, BigInteger> immutable(Map<IAEItemStack, BigInteger> source) {
@@ -33,10 +34,19 @@ public final class ScheduleWitness {
     public static final class Step {
         public final IntegerPlan.Execution execution;
         public final BigInteger count;
+        /** 从此步起 roundSize 步依次执行，共 repetitions 轮。普通步为 1/1。 */
+        public final int roundSize;
+        public final BigInteger repetitions;
 
         Step(IntegerPlan.Execution execution, BigInteger count) {
+            this(execution, count, 1, BigInteger.ONE);
+        }
+
+        Step(IntegerPlan.Execution execution, BigInteger count, int roundSize, BigInteger repetitions) {
             this.execution = execution;
             this.count = count;
+            this.roundSize = roundSize;
+            this.repetitions = repetitions;
         }
     }
 }

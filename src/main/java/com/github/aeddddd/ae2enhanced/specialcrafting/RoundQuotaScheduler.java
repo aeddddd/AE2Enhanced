@@ -253,12 +253,17 @@ public final class RoundQuotaScheduler {
         if (finalOutput == null || context.specialTotals() == null) {
             return false;
         }
+        return resolveQuota(context, finalOutput) != NO_QUOTA;
+    }
+
+    private static Quota resolveQuota(CraftingCpuState context, IAEItemStack finalOutput) {
         Quota quota = (Quota) context.specialQuota();
         if (quota == null) {
             quota = deriveQuota(context.specialTotals(), finalOutput);
-            context.specialQuota(quota == null ? NO_QUOTA : quota);
+            if (quota == null) quota = NO_QUOTA;
+            context.specialQuota(quota);
         }
-        return quota != NO_QUOTA;
+        return quota;
     }
 
     public static boolean hasQuota(CraftingCPUCluster cluster, IAEItemStack finalOutput) {
@@ -278,15 +283,17 @@ public final class RoundQuotaScheduler {
         if (finalOutput == null || context.specialTotals() == null) {
             return Collections.emptySet();
         }
-        Quota quota = (Quota) context.specialQuota();
-        if (quota == null) {
-            quota = deriveQuota(context.specialTotals(), finalOutput);
-            context.specialQuota(quota == null ? NO_QUOTA : quota);
-        }
+        Quota quota = resolveQuota(context, finalOutput);
         if (quota == NO_QUOTA) {
             return Collections.emptySet();
         }
-        return vetoedSet(quota, context.specialTotals(), remaining);
+        if (remaining != context.remainingSnapshot()) {
+            return vetoedSet(quota, context.specialTotals(), remaining);
+        }
+        Map<ICraftingPatternDetails, Long> allowances = new HashMap<>();
+        Set<ICraftingPatternDetails> vetoed = vetoedSet(quota, context.specialTotals(), remaining, allowances);
+        context.passAllowances(allowances);
+        return vetoed;
     }
 
     public static Set<ICraftingPatternDetails> vetoedSetForTick(CraftingCPUCluster cluster,
@@ -299,6 +306,12 @@ public final class RoundQuotaScheduler {
      */
     public static Set<ICraftingPatternDetails> vetoedSet(Quota quota,
             Map<ICraftingPatternDetails, Long> totals, Map<ICraftingPatternDetails, Long> remaining) {
+        return vetoedSet(quota, totals, remaining, null);
+    }
+
+    private static Set<ICraftingPatternDetails> vetoedSet(Quota quota,
+            Map<ICraftingPatternDetails, Long> totals, Map<ICraftingPatternDetails, Long> remaining,
+            Map<ICraftingPatternDetails, Long> allowances) {
         Map<Integer, Long> rounds = new HashMap<>();
         for (Map.Entry<ICraftingPatternDetails, Long> entry : quota.perRound.entrySet()) {
             long pushed = totals.getOrDefault(entry.getKey(), 0L) - remaining.getOrDefault(entry.getKey(), 0L);
@@ -317,10 +330,15 @@ public final class RoundQuotaScheduler {
             }
             long pushed = totals.get(pattern) - remaining.getOrDefault(pattern, 0L);
             long round = rounds.get(quota.component.get(pattern));
-            if (quota.waitsForReturn(pattern, leading) || pushed >= roundCap(entry.getValue(), round)) {
+            long cap = roundCap(entry.getValue(), round);
+            if (quota.waitsForReturn(pattern, leading) || pushed >= cap) {
                 vetoed.add(pattern);
+            } else if (allowances != null) {
+                allowances.put(pattern, Math.max(0L, cap - pushed));
             }
         }
+        // 跨环样板可能同时受轮次和回流保护约束，否决优先。
+        if (allowances != null) vetoed.forEach(pattern -> allowances.put(pattern, 0L));
         return vetoed;
     }
 
@@ -343,13 +361,12 @@ public final class RoundQuotaScheduler {
         if (finalOutput == null || totals == null || !totals.containsKey(details)) {
             return Long.MAX_VALUE;
         }
-        Quota quota = (Quota) context.specialQuota();
-        if (quota == null) {
-            quota = deriveQuota(totals, finalOutput);
-            context.specialQuota(quota == null ? NO_QUOTA : quota);
-        }
+        Quota quota = resolveQuota(context, finalOutput);
         if (quota == NO_QUOTA) {
             return Long.MAX_VALUE;
+        }
+        if (remaining == context.remainingSnapshot() && context.passAllowances() != null) {
+            return context.passAllowances().getOrDefault(details, Long.MAX_VALUE);
         }
         return allowance(quota, totals, remaining, details);
     }

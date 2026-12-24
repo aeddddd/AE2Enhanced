@@ -149,6 +149,7 @@ public class ContainerSmartPatternInterface extends Container {
 
     public void setExpectedRevision(long expectedRevision) {
         this.expectedRevision = expectedRevision;
+        setScrollOffset(tile.getMiniGuiScrollOffset());
     }
 
     @Override

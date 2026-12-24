@@ -1,6 +1,9 @@
 package com.github.aeddddd.ae2enhanced.test.execution;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -15,6 +18,7 @@ import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.storage.data.IAEItemStack;
 
 import com.github.aeddddd.ae2enhanced.specialcrafting.RoundQuotaScheduler;
+import com.github.aeddddd.ae2enhanced.crafting.CraftingCpuExecutionContext;
 import com.github.aeddddd.ae2enhanced.test.support.ProcessingPatternBuilder;
 import com.github.aeddddd.ae2enhanced.test.support.ReusePatternBuilder;
 import com.github.aeddddd.ae2enhanced.test.support.SimulationEnv;
@@ -47,11 +51,13 @@ public class RoundQuotaSchedulerTest {
         Map<ICraftingPatternDetails, Long> remaining = new LinkedHashMap<>(totals);
         assertThat(RoundQuotaScheduler.vetoedSet(quota, totals, remaining)).containsExactlyInAnyOrder(larger, smaller);
         assertThat(RoundQuotaScheduler.allowance(quota, totals, remaining, borrow)).isEqualTo(3L);
+        assertPassMatchesReference(totals, remaining, t);
         remaining.remove(borrow);
         remaining.put(larger, 1L);
         assertThat(RoundQuotaScheduler.vetoedSet(quota, totals, remaining)).contains(smaller).doesNotContain(larger);
         assertThat(RoundQuotaScheduler.allowance(quota, totals, remaining, smaller)).isZero();
         assertThat(RoundQuotaScheduler.allowance(quota, totals, remaining, larger)).isOne();
+        assertPassMatchesReference(totals, remaining, t);
         remaining.put(larger, 0L);
         assertThat(RoundQuotaScheduler.vetoedSet(quota, totals, remaining)).doesNotContain(smaller);
         assertThat(RoundQuotaScheduler.allowance(quota, totals, remaining, smaller)).isEqualTo(3L);
@@ -112,11 +118,29 @@ public class RoundQuotaSchedulerTest {
         assertThat(RoundQuotaScheduler.vetoedSet(quota, totals, remaining)).containsExactlyInAnyOrder(bridge, drain);
         assertThat(RoundQuotaScheduler.allowance(quota, totals, remaining, upstream)).isEqualTo(1L);
         assertThat(RoundQuotaScheduler.allowance(quota, totals, remaining, bridge)).isZero();
+        assertPassMatchesReference(totals, remaining, t);
         remaining.remove(upstream);
         assertThat(RoundQuotaScheduler.vetoedSet(quota, totals, remaining)).containsExactly(drain);
         assertThat(RoundQuotaScheduler.isPushAllowed(quota, totals, remaining, bridge)).isTrue();
+        assertPassMatchesReference(totals, remaining, t);
         remaining.remove(bridge);
         assertThat(RoundQuotaScheduler.allowance(quota, totals, remaining, drain)).isEqualTo(Long.MAX_VALUE);
+        assertPassMatchesReference(totals, remaining, t);
+    }
+
+    private static void assertPassMatchesReference(Map<ICraftingPatternDetails, Long> totals,
+            Map<ICraftingPatternDetails, Long> remaining, IAEItemStack output) {
+        CraftingCpuExecutionContext cpu = new CraftingCpuExecutionContext();
+        cpu.specialTotals(totals);
+        cpu.remainingSnapshot(remaining);
+        RoundQuotaScheduler.Quota quota = RoundQuotaScheduler.deriveQuota(totals, output);
+        RoundQuotaScheduler.vetoedSetForTick(cpu, remaining, output);
+        for (ICraftingPatternDetails pattern : totals.keySet()) {
+            assertThat(RoundQuotaScheduler.pushAllowance(cpu, pattern, output, remaining))
+                    .isEqualTo(RoundQuotaScheduler.allowance(quota, totals, remaining, pattern));
+        }
+        cpu.clearSpecialPlan();
+        assertThat(cpu.passAllowances()).isNull();
     }
 
     /** θ 结构样板集:A→B、A→C、B+C→4A + 无关外部 pattern(dirt→stick). */
@@ -265,6 +289,53 @@ public class RoundQuotaSchedulerTest {
         assertThat(allowed).doesNotContain(p.crush);
     }
 
+    @Test
+    void firstAcyclicLookupSkipsQuotaAndAllowsPush() {
+        ThetaPatterns p = new ThetaPatterns();
+        CraftingCpuExecutionContext cpu = new CraftingCpuExecutionContext();
+        Map<ICraftingPatternDetails, Long> totals = new LinkedHashMap<>();
+        totals.put(p.external, 7L);
+        cpu.specialTotals(totals);
+        assertThat(RoundQuotaScheduler.hasQuota(cpu, p.stone)).isFalse();
+        Object marker = cpu.specialQuota();
+        assertThat(marker).isNotNull();
+        assertThat(RoundQuotaScheduler.hasQuota(cpu, p.stone)).isFalse();
+        assertThat(cpu.specialQuota()).isSameAs(marker);
+        cpu.specialTotals(totals);
+        assertThat(cpu.specialQuota()).isNull();
+        assertThat(RoundQuotaScheduler.pushAllowance(cpu, p.external, p.stone, totals)).isEqualTo(Long.MAX_VALUE);
+        cpu.specialTotals(totals);
+        assertThat(RoundQuotaScheduler.vetoedSetForTick(cpu, totals, p.stone)).isEmpty();
+    }
+
+    @Test
+    void repeatedPushesDoNotReadRemainingAfterPassPreparation() {
+        ThetaPatterns p = new ThetaPatterns();
+        CraftingCpuExecutionContext cpu = new CraftingCpuExecutionContext();
+        Map<ICraftingPatternDetails, Long> totals = new LinkedHashMap<>();
+        totals.put(p.crush, 4L);
+        totals.put(p.charge, 4L);
+        totals.put(p.back, 4L);
+        cpu.specialTotals(totals);
+        Map<ICraftingPatternDetails, Long> remaining = spy(new LinkedHashMap<>(totals));
+        cpu.remainingSnapshot(remaining);
+        cpu.vetoedThisTick(RoundQuotaScheduler.vetoedSetForTick(cpu, remaining, p.stone));
+        clearInvocations(remaining);
+        for (int i = 0; i < 1000; i++) {
+            assertThat(RoundQuotaScheduler.pushAllowance(cpu, p.crush, p.stone, remaining)).isOne();
+        }
+        verifyNoMoreInteractions(remaining);
+        Map<ICraftingPatternDetails, Long> other = new LinkedHashMap<>(totals);
+        other.put(p.crush, 3L);
+        assertThat(RoundQuotaScheduler.pushAllowance(cpu, p.crush, p.stone, other)).isZero();
+        cpu.remainingSnapshot(other);
+        assertThat(cpu.vetoedThisTick()).isNull();
+        assertThat(RoundQuotaScheduler.pushAllowance(cpu, p.crush, p.stone, other)).isZero();
+        RoundQuotaScheduler.vetoedSetForTick(cpu, other, p.stone);
+        cpu.endExecute();
+        assertThat(cpu.passAllowances()).isNull();
+    }
+
     /** T6+T7:API 一致性——单趟否决集 ≡ 逐次 isPushAllowed;allowance 符号 ≡ isPushAllowed,
      * 闭包外恒不受限(MAX);数值精确性(round 配额余量).GCD 大超轮比恢复断言见 T3. */
     @Test
@@ -281,6 +352,8 @@ public class RoundQuotaSchedulerTest {
         // 五种推进状态下:vetoedSet ≡ !isPushAllowed,allowance 符号 ≡ isPushAllowed
         long[][] progresses = { { 4, 4, 4, 7 }, { 3, 4, 4, 7 }, { 4, 3, 2, 5 }, { 0, 3, 4, 0 }, { 0, 0, 0, 0 } };
         ICraftingPatternDetails[] all = { p.crush, p.charge, p.back, p.external };
+        CraftingCpuExecutionContext cpu = new CraftingCpuExecutionContext();
+        cpu.specialTotals(totals);
         for (long[] prog : progresses) {
             Map<ICraftingPatternDetails, Long> remaining = new LinkedHashMap<>();
             for (int i = 0; i < all.length; i++) {
@@ -288,12 +361,16 @@ public class RoundQuotaSchedulerTest {
             }
             java.util.Set<ICraftingPatternDetails> vetoed =
                     RoundQuotaScheduler.vetoedSet(quota, totals, remaining);
+            cpu.beginExecute();
+            cpu.remainingSnapshot(remaining);
+            assertThat(RoundQuotaScheduler.vetoedSetForTick(cpu, remaining, p.stone)).isEqualTo(vetoed);
             for (ICraftingPatternDetails pattern : all) {
                 boolean allowed = RoundQuotaScheduler.isPushAllowed(quota, totals, remaining, pattern);
                 assertThat(vetoed.contains(pattern))
                         .as("remaining=%s pattern=%s", remaining, pattern)
                         .isEqualTo(!allowed);
                 long allowance = RoundQuotaScheduler.allowance(quota, totals, remaining, pattern);
+                assertThat(RoundQuotaScheduler.pushAllowance(cpu, pattern, p.stone, remaining)).isEqualTo(allowance);
                 assertThat(allowance > 0)
                         .as("remaining=%s pattern=%s allowance=%s", remaining, pattern, allowance)
                         .isEqualTo(allowed);

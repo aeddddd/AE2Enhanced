@@ -1,6 +1,7 @@
 package com.github.aeddddd.ae2enhanced.test.support;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -11,6 +12,7 @@ import net.minecraft.world.World;
 
 import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.storage.data.IAEItemStack;
+import com.github.aeddddd.ae2enhanced.craftingapi.ReturnsProvider;
 
 /**
  * 1.12.2 版处理样板构造器（对应 1.20.1 的 ProcessingPatternBuilder）.
@@ -44,10 +46,15 @@ public class ProcessingPatternBuilder {
     }
 
     public ICraftingPatternDetails build() {
+        return build(null);
+    }
+
+    /** 非 null 时每次执行显式返还一个指定容器，数量独立于输入槽。 */
+    public ICraftingPatternDetails build(IAEItemStack returnedContainer) {
         final IAEItemStack[] condensedInputs = condense(this.inputs);
         final IAEItemStack[] condensedOutputs = condense(java.util.Arrays.asList(this.outputs));
         final int priority = this.priority;
-        return new ICraftingPatternDetails() {
+        class Pattern implements ICraftingPatternDetails {
             @Override
             public ItemStack getPattern() {
                 return ItemStack.EMPTY;
@@ -101,7 +108,17 @@ public class ProcessingPatternBuilder {
             @Override
             public void setPriority(int p) {
             }
-        };
+        }
+        if (returnedContainer == null) return new Pattern();
+        IAEItemStack container = returnedContainer.copy();
+        container.setStackSize(1);
+        class ReturningPattern extends Pattern implements ReturnsProvider {
+            @Override
+            public Map<IAEItemStack, Long> returnsPerCraft() {
+                return Collections.singletonMap(container.copy(), 1L);
+            }
+        }
+        return new ReturningPattern();
     }
 
     static IAEItemStack[] condense(List<IAEItemStack> stacks) {

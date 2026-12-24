@@ -16,6 +16,7 @@ import net.minecraft.client.resources.I18n;
 import net.minecraft.entity.player.InventoryPlayer;
 import net.minecraft.inventory.Slot;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.ResourceLocation;
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
@@ -147,7 +148,14 @@ public class GuiSmartPatternInterface extends GuiContainer {
         return tile;
     }
 
-
+    @Override
+    public void updateScreen() {
+        super.updateScreen();
+        if (miniGuiScrollOffset != tile.getMiniGuiScrollOffset()) {
+            miniGuiScrollOffset = tile.getMiniGuiScrollOffset();
+            ((ContainerSmartPatternInterface) inventorySlots).setScrollOffset(miniGuiScrollOffset);
+        }
+    }
 
     @Override
     protected void drawGuiContainerBackgroundLayer(float partialTicks, int mouseX, int mouseY) {
@@ -606,7 +614,13 @@ public class GuiSmartPatternInterface extends GuiContainer {
 
         // 删除已禁用配方按钮
         if (mouseButton == 0 && isInDeleteDisabledButton(relX, relY)) {
-            AE2Enhanced.network.sendToServer(new PacketSmartPatternEdit(tile.getPos(), tile.getPatternRevision(), "deleteDisabled"));
+            SmartPatternData data = tile.getPatternData();
+            if (data != null && !data.getDisabledMask().isEmpty()) {
+                NBTTagCompound payload = new NBTTagCompound();
+                payload.setUniqueId("patternDataId", data.getPatternDataId());
+                AE2Enhanced.network.sendToServer(new PacketSmartPatternEdit(tile.getPos(), tile.getPatternRevision(),
+                        "deleteDisabled", payload));
+            }
             return;
         }
 

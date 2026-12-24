@@ -190,6 +190,83 @@ class SmartPatternRepositoryTest {
     }
 
     @Test
+    void deleteUsesLocalMaskAndKeepsSurvivorsDisabledAcrossCopiesAndRestarts() {
+        TileSmartPatternInterface editor = tile();
+        SmartPatternData initial = data(ID, 5);
+        assertThat(editor.bindWithData(BlockPos.ORIGIN, 0, initial.getTargetBlockId(), initial)).isTrue();
+        editor.getInventory().setStackInSlot(0, new ItemStack(ItemRegistry.SMART_BLANK_PATTERN));
+        assertThat(editor.encodePattern(1)).isTrue();
+        BitSet oldMask = new BitSet();
+        oldMask.set(2);
+        ItemStack old = ItemSmartPattern.createPattern(ID, oldMask, 5, initial.getTargetBlockId(), 1);
+        TileSmartPatternInterface stale = tile();
+        stale.getInventory().setStackInSlot(1, old.copy());
+        stale.lockRecipe(2);
+        assertThat(editor.deleteDisabledRecipes(1)).isFalse();
+        assertThat(editor.toggleRecipe(1, 1)).isTrue();
+        assertThat(editor.toggleRecipe(3, 1)).isTrue();
+        editor.lockRecipe(4);
+        assertThat(editor.deleteDisabledRecipes(1)).isTrue();
+        assertThat(editor.getLockedRecipeIndex()).isEqualTo(-1);
+        assertThat(editor.getPatternRevision()).isEqualTo(2);
+        assertThat(ItemSmartPattern.getRecipeCount(editor.getInventory().getStackInSlot(1))).isEqualTo(3);
+        assertThat(editor.getPatternData().getDisabledMask().isEmpty()).isTrue();
+        assertThat(stale.deleteDisabledRecipes(1)).isFalse();
+        assertThat(stale.getPatternRevision()).isEqualTo(2);
+        assertThat(stale.getLockedRecipeIndex()).isEqualTo(-1);
+        assertThat(stale.getPatternData().isDisabled(1)).isTrue();
+        assertThat(ItemSmartPattern.expandPatterns(old, world)).extracting(d -> d.getOutputs()[0].getItemDamage())
+                .containsExactly(0, 4);
+        ItemStack newer = ItemSmartPattern.createPattern(stale.getPatternData(), 2);
+        assertThat(repository.migrate(data(ID, 3), 2).committed()).isFalse();
+        assertThat(editor.toggleRecipe(0, 2)).isTrue();
+        assertThat(editor.deleteDisabledRecipes(2)).isTrue();
+        assertThat(editor.addNewRecipe(3)).isTrue();
+        restartScope();
+        for (ItemStack copy : new ItemStack[]{old, newer}) {
+            SmartPatternData current = repository.get(ID).data();
+            assertThat(current.getRecipeCount()).isEqualTo(3);
+            assertThat(ItemSmartPattern.resolveMask(copy, current)).isEqualTo(BitSet.valueOf(new long[]{1}));
+            assertThat(ItemSmartPattern.expandPatterns(copy, world).get(0).getOutputs()[0].getItemDamage()).isEqualTo(4);
+        }
+        assertThat(ItemSmartPattern.getDisabledMask(old)).isEqualTo(oldMask);
+    }
+
+    @Test
+    void deletingSortedConflictClearsLockAndShrinksLastPage() {
+        SmartPatternData initial = data(ID, 46);
+        initial.getRecipes().get(45).setOutput(0, initial.getRecipes().get(2).getOutputs()[0].copy());
+        initial.detectConflicts();
+        TileSmartPatternInterface editor = tile();
+        assertThat(editor.bindWithData(BlockPos.ORIGIN, 0, initial.getTargetBlockId(), initial)).isTrue();
+        assertThat(editor.getPatternData().getDisplayIndex(1)).isEqualTo(45);
+        editor.setScrollOffset(1);
+        editor.lockRecipe(45);
+        editor.setMiniGuiScrollOffset(4);
+        assertThat(editor.toggleRecipe(1, 1)).isTrue();
+        assertThat(editor.deleteDisabledRecipes(1)).isTrue();
+        assertThat(editor.getPatternData().hasConflicts()).isFalse();
+        assertThat(editor.getPatternData().getRecipeCount()).isEqualTo(45);
+        assertThat(editor.getScrollOffset()).isZero();
+        assertThat(editor.getMiniGuiScrollOffset()).isZero();
+        assertThat(editor.getLockedRecipeIndex()).isEqualTo(-1);
+        assertThat(editor.getRecipeDisplayInventory().getStackInSlot(44).getItemDamage()).isEqualTo(44);
+        assertThat(editor.getMiniGuiInventory().getStackInSlot(81).isEmpty()).isTrue();
+    }
+
+    @Test
+    void legacyFileMaskDoesNotSelectAnEnabledRecipeForDeletion() {
+        CompatibilityFixtures.copy(FIXTURE, tempDir.resolve("ae2enhanced/storage/smartpattern_" + ID + ".dat"));
+        TileSmartPatternInterface editor = tile();
+        editor.getInventory().setStackInSlot(1, ItemSmartPattern.createPattern(ID, new BitSet(), 1, "minecraft:furnace"));
+        assertThat(repository.get(ID).data().getEnabledCount()).isZero();
+        assertThat(editor.getPatternData().getEnabledCount()).isOne();
+        assertThat(editor.deleteDisabledRecipes(0)).isFalse();
+        assertThat(repository.get(ID).revision()).isZero();
+        assertThat(repository.get(ID).data().getRecipeCount()).isOne();
+    }
+
+    @Test
     void recyclingOneCopyDoesNotDeleteSharedFile() {
         repository.migrate(data(ID, 1), 0L);
         ItemStack copy = ItemSmartPattern.createPattern(ID, new BitSet(), 1,
@@ -278,6 +355,11 @@ class SmartPatternRepositoryTest {
             return data;
         });
         assertThat(failed.status()).isEqualTo(SmartPatternRepository.Status.SAVE_FAILED);
+        assertThat(failing.edit(ID, revision, data -> {
+            data.deleteDisabledRecipes(BitSet.valueOf(new long[]{1}), revision + 1);
+            return data;
+        }).status()).isEqualTo(SmartPatternRepository.Status.SAVE_FAILED);
+        assertThat(failing.get(ID).data().getRecipeCount()).isOne();
         assertThat(failing.get(ID).revision()).isEqualTo(revision);
         restartScope();
         assertThat(repository.get(ID).revision()).isEqualTo(revision);

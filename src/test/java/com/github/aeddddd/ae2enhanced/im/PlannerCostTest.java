@@ -40,6 +40,101 @@ import static org.mockito.Mockito.when;
 @Tag("benchmark")
 public class PlannerCostTest {
     @Test
+    public void treeOfLifeJointSearchRetainsAReplayablePlanWithinTheBranchBudget() throws Exception {
+        AE2TestBootstrap.boot();
+        PlanSnapshot snapshot = PlanSnapshot.load(new File("research/plansnapshot/plansnapshot-20260915-211027.json"));
+        Map<String, Item> items = new HashMap<>();
+        SimulationEnv env = SnapshotPlanSupport.envOf(snapshot, items);
+        NetworkPatternIndex index = NetworkPatternIndex.of(env.craftingGrid());
+        PlanSnapshot.StackRef target = snapshot.patterns.stream().map(p -> p.outputs.get(0))
+                .filter(o -> "mmceaddition:machine_data".equals(o.id) && o.nbt != null
+                        && o.nbt.contains("\"modularmachinery:tree_of_life\""))
+                .findFirst().orElseThrow(AssertionError::new);
+        IAEItemStack root = SnapshotPlanSupport.toAe(target, items);
+        for (int n : new int[]{64, 1000}) {
+            Map<IAEItemStack, BigInteger> stock = new HashMap<>(SnapshotPlanSupport.stockFor(StockMode.SNAPSHOT,
+                    snapshot, env, index, null, items, root).stock);
+            IntegerPlan plan = IntegerCraftingPlanner.solve(index, root, BigInteger.valueOf(n), stock,
+                    RequestConfigSnapshot.capture().newSearchBudget());
+            assertEquals(IntegerPlan.Status.INFEASIBLE, plan.status, plan.reason);
+            assertFalse(plan.materializable());
+            assertEquals(n == 64 ? 1 : 2, plan.missing.size());
+            assertNotNull(plan.partialWitness);
+            assertTrue(plan.partialStepsForTest() > 0);
+            assertNull(plan.verifyPartialWitnessForTest(index, stock));
+            plan.missing.forEach((k, v) -> stock.merge(k, v, BigInteger::add));
+            IntegerPlan supplied = IntegerCraftingPlanner.solve(index, root, BigInteger.valueOf(n), stock,
+                    RequestConfigSnapshot.capture().newSearchBudget());
+            assertTrue(supplied.materializable(), supplied.reason);
+            assertTrue(supplied.witness.finalStock.get(root).compareTo(BigInteger.valueOf(n)) >= 0);
+        }
+    }
+
+    @Test
+    public void bewitchmentCapturedOrdersAndJarStartup() throws Exception {
+        AE2TestBootstrap.boot();
+        PlanSnapshot snapshot = PlanSnapshot.load(new File("research/plansnapshot/plansnapshot-20260915-211027.json"));
+        Map<String, Item> items = new HashMap<>();
+        SimulationEnv env = SnapshotPlanSupport.envOf(snapshot, items);
+        NetworkPatternIndex index = NetworkPatternIndex.of(env.craftingGrid());
+        IAEItemStack jar = capturedKey(snapshot, items, "bewitchment:empty_jar", 0);
+        IAEItemStack filled = capturedKey(snapshot, items, "bewitchment:liquid_witchcraft", 0);
+        Map<IAEItemStack, BigInteger> stock = SnapshotPlanSupport.stockFor(StockMode.SNAPSHOT, snapshot,
+                env, index, null, items, jar).stock;
+        RequestConfigSnapshot config = RequestConfigSnapshot.capture();
+        Set<String> ids = new HashSet<>();
+        int feasible = 0, missing = 0;
+        for (PlanSnapshot.PatternEntry pattern : snapshot.patterns) {
+            PlanSnapshot.StackRef out = pattern.outputs.get(0);
+            if (!out.id.startsWith("bewitchment:") || !ids.add(out.id)) continue;
+            IAEItemStack root = SnapshotPlanSupport.toAe(out, items);
+            boolean returns = pattern.returns != null && !pattern.returns.isEmpty();
+            for (int n : returns ? new int[]{1, 64, 1000000} : new int[]{1}) {
+                IntegerPlan plan = IntegerCraftingPlanner.solve(index, root, BigInteger.valueOf(n), stock, config.newSearchBudget());
+                String order = out.id + " x" + n;
+                IAEItemStack request = root.copy();
+                request.setStackSize(n);
+                ImCraftingJob job = (ImCraftingJob) env.runIm(request);
+                assertNotNull(job.integerPlanForTest(), order + " " + job.unresolvedReasonForTest());
+                assertEquals(digest(plan), digest(job.integerPlanForTest()), order);
+                if (plan.materializable()) {
+                    feasible++;
+                    assertTrue(plan.witness.finalStock.get(root).compareTo(BigInteger.valueOf(n)) >= 0, order);
+                } else {
+                    missing++;
+                    assertEquals(IntegerPlan.Status.INFEASIBLE, plan.status, order + " " + plan.reason);
+                    assertFalse(plan.missing.isEmpty(), order);
+                }
+                if (n == 64 && out.id.endsWith("_chalk")) {
+                    assertEquals(1, plan.missing.size());
+                    assertEquals("bewitchment:birch_soul@0#", StableOrder.keyOf(plan.missing.keySet().iterator().next()));
+                    assertEquals(BigInteger.valueOf(64), plan.missing.values().iterator().next());
+                }
+            }
+        }
+        assertEquals(67, ids.size());
+        assertEquals(70, feasible);
+        assertEquals(23, missing);
+        Map<IAEItemStack, BigInteger> controlled = new HashMap<>(stock);
+        controlled.remove(filled);
+        IAEItemStack pentacle = capturedKey(snapshot, items, "bewitchment:pentacle", 0);
+        for (int jars : new int[]{0, 1, 4}) {
+            controlled.put(jar, BigInteger.valueOf(jars));
+            IntegerPlan plan = IntegerCraftingPlanner.solve(index, pentacle, BigInteger.valueOf(1000001),
+                    controlled, config.newSearchBudget());
+            assertTrue(plan.materializable(), plan.reason);
+            assertEquals(BigInteger.valueOf(jars == 0 ? 4 : jars), plan.witness.finalStock.get(jar));
+            assertTrue(plan.witness.steps.size() < 100);
+            Map<IAEItemStack, BigInteger> projected = new HashMap<>(controlled);
+            projected.keySet().retainAll(index.requestKeys(pentacle, config.newSearchBudget()));
+            IntegerPlan filtered = IntegerCraftingPlanner.solve(index, pentacle, BigInteger.valueOf(1000001),
+                    projected, config.newSearchBudget());
+            assertEquals(digest(plan), digest(filtered));
+            assertEquals(plan.witness.finalStock.get(jar), filtered.witness.finalStock.get(jar));
+        }
+    }
+
+    @Test
     public void mixedStockOrdersUseCapturedUpgradeAndCapacitorPatterns() throws Exception {
         AE2TestBootstrap.boot();
         PlanSnapshot snapshot = PlanSnapshot.load(new File("research/plansnapshot/plansnapshot-20260915-211027.json"));
@@ -124,6 +219,16 @@ public class PlannerCostTest {
         NetworkPatternIndex index = NetworkPatternIndex.of(env.craftingGrid());
         Map<IAEItemStack, BigInteger> stock = SnapshotPlanSupport.stockFor(StockMode.SNAPSHOT, snapshot,
                 env, index, null, items, root).stock;
+        Map<IAEItemStack, BigInteger> requestStock = new HashMap<>(stock);
+        RequestConfigSnapshot config = RequestConfigSnapshot.capture();
+        requestStock.keySet().retainAll(index.requestKeys(root, config.newSearchBudget()));
+        assertTrue(requestStock.size() < stock.size());
+        IAEItemStack bucket = capturedKey(snapshot, items, "minecraft:bucket", 0);
+        Map<IAEItemStack, BigInteger> seeds = GrowthSeeds.reserves(index,
+                index.requestClosure(RecursiveCraftingHelper.canon(root), config.newSearchBudget()), requestStock,
+                config.newSearchBudget());
+        assertEquals(BigInteger.valueOf(6), seeds.get(bucket));
+        assertFalse(seeds.keySet().stream().anyMatch(k -> StableOrder.keyOf(k).startsWith("forge:bucketfilled@")));
         for (long amount : new long[] { 1L, 1_000_000_000L, Long.MAX_VALUE }) {
             long[] wall = new long[11];
             String expected = null;
@@ -142,7 +247,12 @@ public class PlannerCostTest {
                 String actual = digest(plan);
                 if (expected == null) {
                     expected = actual;
-                    assertNull(plan.verifyPartialWitnessForTest(index, stock));
+                    assertNull(plan.verifyPartialWitnessForTest(index, requestStock));
+                    // 原网库存重算也必须得到相同的可见结果，并独立按全量快照重放。
+                    IntegerPlan full = IntegerCraftingPlanner.solve(index, root, BigInteger.valueOf(amount), stock,
+                            config.newSearchBudget());
+                    assertEquals(expected, digest(full));
+                    assertNull(full.verifyPartialWitnessForTest(index, stock));
                 }
                 assertEquals(expected, actual);
             }
@@ -436,7 +546,7 @@ public class PlannerCostTest {
             text.append(plan.witness == null ? "partial" : "full");
             for (ScheduleWitness.Step step : plan.witness == null ? plan.partialWitness.steps : plan.witness.steps) {
                 append(text, step.execution);
-                text.append(':').append(step.count);
+                text.append(':').append(step.count).append('/').append(step.roundSize).append('/').append(step.repetitions);
             }
         }
         byte[] hash = MessageDigest.getInstance("SHA-256").digest(text.toString().getBytes(StandardCharsets.UTF_8));

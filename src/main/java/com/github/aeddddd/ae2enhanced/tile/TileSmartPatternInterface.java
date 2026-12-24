@@ -22,6 +22,7 @@ import net.minecraftforge.items.ItemStackHandler;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
+import java.util.BitSet;
 import java.util.UUID;
 
 /**
@@ -79,8 +80,8 @@ public class TileSmartPatternInterface extends TileEntity {
     private final ItemStackHandler miniGuiInventory = new ItemStackHandler(90) {
         @Override
         protected void onContentsChanged(int slot) {
-            if (!isUpdatingMiniGui && world != null && !world.isRemote
-                    && lockedRecipeIndex >= 0 && patternData != null) {
+            if (isUpdatingMiniGui) return; // 载入及刷新显示槽不应写回或在载入半途标脏。
+            if (world != null && !world.isRemote && lockedRecipeIndex >= 0 && patternData != null) {
                 syncMiniGuiSlotToRecipe(slot);
             }
             markDirty();
@@ -176,17 +177,17 @@ public class TileSmartPatternInterface extends TileEntity {
         return id;
     }
 
-    private static void applyRecipeAction(@Nonnull SmartRecipe recipe, @Nonnull String action) {
+    private static boolean applyRecipeAction(@Nonnull SmartRecipe recipe, @Nonnull String action) {
         switch (action) {
             case "keepPrimary": recipe.keepPrimary(); break;
-            case "multiply2": recipe.multiplyAmounts(2); break;
-            case "multiply3": recipe.multiplyAmounts(3); break;
-            case "multiply4": recipe.multiplyAmounts(4); break;
-            case "multiply5": recipe.multiplyAmounts(5); break;
-            case "divide2": recipe.divideAmounts(2); break;
-            case "divide3": recipe.divideAmounts(3); break;
-            case "divide4": recipe.divideAmounts(4); break;
-            case "divide5": recipe.divideAmounts(5); break;
+            case "multiply2": return recipe.multiplyAmounts(2);
+            case "multiply3": return recipe.multiplyAmounts(3);
+            case "multiply4": return recipe.multiplyAmounts(4);
+            case "multiply5": return recipe.multiplyAmounts(5);
+            case "divide2": return recipe.divideAmounts(2);
+            case "divide3": return recipe.divideAmounts(3);
+            case "divide4": return recipe.divideAmounts(4);
+            case "divide5": return recipe.divideAmounts(5);
             case "add1": recipe.addToAmounts(1); break;
             case "add-1": recipe.addToAmounts(-1); break;
             case "rotateInputs": recipe.rotateInputs(); break;
@@ -195,8 +196,9 @@ public class TileSmartPatternInterface extends TileEntity {
             case "clearOutputs": recipe.clearOutputs(); break;
             case "stack": recipe.stackInputs(); break;
             case "unstack": recipe.unstackInputs(); break;
-            default: break;
+            default: return false;
         }
+        return true;
     }
 
     public boolean bindWithData(@Nullable BlockPos pos, int dim, @Nonnull String blockId,
@@ -213,7 +215,8 @@ public class TileSmartPatternInterface extends TileEntity {
                 .migrate(data, expectedForId);
         if (!result.committed() && result.status() != SmartPatternRepository.Status.STALE) return false;
         applySnapshot(result.snapshot());
-        if (patternData != null) patternData.setDisabledMask(data.getDisabledMask());
+        if (patternData != null) patternData.setDisabledMask(patternData.resolveDisabled(
+                data.getDisabledMask(), expectedForId, data.disabledIds()));
         if (result.committed()) {
             this.boundPos = pos;
             this.boundDim = dim;
@@ -296,8 +299,7 @@ public class TileSmartPatternInterface extends TileEntity {
             return false;
         }
 
-        ItemStack encoded = ItemSmartPattern.createPattern(patternDataId, patternData.getDisabledMask(),
-                patternData.getRecipeCount(), patternData.getTargetBlockId(), patternRevision);
+        ItemStack encoded = ItemSmartPattern.createPattern(patternData, patternRevision);
         if (output.isEmpty()) {
             input.shrink(1);
             if (input.isEmpty()) inventory.setStackInSlot(0, ItemStack.EMPTY);
@@ -320,7 +322,9 @@ public class TileSmartPatternInterface extends TileEntity {
         SmartPatternRepository.Snapshot snapshot = SmartPatternRepository.get(world).get(dataId);
         if (snapshot == null) return;
         applySnapshot(snapshot);
-        if (patternData != null) patternData.setDisabledMask(ItemSmartPattern.getDisabledMask(stack));
+        if (patternData != null) patternData.setDisabledMask(ItemSmartPattern.resolveMask(stack, patternData));
+        scrollOffset = Math.min(scrollOffset, getMaxPage());
+        miniGuiScrollOffset = 0;
         this.lockedRecipeIndex = -1;
         clearMiniGuiInventory();
         updateRecipeDisplay();
@@ -342,11 +346,7 @@ public class TileSmartPatternInterface extends TileEntity {
         if (attemptedRevision != patternRevision || patternDataId == null || world == null || world.isRemote) return;
         SmartPatternRepository.Snapshot current = SmartPatternRepository.get(world).get(patternDataId);
         if (current != null && current.revision() != patternRevision) {
-            java.util.BitSet disabled = patternData == null ? new java.util.BitSet() : patternData.getDisabledMask();
-            applySnapshot(current);
-            if (patternData != null) patternData.setDisabledMask(disabled);
-            lockedRecipeIndex = -1;
-            clearMiniGuiInventory();
+            applyEditedSnapshot(current, true);
             updateRecipeDisplay();
             markDirty();
             syncToClient();
@@ -452,7 +452,7 @@ public class TileSmartPatternInterface extends TileEntity {
         if (recipeIndex < 0 || patternData == null || recipeIndex >= patternData.getRecipeCount()) return false;
         boolean committed = commitEdit(expectedRevision, data -> {
             SmartRecipe recipe = data.getRecipes().get(recipeIndex);
-            applyRecipeAction(recipe, action);
+            if (!applyRecipeAction(recipe, action)) return null;
             data.detectConflicts();
             return data;
         });
@@ -465,16 +465,15 @@ public class TileSmartPatternInterface extends TileEntity {
     }
 
     public boolean deleteDisabledRecipes(long expectedRevision) {
-        boolean committed = commitEdit(expectedRevision, data -> {
-            data.deleteDisabledRecipes();
-            return data;
-        });
-        if (committed && lockedRecipeIndex >= 0) {
-            lockedRecipeIndex = -1;
-            clearMiniGuiInventory();
-        }
-        setScrollOffset(scrollOffset);
-        return committed;
+        if (patternData == null || expectedRevision != patternRevision || expectedRevision == Long.MAX_VALUE
+                || !patternData.getPatternDataId().equals(patternDataId)) return false;
+        ItemStack output = inventory.getStackInSlot(1);
+        if (!output.isEmpty() && !patternDataId.equals(ItemSmartPattern.getPatternDataId(output))) return false;
+        int count = patternData.getRecipeCount();
+        BitSet selected = (BitSet) patternData.getDisabledMask().clone();
+        if (selected.isEmpty() || selected.length() > count) return false;
+        return commitEdit(expectedRevision, data -> data.getRecipeCount() == count
+                && data.deleteDisabledRecipes(selected, expectedRevision + 1) == selected.cardinality() ? data : null);
     }
 
     public void replaceInAllRecipes(@Nonnull ItemStack from, @Nonnull ItemStack to) {
@@ -536,36 +535,41 @@ public class TileSmartPatternInterface extends TileEntity {
         return committed;
     }
 
+    private void applyEditedSnapshot(SmartPatternRepository.Snapshot snapshot, boolean stale) {
+        SmartPatternData previous = patternData;
+        long revision = patternRevision;
+        applySnapshot(snapshot);
+        if (patternData != null && previous != null) {
+            patternData.setDisabledMask(patternData.resolveDisabled(previous.getDisabledMask(), revision,
+                    previous.disabledIds()));
+        }
+        if (stale || patternData == null || previous != null && patternData.getRecipeCount() < previous.getRecipeCount()) {
+            lockedRecipeIndex = -1;
+            miniGuiScrollOffset = 0;
+            clearMiniGuiInventory();
+            scrollOffset = Math.min(scrollOffset, getMaxPage());
+        }
+    }
+
     private boolean commitEdit(long expectedRevision,
                                @Nonnull java.util.function.UnaryOperator<SmartPatternData> editor) {
-        if (patternDataId == null || world == null || world.isRemote) return false;
-        java.util.BitSet disabled = patternData == null ? new java.util.BitSet() : patternData.getDisabledMask();
+        if (patternDataId == null || world == null || world.isRemote || expectedRevision != patternRevision) return false;
         SmartPatternRepository.UpdateResult result = SmartPatternRepository.get(world)
                 .edit(patternDataId, expectedRevision, editor);
-        if (result.committed() || result.status() == SmartPatternRepository.Status.STALE) {
-            applySnapshot(result.snapshot());
-            if (patternData != null) patternData.setDisabledMask(disabled);
-        }
-        if (!result.committed()) {
-            lockedRecipeIndex = -1;
-            clearMiniGuiInventory();
-            updateRecipeDisplay();
-            syncToClient();
-            return false;
-        }
-        refreshEncodedPattern();
+        if (!result.committed() && result.status() != SmartPatternRepository.Status.STALE) return false;
+        applyEditedSnapshot(result.snapshot(), !result.committed());
+        if (result.committed()) refreshEncodedPattern();
         updateRecipeDisplay();
         markDirty();
         syncToClient();
-        return true;
+        return result.committed();
     }
 
     private void refreshEncodedPattern() {
         ItemStack output = inventory.getStackInSlot(1);
         if (output.isEmpty() || patternData == null
                 || !patternDataId.equals(ItemSmartPattern.getPatternDataId(output))) return;
-        ItemStack updated = ItemSmartPattern.createPattern(patternDataId, patternData.getDisabledMask(),
-                patternData.getRecipeCount(), patternData.getTargetBlockId(), patternRevision);
+        ItemStack updated = ItemSmartPattern.createPattern(patternData, patternRevision);
         isUpdatingEncodedPattern = true;
         try {
             inventory.setStackInSlot(1, updated);
@@ -746,6 +750,7 @@ public class TileSmartPatternInterface extends TileEntity {
         }
         clearPatternSnapshot();
         patternRevision = compound.getLong(NBT_PATTERN_REVISION);
+        long savedRevision = patternRevision;
         SmartPatternData embedded = compound.hasKey("patternData")
                 ? SmartPatternData.fromNBT(compound.getCompoundTag("patternData")) : null;
         if (world != null && world.isRemote) {
@@ -757,16 +762,25 @@ public class TileSmartPatternInterface extends TileEntity {
             SmartPatternRepository.UpdateResult migrated = SmartPatternRepository.get(world)
                     .migrate(embedded, patternRevision);
             applySnapshot(migrated.snapshot());
-            if (patternData != null) patternData.setDisabledMask(embedded.getDisabledMask());
+            if (patternData != null) patternData.setDisabledMask(patternData.resolveDisabled(
+                    embedded.getDisabledMask(), savedRevision, embedded.disabledIds()));
         } else if (compound.hasKey(NBT_PATTERN_DATA_ID + "Most")) {
             UUID dataId = compound.getUniqueId(NBT_PATTERN_DATA_ID);
             applySnapshot(SmartPatternRepository.get(world).get(dataId));
         }
         ItemStack encoded = inventory.getStackInSlot(1);
+        if (world != null && world.isRemote) return; // 客户端 DTO 已按当前共享版本映射。
         if (patternData != null && patternDataId != null
                 && patternDataId.equals(ItemSmartPattern.getPatternDataId(encoded))) {
-            patternData.setDisabledMask(ItemSmartPattern.getDisabledMask(encoded));
+            patternData.setDisabledMask(ItemSmartPattern.resolveMask(encoded, patternData));
         }
+        if (savedRevision != patternRevision) {
+            lockedRecipeIndex = -1;
+            miniGuiScrollOffset = 0;
+            scrollOffset = Math.min(scrollOffset, getMaxPage());
+        }
+        updateRecipeDisplay();
+        updateMiniGuiFromRecipe();
     }
 
     @Override

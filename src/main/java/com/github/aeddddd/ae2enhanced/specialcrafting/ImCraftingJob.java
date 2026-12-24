@@ -25,6 +25,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** IM 计划 Job；原生树只承载已验证结果，不是备用求解器。 */
 public class ImCraftingJob extends CraftingJob
@@ -75,7 +76,7 @@ public class ImCraftingJob extends CraftingJob
         return HugeProjection.fromStack(stack).toBigInteger();
     }
 
-    private Map<IAEItemStack, BigInteger> fullStock(MECraftingInventory original, SearchBudget budget)
+    private Map<IAEItemStack, BigInteger> requestStock(MECraftingInventory original, Set<IAEItemStack> keys, SearchBudget budget)
             throws InterruptedException {
         budget.check();
         // CraftingJob 构造时已经复制了网格库存。这里仅读取，物化使用独立的 availableCheck。
@@ -85,6 +86,7 @@ public class ImCraftingJob extends CraftingJob
             if ((visited++ & 255) == 0) {
                 budget.check();
             }
+            if (!keys.contains(stack)) continue;
             BigInteger amount = exactAmount(stack);
             if (amount.signum() > 0) {
                 stock.merge(RecursiveCraftingHelper.canon(stack), amount, BigInteger::add);
@@ -99,7 +101,7 @@ public class ImCraftingJob extends CraftingJob
                     budget.check();
                 }
                 IAEItemStack template = channel.createStack(stack.key().toItemStack());
-                if (template != null) {
+                if (template != null && keys.contains(template)) {
                     IAEItemStack key = RecursiveCraftingHelper.canon(template);
                     HugeCount aggregate = HugeCount.of(stock.getOrDefault(key, BigInteger.ZERO));
                     stock.put(key, exact.networkAmount(stack.key(), aggregate).toBigInteger());
@@ -301,9 +303,9 @@ public class ImCraftingJob extends CraftingJob
         long indexed = System.nanoTime();
         MECraftingInventory original = Ae2CraftingReflect.getOriginal(this);
         Ae2CraftingReflect.setAvailableCheck(this, new MECraftingInventory(original, false, false, false));
-        Map<IAEItemStack, BigInteger> stock = fullStock(original, budget);
-        long stocked = System.nanoTime();
         IAEItemStack output = this.getOutput();
+        Map<IAEItemStack, BigInteger> stock = requestStock(original, index.requestKeys(output, budget), budget);
+        long stocked = System.nanoTime();
         IntegerPlan plan = IntegerCraftingPlanner.solve(index, output, this.requested.toBigInteger(), stock, budget);
         long solved = System.nanoTime();
         if (config.imDebug) {

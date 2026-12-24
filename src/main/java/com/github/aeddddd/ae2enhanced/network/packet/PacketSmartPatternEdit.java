@@ -76,6 +76,8 @@ public class PacketSmartPatternEdit implements IMessage {
                     tile.addNewRecipe(revision);
                     return;
                 case "deleteDisabled":
+                    if (payload.hasUniqueId("patternDataId")
+                            && !payload.getUniqueId("patternDataId").equals(tile.getPatternDataId())) return;
                     tile.deleteDisabledRecipes(revision);
                     return;
                 case "toggle":

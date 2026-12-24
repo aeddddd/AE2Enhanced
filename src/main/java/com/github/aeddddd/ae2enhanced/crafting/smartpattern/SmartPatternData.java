@@ -8,6 +8,7 @@ import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 
@@ -25,6 +26,10 @@ public class SmartPatternData {
     private BitSet disabledMask;
     private final long createdAt;
     private int[] displayOrder; // 排序后的配方原始索引(冲突在前)
+    // 第一次删除前原始下标即身份。之后只保存幸存条目的递增编号，不积累删除日志。
+    private int[] recipeIds;
+    private int nextRecipeId;
+    private long lastDeletion;
 
     public SmartPatternData(@Nonnull UUID patternDataId, @Nonnull String targetBlockId,
                             @Nonnull List<SmartRecipe> recipes) {
@@ -84,6 +89,37 @@ public class SmartPatternData {
 
     public void setDisabledMask(@Nonnull BitSet disabledMask) {
         this.disabledMask = (BitSet) disabledMask.clone();
+    }
+
+    public int[] disabledIds() {
+        return disabledMask.stream().filter(i -> i < recipes.size())
+                .map(i -> recipeIds == null ? i : recipeIds[i]).toArray();
+    }
+
+    boolean sameNumbering(SmartPatternData other) {
+        return lastDeletion == other.lastDeletion && nextRecipeId == other.nextRecipeId
+                && Arrays.equals(recipeIds, other.recipeIds);
+    }
+
+    public BitSet resolveDisabled(BitSet mask, long revision, int[] ids) {
+        if (recipeIds == null || revision >= lastDeletion) return (BitSet) mask.clone();
+        BitSet result = new BitSet();
+        // 旧物品没有编号表，当时的下标直接对应第一次删除前的编号。
+        for (int id : ids == null ? mask.stream().toArray() : ids) {
+            int index = Arrays.binarySearch(recipeIds, id);
+            if (index >= 0) result.set(index);
+        }
+        return result;
+    }
+
+    private void append(SmartRecipe recipe) {
+        if (recipeIds != null) {
+            if (nextRecipeId == Integer.MAX_VALUE) throw new IllegalStateException("智能样板配方编号已耗尽");
+            recipeIds = Arrays.copyOf(recipeIds, recipes.size() + 1);
+            recipeIds[recipes.size()] = nextRecipeId++;
+        }
+        recipes.add(recipe);
+        detectConflicts();
     }
 
     /**
@@ -151,8 +187,7 @@ public class SmartPatternData {
      * @return 新配方的原始索引
      */
     public int addEmptyRecipe() {
-        recipes.add(new SmartRecipe(new IAEItemStack[0], new IAEItemStack[0], false));
-        detectConflicts();
+        append(new SmartRecipe(new IAEItemStack[0], new IAEItemStack[0], false));
         return recipes.size() - 1;
     }
 
@@ -207,13 +242,13 @@ public class SmartPatternData {
                 return false;
             }
         }
-        recipes.add(recipe);
-        detectConflicts();
+        append(recipe);
         return true;
     }
 
-    private static boolean recipesEqual(@Nonnull SmartRecipe a, @Nonnull SmartRecipe b) {
-        return stacksEqual(a.getInputs(), b.getInputs()) && stacksEqual(a.getOutputs(), b.getOutputs());
+    static boolean recipesEqual(@Nonnull SmartRecipe a, @Nonnull SmartRecipe b) {
+        return a.isCrafting() == b.isCrafting() && a.getReturns().equals(b.getReturns())
+                && stacksEqual(a.getInputs(), b.getInputs()) && stacksEqual(a.getOutputs(), b.getOutputs());
     }
 
     private static boolean stacksEqual(@Nonnull IAEItemStack[] a, @Nonnull IAEItemStack[] b) {
@@ -230,20 +265,24 @@ public class SmartPatternData {
      * 删除所有已禁用的配方.
      * 返回被删除的配方数量.
      */
-    public int deleteDisabledRecipes() {
-        List<SmartRecipe> newRecipes = new ArrayList<>();
+    public int deleteDisabledRecipes(BitSet selected, long revision) {
+        int removed = selected.cardinality();
+        if (removed == 0 || selected.length() > recipes.size() || revision <= lastDeletion) return 0;
+        if (recipeIds == null) nextRecipeId = recipes.size();
+        int[] retained = new int[recipes.size() - removed];
+        BitSet legacyMask = new BitSet();
+        int dest = 0;
         for (int i = 0; i < recipes.size(); i++) {
-            if (!disabledMask.get(i)) {
-                newRecipes.add(recipes.get(i));
-            }
+            if (selected.get(i)) continue;
+            retained[dest] = recipeIds == null ? i : recipeIds[i];
+            if (disabledMask.get(i)) legacyMask.set(dest);
+            recipes.set(dest++, recipes.get(i));
         }
-        int removed = recipes.size() - newRecipes.size();
-        if (removed > 0) {
-            recipes.clear();
-            recipes.addAll(newRecipes);
-            disabledMask = new BitSet(recipes.size());
-            detectConflicts();
-        }
+        recipes.subList(dest, recipes.size()).clear();
+        recipeIds = retained;
+        lastDeletion = revision;
+        disabledMask = legacyMask;
+        detectConflicts();
         return removed;
     }
 
@@ -320,6 +359,11 @@ public class SmartPatternData {
         tag.setTag("recipes", recipeList);
         tag.setString("conflictMask", bitSetToBase64(conflictMask));
         tag.setString("disabledMask", bitSetToBase64(disabledMask));
+        if (recipeIds != null) {
+            tag.setIntArray("recipeIds", recipeIds.clone());
+            tag.setInteger("nextRecipeId", nextRecipeId);
+            tag.setLong("lastDeletion", lastDeletion);
+        }
 
         return tag;
     }
@@ -343,7 +387,20 @@ public class SmartPatternData {
             BitSet conflictMask = bitSetFromBase64(tag.getString("conflictMask"));
             BitSet disabledMask = bitSetFromBase64(tag.getString("disabledMask"));
 
-            return new SmartPatternData(patternDataId, targetBlockId, recipes, conflictMask, disabledMask, createdAt);
+            SmartPatternData data = new SmartPatternData(patternDataId, targetBlockId, recipes, conflictMask, disabledMask, createdAt);
+            if (tag.hasKey("recipeIds") || tag.hasKey("nextRecipeId") || tag.hasKey("lastDeletion")) {
+                if (!tag.hasKey("recipeIds", 11) || !tag.hasKey("nextRecipeId", 3) || !tag.hasKey("lastDeletion", 4)) return null;
+                data.recipeIds = tag.getIntArray("recipeIds").clone();
+                data.nextRecipeId = tag.getInteger("nextRecipeId");
+                data.lastDeletion = tag.getLong("lastDeletion");
+                if (data.recipeIds.length != recipes.size() || data.nextRecipeId < 0 || data.lastDeletion <= 0) return null;
+                int previous = -1;
+                for (int id : data.recipeIds) {
+                    if (id <= previous || id >= data.nextRecipeId) return null;
+                    previous = id;
+                }
+            }
+            return data;
         } catch (Exception e) {
             return null;
         }

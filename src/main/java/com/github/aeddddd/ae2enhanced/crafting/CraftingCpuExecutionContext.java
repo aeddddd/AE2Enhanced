@@ -16,10 +16,12 @@ public final class CraftingCpuExecutionContext
         implements com.github.aeddddd.ae2enhanced.craftingapi.CraftingCpuState {
 
     private final IdentityHashMap<ICraftingMedium, Long> batchCeilings = new IdentityHashMap<>();
+    private final IdentityHashMap<ICraftingMedium, Retry> singleRetries = new IdentityHashMap<>();
     private final IdentityHashMap<ICraftingPatternDetails, Long> canCraftFailures = new IdentityHashMap<>();
     private final IdentityHashMap<ICraftingMedium, Long> pushFailureTicks = new IdentityHashMap<>();
     private IdentityHashMap<ICraftingPatternDetails, Long> quotaPushedThisTick;
     private Map<ICraftingPatternDetails, Long> remainingSnapshot;
+    private Map<ICraftingPatternDetails, Long> passAllowances;
     private Set<ICraftingPatternDetails> vetoedThisTick;
     private boolean specialMarked;
     private Map<ICraftingPatternDetails, Long> specialTotals;
@@ -65,6 +67,32 @@ public final class CraftingCpuExecutionContext
         return batchCeilings;
     }
 
+    // 首次回落到一套后尽快试两套；长期只能接收一套的机器按成功次数退避。
+    void rejectedBatch(ICraftingMedium medium, long batch) {
+        long limit = Math.max(1L, batch / 2);
+        batchCeilings.put(medium, limit);
+        if (limit == 1) {
+            Retry retry = singleRetries.computeIfAbsent(medium, ignored -> new Retry());
+            retry.interval = Math.min(64, Math.max(1, retry.interval * 2));
+            retry.remaining = retry.interval;
+        }
+    }
+
+    void acceptedSingle(ICraftingMedium medium) {
+        Retry retry = singleRetries.get(medium);
+        if (retry == null || --retry.remaining <= 0) batchCeilings.put(medium, 2L);
+    }
+
+    void acceptedBatch(ICraftingMedium medium, long ceiling) {
+        singleRetries.remove(medium);
+        batchCeilings.put(medium, Math.min(ceiling * 2, 1L << 60));
+    }
+
+    private static final class Retry {
+        int interval;
+        int remaining;
+    }
+
     public IdentityHashMap<ICraftingPatternDetails, Long> canCraftFailures() {
         return canCraftFailures;
     }
@@ -95,7 +123,19 @@ public final class CraftingCpuExecutionContext
     }
 
     public void remainingSnapshot(Map<ICraftingPatternDetails, Long> value) {
+        passAllowances = null;
+        vetoedThisTick = null;
         remainingSnapshot = value;
+    }
+
+    @Override
+    public Map<ICraftingPatternDetails, Long> passAllowances() {
+        return passAllowances;
+    }
+
+    @Override
+    public void passAllowances(Map<ICraftingPatternDetails, Long> value) {
+        passAllowances = value;
     }
 
     public Set<ICraftingPatternDetails> vetoedThisTick() {
@@ -107,14 +147,12 @@ public final class CraftingCpuExecutionContext
     }
 
     public void beginExecute() {
-        remainingSnapshot = null;
-        vetoedThisTick = null;
+        endExecute();
         clearQuotaPushedThisTick();
     }
 
     public void endExecute() {
-        remainingSnapshot = null;
-        vetoedThisTick = null;
+        remainingSnapshot(null);
     }
 
     public boolean specialMarked() {
@@ -124,8 +162,7 @@ public final class CraftingCpuExecutionContext
     public void specialMarked(boolean value) {
         specialMarked = value;
         if (!value) {
-            specialTotals = null;
-            specialQuota = null;
+            clearSpecialPlan();
             lastStuckWarning = 0L;
         }
     }
@@ -135,6 +172,8 @@ public final class CraftingCpuExecutionContext
     }
 
     public void specialTotals(Map<ICraftingPatternDetails, Long> value) {
+        endExecute();
+        clearQuotaPushedThisTick();
         specialTotals = value;
         specialQuota = null;
     }
@@ -148,8 +187,7 @@ public final class CraftingCpuExecutionContext
     }
 
     public void clearSpecialPlan() {
-        specialTotals = null;
-        specialQuota = null;
+        specialTotals(null);
     }
 
     public long executeStartNanos() {

@@ -1,7 +1,10 @@
 package com.github.aeddddd.ae2enhanced.test.lp;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
+import java.math.BigInteger;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -13,12 +16,14 @@ import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 
 import appeng.api.storage.data.IAEItemStack;
+import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.crafting.CraftingJob;
 import appeng.util.item.AEItemStack;
 
 import com.github.aeddddd.ae2enhanced.specialcrafting.ImCraftingJob;
 import com.github.aeddddd.ae2enhanced.im.RecursiveCraftingHelper;
 import com.github.aeddddd.ae2enhanced.im.IntegerPlan;
+import com.github.aeddddd.ae2enhanced.im.RecipeMathematics;
 import com.github.aeddddd.ae2enhanced.test.support.PlanView;
 import com.github.aeddddd.ae2enhanced.test.support.ProcessingPatternBuilder;
 import com.github.aeddddd.ae2enhanced.test.support.SimulationEnv;
@@ -83,7 +88,29 @@ public class LpContainerParityTest {
         }
     };
 
-    /** C1:水桶式（4 水桶 → 1 黏液块,返还 4 空桶）大单——批量与原生逐次循环全等. */
+    @Test
+    public void processingOnlyCreditsDeclaredOutputsAndCraftingFallsBackBySlot() {
+        IAEItemStack water = item(Items.WATER_BUCKET);
+        IAEItemStack bucket = item(Items.BUCKET);
+        IAEItemStack product = block(Blocks.SLIME_BLOCK);
+        for (boolean explicit : new boolean[]{false, true}) {
+            SimulationEnv env = new SimulationEnv();
+            ProcessingPatternBuilder process = explicit ? new ProcessingPatternBuilder(product, bucket)
+                    : new ProcessingPatternBuilder(product);
+            ICraftingPatternDetails details = env.addPattern(process.addPreciseInput(1, water).build());
+            assertThat(RecipeMathematics.returnsPerCraft(details)).isEmpty();
+            env.addStoredItem(mult(water, 8));
+            IntegerPlan plan = ((ImCraftingJob) env.runIm(mult(product, 8))).integerPlanForTest();
+            assertThat(plan.witness.finalStock.getOrDefault(bucket, BigInteger.ZERO))
+                    .isEqualTo(BigInteger.valueOf(explicit ? 8 : 0));
+        }
+        ICraftingPatternDetails table = mock(ICraftingPatternDetails.class);
+        when(table.isCraftable()).thenReturn(true);
+        when(table.getInputs()).thenReturn(new IAEItemStack[]{water, null, water});
+        assertThat(RecipeMathematics.returnsPerCraft(table)).containsEntry(bucket, 2L);
+    }
+
+    /** C1:消耗 4 水桶的处理样板，无显式空桶产物。 */
     @Test
     public void testWaterBucketBulkParity() {
         SimulationEnv env = new SimulationEnv();
@@ -95,8 +122,7 @@ public class LpContainerParityTest {
         assertParity(env, mult(block, 16));
     }
 
-    /** C2:桶式复用——容器（空桶）同时是下游输入,拓扑序先回记后提取;
-     * 空桶零网络来源且全靠返还自举,两侧均记 missing=1（原生高水位）,判不可提交. */
+    /** C2:处理机明确返回空桶，可循环灌装。 */
     @Test
     public void testContainerReusedDownstreamParity() {
         SimulationEnv env = new SimulationEnv();
@@ -105,7 +131,7 @@ public class LpContainerParityTest {
         IAEItemStack milk = block(Blocks.DIRT); // 以泥土代牛奶(测试物品)
         IAEItemStack cake = item(Items.CAKE);
         // 1 奶桶 → 1 蛋糕,返还 1 空桶;1 空桶 + 1 奶 → 1 奶桶
-        env.addPattern(new ProcessingPatternBuilder(cake).addPreciseInput(1, milkBucket).build());
+        env.addPattern(new ProcessingPatternBuilder(cake, bucket).addPreciseInput(1, milkBucket).build());
         env.addPattern(new ProcessingPatternBuilder(milkBucket)
                 .addPreciseInput(1, bucket)
                 .addPreciseInput(1, milk)
@@ -139,10 +165,7 @@ public class LpContainerParityTest {
     /** C5:催化剂链(4 低 + 催化 → 1 高,催化自返还)——种子必须计入初始提取.
      * 回归(对应 1.20.1 的 testCatalystChainSeedExtraction):全额预贷会把
      * usedItems(催化)抹成 0,CPU 不提取种子,执行卡死.
-     * <p>已知分歧(仅本场景):1.12.2 原生的 missing 分支也回记容器
-     * (CraftingTreeNode line 203),形成 ping-pong——1 种子够用的链被原生报成
-     * missing=4 不可提交;1.20.1 原生与两侧 LP 均为 used(种子)=1 可提交.
-     * LP 取正确行为,不与原生逐项比对.</p> */
+     * 处理样板将催化剂列为产物，物品自身的容器属性不可再贡献一次。 */
     @Test
     public void testCatalystChainSeedExtraction() {
         SimulationEnv env = new SimulationEnv();
@@ -150,7 +173,7 @@ public class LpContainerParityTest {
         IAEItemStack high = block(Blocks.COBBLESTONE);
         IAEItemStack catalyst = item(SELF_RETURNING_CATALYST);
         // 4 低 + 1 催化 → 1 高,催化剂以容器物自返还
-        env.addPattern(new ProcessingPatternBuilder(high)
+        env.addPattern(new ProcessingPatternBuilder(high, catalyst)
                 .addPreciseInput(4, low)
                 .addPreciseInput(1, catalyst)
                 .build());
@@ -164,10 +187,8 @@ public class LpContainerParityTest {
         // 种子必须出现在初始提取中(1.20.1 原生逐次循环高水位同为 1)
         assertThat(lpPlan.usedItems().get(RecursiveCraftingHelper.canon(catalyst)))
                 .as("usedItems 含催化种子").isEqualTo(1L);
-        // 记录原生分歧(ping-pong bug):不可提交且缺料非空
-        PlanView nativePlan = PlanView.of(env.runNative(mult(high, 8)));
-        assertThat(nativePlan.simulation()).as("原生 ping-pong 判为不可提交").isTrue();
-        assertThat(nativePlan.missingItems()).as("原生 ping-pong 缺料").isNotEmpty();
+        assertThat(((ImCraftingJob) lpPlan.job()).integerPlanForTest().witness.finalStock.get(catalyst))
+                .isEqualTo(BigInteger.ONE);
     }
 
     /** 催化剂没有种子时必须判不可提交，而不是计划可行、执行首步卡住. */
@@ -177,7 +198,7 @@ public class LpContainerParityTest {
         IAEItemStack low = block(Blocks.STONE);
         IAEItemStack high = block(Blocks.COBBLESTONE);
         IAEItemStack catalyst = item(SELF_RETURNING_CATALYST);
-        env.addPattern(new ProcessingPatternBuilder(high)
+        env.addPattern(new ProcessingPatternBuilder(high, catalyst)
                 .addPreciseInput(4, low)
                 .addPreciseInput(1, catalyst)
                 .build());

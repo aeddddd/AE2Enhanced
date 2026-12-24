@@ -117,7 +117,19 @@ public final class ResolvedPlan {
         }
         List<ScheduleStep> steps = new ArrayList<>();
         Map<ExecutionRecord, HugeCount> totals = new java.util.IdentityHashMap<>();
+        int remaining = 0;
+        BigInteger repetitions = BigInteger.ONE;
         for (ScheduleWitness.Step step : plan.witness.steps) {
+            if (remaining == 0) {
+                remaining = step.roundSize;
+                repetitions = step.repetitions;
+                if (remaining <= 0 || repetitions.signum() <= 0) {
+                    throw new IllegalArgumentException("调度见证的轮长和轮数必须为正");
+                }
+            } else if (step.roundSize != 1 || !BigInteger.ONE.equals(step.repetitions)) {
+                throw new IllegalArgumentException("调度见证的重复段不得嵌套");
+            }
+            remaining--;
             ExecutionRecord record = byExecution.get(step.execution);
             if (record == null) {
                 for (int i = 0; i < plan.executions.size(); i++) {
@@ -136,11 +148,12 @@ public final class ResolvedPlan {
             }
             HugeCount count = HugeCount.of(step.count);
             if (count.isZero()) {
-                continue;
+                throw new IllegalArgumentException("调度见证的步数必须为正");
             }
-            steps.add(new ScheduleStep(record, count));
-            totals.merge(record, count, HugeCount::add);
+            steps.add(new ScheduleStep(record, count, step.roundSize, HugeCount.of(step.repetitions)));
+            totals.merge(record, HugeCount.of(step.count.multiply(repetitions)), HugeCount::add);
         }
+        if (remaining != 0) throw new IllegalArgumentException("调度见证的重复段不完整");
         for (ExecutionRecord record : executions) {
             HugeCount total = totals.getOrDefault(record, HugeCount.ZERO);
             if (!total.equals(record.count())) {
@@ -212,6 +225,9 @@ public final class ResolvedPlan {
             }
             Map<IAEItemStack, Long> inputs;
             try {
+                for (Map.Entry<IAEItemStack, Long> returned : RecipeMathematics.returnsPerCraft(execution.pattern).entrySet()) {
+                    if (!addProduct(totals, returned.getKey(), count, returned.getValue())) return false;
+                }
                 inputs = RecipeMathematics.condensedInputs(execution.pattern, execution.variantInputs);
             } catch (ArithmeticException exception) {
                 return false;
@@ -261,7 +277,7 @@ public final class ResolvedPlan {
         return this.executions;
     }
 
-    /** 调度见证顺序的执行批次；空列表表示没有可执行见证（只能展示）。 */
+    /** 从每个段首取 roundSize 步依序执行 repetitions 轮；空列表表示没有可执行见证。 */
     public List<ScheduleStep> schedule() {
         return this.schedule;
     }
@@ -342,10 +358,14 @@ public final class ResolvedPlan {
     public static final class ScheduleStep {
         private final ExecutionRecord execution;
         private final HugeCount count;
+        public final int roundSize;
+        public final HugeCount repetitions;
 
-        private ScheduleStep(ExecutionRecord execution, HugeCount count) {
+        private ScheduleStep(ExecutionRecord execution, HugeCount count, int roundSize, HugeCount repetitions) {
             this.execution = execution;
             this.count = count;
+            this.roundSize = roundSize;
+            this.repetitions = repetitions;
         }
 
         public HugeCount count() {

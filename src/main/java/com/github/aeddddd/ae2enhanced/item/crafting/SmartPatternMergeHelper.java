@@ -74,8 +74,8 @@ public final class SmartPatternMergeHelper {
         if (!update.committed()) return;
 
         SmartPatternData data = update.snapshot().data();
-        ItemStack updated = ItemSmartPattern.createPattern(dataId, ItemSmartPattern.getDisabledMask(smartInput),
-                data.getRecipeCount(), data.getTargetBlockId(), update.snapshot().revision());
+        data.setDisabledMask(ItemSmartPattern.resolveMask(smartInput, data));
+        ItemStack updated = ItemSmartPattern.createPattern(data, update.snapshot().revision());
         result.setTagCompound(updated.getTagCompound());
     }
 

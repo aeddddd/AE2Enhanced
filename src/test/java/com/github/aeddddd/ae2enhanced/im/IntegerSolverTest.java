@@ -2,6 +2,7 @@ package com.github.aeddddd.ae2enhanced.im;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigInteger;
@@ -99,6 +100,11 @@ public class IntegerSolverTest {
     }
 
     static IntegerModel model(BigInteger[][] a, BigInteger[] b, boolean[] demand, BigInteger[] upper) {
+        return model(a, b, demand, upper, false);
+    }
+
+    private static IntegerModel model(BigInteger[][] a, BigInteger[] b, boolean[] demand, BigInteger[] upper,
+            boolean firstVariant) {
         IAEItemStack[] available = { SimulationEnv.block(Blocks.STONE), SimulationEnv.block(Blocks.DIRT),
                 SimulationEnv.block(Blocks.COBBLESTONE) };
         List<IAEItemStack> keys = new ArrayList<>();
@@ -118,7 +124,8 @@ public class IntegerSolverTest {
             }
             columns.add(column);
             variables.add(new IntegerModel.Variable(Mockito.mock(ICraftingPatternDetails.class),
-                    Collections.emptyMap(), upper == null ? null : upper[col], Collections.emptyMap(), col));
+                    firstVariant && col == 0 ? Collections.singletonMap(keys.get(1), 1L) : Collections.emptyMap(),
+                    upper == null ? null : upper[col], Collections.emptyMap(), col));
             lower.add(ZERO);
             uppers.add(upper == null ? null : upper[col]);
         }
@@ -147,6 +154,125 @@ public class IntegerSolverTest {
 
     private static SearchBudget budget() {
         return new SearchBudget(20000, 200000, 1000000, System.nanoTime() + 10000000000L);
+    }
+
+    @Test
+    public void jointBatchFloorsOnlyPropagateAcrossRequiredDeliveries() throws Exception {
+        // 5T 需要 3 次 2T←3A。A 可以报缺时不应强迫消耗更贵的 20B；必须交付时需 3 批 4A。
+        IntegerModel model = model(new BigInteger[][] {
+                { BigInteger.valueOf(2), ZERO }, { BigInteger.valueOf(-3), BigInteger.valueOf(4) },
+                { ZERO, BigInteger.valueOf(-20) } }, new BigInteger[]{BigInteger.valueOf(5), ZERO, ZERO},
+                new boolean[]{true, false, false}, null);
+        List<Integer> root = Collections.singletonList(0);
+        IntegerSolver.Result local = IntegerSolver.solveProduction(model, root, budget());
+        assertEquals(IntegerSolver.Status.OPTIMAL, local.status);
+        assertArrayEquals(new BigInteger[]{BigInteger.valueOf(3), ZERO}, local.executions);
+        assertEquals(BigInteger.valueOf(9), local.deficits[1]);
+        IntegerSolver.Result joint = IntegerSolver.solveProduction(model, root, Arrays.asList(0, 1), budget());
+        assertEquals(IntegerSolver.Status.OPTIMAL, joint.status);
+        assertArrayEquals(new BigInteger[]{BigInteger.valueOf(3), BigInteger.valueOf(3)}, joint.executions);
+        assertEquals(BigInteger.valueOf(60), joint.deficits[2]);
+    }
+
+    @Test
+    public void jointBatchFloorsAllowMixingProducersWithDifferentYields() throws Exception {
+        // 2T 每套消耗 5A，订 3T 强制交付 10A。6A 和 4A 两条路线的最优组合各执行一次。
+        IntegerModel model = model(new BigInteger[][] {
+                { BigInteger.valueOf(2), ZERO, ZERO },
+                { BigInteger.valueOf(-5), BigInteger.valueOf(6), BigInteger.valueOf(4) },
+                { ZERO, BigInteger.valueOf(-5), BigInteger.valueOf(-4) } },
+                new BigInteger[]{BigInteger.valueOf(3), ZERO, ZERO}, new boolean[]{true, false, false}, null);
+        IntegerSolver.Result result = IntegerSolver.solveProduction(model, Collections.singletonList(0),
+                Arrays.asList(0, 1), budget());
+        assertEquals(IntegerSolver.Status.OPTIMAL, result.status, result.reason);
+        assertArrayEquals(new BigInteger[]{BigInteger.valueOf(2), ONE, ONE}, result.executions);
+        assertArrayEquals(new BigInteger[]{ZERO, ZERO, BigInteger.valueOf(9)}, result.deficits);
+    }
+
+    @Test
+    public void sharedProducerLowerBoundsUseTheLargestRequiredCountAndRespectTheLimit() throws Exception {
+        BigInteger[][] changes = {{BigInteger.valueOf(2), ZERO}, {BigInteger.valueOf(3), ZERO},
+                {ONE.negate(), ONE}};
+        BigInteger[] demand = {BigInteger.valueOf(5), BigInteger.valueOf(7), ZERO};
+        boolean[] delivery = {true, true, false};
+        BigInteger[] limits = {BigInteger.valueOf(3), BigInteger.valueOf(4)};
+        IntegerModel model = model(changes, demand, delivery, limits);
+        IntegerSolver.Result solved = IntegerSolver.solveProduction(model, Arrays.asList(0, 1),
+                new SearchBudget(0, 0, 1, Long.MAX_VALUE));
+        assertEquals(IntegerSolver.Status.OPTIMAL, solved.status);
+        assertTrue(solved.closedForm);
+        assertArrayEquals(new BigInteger[]{BigInteger.valueOf(3), BigInteger.valueOf(3)}, solved.executions);
+        assertEquals(exhaustive(changes, demand, delivery, limits), solved.objectives);
+        assertEquals(solved.objectives, solved.lowerBounds);
+    }
+
+    @Test
+    public void boundedUpstreamProducerCanStillReportShortage() throws Exception {
+        // 一次 T 要两个 A，A 的唯一生产者只能执行一次。零缺料预解失败，仍可交付 T 并报缺一个 A。
+        IntegerModel model = model(new BigInteger[][]{{ONE, ZERO}, {BigInteger.valueOf(-2), ONE}},
+                new BigInteger[]{ONE, ZERO}, new boolean[]{true, false}, new BigInteger[]{ONE, ONE});
+        IntegerSolver.Result result = IntegerSolver.solveProduction(model, Collections.singletonList(0), budget());
+        assertEquals(IntegerSolver.Status.OPTIMAL, result.status, result.reason);
+        assertArrayEquals(new BigInteger[]{ONE, ONE}, result.executions);
+        assertArrayEquals(new BigInteger[]{ZERO, ONE}, result.deficits);
+    }
+
+    @Test
+    public void jointTieBreakMayStopOnlyAfterPrimaryObjectivesClose() throws Exception {
+        checkJointTieBreak(false);
+        checkJointTieBreak(true);
+    }
+
+    private static void checkJointTieBreak(boolean variant) throws Exception {
+        IntegerModel model = model(new BigInteger[][]{{BigInteger.valueOf(3), BigInteger.valueOf(4)},
+                {ONE.negate(), BigInteger.valueOf(-2)}}, new BigInteger[]{BigInteger.valueOf(11), ZERO},
+                new boolean[]{true, false}, null, variant);
+        List<Integer> root = Collections.singletonList(0);
+        IntegerSolver.Result exact = IntegerSolver.solveProduction(model, root, budget());
+        IntegerSolver.Result complete = IntegerSolver.solveProduction(model, root, root, budget(), true);
+        assertEquals(IntegerSolver.Status.OPTIMAL, complete.status);
+        assertEquals(exact.objectives, complete.objectives);
+        SearchBudget limited = new SearchBudget(complete.nodes - 1, 200000, 1000000, Long.MAX_VALUE);
+        IntegerSolver.Result candidate = IntegerSolver.solveProduction(model, root, root, limited, true);
+        assertEquals(IntegerSolver.Status.FEASIBLE, candidate.status);
+        int closed = variant ? 4 : 3;
+        assertEquals(exact.objectives.subList(0, closed), candidate.objectives.subList(0, closed));
+        if (variant) assertTrue(exact.objectives.get(4).signum() > 0);
+        assertTrue(candidate.lowerBounds.isEmpty());
+        model.verify(candidate.vector);
+        assertThrows(SearchBudget.BudgetException.class, () -> IntegerSolver.solveProduction(model, root, root,
+                new SearchBudget(0, 200000, 1000000, Long.MAX_VALUE), true));
+    }
+
+    @Test
+    public void pendingBranchExhaustionDoesNotReturnAnUnprovenOptimum() throws Exception {
+        IntegerModel model = model(new BigInteger[][]{{BigInteger.valueOf(3), BigInteger.valueOf(4)},
+                {ONE.negate(), BigInteger.valueOf(-2)}}, new BigInteger[]{BigInteger.valueOf(11), ZERO},
+                new boolean[]{true, false}, null);
+        List<Integer> root = Collections.singletonList(0);
+        SearchBudget limited = new SearchBudget(1000, 5000, 64, Long.MAX_VALUE);
+        SearchBudget.BudgetException exhausted = assertThrows(SearchBudget.BudgetException.class,
+                () -> IntegerSolver.solveProduction(model, root, limited));
+        assertTrue(exhausted.getMessage().contains("待回溯"), exhausted.getMessage());
+        assertTrue(limited.nodes() > 1 && limited.pivots() > 0);
+        IntegerSolver.Result retry = IntegerSolver.solveProduction(model, root, budget());
+        assertEquals(IntegerSolver.Status.OPTIMAL, retry.status);
+        assertEquals(BigInteger.valueOf(4), retry.deficits[1]);
+    }
+
+    @Test
+    public void pendingBranchLimitCountsArraySlotsWithoutSpendingPivotBudget() throws Exception {
+        SearchBudget budget = new SearchBudget(2, 3, 128, Long.MAX_VALUE);
+        budget.checkPendingCells(128);
+        assertThrows(SearchBudget.BudgetException.class, () -> budget.checkPendingCells(129));
+        assertEquals(0, budget.pivots());
+        assertEquals(0, budget.nodes());
+        Thread.currentThread().interrupt();
+        try {
+            assertThrows(InterruptedException.class, () -> budget.checkPendingCells(129));
+        } finally {
+            Thread.interrupted();
+        }
     }
 
     @Test

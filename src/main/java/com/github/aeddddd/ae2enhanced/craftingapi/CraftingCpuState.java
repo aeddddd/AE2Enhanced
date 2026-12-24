@@ -13,6 +13,9 @@ public interface CraftingCpuState {
     void specialTotals(Map<ICraftingPatternDetails, Long> value);
     Object specialQuota();
     void specialQuota(Object value);
+    Map<ICraftingPatternDetails, Long> remainingSnapshot();
+    Map<ICraftingPatternDetails, Long> passAllowances();
+    void passAllowances(Map<ICraftingPatternDetails, Long> value);
     void clearSpecialPlan();
     long lastStuckWarning();
     void lastStuckWarning(long value);

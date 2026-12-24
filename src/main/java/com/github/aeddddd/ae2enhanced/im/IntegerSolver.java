@@ -173,13 +173,17 @@ public final class IntegerSolver {
 
     static Result result(IntegerModel model, BigInteger[] vector, List<BigInteger> objectives,
             List<BigInteger> lowerBounds, int nodes, int pivots, boolean closedForm) {
+        return new Result(Status.OPTIMAL, null, Arrays.copyOf(vector, model.variables.size()), deficits(model, vector),
+                vector, objectives, lowerBounds, nodes, pivots, closedForm);
+    }
+
+    private static BigInteger[] deficits(IntegerModel model, BigInteger[] vector) {
         int[] deficitColumns = model.deficitCol();
         BigInteger[] deficits = new BigInteger[deficitColumns.length];
         for (int row = 0; row < deficits.length; row++) {
             deficits[row] = vector[deficitColumns[row]];
         }
-        return new Result(Status.OPTIMAL, null, Arrays.copyOf(vector, model.variables.size()), deficits, vector,
-                objectives, lowerBounds, nodes, pivots, closedForm);
+        return deficits;
     }
 
     private static Result solveConnected(IntegerModel model, List<Integer> demandRows, SearchBudget budget,
@@ -202,7 +206,7 @@ public final class IntegerSolver {
             return singleVariable(model, demandRows, budget, startNodes, startPivots);
         }
         return branchStages(model, demandRows, budget, startNodes, startPivots, allowTearing, structuralBranching,
-                Collections.emptyList());
+                Collections.emptyList(), false);
     }
 
     private static boolean hasStructuralCost(IntegerModel model) {
@@ -279,6 +283,11 @@ public final class IntegerSolver {
     /** 联合求解时，跨单元的中间物仍须生产，但只有原始需求参与根缺料目标。 */
     static Result solveProduction(IntegerModel model, List<Integer> demandRows, Collection<Integer> deliveryRows,
             SearchBudget budget) throws InterruptedException {
+        return solveProduction(model, demandRows, deliveryRows, budget, false);
+    }
+
+    static Result solveProduction(IntegerModel model, List<Integer> demandRows, Collection<Integer> deliveryRows,
+            SearchBudget budget, boolean boundedTieBreak) throws InterruptedException {
         budget.check();
         List<Integer> production = new ArrayList<>();
         for (int row : deliveryRows) {
@@ -303,12 +312,117 @@ public final class IntegerSolver {
             List<BigInteger> objectives = evaluateObjectives(model, demandFlags(model, demandRows), vector);
             return result(model, vector, objectives, objectives, 0, 0, true);
         }
-        return branchStages(model, demandRows, budget, budget.nodes(), budget.pivots(), false, false, production);
+        Result forced = forcedProduction(model, demandRows, budget);
+        if (forced != null) return forced;
+        return branchStages(model, demandRows, budget, budget.nodes(), budget.pivots(), false, false, production,
+                boundedTieBreak);
+    }
+
+    /** 从零开始只提高唯一净生产者的必需次数。若这些逐列下界已满足原模型，任何增量只会增加调用数。 */
+    private static Result forcedProduction(IntegerModel model, List<Integer> demandRows, SearchBudget budget)
+            throws InterruptedException {
+        if (model.auxiliaryRows.size() != model.activityLinks.size() + model.seedActivations.size()) return null;
+        Map<Integer, Map<Integer, BigInteger>> changes = model.executionChanges();
+        BigInteger[] need = model.b();
+        BigInteger[] counts = minimumCounts(model, changes, null, need, budget);
+        if (counts == null) return null;
+        boolean[] infinite = model.infiniteSupply();
+        for (int row = 0; row < need.length; row++) if (!infinite[row] && need[row].signum() > 0) return null;
+        // 零缺料预解要求的次数可能超出上游活动界；允许报缺的正式模型仍可能有解。
+        BigInteger[] upper = model.upper();
+        BigInteger[] lower = model.lower();
+        for (int col = 0; col < counts.length; col++) {
+            if (counts[col].compareTo(lower[col]) < 0
+                    || upper[col] != null && counts[col].compareTo(upper[col]) > 0) return null;
+        }
+        BigInteger[] vector = model.previewDemand(counts);
+        budget.check();
+        for (int deficit : model.deficitCol()) if (vector[deficit].signum() > 0) return null;
+        List<BigInteger> objectives = evaluateObjectives(model, demandFlags(model, demandRows), vector);
+        return result(model, vector, objectives, objectives, 0, 0, true);
+    }
+
+    // required 为空时仅为零缺料候选传播。允许缺料的搜索只能从强制交付行推导硬下界。
+    private static BigInteger[] minimumCounts(IntegerModel model, Map<Integer, Map<Integer, BigInteger>> changes,
+            boolean[] required, BigInteger[] need, SearchBudget budget) throws InterruptedException {
+        int[] owners = new int[model.keys.size()];
+        Arrays.fill(owners, -1);
+        for (int col = 0; col < model.variables.size(); col++) {
+            if ((col & 63) == 0) budget.check();
+            for (Map.Entry<Integer, BigInteger> term : changes.get(col).entrySet()) {
+                if (term.getValue().signum() <= 0) continue;
+                int row = term.getKey();
+                if (required != null && !required[row]) continue;
+                owners[row] = owners[row] == -1 ? col : -2;
+            }
+        }
+        BigInteger[] counts = new BigInteger[model.variables.size()];
+        Arrays.fill(counts, BigInteger.ZERO);
+        ArrayDeque<Integer> pending = new ArrayDeque<>();
+        for (int row = 0; row < owners.length; row++) {
+            if ((row & 63) == 0) budget.check();
+            need[row] = need[row].subtract(model.stockLimit(row));
+            if (need[row].signum() > 0 && owners[row] >= 0) pending.add(row);
+        }
+        int work = 0;
+        while (!pending.isEmpty()) {
+            if ((work++ & 63) == 0) budget.check();
+            if (work > 2L * (owners.length + counts.length)) return null;
+            int row = pending.removeFirst();
+            if (need[row].signum() <= 0) continue;
+            int col = owners[row];
+            BigInteger gain = changes.get(col).get(row);
+            BigInteger extra = need[row].subtract(BigInteger.ONE).divide(gain).add(BigInteger.ONE);
+            counts[col] = counts[col].add(extra);
+            for (Map.Entry<Integer, BigInteger> term : changes.get(col).entrySet()) {
+                int key = term.getKey();
+                need[key] = need[key].subtract(term.getValue().multiply(extra));
+                if (owners[key] >= 0 && need[key].signum() > 0) pending.add(key);
+            }
+        }
+        return counts;
+    }
+
+    // 联合模型中多个单元必须交付。把已证实的上游整数批次数下界直接交给松弛，
+    // 避免对每段独立的整批进位反复分支。非交付行仍然可以报缺，不能沿这些行强制生产。
+    private static void appendBatchFloors(IntegerModel model, Problem problem, List<Integer> production,
+            SearchBudget budget) throws InterruptedException {
+        if (production.size() < 2) return;
+        Map<Integer, Map<Integer, BigInteger>> changes = model.executionChanges();
+        BigInteger[] need = model.b();
+        BigInteger[] minimum = minimumCounts(model, changes, demandFlags(model, production), need, budget);
+        if (minimum == null) return;
+        for (int col = 0; col < minimum.length; col++) {
+            if (minimum[col].signum() == 0) continue;
+            Rational[] bound = zeroes(problem.variables);
+            bound[col] = Rational.ONE;
+            problem.rows.add(bound);
+            problem.rhs.add(Rational.of(minimum[col]));
+        }
+        // 多来源时不指定路线。超出逐列下界的需求，即使全部使用最大产量，也至少还需这么多次。
+        for (int row : production) {
+            if (need[row].signum() <= 0) continue;
+            budget.check();
+            BigInteger largest = BigInteger.ZERO;
+            BigInteger committed = BigInteger.ZERO;
+            Rational[] producers = zeroes(problem.variables);
+            for (int col = 0; col < minimum.length; col++) {
+                BigInteger gain = changes.get(col).get(row);
+                if (gain == null || gain.signum() <= 0) continue;
+                producers[col] = Rational.ONE;
+                largest = largest.max(gain);
+                committed = committed.add(minimum[col]);
+            }
+            if (largest.signum() == 0) continue;
+            BigInteger extra = need[row].subtract(BigInteger.ONE).divide(largest).add(BigInteger.ONE);
+            problem.rows.add(producers);
+            problem.rhs.add(Rational.of(committed.add(extra)));
+        }
     }
 
     private static Result branchStages(IntegerModel model, List<Integer> demandRows, SearchBudget budget,
             int startNodes, int startPivots, boolean allowTearing, boolean structuralBranching,
-            List<Integer> productionRows) throws InterruptedException {
+            List<Integer> productionRows, boolean boundedTieBreak) throws InterruptedException {
         BigInteger[] hubCandidate = null;
         List<Integer> branchOrder = structuralBranching ? Collections.emptyList() : null;
         if (allowTearing) {
@@ -346,6 +460,8 @@ public final class IntegerSolver {
         }
         List<BigInteger> objectiveValues = new ArrayList<>();
         SearchResult search = null;
+        // 多交付或有启动约束时，各阶段共用完整生产约束。简单单交付与专用结构保留原分支顺序。
+        boolean splitBatches = (productionRows.size() > 1 || planStartup) && branchOrder == null;
         for (int stage = 0; stage < 5; stage++) {
             BigInteger[] cost = stageCost(model, demandRows, stage);
             if ((stage == 1 && ordinary.containsAll(demandRows)) || allZero(cost)) {
@@ -367,11 +483,34 @@ public final class IntegerSolver {
                     for (int row : productionRows) {
                         appendProductionCover(model, fullProblem, row, !ordinary.contains(row));
                     }
+                    appendBatchFloors(model, fullProblem, productionRows, budget);
                 }
                 problem = fullProblem;
             }
-            search = search(model, problem, cost, fixed, budget,
-                    reducedDeficits ? hubCandidate : null, branchOrder, planStartup ? startup : null);
+            // 在同一完整模型中复用可行点，按本阶段成本重新计价，不放松前三项证明。
+            boolean tie = boundedTieBreak && stage >= 3 && search != null;
+            BigInteger[] initial = reducedDeficits ? hubCandidate : null;
+            if (tie || splitBatches && search != null) {
+                initial = search.vector;
+                verifyFixed(model, initial, fixed);
+            }
+            Incumbent best = new Incumbent(cost, initial);
+            try {
+                search = search(model, problem, cost, fixed, budget, best, branchOrder,
+                        planStartup ? startup : null, tie, splitBatches);
+            } catch (SearchBudget.BudgetException exhausted) {
+                budget.check();
+                if (!tie) throw exhausted;
+                search = new SearchResult(Status.FEASIBLE, best.vector, best.value, exhausted.getMessage());
+            }
+            if (tie && search.status == Status.FEASIBLE && search.vector != null) {
+                verifyFixed(model, search.vector, fixed);
+                List<BigInteger> values = evaluateObjectives(model, demandFlags(model, demandRows), search.vector);
+                return new Result(Status.FEASIBLE, search.reason,
+                        Arrays.copyOf(search.vector, model.variables.size()), deficits(model, search.vector),
+                        search.vector, values, Collections.emptyList(), budget.nodes() - startNodes,
+                        budget.pivots() - startPivots, false);
+            }
             if (search.status != Status.OPTIMAL) {
                 Status exposed = search.status == Status.FEASIBLE ? Status.UNRESOLVED : search.status;
                 return Result.failure(exposed, "整数候选未闭合最优证书: " + search.reason,
@@ -383,14 +522,18 @@ public final class IntegerSolver {
         if (search == null) {
             return zeroStructural(model, demandRows, budget, startNodes, startPivots);
         }
-        model.verify(search.vector);
+        verifyFixed(model, search.vector, fixed);
+        return result(model, search.vector, objectiveValues, objectiveValues, budget.nodes() - startNodes,
+                budget.pivots() - startPivots, false);
+    }
+
+    private static void verifyFixed(IntegerModel model, BigInteger[] vector, List<Objective> fixed) {
+        model.verify(vector);
         for (Objective objective : fixed) {
-            if (!dot(objective.cost, search.vector).equals(objective.value)) {
+            if (!dot(objective.cost, vector).equals(objective.value)) {
                 throw new ArithmeticException("整数计划与固定目标不一致");
             }
         }
-        return result(model, search.vector, objectiveValues, objectiveValues, budget.nodes() - startNodes,
-                budget.pivots() - startPivots, false);
     }
 
 
@@ -684,9 +827,29 @@ public final class IntegerSolver {
                 rows.toArray(new Rational[0][]), rhs.toArray(new Rational[0]), budget);
     }
 
+    /** 每阶段独立保存；预算异常跨过搜索栈时仍能取回已改善的候选。 */
+    private static final class Incumbent {
+        private final BigInteger[] cost;
+        private BigInteger[] vector;
+        private BigInteger value;
+
+        Incumbent(BigInteger[] cost, BigInteger[] initial) {
+            this.cost = cost;
+            if (initial != null) consider(initial);
+        }
+
+        void consider(BigInteger[] candidate) {
+            BigInteger objective = dot(cost, candidate);
+            if (value == null || objective.compareTo(value) < 0) {
+                vector = candidate;
+                value = objective;
+            }
+        }
+    }
+
     private static SearchResult search(IntegerModel model, Problem base, BigInteger[] integerCost,
-            List<Objective> fixed, SearchBudget budget, BigInteger[] hubCandidate,
-            List<Integer> branchOrder, boolean[] startup) throws InterruptedException {
+            List<Objective> fixed, SearchBudget budget, Incumbent best,
+            List<Integer> branchOrder, boolean[] startup, boolean tie, boolean splitBatches) throws InterruptedException {
         int width = base.variables;
         base.verifyElasticCosts(integerCost);
         Rational[] cost = new Rational[width];
@@ -704,36 +867,39 @@ public final class IntegerSolver {
                 initialUpper[source] = null;
             }
         }
-        pending.push(new Bounds(model.lower(), initialUpper));
-        BigInteger[] incumbent = hubCandidate;
-        BigInteger incumbentCost = hubCandidate == null ? null : dot(integerCost, hubCandidate);
+        Bounds root = new Bounds(model.lower(), initialUpper);
+        pending.push(root);
+        long pendingCells = root.retainedCells();
         boolean incomplete = false;
         String incompleteReason = null;
         // 行内整数下界针对阶段 0 的完整成本；阶段 1-4 目标是另一线性型，不能与该阶段 incumbent 比较。
         LocalIntegerBounds localBounds = fixed.isEmpty() ? LocalIntegerBounds.create(model) : null;
+        int stageStart = budget.nodes();
         while (!pending.isEmpty()) {
+            // 每个决胜阶段最多尝试模型列数个节点；只限制优化工作，不裁剪可行域。
+            if (tie && (budget.nodes() - stageStart >= width || !budget.canEnterNode())) {
+                budget.check();
+                return new SearchResult(Status.FEASIBLE, best.vector, best.value, "联合决胜搜索未闭合");
+            }
             budget.enterNode();
             Bounds bounds = pending.pop();
+            pendingCells -= bounds.retainedCells();
+            // 同胞分支共享父基，弹出即将执行的一支后再计待回溯部分，避免重复计入父基。
+            budget.checkPendingCells(pendingCells);
             long searchStarted = 0L;
             if (bounds.parent == null && fixed.isEmpty()) {
                 long candidateStarted = 0L;
                 try {
                     BigInteger[] initial = initialCandidate(model, integerCost, bounds, budget);
-                    if (initial != null) {
-                        BigInteger initialObjective = dot(integerCost, initial);
-                        if (incumbentCost == null || initialObjective.compareTo(incumbentCost) < 0) {
-                            incumbent = initial;
-                            incumbentCost = initialObjective;
-                        }
-                    }
-                    if (incumbentCost != null && incumbentCost.signum() == 0) {
+                    if (initial != null) best.consider(initial);
+                    if (best.value != null && best.value.signum() == 0) {
                         continue;
                     }
                 } finally {
                 }
             }
             BigInteger localLower = localBounds == null ? null : localBounds.evaluate(bounds, budget);
-            if (localLower != null && incumbentCost != null && localLower.compareTo(incumbentCost) >= 0) {
+            if (localLower != null && best.value != null && localLower.compareTo(best.value) >= 0) {
                 continue;
             }
             long assemblyStarted = 0L;
@@ -749,9 +915,9 @@ public final class IntegerSolver {
                         appendObjective(rows, rhs, objective.cost, objective.value, false);
                         appendObjective(rows, rhs, objective.cost, objective.value, true);
                     }
-                    if (incumbentCost != null && incumbentCost.signum() > 0) {
+                    if (best.value != null && best.value.signum() > 0) {
                         rows.add(negate(cost));
-                        rhs.add(Rational.of(incumbentCost.negate().add(BigInteger.ONE)));
+                        rhs.add(Rational.of(best.value.negate().add(BigInteger.ONE)));
                     }
                     matrix = rows.toArray(new Rational[0][]);
                     right = rhs.toArray(new Rational[0]);
@@ -821,15 +987,9 @@ public final class IntegerSolver {
                     candidate = bestRoundedCandidate(model, integerCost, relaxation.vector, bounds, fixed, budget);
                 } finally {
                 }
-                if (candidate != null) {
-                    BigInteger objective = dot(integerCost, candidate);
-                    if (incumbentCost == null || objective.compareTo(incumbentCost) < 0) {
-                        incumbent = candidate;
-                        incumbentCost = objective;
-                    }
-                }
+                if (candidate != null) best.consider(candidate);
             }
-            if (startup == null && incumbentCost != null && relaxation.reducedCosts != null) {
+            if (startup == null && best.value != null && relaxation.reducedCosts != null) {
                 boolean[] basicVariables = new boolean[relaxation.vector.length];
                 for (int variable : relaxation.basic) {
                     if (variable < basicVariables.length) {
@@ -839,7 +999,7 @@ public final class IntegerSolver {
                 List<Rational[]> fixingRows = new ArrayList<>();
                 List<Rational> fixingRhs = new ArrayList<>();
                 List<Integer> fixingColumns = new ArrayList<>();
-                Rational incumbentRational = Rational.of(incumbentCost);
+                Rational incumbentRational = Rational.of(best.value);
                 int fixingColumnsLimit = reducedDeficits ? width : relaxation.vector.length;
                 for (int col = 0; col < fixingColumnsLimit; col++) {
                     if (basicVariables[col] || relaxation.vector[col].signum() != 0
@@ -865,13 +1025,7 @@ public final class IntegerSolver {
                         }
                         BigInteger[] fixedCandidate = bestRoundedCandidate(model, integerCost, relaxation.vector,
                                 bounds, fixed, budget);
-                        if (fixedCandidate != null) {
-                            BigInteger objective = dot(integerCost, fixedCandidate);
-                            if (objective.compareTo(incumbentCost) < 0) {
-                                incumbent = fixedCandidate;
-                                incumbentCost = objective;
-                            }
-                        }
+                        if (fixedCandidate != null) best.consider(fixedCandidate);
                     }
                 }
             }
@@ -892,7 +1046,7 @@ public final class IntegerSolver {
                     effectiveLower = localRational;
                 }
             }
-            if (incumbentCost != null && effectiveLower.ceil().compareTo(incumbentCost) >= 0) {
+            if (best.value != null && effectiveLower.ceil().compareTo(best.value) >= 0) {
                 continue;
             }
             // 无需 Big-M：首次使用的样板分成 x=0 与 x≥1 两支，正支才承担一次启动缺口。
@@ -905,46 +1059,67 @@ public final class IntegerSolver {
                     }
                 }
                 if (optional >= 0) {
-                    pending.push(branchBound(bounds, relaxation, optional, BigInteger.ONE, false, width));
-                    pending.push(branchBound(bounds, relaxation, optional, BigInteger.ZERO, true, width));
+                    Bounds active = branchBound(bounds, relaxation, optional, BigInteger.ONE, false, width);
+                    Bounds idle = branchBound(bounds, relaxation, optional, BigInteger.ZERO, true, width);
+                    pending.push(active);
+                    pending.push(idle);
+                    pendingCells += active.retainedCells() + idle.retainedCells();
                     continue;
                 }
             }
-            int fractional = fractionalDecision(model, relaxation.vector, branchOrder);
+            int fractional = splitBatches ? mostFractional(model, relaxation.vector)
+                    : fractionalDecision(model, relaxation.vector, branchOrder);
             if (fractional < 0) {
                 BigInteger[] executions = new BigInteger[model.variables.size()];
                 for (int col = 0; col < executions.length; col++) {
                     executions[col] = relaxation.vector[col].integerExact();
                 }
                 BigInteger[] vector = startup != null ? model.previewDemand(executions) : model.complete(executions);
-                BigInteger objective = dot(integerCost, vector);
-                if (incumbentCost == null || objective.compareTo(incumbentCost) < 0) {
-                    incumbent = vector;
-                    incumbentCost = objective;
-                }
+                best.consider(vector);
                 continue;
             }
             if (relaxation.reoptimization == null) {
                 throw new ArithmeticException("LP 最优结果缺少已认证父基");
             }
             Bounds[] branches = createBranches(bounds, relaxation, fractional, width);
-            Bounds down = branches[0];
-            Bounds up = branches[1];
-            if (up.upper[up.branchColumn] == null
-                    || up.lower[up.branchColumn].compareTo(up.upper[up.branchColumn]) <= 0) {
-                pending.push(up);
-            }
-            if (down.upper[down.branchColumn].compareTo(down.lower[down.branchColumn]) >= 0) {
-                pending.push(down);
+            Rational value = relaxation.vector[fractional];
+            boolean upFirst = splitBatches && value.numerator.mod(value.denominator).shiftLeft(1)
+                    .compareTo(value.denominator) >= 0;
+            // 栈后入先出。优先靠近松弛点的一侧，仍保留两个合法分支。
+            for (int i = 0; i < 2; i++) {
+                Bounds child = branches[upFirst ? i : 1 - i];
+                if (child.upper[fractional] == null
+                        || child.lower[fractional].compareTo(child.upper[fractional]) <= 0) {
+                    pending.push(child);
+                    pendingCells += child.retainedCells();
+                }
             }
         }
         String detail = incompleteReason == null ? "" : "；首个 LP 未决: " + incompleteReason;
-        if (incumbent == null) {
+        if (best.vector == null) {
             return new SearchResult(incomplete ? Status.UNRESOLVED : Status.INFEASIBLE, null, null,
                     incomplete ? "整数搜索未完成" + detail : null);
         }
-        return new SearchResult(incomplete ? Status.FEASIBLE : Status.OPTIMAL, incumbent, incumbentCost,
+        return new SearchResult(incomplete ? Status.FEASIBLE : Status.OPTIMAL, best.vector, best.value,
                 incomplete ? "incumbent 与合法下界之间仍有 gap" + detail : null);
+    }
+
+    /** 生产模型优先拆离整数最远的批次，平局沿用稳定列序。 */
+    private static int mostFractional(IntegerModel model, Rational[] vector) {
+        int column = -1;
+        Rational largest = Rational.ZERO;
+        for (int i = 0; i < model.variables.size(); i++) {
+            Rational value = vector[i];
+            if (value.isInteger()) continue;
+            BigInteger remainder = value.numerator.mod(value.denominator);
+            Rational distance = Rational.of(remainder.min(value.denominator.subtract(remainder)), value.denominator);
+            if (distance.compareTo(largest) > 0) {
+                column = i;
+                largest = distance;
+                if (distance.denominator.equals(BigInteger.valueOf(2))) break;
+            }
+        }
+        return column;
     }
 
     static int fractionalDecision(IntegerModel model, Rational[] vector, List<Integer> branchOrder) {
@@ -1346,6 +1521,15 @@ public final class IntegerSolver {
         final Rational[] appendedRow;
         final Rational appendedRhs;
         int branchColumn = -1;
+
+        // 仅计分支与父基快照直接持有的数组槽，不遍历共享矩阵的行或递归估算 JVM 字节数。
+        long retainedCells() {
+            long cells = (long) lower.length + upper.length;
+            if (parent == null) return cells;
+            return cells + appendedRow.length + parent.coverA.length + parent.rhs.length + parent.cost.length
+                    + parent.basicVar.length + parent.xb.length + parent.basicPosition.length
+                    + (parent.elasticCosts == null ? 0 : parent.elasticCosts.length);
+        }
 
         Bounds(BigInteger[] lower, BigInteger[] upper) {
             this.lower = lower;

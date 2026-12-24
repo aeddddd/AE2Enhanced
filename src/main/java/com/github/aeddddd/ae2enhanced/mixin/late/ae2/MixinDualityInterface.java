@@ -16,6 +16,7 @@ import appeng.me.helpers.AENetworkProxy;
 import appeng.util.InventoryAdaptor;
 import appeng.util.Platform;
 import com.github.aeddddd.ae2enhanced.crafting.smartpattern.SmartPatternRepository;
+import com.github.aeddddd.ae2enhanced.crafting.smartpattern.SmartPatternSubDetails;
 import com.github.aeddddd.ae2enhanced.item.ItemSmartPattern;
 import com.github.aeddddd.ae2enhanced.runtime.RuntimeScopes;
 import com.github.aeddddd.ae2enhanced.mixin.late.accessor.IMultiCraftingTrackerAccessor;
@@ -158,6 +159,11 @@ public abstract class MixinDualityInterface {
         net.minecraftforge.items.IItemHandler patterns = getPatterns();
         for (int slot = 0; slot < patterns.getSlots(); slot++) {
             if (id.equals(ItemSmartPattern.getPatternDataId(patterns.getStackInSlot(slot)))) {
+                // UEL 以父栈引用相同判定该槽已加载。共享文件变动不换栈，须先撤下旧展开项。
+                if (craftingList != null) {
+                    craftingList.removeIf(detail -> detail instanceof SmartPatternSubDetails
+                            && id.equals(ItemSmartPattern.getPatternDataId(detail.getPattern())));
+                }
                 updateCraftingList();
                 return;
             }
@@ -190,7 +196,7 @@ public abstract class MixinDualityInterface {
             }
 
             World world = this.iHost.getTileEntity().getWorld();
-            List<com.github.aeddddd.ae2enhanced.crafting.smartpattern.SmartPatternSubDetails> expanded =
+            List<SmartPatternSubDetails> expanded =
                     ItemSmartPattern.expandPatterns(is, world);
 
             if (!expanded.isEmpty()) {

@@ -24,6 +24,7 @@ import java.util.function.Predicate;
  */
 final class UnitDemandPathGenerator {
     private static final BigInteger ZERO = BigInteger.ZERO;
+    private static final BigInteger NEGATIVE_ONE = BigInteger.ONE.negate();
 
     /** 单个需求的路径诊断；成功时 reason 为 null。 */
     static final class PathDiagnostic {
@@ -175,7 +176,9 @@ final class UnitDemandPathGenerator {
             links.computeIfAbsent(link.executionColumn, ignored -> new ArrayList<>()).add(link.outputColumn);
         }
         int[] exchange = ExchangeRoutes.select(model, owners, producers, links, budget);
-        TreeMap<Integer, BigInteger> counts = new TreeMap<>();
+        // 主活动列号连续。回边可反复追加同一列，换路按列号撤销，最后才按升序归集。
+        BigInteger[] totals = new BigInteger[model.variables.size()];
+        Arrays.fill(totals, ZERO);
         int[] visits = new int[rows];
         boolean[] rerouted = new boolean[rows];
         while (!queue.isEmpty()) {
@@ -187,12 +190,13 @@ final class UnitDemandPathGenerator {
             }
             int col = owners[row];
             BigInteger output = model.columns.get(col).get(row);
-            BigInteger count = remaining[row].add(output).subtract(BigInteger.ONE).divide(output);
+            BigInteger count = BigInteger.ONE.equals(output) ? remaining[row]
+                    : remaining[row].subtract(BigInteger.ONE).divide(output).add(BigInteger.ONE);
             int other = exchange[row];
             if (other >= 0) {
                 // 直接交付仍须展开到配方输入；回流消耗不能再被当成新的交付义务。
                 BigInteger direct = model.rhs(row).subtract(model.stockLimit(row)).max(ZERO)
-                        .add(output).subtract(BigInteger.ONE).divide(output).subtract(counts.getOrDefault(col, ZERO));
+                        .add(output).subtract(BigInteger.ONE).divide(output).subtract(totals[col]);
                 count = count.min(direct.max(ExchangeRoutes.availableBatches(model, owners, exchange, remaining, row)));
                 if (count.signum() <= 0) {
                     continue;
@@ -202,7 +206,7 @@ final class UnitDemandPathGenerator {
                 // 多输入回边不能按互转消去。只撤回受影响的生产链，独立需求保留；
                 // 含链接产出、共享输入的列也必须恢复到同一份 remaining 后才能换路。
                 if (!rerouted[row] && ExchangeRoutes.reopen(model, row, producers, owners, exchange,
-                        counts, links, remaining, budget)) {
+                        totals, links, remaining, budget)) {
                     rerouted[row] = true;
                     for (int i = 0; i < rows; i++) {
                         visits[i] = 0;
@@ -215,7 +219,7 @@ final class UnitDemandPathGenerator {
                 }
                 return null;
             }
-            counts.merge(col, count, BigInteger::add);
+            totals[col] = totals[col].add(count);
             applyColumn(model, col, count, remaining);
             for (int linked : links.getOrDefault(col, Collections.emptyList())) {
                 applyColumn(model, linked, count, remaining);
@@ -226,6 +230,10 @@ final class UnitDemandPathGenerator {
                     queue.addLast(input);
                 }
             }
+        }
+        TreeMap<Integer, BigInteger> counts = new TreeMap<>();
+        for (int col = 0; col < totals.length; col++) {
+            if (totals[col].signum() > 0) counts.put(col, totals[col]);
         }
         if (!links.isEmpty()) {
             trimSurplus(model, counts, links, remaining, budget);
@@ -440,7 +448,10 @@ final class UnitDemandPathGenerator {
     private static void applyColumn(IntegerModel model, int column, BigInteger count, BigInteger[] remaining) {
         for (Map.Entry<Integer, BigInteger> term : model.columns.get(column).entrySet()) {
             int row = term.getKey();
-            remaining[row] = remaining[row].subtract(term.getValue().multiply(count));
+            BigInteger coefficient = term.getValue();
+            if (BigInteger.ONE.equals(coefficient)) remaining[row] = remaining[row].subtract(count);
+            else if (NEGATIVE_ONE.equals(coefficient)) remaining[row] = remaining[row].add(count);
+            else remaining[row] = remaining[row].subtract(coefficient.multiply(count));
         }
     }
 

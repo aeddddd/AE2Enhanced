@@ -16,9 +16,12 @@ public final class VirtualBatchCraftingService {
             return original.call();
         }
 
+        long allowance = AggregateCraftingService.remainingQuota(cpu, details);
+        if (allowance <= 0) return false;
         long pending = cpu.taskRemaining(details);
-        if (pending > 0) {
-            duality.setNextVirtualBatchLimit(pending);
+        if (pending > 0 || allowance != Long.MAX_VALUE) {
+            long limit = pending > 0 ? Math.min(allowance, pending) : allowance;
+            duality.setNextVirtualBatchLimit(AggregateCraftingService.limitForReturns(details, limit));
         }
         duality.setVirtualItemSource(cpu.inventory());
 
@@ -33,7 +36,10 @@ public final class VirtualBatchCraftingService {
         }
 
         try {
-            correctCounts(cpu, details, duality.getLastVirtualBatchSize());
+            long actual = duality.getLastVirtualBatchSize();
+            // 内层 Aggregate 已记首套。虚拟引擎可能因库存或能量只接收上限中的一部分。
+            if (actual > 1 && allowance != Long.MAX_VALUE) cpu.context().recordQuotaPushed(details, actual - 1);
+            correctCounts(cpu, details, actual);
         } catch (Exception e) {
             AE2Enhanced.LOGGER.error("[AE2E] Virtual batch CPU correction failed: {}", e.toString(), e);
         }
@@ -56,7 +62,11 @@ public final class VirtualBatchCraftingService {
                 Math.multiplyExact(output.getStackSize(), extra);
             }
         }
+        if (AggregateCraftingService.limitForReturns(details, extra + 1) <= extra) {
+            throw new ArithmeticException("中枢虚拟批量超出样板返还上限");
+        }
         cpu.correctTaskRemaining(details, extra);
+        AggregateCraftingService.expectProcessingReturns(cpu, details, extra);
         if (cpu.waitingFor() == null) {
             return;
         }

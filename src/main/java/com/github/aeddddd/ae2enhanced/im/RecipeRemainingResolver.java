@@ -4,6 +4,7 @@ import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.storage.data.IAEItemStack;
 import appeng.container.ContainerNull;
 import com.github.aeddddd.ae2enhanced.craftingapi.PatternHelperAccess;
+import com.google.common.collect.MapMaker;
 import net.minecraft.inventory.InventoryCrafting;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.crafting.IRecipe;
@@ -25,27 +26,9 @@ import java.util.*;
 public final class RecipeRemainingResolver {
 
     /** 样板实例 → 返还表；Optional.empty = 已确认不适用（调用方回退 Item 容器逻辑）. */
-    private static final Map<IdentityKey, Optional<Map<IAEItemStack, Long>>> CACHE = Collections
-            .synchronizedMap(new WeakHashMap<>());
-
-    /** 身份键：同 key 的 live/stored 记录不能共享返还表缓存。 */
-    private static final class IdentityKey {
-        private final ICraftingPatternDetails pattern;
-
-        private IdentityKey(ICraftingPatternDetails pattern) {
-            this.pattern = pattern;
-        }
-
-        @Override
-        public boolean equals(Object other) {
-            return other instanceof IdentityKey && ((IdentityKey) other).pattern == this.pattern;
-        }
-
-        @Override
-        public int hashCode() {
-            return System.identityHashCode(this.pattern);
-        }
-    }
+    // Guava 弱键按实例身份比较；弱引用直接指向网络持有的样板，避免临时包装键被提前回收。
+    private static final Map<ICraftingPatternDetails, Optional<Map<IAEItemStack, Long>>> CACHE =
+            new MapMaker().weakKeys().makeMap();
 
     private RecipeRemainingResolver() {
     }
@@ -62,13 +45,12 @@ public final class RecipeRemainingResolver {
         if (!pattern.isCraftable() || !(pattern instanceof PatternHelperAccess)) {
             return null;
         }
-        IdentityKey cacheKey = new IdentityKey(pattern);
-        Optional<Map<IAEItemStack, Long>> cached = CACHE.get(cacheKey);
+        Optional<Map<IAEItemStack, Long>> cached = CACHE.get(pattern);
         if (cached != null) {
             return cached.orElse(null);
         }
         Optional<Map<IAEItemStack, Long>> resolved = Optional.ofNullable(resolve(pattern));
-        CACHE.put(cacheKey, resolved);
+        CACHE.put(pattern, resolved);
         return resolved.orElse(null);
     }
 
@@ -106,6 +88,6 @@ public final class RecipeRemainingResolver {
             IAEItemStack key = RecursiveCraftingHelper.canon(ae);
             table.merge(key, (long) rem.getCount(), Long::sum);
         }
-        return table;
+        return Collections.unmodifiableMap(table);
     }
 }

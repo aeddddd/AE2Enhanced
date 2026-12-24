@@ -131,10 +131,13 @@ public final class RecipeMathematics {
                     result.merge(RecursiveCraftingHelper.canon(entry.getKey()), entry.getValue(), Long::sum);
                 }
             }
-            if (!result.isEmpty()) {
+            if (!result.isEmpty() || !pattern.isCraftable()) {
                 return result;
             }
         }
+        // UEL 只为工作台样板自动等待容器；处理机只承认编码输出和显式返还表。
+        // 例如一瓶精华声明了空罐容器，但处理机可能消耗罐子，也可能已经在输出中列出了它。
+        if (!pattern.isCraftable()) return Collections.emptyMap();
         Map<IAEItemStack, Long> remaining = RecipeRemainingResolver.remainingPerCraft(pattern);
         if (remaining != null) {
             Map<IAEItemStack, Long> result = new LinkedHashMap<>();
@@ -146,7 +149,7 @@ public final class RecipeMathematics {
             return result;
         }
         Map<IAEItemStack, Long> result = new LinkedHashMap<>();
-        for (IAEItemStack input : pattern.getCondensedInputs()) {
+        for (IAEItemStack input : pattern.getInputs()) {
             if (input == null) {
                 continue;
             }
@@ -161,9 +164,8 @@ public final class RecipeMathematics {
             }
             IAEItemStack stack = AEItemStack.fromItemStack(container);
             if (stack != null) {
-                // 容器物按“每槽 1 个”记账，与 Platform.getContainerItem / getRemainingItems 一致；
-                // 按 input.getStackSize() 放大会让计划高估返还物。
-                result.merge(RecursiveCraftingHelper.canon(stack), 1L, Long::sum);
+                // 每个槽位读取一次实际返回栈的数量，不按输入数量放大。
+                result.merge(RecursiveCraftingHelper.canon(stack), (long) container.getCount(), Math::addExact);
             }
         }
         return result;

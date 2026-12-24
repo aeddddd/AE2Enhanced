@@ -6,6 +6,7 @@ import static com.github.aeddddd.ae2enhanced.test.support.SimulationEnv.mult;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -15,11 +16,14 @@ import org.junit.jupiter.api.BeforeAll;
 
 import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
+import net.minecraft.item.ItemStack;
 
 import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.storage.data.IAEItemStack;
 
 import com.github.aeddddd.ae2enhanced.im.RecursiveCraftingHelper;
+import com.github.aeddddd.ae2enhanced.crafting.smartpattern.SmartPatternSubDetails;
+import com.github.aeddddd.ae2enhanced.crafting.smartpattern.SmartRecipe;
 import com.github.aeddddd.ae2enhanced.test.support.ExecutionHarness;
 import com.github.aeddddd.ae2enhanced.test.support.PlanView;
 import com.github.aeddddd.ae2enhanced.test.support.ProcessingPatternBuilder;
@@ -38,6 +42,34 @@ public class ExecutionHarnessTest {
     @BeforeAll
     static void boot() {
         AE2TestBootstrap.boot();
+    }
+
+    @Test
+    public void smartProcessingReturnCanRefillOneJarAcrossEveryPushOrder() {
+        SimulationEnv env = new SimulationEnv();
+        IAEItemStack jar = item(Items.GLASS_BOTTLE);
+        IAEItemStack filled = item(Items.POTIONITEM);
+        IAEItemStack product = item(Items.REDSTONE);
+        ICraftingPatternDetails fill = env.addPattern(new ProcessingPatternBuilder(filled).addPreciseInput(1, jar).build());
+        ICraftingPatternDetails use = env.addPattern(new SmartPatternSubDetails(new ItemStack(Items.PAPER),
+                new SmartRecipe(new IAEItemStack[]{filled}, new IAEItemStack[]{product}, false, Collections.singletonMap(jar, 1L))));
+        env.addStoredItem(jar);
+        assertExecutesCleanly(PlanView.of(env.runIm(mult(product, 128))), stock(jar), Arrays.asList(fill, use), 128, stock(jar));
+    }
+
+    @Test
+    public void multiStepGrowthLeavesAnotherRoundAfterDelivery() {
+        SimulationEnv env = new SimulationEnv();
+        IAEItemStack a = block(Blocks.STONE);
+        IAEItemStack b = block(Blocks.DIRT);
+        IAEItemStack t = block(Blocks.GLASS);
+        ICraftingPatternDetails convert = env.addPattern(new ProcessingPatternBuilder(b).addPreciseInput(1, a).build());
+        ICraftingPatternDetails grow = env.addPattern(new ProcessingPatternBuilder(mult(a, 2)).addPreciseInput(1, b).build());
+        ICraftingPatternDetails finish = env.addPattern(new ProcessingPatternBuilder(t).addPreciseInput(1, a).build());
+        env.addStoredItem(a);
+        for (int n : new int[]{1, 8}) {
+            assertExecutesCleanly(PlanView.of(env.runIm(mult(t, n))), stock(a), Arrays.asList(convert, grow, finish), n, stock(a));
+        }
     }
 
     @Test

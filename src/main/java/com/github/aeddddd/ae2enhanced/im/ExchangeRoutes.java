@@ -10,7 +10,7 @@ final class ExchangeRoutes {
 
     /** 保守地把选中路线的上游作为一个整体撤回。不独立分配共享库存或复制返还。 */
     static boolean reopen(IntegerModel model, int failed, List<List<Integer>> producers, int[] owners, int[] exchange,
-            Map<Integer, BigInteger> counts, Map<Integer, List<Integer>> links, BigInteger[] remaining,
+            BigInteger[] counts, Map<Integer, List<Integer>> links, BigInteger[] remaining,
             SearchBudget budget) throws InterruptedException {
         Set<Integer> affected = new TreeSet<>();
         ArrayDeque<Integer> queue = new ArrayDeque<>();
@@ -41,8 +41,9 @@ final class ExchangeRoutes {
         if (replacement < 0) return false;
         for (int row : affected) {
             int col = owners[row];
-            BigInteger count = counts.remove(col);
-            if (count == null) continue;
+            BigInteger count = counts[col];
+            if (count.signum() == 0) continue;
+            counts[col] = BigInteger.ZERO;
             model.columns.get(col).forEach((r, n) -> remaining[r] = remaining[r].add(n.multiply(count)));
             List<Integer> linked = links.get(col);
             if (linked != null) {

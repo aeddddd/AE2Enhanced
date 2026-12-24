@@ -23,7 +23,7 @@ public class SmartRecipe {
     private IAEItemStack[] inputs;
     private IAEItemStack[] outputs;
     private final boolean isCrafting;
-    private final Map<IAEItemStack, Long> returns;
+    private Map<IAEItemStack, Long> returns;
 
     public SmartRecipe(@Nonnull IAEItemStack[] inputs, @Nonnull IAEItemStack[] outputs, boolean isCrafting) {
         this(inputs, outputs, isCrafting, Collections.emptyMap());
@@ -121,35 +121,42 @@ public class SmartRecipe {
 
     // ---- 数量操作 ----
 
-    public void multiplyAmounts(int multiplier) {
-        for (int i = 0; i < inputs.length; i++) {
-            if (inputs[i] != null) {
-                long newSize = inputs[i].getStackSize() * (long) multiplier;
-                inputs[i].setStackSize(Math.min(newSize, Integer.MAX_VALUE));
-            }
-        }
-        for (int i = 0; i < outputs.length; i++) {
-            if (outputs[i] != null) {
-                long newSize = outputs[i].getStackSize() * (long) multiplier;
-                outputs[i].setStackSize(Math.min(newSize, Integer.MAX_VALUE));
-            }
-        }
+    public boolean multiplyAmounts(int multiplier) {
+        return scaleAmounts(multiplier, 1);
     }
 
-    public void divideAmounts(int divisor) {
-        if (divisor <= 0) return;
-        for (int i = 0; i < inputs.length; i++) {
-            if (inputs[i] != null) {
-                long newSize = Math.max(1, inputs[i].getStackSize() / divisor);
-                inputs[i].setStackSize(newSize);
-            }
+    public boolean divideAmounts(int divisor) {
+        return scaleAmounts(1, divisor);
+    }
+
+    // 整张配方按相同比例修改，不能只截断某一槽或遗留旧的每次返还量。
+    private boolean scaleAmounts(int factor, int divisor) {
+        if (factor <= 0 || divisor <= 0) return false;
+        Map<IAEItemStack, Long> scaled = new LinkedHashMap<>();
+        for (Map.Entry<IAEItemStack, Long> entry : returns.entrySet()) {
+            long amount = entry.getValue();
+            if (amount % divisor != 0 || amount / divisor > Long.MAX_VALUE / factor) return false;
+            scaled.put(entry.getKey(), amount / divisor * factor);
         }
-        for (int i = 0; i < outputs.length; i++) {
-            if (outputs[i] != null) {
-                long newSize = Math.max(1, outputs[i].getStackSize() / divisor);
-                outputs[i].setStackSize(newSize);
-            }
+        IAEItemStack[] in = scaleSlots(inputs, factor, divisor);
+        IAEItemStack[] out = scaleSlots(outputs, factor, divisor);
+        if (in == null || out == null) return false;
+        inputs = in;
+        outputs = out;
+        returns = Collections.unmodifiableMap(scaled);
+        return true;
+    }
+
+    private static IAEItemStack[] scaleSlots(IAEItemStack[] slots, int factor, int divisor) {
+        IAEItemStack[] result = new IAEItemStack[slots.length];
+        for (int i = 0; i < slots.length; i++) {
+            if (slots[i] == null) continue;
+            long amount = slots[i].getStackSize();
+            if (amount <= 0 || amount % divisor != 0 || amount / divisor > Integer.MAX_VALUE / factor) return null;
+            result[i] = slots[i].copy();
+            result[i].setStackSize(amount / divisor * factor);
         }
+        return result;
     }
 
     public void addToAmounts(int delta) {

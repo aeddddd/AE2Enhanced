@@ -51,6 +51,14 @@ public final class SearchBudget {
         }
     }
 
+    // 单张表可容纳并不代表深度优先搜索可以同时保留任意多个待回溯分支。
+    void checkPendingCells(long cells) throws InterruptedException {
+        check();
+        if (cells > maxTableauCells) {
+            throw new BudgetException("IM 待回溯分支数组超过工作预算: " + cells);
+        }
+    }
+
     boolean canEnterNode() {
         return this.nodes < this.maxNodes;
     }

@@ -69,8 +69,8 @@ public class ExtremeDemandTest {
         assertThat(plan.missingItems().get(RecursiveCraftingHelper.canon(d)))
                 .as("全额交付无根键记缺").isNull();
         Map<ICraftingPatternDetails, Long> times = times(plan);
-        assertThat(times.get(pDup)).as("中间材料库存精确抵扣净增次数")
-                .isEqualTo(Long.MAX_VALUE - seed);
+        assertThat(times.get(pDup)).as("中间种子可用于启动，交付后保留一套")
+                .isEqualTo(Long.MAX_VALUE);
         assertThat(times.get(pD)).isEqualTo(Long.MAX_VALUE);
     }
 

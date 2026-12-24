@@ -33,6 +33,7 @@ public class ItemSmartPattern extends Item implements ICraftingPatternItem {
     private static final String NBT_RECIPE_COUNT = "recipeCount";
     private static final String NBT_TARGET_BLOCK_ID = "targetBlockId";
     private static final String NBT_REVISION = "revision";
+    private static final String NBT_DISABLED_IDS = "disabledRecipeIds";
 
     public ItemSmartPattern() {
         setRegistryName(AE2Enhanced.MOD_ID, "smart_pattern");
@@ -72,6 +73,21 @@ public class ItemSmartPattern extends Item implements ICraftingPatternItem {
     public static long getRevision(@Nonnull ItemStack stack) {
         NBTTagCompound tag = stack.getTagCompound();
         return tag == null ? 0L : tag.getLong(NBT_REVISION);
+    }
+
+    public static ItemStack createPattern(SmartPatternData data, long revision) {
+        ItemStack stack = createPattern(data.getPatternDataId(), data.getDisabledMask(), data.getRecipeCount(),
+                data.getTargetBlockId(), revision);
+        if (!data.getDisabledMask().isEmpty()) {
+            stack.getTagCompound().setIntArray(NBT_DISABLED_IDS, data.disabledIds());
+        }
+        return stack;
+    }
+
+    public static BitSet resolveMask(ItemStack stack, SmartPatternData data) {
+        NBTTagCompound tag = stack.getTagCompound();
+        return data.resolveDisabled(getDisabledMask(stack), getRevision(stack),
+                tag != null && tag.hasKey(NBT_DISABLED_IDS, 11) ? tag.getIntArray(NBT_DISABLED_IDS) : null);
     }
 
     /**
@@ -145,7 +161,7 @@ public class ItemSmartPattern extends Item implements ICraftingPatternItem {
             return Collections.emptyList();
         }
         SmartPatternData data = snapshot.data();
-        BitSet disabledMask = getDisabledMask(stack);
+        BitSet disabledMask = resolveMask(stack, data);
         List<SmartPatternSubDetails> result = new java.util.ArrayList<>();
         for (int i = 0; i < data.getRecipes().size(); i++) {
             if (disabledMask.get(i)) {
