@@ -8,9 +8,7 @@ import net.minecraftforge.fml.common.gameevent.TickEvent;
  * 无线频道连接的定时验证任务.
  *
  * <p>每 {@link ServerConfig.WirelessChannel#reconnectIntervalTicks} tick
- * 扫描一次 {@link WirelessChannelConnectionHelper} 中缓存的所有远程连接,
- * 销毁已失效的连接.失效连接会在下一次有效事件(升级槽变化、chunk 加载、
- * 世界重载)触发 {@code tryConnect} 时自动重建.</p>
+ * 校验现有连接，再重试仍持有绑定卡的已加载接收端，包括首次建连失败的设备。</p>
  */
 public class WirelessChannelTickHandler {
 

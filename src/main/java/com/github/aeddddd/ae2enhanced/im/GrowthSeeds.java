@@ -40,6 +40,7 @@ final class GrowthSeeds {
         for (List<Move> round : graph.rounds) {
             Set<IAEItemStack> inputs = new HashSet<>();
             for (Move move : round) inputs.addAll(move.inputs.keySet());
+            if (round.size() >= 3 && noReturn(round, stock, budget)) continue;
             State starter = find(round, inputs, stock, closure.root, budget);
             // 同一批回流材料的不同加工路线只须保住一条。比较完整启动向量，不能逐键拼出虚构的低门槛。
             if (starter != null) starters.merge(inputs, starter, (a, b) -> a.compareTo(b) <= 0 ? a : b);
@@ -413,9 +414,13 @@ final class GrowthSeeds {
         boolean prioritizeClosure = false;
         while (!queue.isEmpty()) {
             budget.check();
-            // 只调整相同启动轮数和成本的队列顺序，不丢弃候选。
-            if (!prioritizeClosure && seen.size() >= 1024) {
+            // 较大的组合先按毛投入轮换尝试，未闭合则继续原队列。
+            if (!prioritizeClosure && seen.size() >= (moves.size() >= 4 ? 128 : 1024)) {
                 prioritizeClosure = true;
+                if (moves.size() >= 4) {
+                    State alternate = starter(moves, inputs, stock, root, budget);
+                    if (alternate != null) return alternate;
+                }
                 PriorityQueue<State> retry = new PriorityQueue<>((a, b) -> {
                     int cmp = a.priority(b);
                     if (cmp == 0) cmp = a.debt().compareTo(b.debt());
@@ -431,6 +436,10 @@ final class GrowthSeeds {
             for (Move move : moves) {
                 if (++probes > 65536 || seen.size() > 8192) {
                     // 仅复查当前活动集合和开单库存。未能证明排除时保留原预算失败。
+                    if (moves.size() < 4) {
+                        State alternate = starter(moves, inputs, stock, root, budget);
+                        if (alternate != null) return alternate;
+                    }
                     requireNoReturnAfterExhaustion(moves, inputs, stock, budget);
                     return null;
                 }
@@ -460,6 +469,37 @@ final class GrowthSeeds {
         }
     }
 
+    // 原有优先搜索耗尽时，按真实毛投入另试轮换。仅用已重放的非负回流作保留候选。
+    private static State starter(List<Move> moves, Set<IAEItemStack> inputs, Map<IAEItemStack, BigInteger> stock,
+            IAEItemStack root, SearchBudget budget) throws InterruptedException {
+        if (moves.size() > 32) return null;
+        State best = null;
+        for (int start = 0; start < moves.size(); start++)
+            for (int stride : new int[] {1, -1}) {
+                int first = start;
+                State state = new State();
+                for (int step = 0; step < 256; step++) {
+                    if ((step & 15) == 0) budget.check();
+                    State next = null;
+                    for (int offset = 0; offset < moves.size(); offset++) {
+                        int j = Math.floorMod(first + offset * stride, moves.size());
+                        Move m = moves.get(j);
+                        if (!state.canStart(m, stock)) continue;
+                        next = state.advance(m, stock, inputs, root, step + 1, BigInteger.ONE);
+                        first = Math.floorMod(j + stride, moves.size());
+                        break;
+                    }
+                    if (next == null) break;
+                    state = next;
+                    if (!state.delta.isEmpty() && state.delta.values().stream().allMatch(v -> v.signum() >= 0)) {
+                        if (best == null || state.compareTo(best) < 0) best = state;
+                        break;
+                    }
+                }
+            }
+        return best;
+    }
+
     static final class Move {
         final Map<IAEItemStack, BigInteger> inputs = new LinkedHashMap<>();
         final Map<IAEItemStack, BigInteger> delta = new LinkedHashMap<>();
@@ -478,11 +518,14 @@ final class GrowthSeeds {
             int cmp = priority(other);
             return cmp != 0 ? cmp : Integer.compare(order, other.order);
         }
+        private BigInteger cachedDebt;
         private BigInteger debt() {
+            if (cachedDebt != null) return cachedDebt;
             BigInteger unpaid = BigInteger.ZERO;
             for (BigInteger v : delta.values())
                 if (v.signum() < 0) unpaid = unpaid.subtract(v);
-            return unpaid;
+            cachedDebt = unpaid;
+            return cachedDebt;
         }
         private int priority(State other) {
             if (batches == null && other.batches != null) return -1;

@@ -33,7 +33,6 @@ public class MixinUpgradeInventory {
         if (!appeng.util.Platform.isServer()) {
             return;
         }
-        WirelessChannelConnectionHelper.destroyConnection(this.parent);
         WirelessChannelConnectionHelper.tryConnect(this.parent);
     }
 }

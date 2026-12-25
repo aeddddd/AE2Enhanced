@@ -1,6 +1,7 @@
 package com.github.aeddddd.ae2enhanced.mixin.late.world;
 
 import com.github.aeddddd.ae2enhanced.collector.CollectorRegistry;
+import com.github.aeddddd.ae2enhanced.collector.CollectorDropService;
 import com.github.aeddddd.ae2enhanced.collector.TileAdvancedMECollector;
 import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.player.EntityPlayer;
@@ -18,25 +19,27 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(value = EntityPlayer.class, remap = true)
 public class MixinEntityPlayerDropItem {
 
-    private static void ae2e$applyRemainder(ItemStack original, ItemStack remaining) {
-        original.setCount(remaining.getCount());
-    }
-
     // 带完整描述符,避免构建期 refmap 将同名重载 dropItem(boolean) 错误映射到 func_71040_bB
     @Inject(method = "dropItem(Lnet/minecraft/item/ItemStack;ZZ)Lnet/minecraft/entity/item/EntityItem;", at = @At("HEAD"), cancellable = true)
     private void ae2e$onDropItem(ItemStack droppedItem, boolean dropAround, boolean traceItem, CallbackInfoReturnable<EntityItem> cir) {
-        EntityPlayer player = (EntityPlayer) (Object) this;
-        if (player.world.isRemote || droppedItem.isEmpty()) return;
+        ae2e$collectPlayerDrop((EntityPlayer) (Object) this, droppedItem, cir);
+    }
+
+    private static void ae2e$collectPlayerDrop(EntityPlayer player, ItemStack droppedItem,
+                                               CallbackInfoReturnable<EntityItem> cir) {
+        // Forge 在捕获期间尚未清空背包槽。死亡掉落交给已有的 PlayerDropsEvent 监听处理。
+        if (player.captureDrops || player.world.isRemote || droppedItem.isEmpty()) return;
         if (!CollectorRegistry.hasCollectors(player.world)) return;
 
         TileAdvancedMECollector collector = CollectorRegistry.findBestCollector(player.world, player.posX, player.posY, player.posZ);
         if (collector == null) return;
 
-        ItemStack remaining = collector.tryCollectStackForced(droppedItem);
+        ItemStack remaining = CollectorDropService.collectRemaining(player.world, player.posX, player.posY, player.posZ,
+                collector, droppedItem);
         if (remaining.isEmpty()) {
             cir.setReturnValue(null);
         } else {
-            ae2e$applyRemainder(droppedItem, remaining);
+            droppedItem.setCount(remaining.getCount());
         }
     }
 }

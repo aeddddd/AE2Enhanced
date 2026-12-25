@@ -215,6 +215,22 @@ public class IntegerPlannerAccuracyTest {
     }
 
     @Test
+    public void lossyConversionCannotTurnExistingIntermediateStockIntoAGrowthSeed() throws Exception {
+        // A→B、3B→2A。借库存的两个 B 虽可暂时多出一个 A，但每次互转都在净消耗。
+        env.addPattern(new ProcessingPatternBuilder(b).addPreciseInput(1, a).build());
+        env.addPattern(new ProcessingPatternBuilder(mult(a, 2)).addPreciseInput(3, b).build());
+        env.addPattern(new ProcessingPatternBuilder(t).addPreciseInput(1, a).build());
+        NetworkPatternIndex index = NetworkPatternIndex.of(env.craftingGrid());
+        Map<IAEItemStack, BigInteger> stock = new HashMap<>();
+        stock.put(a, ONE);
+        stock.put(b, valueOf(2));
+        assertTrue(GrowthSeeds.reserves(index, index.requestClosure(t, budget()), stock, budget()).isEmpty());
+        IntegerPlan plan = IntegerCraftingPlanner.solve(index, t, ONE, stock, budget());
+        assertTrue(plan.materializable(), describe(plan));
+        assertEquals(Collections.singletonMap(a, ONE), plan.initialExtractions);
+    }
+
+    @Test
     public void neutralSplitAndRejoinDoesNotReserveOrEnumerateTheWholeInventory() throws Exception {
         // A→B+C, B+C→A 的总件数不同，但不可能增殖。大库存不得触发误保种或搜索失败。
         env.addPattern(new ProcessingPatternBuilder(b, x).addPreciseInput(1, a).build());
@@ -599,11 +615,25 @@ public class IntegerPlannerAccuracyTest {
         env.addPattern(new ProcessingPatternBuilder(mult(t, 4)).addPreciseInput(1, a).build());
         env.addPattern(new ProcessingPatternBuilder(a).addPreciseInput(1, t).build());
         NetworkPatternIndex index = NetworkPatternIndex.of(env.craftingGrid());
-        IntegerPlan empty = IntegerCraftingPlanner.solve(index, t, valueOf(3), Collections.emptyMap(), budget());
-        assertEquals(IntegerPlan.Status.UNRESOLVED, empty.status, describe(empty));
-        assertTrue(empty.reason.contains("缺少可启动调度"), empty.reason);
-        assertTrue(empty.missing.isEmpty());
+        IntegerPlan stalled = IntegerCraftingPlanner.solveUnits(index, t, valueOf(3), Collections.emptyMap(), budget());
+        assertEquals(IntegerPlan.Status.UNRESOLVED, stalled.status, describe(stalled));
+        assertTrue(stalled.reason.contains("缺少可启动调度"), stalled.reason);
+        assertTrue(stalled.missing.isEmpty());
+        ImCraftingJob preview = order(3);
+        IntegerPlan empty = preview.integerPlanForTest();
+        assertEquals(IntegerPlan.Status.INFEASIBLE, empty.status, describe(empty));
+        assertEquals(Collections.singletonMap(b, ONE), empty.missing);
+        assertEquals(SupplyGraph.Proof.NO_START, empty.exclusion);
+        assertTrue(empty.approximate);
+        assertTrue(empty.partialWitness.steps.isEmpty());
+        assertTrue(empty.initialExtractions.isEmpty());
+        assertTrue(empty.simulatedExtractions.isEmpty());
+        assertEquals(empty.missing, empty.replenishedWitness.initialStock);
+        assertTrue(empty.replenishedWitness.finalStock.get(t).compareTo(valueOf(3)) >= 0);
         assertNull(empty.witness);
+        assertTrue(preview.resolvedPlan().schedule().isEmpty());
+        assertTrue(preview.isSimulation());
+        assertFalse(new SpecialCraftingPortImpl().validateSubmission(preview));
         IntegerPlan plan = IntegerCraftingPlanner.solve(index, t, valueOf(3), Collections.singletonMap(b, ONE), budget());
         assertTrue(plan.materializable(), describe(plan));
         assertEquals(IntegerPlan.Status.FEASIBLE, plan.status);
@@ -621,6 +651,23 @@ public class IntegerPlannerAccuracyTest {
         assertNull(limited.witness);
         assertFalse(limited.materializable());
         assertTrue(limited.missing.isEmpty());
+    }
+
+    @Test
+    public void borrowingTheRootOnlyPaysForStartupAndNeverCountsTowardsHugeDelivery() throws Exception {
+        env.addPattern(new ProcessingPatternBuilder(mult(t, 5)).addPreciseInput(2, t).build());
+        NetworkPatternIndex index = NetworkPatternIndex.of(env.craftingGrid());
+        BigInteger requested = ONE.shiftLeft(79);
+        IntegerPlan empty = IntegerCraftingPlanner.solve(index, t, requested, Collections.emptyMap(), budget());
+        assertEquals(Collections.singletonMap(t, valueOf(2)), empty.missing);
+        assertFalse(empty.materializable());
+        assertNull(empty.witness);
+        assertEquals(SupplyGraph.Proof.NO_START, empty.exclusion);
+        assertTrue(empty.replenishedWitness.finalStock.get(t).subtract(valueOf(2)).compareTo(requested) >= 0);
+        IntegerPlan filled = IntegerCraftingPlanner.solve(index, t, requested, empty.missing, budget());
+        assertTrue(filled.materializable(), describe(filled));
+        assertEquals(empty.missing, filled.initialExtractions);
+        assertTrue(filled.witness.finalStock.get(t).subtract(valueOf(2)).compareTo(requested) >= 0);
     }
 
     @Test

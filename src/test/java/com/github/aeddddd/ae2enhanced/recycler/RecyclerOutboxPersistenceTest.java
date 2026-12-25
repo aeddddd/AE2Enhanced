@@ -12,11 +12,19 @@ import appeng.me.helpers.AENetworkProxy;
 import com.github.aeddddd.ae2enhanced.runtime.RuntimeScopes;
 import com.github.aeddddd.ae2enhanced.test.util.AE2TestBootstrap;
 import com.github.aeddddd.ae2enhanced.tile.TileAENetworkBase;
+import com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.entity.item.EntityItem;
+import net.minecraft.init.Items;
+import net.minecraft.item.ItemStack;
+import java.util.ArrayList;
+import java.util.List;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldProvider;
 import net.minecraftforge.common.util.Constants;
+import net.minecraftforge.fluids.FluidRegistry;
+import net.minecraftforge.fluids.FluidStack;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -95,6 +103,65 @@ class RecyclerOutboxPersistenceTest {
     void closeScope() {
         RuntimeScopes.closeServer();
         RuntimeScopes.releaseServer();
+    }
+
+    @Test
+    void missingFluidDropProviderDoesNotCrashBreak() throws Exception {
+        TileMENetworkRecycler tile = new TileMENetworkRecycler();
+        new NetworkFixture(tile);
+        fluids(tile).add(new FluidStack(FluidRegistry.WATER, 4000));
+        // The unit-test JVM has no Forge Loader. Model a completed negative capability lookup.
+        Field checked = Ae2fcFluidHelper.class.getDeclaredField("checked");
+        Field loaded = Ae2fcFluidHelper.class.getDeclaredField("loaded");
+        checked.setAccessible(true);
+        loaded.setAccessible(true);
+        boolean previousCheck = checked.getBoolean(null);
+        boolean previousLoad = loaded.getBoolean(null);
+        try {
+            checked.setBoolean(null, true);
+            loaded.setBoolean(null, false);
+            tile.dropContents();
+            assertThat(fluids(tile).isEmpty()).isTrue();
+        } finally {
+            loaded.setBoolean(null, previousLoad);
+            checked.setBoolean(null, previousCheck);
+        }
+    }
+
+    @Test
+    void fluidDropMillibucketsSurviveVanillaEntityStackSerialization() throws Exception {
+        World world = new NetworkFixture(new TileMENetworkRecycler()).world;
+        ItemStack packed = new ItemStack(Items.APPLE, 4000);
+        NBTTagCompound tag = new NBTTagCompound();
+        tag.setString("Fluid", "water");
+        packed.setTagCompound(tag);
+        List<Integer> recovered = new ArrayList<>();
+        when(world.spawnEntity(any())).thenAnswer(call -> {
+            EntityItem entity = call.getArgument(0);
+            ItemStack part = new ItemStack(entity.getItem().writeToNBT(new NBTTagCompound()));
+            assertThat(part.getTagCompound()).isEqualTo(tag);
+            assertThat(part.getCount()).isBetween(1, part.getMaxStackSize());
+            recovered.add(part.getCount());
+            return true;
+        });
+        assertThat(RecyclerFluidNetworkHandler.spawnFluidDrops(world, BlockPos.ORIGIN, packed, 4000)).isTrue();
+        assertThat(recovered.stream().mapToInt(Integer::intValue).sum()).isEqualTo(4000);
+    }
+
+    @Test
+    void breakSplitsLargeOutboxIntoPersistentStacks() throws Exception {
+        TileMENetworkRecycler tile = new TileMENetworkRecycler();
+        NetworkFixture fixture = new NetworkFixture(tile);
+        List<Integer> counts = new ArrayList<>();
+        when(fixture.world.spawnEntity(any())).thenAnswer(call -> {
+            EntityItem entity = call.getArgument(0);
+            counts.add(entity.getItem().getCount());
+            return true;
+        });
+        items(tile).add(new ItemStack(Items.APPLE, 300));
+        tile.dropContents();
+        tile.dropContents();
+        assertThat(counts).containsExactly(64, 64, 64, 64, 44);
     }
 
     @Test

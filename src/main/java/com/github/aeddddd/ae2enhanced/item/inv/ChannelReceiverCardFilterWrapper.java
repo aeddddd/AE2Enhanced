@@ -1,6 +1,9 @@
 package com.github.aeddddd.ae2enhanced.item.inv;
 
 import appeng.util.inv.filter.IAEItemFilter;
+import appeng.parts.automation.UpgradeInventory;
+import appeng.util.inv.IAEAppEngInventory;
+import java.util.function.Function;
 import com.github.aeddddd.ae2enhanced.item.ItemChannelReceiverCard;
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.items.IItemHandler;
@@ -12,8 +15,15 @@ import net.minecraftforge.items.IItemHandler;
 public class ChannelReceiverCardFilterWrapper implements IAEItemFilter {
     private final IAEItemFilter original;
 
-    public ChannelReceiverCardFilterWrapper(IAEItemFilter original) {
+    private final IAEAppEngInventory owner;
+
+    private final Function<IAEAppEngInventory, IItemHandler> upgrades;
+
+    public ChannelReceiverCardFilterWrapper(IAEItemFilter original, IAEAppEngInventory owner,
+                                            Function<IAEAppEngInventory, IItemHandler> upgrades) {
+        this.upgrades = upgrades;
         this.original = original;
+        this.owner = owner;
     }
 
     @Override
@@ -23,7 +33,9 @@ public class ChannelReceiverCardFilterWrapper implements IAEItemFilter {
 
     @Override
     public boolean allowInsert(IItemHandler inv, int slot, ItemStack stack) {
-        if (stack != null && !stack.isEmpty() && stack.getItem() instanceof ItemChannelReceiverCard) {
+        if (stack != null && !stack.isEmpty() && stack.getItem() instanceof ItemChannelReceiverCard
+                && (inv instanceof UpgradeInventory || (owner != null
+                && upgrades.apply(owner) == inv))) {
             for (int i = 0; i < inv.getSlots(); i++) {
                 if (i == slot) continue;
                 ItemStack existing = inv.getStackInSlot(i);

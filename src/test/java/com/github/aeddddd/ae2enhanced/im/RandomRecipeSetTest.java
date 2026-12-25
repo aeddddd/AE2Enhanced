@@ -144,11 +144,18 @@ class RandomRecipeSetTest {
         assertEquals(inventory, plan.witness.initialStock);
         assertEquals(inventory, supplied);
         assertEquals(plan.approximate, plan.status == IntegerPlan.Status.FEASIBLE);
+        replay(plan, plan.witness, inventory, supplied, maxRuns);
+        return plan;
+    }
+
+    private static void replay(IntegerPlan plan, ScheduleWitness witness, Map<IAEItemStack, BigInteger> inventory,
+            Map<IAEItemStack, BigInteger> supplied, int maxRuns) {
+        assertEquals(supplied, witness.initialStock);
         Map<IntegerPlan.Execution, Integer> remaining = new IdentityHashMap<>();
         for (IntegerPlan.Execution job : plan.executions) remaining.put(job, job.count.intValueExact());
         int runs = remaining.values().stream().mapToInt(Integer::intValue).sum();
         assertTrue(runs > 0 && runs <= maxRuns, "执行次数 " + runs + "，已有路线 " + maxRuns);
-        List<ScheduleWitness.Step> steps = plan.witness.steps;
+        List<ScheduleWitness.Step> steps = witness.steps;
         for (int from = 0; from < steps.size();) {
             ScheduleWitness.Step first = steps.get(from);
             int end = from + first.roundSize;
@@ -177,13 +184,71 @@ class RandomRecipeSetTest {
             from = end;
         }
         assertTrue(remaining.values().stream().allMatch(n -> n == 0));
-        Map<IAEItemStack, BigInteger> actual = new LinkedHashMap<>(plan.witness.finalStock);
+        Map<IAEItemStack, BigInteger> actual = new LinkedHashMap<>(witness.finalStock);
         inventory.values().removeIf(n -> n.signum() == 0);
         actual.values().removeIf(n -> n.signum() == 0);
         assertEquals(inventory, actual);
         assertTrue(inventory.get(key(0)).subtract(supplied.getOrDefault(key(0), BigInteger.ZERO))
-                .compareTo(amount) >= 0);
-        return plan;
+                .compareTo(plan.target) >= 0);
+    }
+
+    private static void assertRefill(NetworkPatternIndex network, Map<IAEItemStack, BigInteger> supplied,
+            IntegerPlan quote) throws InterruptedException {
+        assertEquals(IntegerPlan.Status.INFEASIBLE, quote.status, quote.reason);
+        assertFalse(quote.materializable());
+        assertTrue(quote.approximate);
+        assertNull(quote.lowerBound);
+        assertNull(quote.witness);
+        assertTrue(quote.initialExtractions.isEmpty() && quote.emissions.isEmpty());
+        assertTrue(quote.exclusion != SupplyGraph.Proof.NONE || quote.partialStepsForTest() > 0);
+        assertNull(quote.verifyPartialWitnessForTest(network, supplied));
+        assertNotNull(quote.replenishedWitness);
+        assertFalse(quote.missing.isEmpty());
+        Map<IAEItemStack, BigInteger> filled = new LinkedHashMap<>(supplied);
+        for (Map.Entry<IAEItemStack, BigInteger> e : quote.missing.entrySet()) {
+            assertTrue(network.patternsFor(e.getKey()).isEmpty(), "可生产的中间品不应计作纯原料");
+            filled.merge(e.getKey(), e.getValue(), BigInteger::add);
+        }
+        replay(quote, quote.replenishedWitness, new LinkedHashMap<>(filled), filled, 100000);
+        assertDelivery(network, quote.target.intValueExact(), filled, 100000, 20000);
+    }
+
+    @Test
+    void loopStartupAndSupplyExclusionsSurviveIndependentReorders() throws Exception {
+        AE2TestBootstrap.boot();
+        for (int[] sample : new int[][] {{56, 20, 0, 417, 64}, {56, 20, 95, 3, 64}, {8100, 64, 60, 59, 64},
+                {5003, 8, 60, 827, 1024}, {11207, 24, 0, 807, 256},
+                {8200, 96, 95, 36, 64}, {12101, 96, 95, 14, 64}}) {
+            RandomRecipeSet recipes = new RandomRecipeSet(sample[0], sample[1], true);
+            NetworkPatternIndex network = index(recipes);
+            BigInteger target = BigInteger.valueOf(sample[4]);
+            Map<IAEItemStack, BigInteger> initial = stock(recipes, target, sample[2]);
+            IntegerPlan plan = IntegerCraftingPlanner.solve(network, key(0), target, initial, budget(20000));
+            assertRefill(network, initial, plan);
+            assertTrue(plan.upperBound.compareTo(BigInteger.valueOf(sample[3])) <= 0, "seed=" + sample[0]);
+            if (sample[2] == 0) assertEquals(SupplyGraph.Proof.NO_START, plan.exclusion);
+        }
+    }
+
+    @Test
+    void fiveActivityGrowthStartupRetainsBothBorrowedMaterials() throws Exception {
+        AE2TestBootstrap.boot();
+        NetworkPatternIndex network = index(new RandomRecipeSet(24700, 36, true));
+        Map<IAEItemStack, BigInteger> mixed = new LinkedHashMap<>();
+        for (int[] pair : new int[][] {{-1, 1}, {2, 39}, {3, 10}, {6, 4637}, {8, 280}, {11, 712},
+                {19, 2566}, {20, 5132}, {21, 885}, {24, 1779}}) {
+            mixed.put(key(pair[0]), BigInteger.valueOf(pair[1]));
+        }
+        SearchBudget check = budget(20000);
+        Map<IAEItemStack, BigInteger> keep = GrowthSeeds.reserves(network, network.requestClosure(key(0), check),
+                mixed, check);
+        assertEquals(2, keep.size());
+        assertEquals(BigInteger.valueOf(4), keep.get(key(2)));
+        assertEquals(BigInteger.valueOf(5), keep.get(key(6)));
+        IntegerPlan quote = IntegerCraftingPlanner.solve(network, key(0), BigInteger.valueOf(55), mixed, budget(20000));
+        assertEquals(Collections.singletonMap(key(28), BigInteger.valueOf(2)), quote.missing);
+        assertRefill(network, mixed, quote);
+        keep.forEach((k, amount) -> assertTrue(quote.replenishedWitness.finalStock.get(k).compareTo(amount) >= 0));
     }
 
     @Test
@@ -232,7 +297,10 @@ class RandomRecipeSetTest {
                 Collections.emptyMap(), budget(20000));
         assertFalse(empty.materializable());
         Map<IAEItemStack, BigInteger> refill = Collections.singletonMap(key(10), BigInteger.valueOf(96));
-        assertEquals(refill, empty.missing);
+        assertRefill(network, Collections.emptyMap(), empty);
+        assertEquals(SupplyGraph.Proof.NO_START, empty.exclusion);
+        assertEquals(refill, IntegerCraftingPlanner.solveUnits(network, key(0), BigInteger.valueOf(64),
+                Collections.emptyMap(), budget(20000)).missing);
         assertEquals(IntegerPlan.Status.FEASIBLE, assertDelivery(network, 64, refill, 32, 20000).status);
     }
 
@@ -272,8 +340,9 @@ class RandomRecipeSetTest {
         assertTrue(plan.approximate);
         assertFalse(plan.materializable());
         assertEquals(2, plan.missing.size());
-        assertEquals(BigInteger.valueOf(21), plan.missing.get(key(13)));
-        assertEquals(BigInteger.valueOf(2), plan.missing.get(key(111)));
+        assertEquals(BigInteger.valueOf(7), plan.missing.get(key(RandomRecipeSet.FILLED)));
+        assertEquals(BigInteger.valueOf(50), plan.missing.get(key(111)));
+        assertRefill(network, supplied, plan);
         assertNull(plan.witness);
         assertNull(plan.gapForTest());
         assertTrue(plan.partialStepsForTest() > 0);
@@ -289,7 +358,9 @@ class RandomRecipeSetTest {
             mixed.put(key(pair[0]), BigInteger.valueOf(pair[1]));
         }
         IntegerPlan plan = assertDelivery(network, 61, mixed, 14, 20000);
-        assertEquals(IntegerPlan.Status.OPTIMAL, plan.status);
+        assertEquals(IntegerPlan.Status.FEASIBLE, plan.status);
+        assertEquals(IntegerPlan.Status.OPTIMAL, IntegerCraftingPlanner.solveUnits(network, key(0),
+                BigInteger.valueOf(61), mixed, budget(20000)).status);
         SearchBudget check = budget(20000);
         assertEquals(Collections.singletonMap(key(2), BigInteger.valueOf(4)),
                 GrowthSeeds.reserves(network, network.requestClosure(key(0), check), mixed, check));
@@ -490,8 +561,11 @@ class RandomRecipeSetTest {
             for (int percent : new int[] { 60, 95, 100 }) {
                 Map<IAEItemStack, BigInteger> supplied = stock(set, amount, percent);
                 SearchBudget budget = new SearchBudget(20000, 100000, 1000000, Long.MAX_VALUE);
-                IntegerPlan plan = IntegerCraftingPlanner.solve(network, key(0), amount, supplied, budget);
+                IntegerPlan plan = IntegerCraftingPlanner.solveUnits(network, key(0), amount, supplied, budget);
                 String context = "v1 seed=" + seed + " pct=" + percent + " " + plan.reason;
+                IntegerPlan production = IntegerCraftingPlanner.solve(network, key(0), amount, supplied, budget(20000));
+                if (percent == 100) assertTrue(production.materializable(), context);
+                else assertRefill(network, supplied, production);
                 assertFalse(plan.approximate, context);
                 assertTrue(plan.nodes <= 20000 && plan.pivots <= 100000, context);
                 if (percent == 100) {
@@ -516,9 +590,12 @@ class RandomRecipeSetTest {
         BigInteger amount = BigInteger.valueOf(64);
         for (int percent : new int[] { 60, 95 }) {
             Map<IAEItemStack, BigInteger> supplied = stock(set, amount, percent);
-            IntegerPlan plan = IntegerCraftingPlanner.solve(network, key(0), amount, supplied,
+            IntegerPlan plan = IntegerCraftingPlanner.solveUnits(network, key(0), amount, supplied,
                     new SearchBudget(20000, 100000, 1000000, Long.MAX_VALUE));
             assertEquals(IntegerPlan.Status.INFEASIBLE, plan.status, "seed=61 pct=" + percent);
+            IntegerPlan quote = IntegerCraftingPlanner.solve(network, key(0), amount, supplied, budget(20000));
+            assertEquals(Collections.singletonMap(key(RandomRecipeSet.EMPTY), BigInteger.ONE), quote.missing);
+            assertRefill(network, supplied, quote);
             assertFalse(plan.approximate);
             assertFalse(plan.missing.isEmpty());
             assertFalse(plan.materializable());
@@ -535,8 +612,15 @@ class RandomRecipeSetTest {
         for (int percent : new int[] { 60, 95, 100 }) {
             Map<IAEItemStack, BigInteger> supplied = stock(set, amount, percent);
             SearchBudget budget = new SearchBudget(20000, 100000, 1000000, Long.MAX_VALUE);
-            IntegerPlan plan = IntegerCraftingPlanner.solve(network, key(0), amount, supplied, budget);
+            IntegerPlan plan = IntegerCraftingPlanner.solveUnits(network, key(0), amount, supplied, budget);
             String context = "seed=43 pct=" + percent + " " + plan.reason;
+            IntegerPlan production = IntegerCraftingPlanner.solve(network, key(0), amount, supplied, budget(20000));
+            if (percent == 100) assertTrue(production.materializable(), context);
+            else {
+                assertRefill(network, supplied, production);
+                assertEquals(Collections.singletonMap(key(18), BigInteger.valueOf(percent == 60 ? 15 : 1)),
+                        production.missing);
+            }
             assertTrue(budget.nodes() < 20000, context);
             assertTrue(budget.pivots() < 100000, context);
             assertEquals(BigInteger.ZERO, plan.rootDeficit);
@@ -595,8 +679,10 @@ class RandomRecipeSetTest {
         Path dir = Paths.get("build", "random-recipes", version, seed + "-" + size + "-" + runs + "-" + amount
                 + (generateOnly ? "-recipes" : ""));
         Files.createDirectories(dir);
+        long unresolved = 0, missed = 0, failedReorders = 0, overLimit = 0, fast = 0;
         try (BufferedWriter report = Files.newBufferedWriter(dir.resolve("results.tsv"))) {
-            report.write("seed\tsize\tamount\tstockPct\tstatus\tapproximate\tnodes\tpivots\tus\tknownFeasibleMiss\treason\n");
+            report.write("seed\tsize\tamount\tstockPct\tstatus\tapproximate\tnodes\tpivots\tus\tknownFeasibleMiss"
+                    + "\treason\tupperBound\treorder\tfreshUs\n");
             for (int i = 0; i < runs; i++) {
                 long current = Math.addExact(seed, i);
                 RandomRecipeSet set = new RandomRecipeSet(current, size, cycles);
@@ -614,10 +700,27 @@ class RandomRecipeSetTest {
                     long start = System.nanoTime();
                     IntegerPlan plan = IntegerCraftingPlanner.solve(index, key(0), amount, stock, budget);
                     long us = (System.nanoTime() - start) / 1000;
+                    if (us < 50000) fast++;
+                    if (us >= 500000) overLimit++;
+                    if (plan.status == IntegerPlan.Status.UNRESOLVED) unresolved++;
+                    if (percent == 100 && !plan.materializable()) missed++;
+                    String reorder = "-";
+                    long freshUs = 0;
+                    if (plan.status == IntegerPlan.Status.INFEASIBLE) {
+                        Map<IAEItemStack, BigInteger> filled = new LinkedHashMap<>(stock);
+                        plan.missing.forEach((k, n) -> filled.merge(k, n, BigInteger::add));
+                        long again = System.nanoTime();
+                        IntegerPlan fresh = IntegerCraftingPlanner.solve(index, key(0), amount, filled, budget(20000));
+                        freshUs = (System.nanoTime() - again) / 1000;
+                        reorder = fresh.status.name();
+                        if (freshUs >= 500000) overLimit++;
+                        if (!fresh.materializable()) failedReorders++;
+                    }
                     report.write(current + "\t" + size + "\t" + amount + "\t" + percent + "\t" + plan.status
                             + "\t" + plan.approximate + "\t" + budget.nodes() + "\t" + budget.pivots()
                             + "\t" + us + "\t" + (percent == 100 && !plan.materializable())
-                            + "\t" + String.valueOf(plan.reason).replaceAll("[\\t\\r\\n]", " ") + "\n");
+                            + "\t" + String.valueOf(plan.reason).replaceAll("[\\t\\r\\n]", " ")
+                            + "\t" + plan.upperBound + "\t" + reorder + "\t" + freshUs + "\n");
                     report.flush();
                     String context = version + " seed=" + current + " pct=" + percent;
                     if (plan.partialWitness != null) {
@@ -629,11 +732,16 @@ class RandomRecipeSetTest {
                                 .compareTo(amount) >= 0, context);
                     }
                     if (percent == 0) assertFalse(plan.materializable(), "seed=" + current);
-                    if (percent == 100 && plan.status != IntegerPlan.Status.UNRESOLVED) {
-                        assertTrue(plan.materializable(), "seed=" + current);
-                    }
                 }
             }
+        }
+        // 只在显式 benchmark 中按整组验收，保留所有未决、超时和补后重算失败的样本。
+        if (!generateOnly) {
+            assertEquals(0, unresolved, "未决订单，见 " + dir);
+            assertEquals(0, missed, "已知可交付的订单未交付，见 " + dir);
+            assertEquals(0, failedReorders, "补料后重新下单失败，见 " + dir);
+            assertEquals(0, overLimit, "求解达到或超过 500ms，见 " + dir);
+            if (size <= 20) assertTrue(fast > 2L * runs, "小订单在 50ms 内完成的比例未过半，见 " + dir);
         }
     }
 }

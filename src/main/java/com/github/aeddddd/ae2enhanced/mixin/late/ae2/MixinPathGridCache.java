@@ -105,8 +105,9 @@ public abstract class MixinPathGridCache {
             int used = this.ae2enhanced$calculateRequiredChannels();
             int nodes = this.myGrid.getNodes().size();
             this.setChannelsInUse(used);
-            this.setChannelsByBlocks(nodes * used);
-            this.setChannelPowerUsage((double) this.getChannelsByBlocks() / 128.0);
+            long total = (long) nodes * used;
+            this.setChannelsByBlocks(EnhancedPathingCalculation.reportedChannelBlocks(total));
+            this.setChannelPowerUsage(total / 128.0);
             this.ticksUntilReady = 0;
             this.booting = false;
             ci.cancel();
@@ -129,14 +130,13 @@ public abstract class MixinPathGridCache {
         // 清除旧 PathSegment，避免后续逻辑继续处理。
         this.active.clear();
 
-        int nodes = this.myGrid.getNodes().size();
         this.ticksUntilReady = 0; // 即时完成
 
         EnhancedPathingCalculation calc = new EnhancedPathingCalculation(this.myGrid);
         calc.compute();
 
         this.setChannelsInUse(calc.getChannelsInUse());
-        this.setChannelsByBlocks(calc.getChannelsByBlocks());
+        this.setChannelsByBlocks(EnhancedPathingCalculation.reportedChannelBlocks(calc.getChannelsByBlocks()));
 
         // 触发 finalizeChannels。
         Iterator<IGridNode> it = this.myGrid.getMachines(TileController.class).iterator();
@@ -149,7 +149,7 @@ public abstract class MixinPathGridCache {
 
         this.achievementPost();
         this.booting = false;
-        this.setChannelPowerUsage((double) this.getChannelsByBlocks() / 128.0);
+        this.setChannelPowerUsage(calc.getChannelsByBlocks() / 128.0);
         this.myGrid.postEvent(new MENetworkBootingStatusChange());
 
         ci.cancel();

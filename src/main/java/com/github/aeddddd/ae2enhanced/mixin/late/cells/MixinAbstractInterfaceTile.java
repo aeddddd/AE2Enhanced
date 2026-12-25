@@ -16,7 +16,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * CELLS Interface 用 AppEngInternalInventory 而非 UpgradeInventory, MixinUpgradeInventory
  * 无法捕获其升级槽变化, 在此补充触发.
  */
-@Mixin(targets = "com.cells.blocks.interfacebase.AbstractInterfaceTile", remap = false)
+@Mixin(targets = {"com.cells.blocks.interfacebase.AbstractInterfaceTile", "com.cells.parts.AbstractInterfacePart"}, remap = false)
 public class MixinAbstractInterfaceTile {
 
     @Inject(method = "onChangeInventory", at = @At("TAIL"), remap = false)
@@ -24,7 +24,6 @@ public class MixinAbstractInterfaceTile {
                                        ItemStack removed, ItemStack added, CallbackInfo ci) {
         if (!Platform.isServer()) return;
         if (this instanceof IAEAppEngInventory) {
-            WirelessChannelConnectionHelper.destroyConnection((IAEAppEngInventory) this);
             WirelessChannelConnectionHelper.tryConnect((IAEAppEngInventory) this);
         }
     }

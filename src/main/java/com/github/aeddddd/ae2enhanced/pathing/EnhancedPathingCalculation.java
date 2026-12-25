@@ -35,7 +35,7 @@ public class EnhancedPathingCalculation {
     private final Set<IPathItem> channelNodes = new HashSet<>();
 
     private int channelsInUse = 0;
-    private int channelsByBlocks = 0;
+    private long channelsByBlocks;
 
     public EnhancedPathingCalculation(IGrid grid) {
         this.grid = grid;
@@ -211,7 +211,11 @@ public class EnhancedPathingCalculation {
         return this.channelsInUse;
     }
 
-    public int getChannelsByBlocks() {
+    public long getChannelsByBlocks() {
         return this.channelsByBlocks;
+    }
+
+    public static int reportedChannelBlocks(long total) {
+        return (int) Math.min(Integer.MAX_VALUE, total);
     }
 }

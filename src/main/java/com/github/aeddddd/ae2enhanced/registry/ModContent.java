@@ -126,6 +126,13 @@ public final class ModContent {
             Upgrades.CAPACITY.registerItem(busStack, 5);
         }
 
+        if (BlockRegistry.ADVANCED_ME_COLLECTOR != null) {
+            ItemStack collector = new ItemStack(BlockRegistry.ADVANCED_ME_COLLECTOR);
+            Upgrades.CAPACITY.registerItem(collector, 5);
+            Upgrades.REDSTONE.registerItem(collector, 1);
+            Upgrades.FUZZY.registerItem(collector, 1);
+        }
+
         // 中枢 ME 接口升级卡
         if (BlockRegistry.CENTRAL_ME_INTERFACE != null) {
             ItemStack centralInterface = new ItemStack(BlockRegistry.CENTRAL_ME_INTERFACE);

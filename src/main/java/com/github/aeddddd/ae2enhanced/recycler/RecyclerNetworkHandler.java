@@ -210,9 +210,9 @@ public class RecyclerNetworkHandler implements IMEInventoryHandler<IAEItemStack>
 
     private void refreshAdapters() {
         // 移除失效目标
-        adapters.entrySet().removeIf(entry -> {
+        boolean removed = adapters.entrySet().removeIf(entry -> {
             TargetManager.TargetRef ref = entry.getKey();
-            if (!tile.getTargetManager().getTargets().contains(ref)) {
+            if (!tile.getTargetManager().getTargets().contains(ref) || !entry.getValue().isCurrent(ref)) {
                 entry.getValue().invalidate();
                 snapshots.remove(ref);
                 return true;
@@ -220,6 +220,7 @@ public class RecyclerNetworkHandler implements IMEInventoryHandler<IAEItemStack>
             return false;
         });
 
+        if (removed) index.rebuild(snapshots);
         // 添加新目标
         for (TargetManager.TargetRef ref : tile.getTargetManager().getTargets()) {
             if (adapters.containsKey(ref)) continue;
@@ -250,6 +251,7 @@ public class RecyclerNetworkHandler implements IMEInventoryHandler<IAEItemStack>
     // ---- 回收逻辑 ----
 
     private void collectFromTargets() {
+        boolean changed = false;
         boolean heartbeat = tickCounter % com.github.aeddddd.ae2enhanced.config.ServerConfig.current().recycler.heartbeatIntervalTicks == 0;
 
         for (Map.Entry<TargetManager.TargetRef, TargetAdapter> entry : adapters.entrySet()) {
@@ -257,8 +259,8 @@ public class RecyclerNetworkHandler implements IMEInventoryHandler<IAEItemStack>
             TargetAdapter adapter = entry.getValue();
 
             // 每 tick 只扫描一次；未变化时这份结果直接用于跳过判断，不再重扫。
-            List<ItemStack> current = adapter.scan(true);
             RecyclerIndex.TargetAdapterSnapshot oldSnapshot = snapshots.get(ref);
+            List<ItemStack> current = adapter.scanSnapshot(oldSnapshot == null ? null : oldSnapshot.contents);
 
             if (!heartbeat && oldSnapshot != null && isSnapshotEqual(oldSnapshot.contents, current)) {
                 continue; // 无变化，跳过
@@ -299,8 +301,10 @@ public class RecyclerNetworkHandler implements IMEInventoryHandler<IAEItemStack>
             }
 
             List<ItemStack> nextContents = incremental ? remaining : adapter.scan(true);
+            changed |= oldSnapshot == null || !isSnapshotEqual(oldSnapshot.contents, nextContents);
             snapshots.put(ref, new RecyclerIndex.TargetAdapterSnapshot(nextContents));
         }
+        if (changed) index.rebuild(snapshots);
     }
 
     /**
@@ -310,6 +314,7 @@ public class RecyclerNetworkHandler implements IMEInventoryHandler<IAEItemStack>
      * 漏回收；这里改为内容比较，代价只是比较两份已扫描的副本，不再重扫容器。</p>
      */
     private boolean isSnapshotEqual(List<ItemStack> old, List<ItemStack> current) {
+        if (old == current) return true;
         if (old.size() != current.size()) return false;
         for (int i = 0; i < old.size(); i++) {
             if (!ItemStack.areItemStacksEqual(old.get(i), current.get(i))) return false;
@@ -320,21 +325,17 @@ public class RecyclerNetworkHandler implements IMEInventoryHandler<IAEItemStack>
     private void flushCollector() {
         if (collector.isEmpty()) return;
 
+        ItemStorageAdapter adapter = com.github.aeddddd.ae2enhanced.config.ServerConfig.current().recycler.forceHyperdimensionalStorage
+                ? hyperStorageLink.find(tile.getProxy(), tile.getWorld().getTotalWorldTime()) : null;
+        if (adapter != null) syncHyperStorageAdapter(adapter);
         List<IAEItemStack> requests = collector.drain();
         List<IAEItemStack> acceptedChanges = new ArrayList<>();
         lastRecycledCount = 0;
         for (IAEItemStack stack : requests) {
             IAEItemStack remainder;
             try {
-                if (com.github.aeddddd.ae2enhanced.config.ServerConfig.current().recycler.forceHyperdimensionalStorage) {
-                    ItemStorageAdapter adapter = hyperStorageLink.find(
-                            tile.getProxy(), tile.getWorld().getTotalWorldTime());
-                    if (adapter != null) {
-                        syncHyperStorageAdapter(adapter);
-                        remainder = adapter.injectItems(stack.copy(), Actionable.MODULATE, actionSource);
-                    } else {
-                        remainder = injectToNetwork(stack);
-                    }
+                if (adapter != null) {
+                    remainder = adapter.injectItems(stack.copy(), Actionable.MODULATE, actionSource);
                 } else {
                     remainder = injectToNetwork(stack);
                 }
@@ -384,11 +385,15 @@ public class RecyclerNetworkHandler implements IMEInventoryHandler<IAEItemStack>
         }
         for (IAEItemStack stack : buffered) {
             long remaining = stack.getStackSize();
+            int limit = Math.max(1, Math.min(127, stack.getDefinition().getMaxStackSize()));
             while (remaining > 0) {
                 IAEItemStack part = stack.copy();
-                part.setStackSize(Math.min(remaining, Integer.MAX_VALUE));
-                world.spawnEntity(new net.minecraft.entity.item.EntityItem(world,
-                        pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, part.createItemStack()));
+                part.setStackSize(Math.min(remaining, limit));
+                if (!world.spawnEntity(new net.minecraft.entity.item.EntityItem(world,
+                        pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, part.createItemStack()))) {
+                    AE2Enhanced.LOGGER.error("Recycler at {} failed to spawn {} x {}", pos, stack, remaining);
+                    break;
+                }
                 remaining -= part.getStackSize();
             }
         }
@@ -403,20 +408,24 @@ public class RecyclerNetworkHandler implements IMEInventoryHandler<IAEItemStack>
 
     @Override
     public IAEItemStack extractItems(IAEItemStack request, Actionable type, IActionSource src) {
+        if (!tile.isActive() || tile.isInvalid()) return null;
         // 从目标容器提取
         List<TargetManager.TargetRef> refs = new ArrayList<>(index.getTargets(new com.github.aeddddd.ae2enhanced.storage.ItemDescriptor(request.createItemStack())));
         if (refs.isEmpty()) return null;
 
-        long requestedCount = request.getStackSize();
+        long requestedCount = Math.min(Integer.MAX_VALUE, request.getStackSize());
         ItemStack collected = ItemStack.EMPTY;
 
         for (TargetManager.TargetRef ref : refs) {
             TargetAdapter adapter = adapters.get(ref);
-            if (adapter == null) continue;
+            if (adapter == null || !adapter.isCurrent(ref)) continue;
             IAEItemStack remainingRequest = request.copy();
             remainingRequest.setStackSize(requestedCount);
             ItemStack got = adapter.extract(remainingRequest, type == Actionable.SIMULATE);
             if (got == null || got.isEmpty()) continue;
+            if (type == Actionable.MODULATE) {
+                snapshots.put(ref, new RecyclerIndex.TargetAdapterSnapshot(adapter.scan(true)));
+            }
 
             if (collected.isEmpty()) {
                 collected = got;
@@ -429,6 +438,7 @@ public class RecyclerNetworkHandler implements IMEInventoryHandler<IAEItemStack>
         }
 
         if (collected.isEmpty()) return null;
+        if (type == Actionable.MODULATE) index.rebuild(snapshots);
 
         IAEItemStack result = AEItemStack.fromItemStack(collected);
         return result;
@@ -466,7 +476,7 @@ public class RecyclerNetworkHandler implements IMEInventoryHandler<IAEItemStack>
 
     @Override
     public AccessRestriction getAccess() {
-        return AccessRestriction.READ_WRITE;
+        return AccessRestriction.READ;
     }
 
     @Override

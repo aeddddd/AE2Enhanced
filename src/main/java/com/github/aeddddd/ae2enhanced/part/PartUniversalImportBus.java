@@ -11,6 +11,8 @@ import appeng.api.storage.IMEMonitor;
 import appeng.api.storage.channels.IFluidStorageChannel;
 import appeng.api.storage.channels.IItemStorageChannel;
 import appeng.api.storage.data.IAEFluidStack;
+import appeng.api.config.Actionable;
+import com.github.aeddddd.ae2enhanced.util.BusTransfer;
 import appeng.api.storage.data.IAEItemStack;
 import appeng.core.settings.TickRates;
 import appeng.fluids.util.AEFluidStack;
@@ -152,27 +154,28 @@ public class PartUniversalImportBus extends PartUniversalBusBase {
                                      FuzzyMode fzMode, long max) {
         ItemStack filterStack = filter == null ? ItemStack.EMPTY : filter.getDefinition();
         // 参考 AE2 原生 PartImportBus：安装模糊卡时按 fzMode 模糊匹配提取
-        ItemStack stack;
-        if (!filterStack.isEmpty() && this.getInstalledUpgrades(Upgrades.FUZZY) > 0) {
-            stack = adaptor.removeSimilarItems(1, filterStack, fzMode, null);
-        } else {
-            stack = adaptor.removeItems(1, filterStack, null);
-        }
+        ItemStack preview = !filterStack.isEmpty() && this.getInstalledUpgrades(Upgrades.FUZZY) > 0
+                ? adaptor.simulateSimilarRemove(1, filterStack, fzMode, null)
+                : adaptor.simulateRemove(1, filterStack, null);
+        if (preview.isEmpty()) return false;
+        IAEItemStack refused = Platform.poweredInsert(energy, inv, AEItemStack.fromItemStack(preview),
+                this.source, Actionable.SIMULATE);
+        if (refused != null && refused.getStackSize() > 0) return false;
+        ItemStack stack = adaptor.removeItems(1, preview, null);
         if (stack.isEmpty()) return false;
 
         IAEItemStack aeStack = AEItemStack.fromItemStack(stack);
         if (aeStack == null) {
-            adaptor.addItems(stack); // 退回
+            BusTransfer.dropItems(getTile(), adaptor.addItems(stack));
             return false;
         }
-        aeStack.setStackSize(1);
 
         IAEItemStack notInserted = Platform.poweredInsert(energy, inv, aeStack, this.source);
         if (notInserted != null && notInserted.getStackSize() > 0) {
             // 退回未成功部分
             ItemStack spill = notInserted.createItemStack();
-            adaptor.addItems(spill);
-            if (notInserted.getStackSize() >= aeStack.getStackSize()) {
+            BusTransfer.dropItems(getTile(), adaptor.addItems(spill));
+            if (notInserted.getStackSize() >= stack.getCount()) {
                 return false; // 完全失败
             }
         }
@@ -194,7 +197,9 @@ public class PartUniversalImportBus extends PartUniversalBusBase {
         IAEFluidStack wanted = com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.unpackAe2fcFluid(filter);
         if (wanted == null || wanted.getFluid() == null) return false;
 
-        FluidStack drained = fh.drain(new FluidStack(wanted.getFluid(), 1000), false);
+        FluidStack request = wanted.getFluidStack().copy();
+        request.amount = 1000;
+        FluidStack drained = fh.drain(request, false);
         if (drained == null || drained.amount <= 0) return false;
         drained = com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.canonicalizeFluidStack(drained);
 
@@ -205,12 +210,12 @@ public class PartUniversalImportBus extends PartUniversalBusBase {
         long canInsert = aeFluid.getStackSize() - (notInserted != null ? notInserted.getStackSize() : 0);
         if (canInsert <= 0) return false;
 
-        FluidStack actual = fh.drain(new FluidStack(wanted.getFluid(), (int) canInsert), true);
+        request.amount = (int) canInsert;
+        FluidStack actual = fh.drain(request, true);
         if (actual != null && actual.amount > 0) {
             actual = com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.canonicalizeFluidStack(actual);
             IAEFluidStack toInsert = AEFluidStack.fromFluidStack(actual);
-            inv.injectItems(toInsert, appeng.api.config.Actionable.MODULATE, this.source);
-            return true;
+            return BusTransfer.takeFluid(inv, this.source, toInsert, fh, getTile()) > 0;
         }
         return false;
     }
@@ -234,8 +239,7 @@ public class PartUniversalImportBus extends PartUniversalBusBase {
                     FluidStack actual = fh.drain((int) canInsert, true);
                     if (actual != null && actual.amount > 0) {
                         actual = com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.canonicalizeFluidStack(actual);
-                        inv.injectItems(AEFluidStack.fromFluidStack(actual), appeng.api.config.Actionable.MODULATE, this.source);
-                        return true;
+                        return BusTransfer.takeFluid(inv, this.source, AEFluidStack.fromFluidStack(actual), fh, getTile()) > 0;
                     }
                 }
             }
@@ -265,7 +269,7 @@ public class PartUniversalImportBus extends PartUniversalBusBase {
             if (wanted == null || wanted.getGas() == null) return false;
 
             Object drained = GasReflectionHelper.drawGas(gasHandler, opposite, 1000, false);
-            if (drained == null) return false;
+            if (drained == null || !wanted.getGas().equals(GasReflectionHelper.getGasType(drained))) return false;
 
             int amount = GasReflectionHelper.getGasAmount(drained);
             if (amount <= 0) return false;
@@ -284,8 +288,8 @@ public class PartUniversalImportBus extends PartUniversalBusBase {
                 if (actualAmount > 0) {
                     com.mekeng.github.common.me.data.impl.AEGasStack toInsert =
                             com.mekeng.github.common.me.data.impl.AEGasStack.of((mekanism.api.gas.GasStack) actual);
-                    inv.injectItems(toInsert, appeng.api.config.Actionable.MODULATE, this.source);
-                    return true;
+                    return BusTransfer.gas(false, inv, this.source, toInsert, s -> s.getGasStack(),
+                            gasHandler, opposite, getTile()) > 0;
                 }
             }
             return false;
@@ -325,8 +329,8 @@ public class PartUniversalImportBus extends PartUniversalBusBase {
                                 if (actualAmount > 0) {
                                     com.mekeng.github.common.me.data.impl.AEGasStack toInsert =
                                             com.mekeng.github.common.me.data.impl.AEGasStack.of((mekanism.api.gas.GasStack) actual);
-                                    inv.injectItems(toInsert, appeng.api.config.Actionable.MODULATE, this.source);
-                                    return true;
+                                    return BusTransfer.gas(false, inv, this.source, toInsert, s -> s.getGasStack(),
+                                            gasHandler, opposite, getTile()) > 0;
                                 }
                             }
                         }

@@ -63,6 +63,8 @@ public abstract class MixinGridNode implements IEnhancedPathItem {
 
     @Override
     public int ae2enhanced$propagateChannelsUpwards(boolean consumesChannel) {
+        // Allocation has finished for every node. Never retain the old grid through a later split.
+        this.ae2enhanced$highestSimilarAncestor = null;
         this.usedChannels = 0;
         for (IGridConnection connection : this.connections) {
             if (((IPathItem) connection).getControllerRoute() == (IPathItem) this) {

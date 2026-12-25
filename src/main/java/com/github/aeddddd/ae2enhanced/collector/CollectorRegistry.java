@@ -56,6 +56,11 @@ public final class CollectorRegistry implements AutoCloseable {
      * 返回覆盖指定坐标的所有可用收集器,按距离从近到远排序.
      */
     public static List<TileAdvancedMECollector> findCollectorsFor(World world, double x, double y, double z) {
+        return findCollectorsFor(world, x, y, z, null);
+    }
+
+    private static List<TileAdvancedMECollector> findCollectorsFor(World world, double x, double y, double z,
+                                                                   @Nullable AxisAlignedBB bounds) {
         int dim = world.provider.getDimension();
         Set<TileAdvancedMECollector> all = collectors().get(dim);
         if (all == null || all.isEmpty()) {
@@ -63,11 +68,12 @@ public final class CollectorRegistry implements AutoCloseable {
         }
 
         List<TileAdvancedMECollector> result = new ArrayList<>();
+        Vec3d point = new Vec3d(x, y, z);
         for (TileAdvancedMECollector collector : all) {
             if (collector.isInvalid() || collector.getWorld() != world) continue;
             if (!collector.isActive()) continue;
             AxisAlignedBB area = collector.getCollectionArea();
-            if (area.contains(new Vec3d(x, y, z))) {
+            if (bounds == null ? area.contains(point) : area.intersects(bounds)) {
                 result.add(collector);
             }
         }
@@ -149,7 +155,7 @@ public final class CollectorRegistry implements AutoCloseable {
      * 返回覆盖指定物品实体位置的所有可用收集器,按距离从近到远排序.
      */
     public static List<TileAdvancedMECollector> findCollectorsFor(EntityItem item) {
-        return findCollectorsFor(item.world, item.posX, item.posY, item.posZ);
+        return findCollectorsFor(item.world, item.posX, item.posY, item.posZ, item.getEntityBoundingBox());
     }
 
     /**

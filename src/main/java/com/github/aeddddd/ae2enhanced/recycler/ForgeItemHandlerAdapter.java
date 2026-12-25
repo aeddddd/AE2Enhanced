@@ -19,7 +19,7 @@ public class ForgeItemHandlerAdapter implements TargetAdapter {
 
     private final TileEntity tile;
     private final EnumFacing face;
-    private IItemHandler handler;
+    private boolean invalid;
 
     public ForgeItemHandlerAdapter(TileEntity tile, EnumFacing face) {
         this.tile = tile;
@@ -27,26 +27,49 @@ public class ForgeItemHandlerAdapter implements TargetAdapter {
     }
 
     private IItemHandler getHandler() {
-        if (handler == null && tile != null && !tile.isInvalid()) {
-            handler = tile.getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, face);
-        }
-        return handler;
+        return invalid || tile == null || tile.isInvalid() ? null
+                : tile.getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, face);
+    }
+
+    @Override
+    public boolean isCurrent(TargetManager.TargetRef ref) {
+        return !invalid && ref.owns(tile);
     }
 
     @Override
     @Nonnull
     public List<ItemStack> scan(boolean simulate) {
-        List<ItemStack> result = new ArrayList<>();
+        return scanSnapshot(null);
+    }
+
+    @Override
+    public List<ItemStack> scanSnapshot(@Nullable List<ItemStack> previous) {
+        List<ItemStack> result = null;
+        int matched = 0;
         IItemHandler h = getHandler();
-        if (h == null) return result;
+        if (h == null) return new ArrayList<>();
 
         for (int i = 0; i < h.getSlots(); i++) {
             ItemStack stack = h.getStackInSlot(i);
             if (!stack.isEmpty()) {
+                ItemStack available = h.extractItem(i, stack.getCount(), true);
+                if (available.isEmpty()) continue;
+                stack = available;
+                if (result == null && previous != null && matched < previous.size()
+                        && ItemStack.areItemStacksEqual(stack, previous.get(matched))) {
+                    matched++;
+                    continue;
+                }
+                if (result == null) {
+                    result = new ArrayList<>();
+                    if (matched > 0) result.addAll(previous.subList(0, matched));
+                }
                 result.add(stack.copy());
             }
         }
-        return result;
+        if (result != null) return result;
+        if (previous == null) return new ArrayList<>();
+        return matched == previous.size() ? previous : new ArrayList<>(previous.subList(0, matched));
     }
 
     @Override
@@ -80,6 +103,6 @@ public class ForgeItemHandlerAdapter implements TargetAdapter {
 
     @Override
     public void invalidate() {
-        handler = null;
+        invalid = true;
     }
 }

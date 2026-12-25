@@ -1,6 +1,7 @@
 package com.github.aeddddd.ae2enhanced.container;
 
 import appeng.api.config.FuzzyMode;
+import appeng.api.config.RedstoneMode;
 import appeng.api.config.Settings;
 import appeng.api.config.Upgrades;
 import appeng.api.config.YesNo;
@@ -80,6 +81,7 @@ public class ContainerAdvancedMECollector extends ContainerUpgradeable implement
     public void func_75142_b() {
         this.verifyPermissions(appeng.api.config.SecurityPermissions.BUILD, false);
         if (Platform.isServer()) {
+            this.setRedStoneMode((RedstoneMode) this.getUpgradeable().getConfigManager().getSetting(Settings.REDSTONE_CONTROLLED));
             this.setFuzzyMode((FuzzyMode) this.getUpgradeable().getConfigManager().getSetting(Settings.FUZZY_MODE));
             this.setCraftingMode((YesNo) this.getUpgradeable().getConfigManager().getSetting(Settings.CRAFT_ONLY));
         }

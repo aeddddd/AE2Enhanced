@@ -20,7 +20,7 @@ public class ForgeFluidHandlerAdapter implements FluidTargetAdapter {
 
     private final TileEntity tile;
     private final EnumFacing face;
-    private IFluidHandler handler;
+    private boolean invalid;
 
     public ForgeFluidHandlerAdapter(TileEntity tile, EnumFacing face) {
         this.tile = tile;
@@ -28,28 +28,48 @@ public class ForgeFluidHandlerAdapter implements FluidTargetAdapter {
     }
 
     private IFluidHandler getHandler() {
-        if (handler == null && tile != null && !tile.isInvalid()) {
-            handler = tile.getCapability(CapabilityFluidHandler.FLUID_HANDLER_CAPABILITY, face);
-        }
-        return handler;
+        return invalid || tile == null || tile.isInvalid() ? null
+                : tile.getCapability(CapabilityFluidHandler.FLUID_HANDLER_CAPABILITY, face);
+    }
+
+    @Override
+    public boolean isCurrent(TargetManager.TargetRef ref) {
+        return !invalid && ref.owns(tile);
     }
 
     @Override
     @Nonnull
     public List<FluidStack> scan(boolean simulate) {
-        List<FluidStack> result = new ArrayList<>();
+        return scanSnapshot(null);
+    }
+
+    @Override
+    public List<FluidStack> scanSnapshot(@Nullable List<FluidStack> previous) {
+        List<FluidStack> result = null;
+        int matched = 0;
         IFluidHandler h = getHandler();
-        if (h == null) return result;
+        if (h == null) return new ArrayList<>();
 
         for (IFluidTankProperties prop : h.getTankProperties()) {
             // 按机器声明的罐模式判断：只回收可抽取的罐，输入罐（canDrain == false）不参与
             if (prop == null || !prop.canDrain()) continue;
             FluidStack contents = prop.getContents();
             if (contents != null && contents.amount > 0) {
+                if (result == null && previous != null && matched < previous.size()
+                        && contents.isFluidStackIdentical(previous.get(matched))) {
+                    matched++;
+                    continue;
+                }
+                if (result == null) {
+                    result = new ArrayList<>();
+                    if (matched > 0) result.addAll(previous.subList(0, matched));
+                }
                 result.add(contents.copy());
             }
         }
-        return result;
+        if (result != null) return result;
+        if (previous == null) return new ArrayList<>();
+        return matched == previous.size() ? previous : new ArrayList<>(previous.subList(0, matched));
     }
 
     @Override
@@ -83,6 +103,6 @@ public class ForgeFluidHandlerAdapter implements FluidTargetAdapter {
 
     @Override
     public void invalidate() {
-        handler = null;
+        invalid = true;
     }
 }

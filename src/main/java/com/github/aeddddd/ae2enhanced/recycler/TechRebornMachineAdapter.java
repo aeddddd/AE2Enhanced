@@ -100,6 +100,10 @@ public class TechRebornMachineAdapter implements TargetAdapter {
     }
 
     private final TileEntity tile;
+    @Override
+    public boolean isCurrent(TargetManager.TargetRef ref) {
+        return ref.owns(tile);
+    }
     private final EnumFacing face;
 
     public TechRebornMachineAdapter(TileEntity tile, EnumFacing face) {

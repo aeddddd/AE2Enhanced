@@ -15,7 +15,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * Mixin CELLS AbstractCombinedInterfaceTile, 在任意 inventory 变化后尝试重建无线连接.
  * 它覆盖了 onChangeInventory, 因此需要单独 Mixin.
  */
-@Mixin(targets = "com.cells.blocks.combinedinterface.AbstractCombinedInterfaceTile", remap = false)
+@Mixin(targets = {"com.cells.blocks.combinedinterface.AbstractCombinedInterfaceTile", "com.cells.parts.AbstractCombinedInterfacePart"}, remap = false)
 public class MixinAbstractCombinedInterfaceTile {
 
     @Inject(method = "onChangeInventory", at = @At("TAIL"), remap = false)
@@ -23,7 +23,6 @@ public class MixinAbstractCombinedInterfaceTile {
                                        ItemStack removed, ItemStack added, CallbackInfo ci) {
         if (!Platform.isServer()) return;
         if (this instanceof IAEAppEngInventory) {
-            WirelessChannelConnectionHelper.destroyConnection((IAEAppEngInventory) this);
             WirelessChannelConnectionHelper.tryConnect((IAEAppEngInventory) this);
         }
     }

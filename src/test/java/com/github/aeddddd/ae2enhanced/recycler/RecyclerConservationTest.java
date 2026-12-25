@@ -17,11 +17,14 @@ import com.github.aeddddd.ae2enhanced.storage.ItemDescriptor;
 import com.github.aeddddd.ae2enhanced.test.util.AE2TestBootstrap;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
+import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 import net.minecraftforge.fluids.FluidRegistry;
 import net.minecraftforge.fluids.FluidStack;
+import net.minecraftforge.items.CapabilityItemHandler;
+import net.minecraftforge.items.ItemStackHandler;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -251,8 +254,51 @@ class RecyclerConservationTest {
     }
 
     @Test
+    void forgeSnapshotExcludesInputOnlySlots() {
+        TileEntity owner = mock(TileEntity.class);
+        ItemStackHandler inventory = new ItemStackHandler(2) {
+            @Override
+            public ItemStack extractItem(int slot, int amount, boolean simulate) {
+                return slot == 0 ? ItemStack.EMPTY : super.extractItem(slot, amount, simulate);
+            }
+        };
+        inventory.setStackInSlot(0, new ItemStack(Items.APPLE, 5));
+        inventory.setStackInSlot(1, new ItemStack(Items.APPLE, 3));
+        when(owner.getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, EnumFacing.UP))
+                .thenReturn(inventory);
+        ForgeItemHandlerAdapter adapter = new ForgeItemHandlerAdapter(owner, EnumFacing.UP);
+        assertThat(adapter.scan(true)).extracting(ItemStack::getCount).containsExactly(3);
+        assertThat(inventory.getStackInSlot(1).getCount()).isEqualTo(3);
+    }
+
+    @Test
+    void forgeSnapshotReusesUnchangedCopiesAndRejectsInvalidTile() {
+        TileEntity owner = mock(TileEntity.class);
+        ItemStackHandler inventory = new ItemStackHandler(2);
+        inventory.setStackInSlot(0, new ItemStack(Items.APPLE, 5));
+        inventory.setStackInSlot(1, new ItemStack(Items.STICK, 3));
+        when(owner.getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, EnumFacing.UP))
+                .thenReturn(inventory);
+        ForgeItemHandlerAdapter adapter = new ForgeItemHandlerAdapter(owner, EnumFacing.UP);
+        List<ItemStack> first = adapter.scan(true);
+        assertThat(adapter.scanSnapshot(first)).isSameAs(first);
+        inventory.getStackInSlot(1).shrink(1);
+        List<ItemStack> second = adapter.scanSnapshot(first);
+        assertThat(second.get(0)).isSameAs(first.get(0));
+        assertThat(first.get(1).getCount()).isEqualTo(3);
+        assertThat(second.get(1).getCount()).isEqualTo(2);
+        inventory.setStackInSlot(1, ItemStack.EMPTY);
+        assertThat(adapter.scanSnapshot(second)).hasSize(1);
+        when(owner.isInvalid()).thenReturn(true);
+        assertThat(adapter.scan(true)).isEmpty();
+        assertThat(adapter.extract(AEItemStack.fromItemStack(new ItemStack(Items.APPLE)), false).isEmpty()).isTrue();
+        assertThat(inventory.getStackInSlot(0).getCount()).isEqualTo(5);
+    }
+
+    @Test
     void itemCrossTargetExtractionUsesDecreasingRemainingRequest() throws Exception {
-        RecyclerNetworkHandler handler = new RecyclerNetworkHandler(mock(TileMENetworkRecycler.class));
+        TileMENetworkRecycler node = mock(TileMENetworkRecycler.class);
+        RecyclerNetworkHandler handler = new RecyclerNetworkHandler(node);
         RecyclerIndex index = get(handler, "index");
         Map<TargetManager.TargetRef, TargetAdapter> adapters = get(handler, "adapters");
         ItemDescriptor descriptor = new ItemDescriptor(new ItemStack(Items.APPLE));
@@ -266,6 +312,9 @@ class RecyclerConservationTest {
         adapters.put(second, adapter);
 
         IAEItemStack request = AEItemStack.fromItemStack(new ItemStack(Items.APPLE, 10));
+        assertThat(handler.extractItems(request, Actionable.MODULATE, null)).isNull();
+        assertThat(requests).isEmpty();
+        when(node.isActive()).thenReturn(true);
         IAEItemStack extracted = handler.extractItems(request, Actionable.MODULATE, null);
 
         assertThat(extracted.getStackSize()).isEqualTo(10);

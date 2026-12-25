@@ -1083,6 +1083,16 @@ public final class IntegerSolver {
 
     static BigInteger[] zeroDeficitCandidate(IntegerModel m, int root, SearchBudget budget, BigInteger runs)
             throws InterruptedException {
+        return supplyCandidate(m, null, stageCost(m, Collections.singletonList(root), 2), budget, runs);
+    }
+
+    // 只允许原料行有缺口。返回值是整数候选，不构成任何可调度性或最优性证明。
+    static BigInteger[] rawCandidate(IntegerModel m, boolean[] raw, SearchBudget budget) throws InterruptedException {
+        return supplyCandidate(m, raw, m.cost(), budget, null);
+    }
+
+    private static BigInteger[] supplyCandidate(IntegerModel m, boolean[] raw, BigInteger[] cost,
+            SearchBudget budget, BigInteger runs) throws InterruptedException {
         boolean[] active = new boolean[m.variables.size()];
         for (IntegerModel.SeedActivation a : m.seedActivations) active[a.executionColumn] = true;
         for (IntegerModel.ActivityLink l : m.activityLinks)
@@ -1091,9 +1101,11 @@ public final class IntegerSolver {
         List<Objective> fixed = new ArrayList<>();
         BigInteger[] deficits = new BigInteger[m.columns.size()];
         Arrays.fill(deficits, BigInteger.ZERO);
-        for (int d : m.deficitCol()) deficits[d] = BigInteger.ONE;
+        int[] columns = m.deficitCol();
+        for (int i = 0; i < columns.length; i++) {
+            if (raw == null || !raw[i]) deficits[columns[i]] = BigInteger.ONE;
+        }
         fixed.add(new Objective(deficits, BigInteger.ZERO));
-        BigInteger[] cost = stageCost(m, Collections.singletonList(root), 2);
         Incumbent best = new Incumbent(cost, null);
         try {
             Problem probe = baseProblem(m);
@@ -1104,7 +1116,7 @@ public final class IntegerSolver {
                 probe.rhs.add(Rational.of(BigInteger.ONE.subtract(runs)));
             }
             try {
-                search(m, probe, cost, fixed, budget, best, null, active, m.variables.size() < 24, true);
+                search(m, probe, cost, fixed, budget, best, null, active, raw == null && m.variables.size() < 24, true);
             } catch (SearchBudget.BudgetException exhausted) {
                 budget.check();
             }

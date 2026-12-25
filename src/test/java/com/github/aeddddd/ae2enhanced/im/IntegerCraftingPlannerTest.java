@@ -201,7 +201,7 @@ public class IntegerCraftingPlannerTest {
     }
 
     @Test
-    public void unrelatedSeedCannotExplainAStalledCycle() throws Exception {
+    public void aReturnedToolOnlyExplainsAStalledCycleIfItActuallyUnlocksDelivery() throws Exception {
         SimulationEnv env = new SimulationEnv();
         IAEItemStack a = SimulationEnv.block(Blocks.STONE);
         IAEItemStack b = SimulationEnv.block(Blocks.DIRT);
@@ -210,8 +210,17 @@ public class IntegerCraftingPlannerTest {
         env.addPattern(new ProcessingPatternBuilder(a).addPreciseInput(1, b).build());
         env.addPattern(new ProcessingPatternBuilder(a, unused).addPreciseInput(1, unused).build());
         IntegerPlan plan = solve(env, a, 8);
-        assertEquals(IntegerPlan.Status.UNRESOLVED, plan.status, plan.reason);
-        assertTrue(plan.missing.isEmpty());
+        assertEquals(IntegerPlan.Status.INFEASIBLE, plan.status, plan.reason);
+        assertEquals(SupplyGraph.Proof.NO_START, plan.exclusion);
+        assertEquals(1, plan.missing.size());
+        assertEquals(BigInteger.ONE, plan.missing.get(unused));
+        assertFalse(plan.materializable());
+        assertNull(plan.witness);
+        assertEquals(BigInteger.ONE, plan.replenishedWitness.finalStock.get(unused));
+        env.addStoredItem(unused);
+        IntegerPlan supplied = solve(env, a, 8);
+        assertTrue(supplied.materializable(), supplied.reason);
+        assertTrue(supplied.witness.finalStock.get(a).compareTo(BigInteger.valueOf(8)) >= 0);
     }
 
     @Test

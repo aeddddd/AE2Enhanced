@@ -83,6 +83,11 @@ final class IntegerScheduler {
         if (bulk.witness != null) {
             return bulk;
         }
+        if (executions.stream().anyMatch(x -> x.count.compareTo(BigInteger.valueOf(10000)) >= 0)) {
+            Result turns = TurnoverScheduler.tryOrder(index, executions, model.inputs, model.netChanges,
+                    stock, targets, budget);
+            if (turns != null) return turns;
+        }
         Result fair = attempt(index, model, stock, targets, budget, true, capturePartial);
         if (fair.witness != null) {
             return fair;
@@ -537,6 +542,46 @@ final class IntegerScheduler {
         }
         Map<IAEItemStack, BigInteger> finalStock = finalStock(network, crafted);
         return new Result(new ScheduleWitness(steps, stock, finalStock), used, emissions, null);
+    }
+
+    /** 为已取得受阻前缀的固定候选独立尝试周转调度，不修改前缀。 */
+    static Result turns(NetworkPatternIndex ix, List<IntegerPlan.Execution> jobs, Map<IAEItemStack, BigInteger> stock,
+            IAEItemStack key, BigInteger target, SearchBudget budget) throws InterruptedException {
+        Model model = Model.of(jobs);
+        return TurnoverScheduler.tryOrder(
+                ix, jobs, model.inputs, model.netChanges, stock, Collections.singletonMap(key, target), budget);
+    }
+    // 诊断用：全部操作能跑完但会耗掉留种，只记录从原库存重放通过的安全前缀。
+    static Partial beforeLoss(NetworkPatternIndex index, List<IntegerPlan.Execution> jobs,
+            Map<IAEItemStack, BigInteger> stock, Map<IAEItemStack, BigInteger> targets,
+            Map<IAEItemStack, BigInteger> keep, ScheduleWitness trace, SearchBudget budget)
+            throws InterruptedException {
+        Model m = Model.of(jobs);
+        Map<IAEItemStack, BigInteger> network = positiveCopy(stock), crafted = new LinkedHashMap<>(),
+                                      used = new LinkedHashMap<>(), emitted = new LinkedHashMap<>();
+        List<ScheduleWitness.Step> steps = new ArrayList<>();
+        BigInteger[] left = new BigInteger[jobs.size()];
+        for (int i = 0; i < left.length; i++) left[i] = jobs.get(i).count;
+        for (ScheduleWitness.Step step : trace.steps) {
+            budget.check();
+            if (step.roundSize != 1 || !step.repetitions.equals(BigInteger.ONE)) break;
+            int j = m.slotOf(step.execution);
+            BigInteger count = step.count;
+            for (IAEItemStack k : keep.keySet()) {
+                BigInteger loss = m.netChanges.get(j).getOrDefault(k, BigInteger.ZERO).negate();
+                if (loss.signum() <= 0) continue;
+                BigInteger spare = available(network, crafted, k).subtract(keep.get(k));
+                count = count.min(spare.divide(loss));
+            }
+            if (count.signum() <= 0) break;
+            apply(index, step.execution, count, m.inputs.get(j), m.returns.get(j), m.netChanges.get(j), network,
+                    crafted, used, emitted);
+            left[j] = left[j].subtract(count);
+            steps.add(new ScheduleWitness.Step(step.execution, count));
+            if (count.compareTo(step.count) < 0) break;
+        }
+        Partial p = partial(steps, left, jobs, network, crafted, used, emitted, targets, "期末留种不足");
+        return verifyPartial(index, jobs, stock, targets, p, budget) == null ? p : null;
     }
 
     /**

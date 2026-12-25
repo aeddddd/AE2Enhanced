@@ -2,6 +2,9 @@ package com.github.aeddddd.ae2enhanced.tile;
 
 import appeng.api.AEApi;
 import appeng.api.config.Actionable;
+import appeng.api.config.Upgrades;
+import appeng.api.config.Settings;
+import appeng.api.config.RedstoneMode;
 import appeng.api.networking.IGrid;
 import appeng.api.networking.storage.IStorageGrid;
 import appeng.api.storage.IMEMonitor;
@@ -72,6 +75,65 @@ class CollectorOutboxPersistenceTest {
         }
         RuntimeScopes.closeServer();
         RuntimeScopes.releaseServer();
+    }
+
+    @Test
+    void fuzzyCardUsesAeComparisonWhileExactFilterChecksTags() throws Exception {
+        TileAdvancedMECollector exact = new TileAdvancedMECollector();
+        new NetworkFixture(exact);
+        tile = new TileAdvancedMECollector() {
+            @Override
+            public int getInstalledUpgrades(Upgrades upgrade) {
+                return upgrade == Upgrades.FUZZY ? 1 : 0;
+            }
+        };
+        new NetworkFixture(tile);
+        ItemStack filter = new ItemStack(Items.IRON_PICKAXE);
+        filter.setTagInfo("quality", new NBTTagString("A"));
+        exact.getConfig().setStackInSlot(0, filter.copy());
+        tile.getConfig().setStackInSlot(0, filter.copy());
+        ItemStack worn = new ItemStack(Items.IRON_PICKAXE, 1, 20);
+        assertThat(exact.matchesFilter(worn)).isFalse();
+        assertThat(tile.matchesFilter(worn)).isTrue();
+        assertThat(tile.matchesFilter(new ItemStack(Items.APPLE))).isFalse();
+        tile.getConfig().setStackInSlot(0, new ItemStack(Items.APPLE));
+        assertThat(tile.matchesFilter(new ItemStack(Items.APPLE))).isTrue();
+    }
+
+    @Test
+    void redstoneGatesCollectionAndChannelEventInvalidatesSameTickCache() throws Exception {
+        tile = new TileAdvancedMECollector() {
+            @Override
+            public int getInstalledUpgrades(Upgrades upgrade) {
+                return upgrade == Upgrades.REDSTONE ? 1 : 0;
+            }
+        };
+        NetworkFixture fixture = new NetworkFixture(tile);
+        when(tile.getProxy().isActive()).thenReturn(true);
+        tile.getConfigManager().putSetting(Settings.REDSTONE_CONTROLLED, RedstoneMode.HIGH_SIGNAL);
+        assertThat(tile.isActive()).isFalse();
+        when(fixture.world.isBlockPowered(BlockPos.ORIGIN)).thenReturn(true);
+        assertThat(tile.isActive()).isTrue();
+        when(tile.getProxy().isActive()).thenReturn(false);
+        tile.chanRender(null);
+        assertThat(tile.isActive()).isFalse();
+    }
+
+    @Test
+    void bufferCountsSurviveByteBoundaryAndFullSlot() throws Exception {
+        tile = new TileAdvancedMECollector();
+        new NetworkFixture(tile);
+        for (int count : new int[]{127, 128, 255, 256, 4096}) {
+            tile.getBuffer().setStackInSlot(0, ItemStack.EMPTY);
+            ItemStack input = new ItemStack(Items.APPLE, count);
+            input.setTagInfo("quality", new NBTTagString("persistent"));
+            assertThat(tile.getBuffer().insertItem(0, input, false).isEmpty()).isTrue();
+            NBTTagCompound saved = tile.writeToNBT(new NBTTagCompound());
+            tile.readFromNBT(saved);
+            assertThat(tile.getBuffer().getStackInSlot(0).getCount()).isEqualTo(count);
+            assertThat(tile.getBuffer().getStackInSlot(0).getTagCompound().getString("quality"))
+                    .isEqualTo("persistent");
+        }
     }
 
     @Test

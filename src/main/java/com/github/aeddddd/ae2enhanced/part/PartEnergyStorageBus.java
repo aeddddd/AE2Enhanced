@@ -128,6 +128,10 @@ public class PartEnergyStorageBus extends PartUpgradeable implements IGridTickab
             this.wasActive = currentActive;
             try {
                 this.getProxy().getGrid().postEvent(new MENetworkCellArrayUpdate());
+                if (currentActive && this.monitor != null) {
+                    this.lastKnownStored = -1;
+                    this.getProxy().getTick().wakeDevice(this.getProxy().getNode());
+                }
                 this.getHost().markForUpdate();
             } catch (GridAccessException ignored) {
             }
@@ -289,8 +293,12 @@ public class PartEnergyStorageBus extends PartUpgradeable implements IGridTickab
         if (this.resetCacheLogic != 0) {
             this.resetCache();
         }
-        if (this.monitor == null || !this.getProxy().isActive()) {
+        if (this.monitor == null) {
             return TickRateModulation.SLEEP;
+        }
+        if (!this.getProxy().isActive()) {
+            // A transient pathing boot can finish without a channel-change event.
+            return TickRateModulation.IDLE;
         }
         AccessRestriction access = (AccessRestriction) ((ConfigManager) this.getConfigManager()).getSetting(Settings.ACCESS);
         if (!access.hasPermission(AccessRestriction.READ)) {

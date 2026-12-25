@@ -23,11 +23,13 @@ public final class SearchBudget {
     // 为正常搜索留出预算。可选分支无论成败，都把实际消耗计回父预算。
     SearchBudget probe(long width) throws InterruptedException {
         check();
-        int remainingNodes = maxNodes - nodes;
-        int remainingPivots = maxPivots - pivots;
-        if (width <= 0 || width > remainingNodes / 2 || width > remainingPivots / 16) return null;
-        return new SearchBudget((int) width, (int) Math.min(64L * width, remainingPivots / 2),
+        if (!canProbe(width)) return null;
+        return new SearchBudget((int) width, (int) Math.min(64L * width, (maxPivots - pivots) / 2),
                 maxTableauCells, deadlineNanos);
+    }
+
+    boolean canProbe(long width) {
+        return width > 0 && width <= (maxNodes - nodes) / 2 && width <= (maxPivots - pivots) / 16;
     }
 
     void charge(SearchBudget child) throws InterruptedException {

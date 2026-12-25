@@ -4,6 +4,9 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.tileentity.TileEntity;
+import net.minecraft.world.World;
+import net.minecraftforge.common.DimensionManager;
 
 import java.util.Collections;
 import java.util.HashSet;
@@ -59,6 +62,12 @@ public class TargetManager {
      * 目标引用：维度 + 位置 + 面.
      */
     public static final class TargetRef {
+        boolean owns(TileEntity tile) {
+            if (tile == null || tile.isInvalid()) return false;
+            World world = DimensionManager.getWorld(dimId);
+            return world != null && tile.getWorld() == world && world.isBlockLoaded(pos)
+                    && world.getTileEntity(pos) == tile;
+        }
         public final int dimId;
         public final BlockPos pos;
         public final EnumFacing face;

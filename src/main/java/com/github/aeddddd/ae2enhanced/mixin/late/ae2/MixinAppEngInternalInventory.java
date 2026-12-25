@@ -1,8 +1,10 @@
 package com.github.aeddddd.ae2enhanced.mixin.late.ae2;
 
 import appeng.tile.inventory.AppEngInternalInventory;
+import appeng.util.inv.IAEAppEngInventory;
 import appeng.util.inv.filter.IAEItemFilter;
 import com.github.aeddddd.ae2enhanced.item.inv.ChannelReceiverCardFilterWrapper;
+import com.github.aeddddd.ae2enhanced.tile.network.WirelessChannelConnectionHelper;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -20,10 +22,13 @@ public class MixinAppEngInternalInventory {
     @Shadow
     protected IAEItemFilter filter;
 
+    @Shadow protected IAEAppEngInventory te;
+
     @Inject(method = "setFilter", at = @At("HEAD"), cancellable = true, remap = false)
     private void ae2e$wrapFilter(IAEItemFilter filter, CallbackInfo ci) {
         if (filter != null && !(filter instanceof ChannelReceiverCardFilterWrapper)) {
-            this.filter = new ChannelReceiverCardFilterWrapper(filter);
+            this.filter = new ChannelReceiverCardFilterWrapper(filter, te,
+                    WirelessChannelConnectionHelper::getUpgradesFromParent);
         } else {
             this.filter = filter;
         }

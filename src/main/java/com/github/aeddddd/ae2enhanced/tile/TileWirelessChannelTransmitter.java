@@ -10,7 +10,6 @@ import appeng.me.GridAccessException;
 import appeng.me.helpers.AENetworkProxy;
 import appeng.util.Platform;
 import com.github.aeddddd.ae2enhanced.item.ItemChannelReceiverCard;
-import com.github.aeddddd.ae2enhanced.item.ItemUniversalMemoryCard;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
@@ -36,6 +35,7 @@ public class TileWirelessChannelTransmitter extends TileAENetworkBase implements
     public static final int SLOT_CARD = 0;
 
     private EnumFacing forward = EnumFacing.NORTH;
+    private NBTTagCompound pendingNode;
     private final ItemStackHandler inventory = new ItemStackHandler(1) {
         @Override
         public int getSlotLimit(int slot) {
@@ -49,8 +49,7 @@ public class TileWirelessChannelTransmitter extends TileAENetworkBase implements
 
         @Override
         public boolean isItemValid(int slot, @Nonnull ItemStack stack) {
-            return stack.getItem() instanceof ItemChannelReceiverCard
-                || stack.getItem() instanceof ItemUniversalMemoryCard;
+            return stack.getItem() instanceof ItemChannelReceiverCard;
         }
     };
 
@@ -127,6 +126,11 @@ public class TileWirelessChannelTransmitter extends TileAENetworkBase implements
 
         if (needsReady()) {
             clearNeedsReady();
+            if (pendingNode != null) {
+                getProxy().readFromNBT(pendingNode);
+                pendingNode = null;
+            }
+            getProxy().setValidSides(EnumSet.of(forward.getOpposite()));
             getProxy().setFlags(
                 appeng.api.networking.GridFlags.DENSE_CAPACITY,
                 appeng.api.networking.GridFlags.REQUIRE_CHANNEL
@@ -199,12 +203,11 @@ public class TileWirelessChannelTransmitter extends TileAENetworkBase implements
             this.markDirty();
         }
         // 通用内存卡的网络绑定已迁移至 AE2 安全终端(右键绑定),
-        // 发射器卡槽不再处理 ItemUniversalMemoryCard
     }
 
     public void dropInventory(World world, BlockPos pos) {
         for (int i = 0; i < this.inventory.getSlots(); i++) {
-            ItemStack stack = this.inventory.getStackInSlot(i);
+            ItemStack stack = this.inventory.extractItem(i, Integer.MAX_VALUE, false);
             if (!stack.isEmpty()) {
                 Platform.spawnDrops(world, pos, java.util.Collections.singletonList(stack));
             }
@@ -216,14 +219,26 @@ public class TileWirelessChannelTransmitter extends TileAENetworkBase implements
     @Override
     public void readFromNBT(NBTTagCompound compound) {
         super.readFromNBT(compound);
-        this.forward = EnumFacing.byIndex(compound.getInteger("forward"));
-        this.inventory.deserializeNBT(compound.getCompoundTag("inv"));
-        this.clientFlags = compound.getInteger("clientFlags");
+        this.forward = readFacing(compound);
+        if (compound.hasKey("inv", 10)) this.inventory.deserializeNBT(compound.getCompoundTag("inv"));
+        this.clientFlags = 0;
+        pendingNode = null;
+        if (compound.hasKey(getProxyName(), 10)) {
+            pendingNode = new NBTTagCompound();
+            pendingNode.setTag(getProxyName(), compound.getCompoundTag(getProxyName()).copy());
+        }
+    }
+
+    private static EnumFacing readFacing(NBTTagCompound tag) {
+        int index = tag.getInteger("forward");
+        return tag.hasKey("forward", 99) && index >= 0 && index < 6 ? EnumFacing.byIndex(index) : EnumFacing.NORTH;
     }
 
     @Override
     public NBTTagCompound writeToNBT(NBTTagCompound compound) {
         super.writeToNBT(compound);
+        if (pendingNode != null) compound.merge(pendingNode);
+        else if (!needsReady()) getProxy().writeToNBT(compound);
         compound.setInteger("forward", this.forward.getIndex());
         compound.setTag("inv", this.inventory.serializeNBT());
         compound.setInteger("clientFlags", this.clientFlags);
@@ -234,7 +249,7 @@ public class TileWirelessChannelTransmitter extends TileAENetworkBase implements
 
     @Override
     public NBTTagCompound getUpdateTag() {
-        NBTTagCompound tag = super.getUpdateTag();
+        NBTTagCompound tag = super.writeToNBT(new NBTTagCompound());
         tag.setInteger("forward", this.forward.getIndex());
         tag.setInteger("clientFlags", this.clientFlags);
         return tag;
@@ -242,8 +257,7 @@ public class TileWirelessChannelTransmitter extends TileAENetworkBase implements
 
     @Override
     public void handleUpdateTag(NBTTagCompound tag) {
-        super.handleUpdateTag(tag);
-        this.forward = EnumFacing.byIndex(tag.getInteger("forward"));
+        this.forward = readFacing(tag);
         this.clientFlags = tag.getInteger("clientFlags");
     }
 

@@ -10,6 +10,9 @@ import com.github.aeddddd.ae2enhanced.item.ItemRegistry;
 import com.github.aeddddd.ae2enhanced.item.fakeitem.FakeEssentias;
 import com.github.aeddddd.ae2enhanced.item.fakeitem.FakeItemRegister;
 import com.github.aeddddd.ae2enhanced.util.essentia.EssentiaChannelAccessor;
+import com.github.aeddddd.ae2enhanced.util.BusTransfer;
+import net.minecraft.item.ItemStack;
+import thaumcraft.api.aspects.IEssentiaTransport;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
 import thaumicenergistics.api.EssentiaStack;
@@ -22,6 +25,22 @@ import thaumicenergistics.integration.appeng.AEEssentiaStack;
  * thaumicenergistics 类缺失导致的 NoClassDefFoundError.
  */
 public class EssentiaBusHelper {
+
+    private static long transfer(boolean exporting, IEssentiaTransport transport, EnumFacing side,
+                                 IMEMonitor<IAEEssentiaStack> inv, IAEEssentiaStack stack,
+                                 IActionSource source) throws Exception {
+        // IEssentiaTransport has no simulated add. Only deliver what the network actually yielded.
+        BusTransfer.Receiver<IAEEssentiaStack> receive = s ->
+                transport.addEssentia(s.getAspect(), (int) s.getStackSize(), side);
+        TileEntity target = (TileEntity) transport;
+        return exporting ? BusTransfer.exportTo(inv, source, stack, receive, EssentiaBusHelper::drop, target)
+                : BusTransfer.importFrom(inv, source, stack, receive, EssentiaBusHelper::drop, target);
+    }
+
+    private static ItemStack drop(IAEEssentiaStack stack) {
+        IAEItemStack packed = packEssentia(stack);
+        return packed == null ? ItemStack.EMPTY : packed.createItemStack();
+    }
 
     // region FakeEssentias 功能(供 Mixin / Helper 自身使用)
 
@@ -63,7 +82,7 @@ public class EssentiaBusHelper {
 
     private static boolean tryImportEssentiaSlot(thaumcraft.api.aspects.IEssentiaTransport transport,
                                                   IMEMonitor<IAEEssentiaStack> inv, IAEItemStack filter,
-                                                  EnumFacing opposite, IActionSource source) {
+                                                  EnumFacing opposite, IActionSource source) throws Exception {
         if (filter == null || !ItemEssentiaDrop.isEssentiaDrop(filter.createItemStack())) return false;
 
         IAEEssentiaStack wanted = unpackEssentia(filter);
@@ -85,8 +104,7 @@ public class EssentiaBusHelper {
         if (actual > 0) {
             EssentiaStack actualStack = new EssentiaStack(wanted.getAspect().getTag(), actual);
             IAEEssentiaStack toInsert = AEEssentiaStack.fromEssentiaStack(actualStack);
-            inv.injectItems(toInsert, Actionable.MODULATE, source);
-            return true;
+            return transfer(false, transport, opposite, inv, toInsert, source) > 0;
         }
         return false;
     }
@@ -117,14 +135,7 @@ public class EssentiaBusHelper {
         IAEEssentiaStack out = inv.extractItems(aeEss, Actionable.SIMULATE, source);
         if (out == null || out.getStackSize() <= 0) return false;
 
-        int actual = transport.addEssentia(wanted.getAspect(), (int) out.getStackSize(), opposite);
-        if (actual > 0) {
-            essStack = new EssentiaStack(wanted.getAspect().getTag(), actual);
-            aeEss = AEEssentiaStack.fromEssentiaStack(essStack);
-            inv.extractItems(aeEss, Actionable.MODULATE, source);
-            return true;
-        }
-        return false;
+        return transfer(true, transport, opposite, inv, out.copy(), source) > 0;
     }
 
     // endregion
@@ -157,11 +168,7 @@ public class EssentiaBusHelper {
             IAEEssentiaStack out = inv.extractItems(aeEss, Actionable.SIMULATE, source);
             if (out == null || out.getStackSize() <= 0) continue;
 
-            int actual = transport.addEssentia(wanted.getAspect(), (int) out.getStackSize(), opposite);
-            if (actual > 0) {
-                essStack = new EssentiaStack(wanted.getAspect().getTag(), actual);
-                aeEss = AEEssentiaStack.fromEssentiaStack(essStack);
-                inv.extractItems(aeEss, Actionable.MODULATE, source);
+            if (transfer(true, transport, opposite, inv, out.copy(), source) > 0) {
                 worked = true;
                 break;
             }
@@ -206,13 +213,7 @@ public class EssentiaBusHelper {
                 IAEEssentiaStack out = inv.extractItems(aeEss, Actionable.SIMULATE, source);
                 long canExtract = out != null ? out.getStackSize() : 0;
                 if (canExtract > 0) {
-                    int added = transport.addEssentia(wanted.getAspect(), (int) canExtract, opposite);
-                    if (added > 0) {
-                        EssentiaStack actualStack = new EssentiaStack(wanted.getAspect().getTag(), added);
-                        IAEEssentiaStack toExtract = AEEssentiaStack.fromEssentiaStack(actualStack);
-                        inv.extractItems(toExtract, Actionable.MODULATE, source);
-                        consumed = added;
-                    }
+                    consumed = transfer(true, transport, opposite, inv, out.copy(), source);
                 }
             }
         }
@@ -232,8 +233,7 @@ public class EssentiaBusHelper {
                         if (taken > 0) {
                             EssentiaStack insertStack = new EssentiaStack(wanted.getAspect().getTag(), taken);
                             IAEEssentiaStack toInsert = AEEssentiaStack.fromEssentiaStack(insertStack);
-                            inv.injectItems(toInsert, Actionable.MODULATE, source);
-                            consumed = taken;
+                            consumed = transfer(false, transport, opposite, inv, toInsert, source);
                         }
                     }
                 }

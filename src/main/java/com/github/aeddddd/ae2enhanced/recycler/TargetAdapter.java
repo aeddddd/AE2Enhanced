@@ -11,6 +11,9 @@ import java.util.List;
  * 回收目标适配器接口.
  */
 public interface TargetAdapter {
+    default boolean isCurrent(TargetManager.TargetRef ref) {
+        return true;
+    }
 
     /**
      * 扫描目标并返回可提取的物品列表.
@@ -20,6 +23,10 @@ public interface TargetAdapter {
      */
     @Nonnull
     List<ItemStack> scan(boolean simulate);
+
+    default List<ItemStack> scanSnapshot(@Nullable List<ItemStack> previous) {
+        return scan(true);
+    }
 
     /**
      * 提取指定数量的某种物品.

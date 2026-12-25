@@ -23,12 +23,11 @@ import com.github.aeddddd.ae2enhanced.guiapi.GuiCatalog;
 
 
 import com.github.aeddddd.ae2enhanced.util.ItemPushHelper;
+import com.github.aeddddd.ae2enhanced.util.BusTransfer;
 import com.github.aeddddd.ae2enhanced.util.reflection.GasReflectionHelper;
-import com.google.common.collect.ImmutableList;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
-import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
 import net.minecraftforge.fluids.capability.IFluidHandler;
 import net.minecraftforge.fml.common.Loader;
@@ -120,19 +119,14 @@ public class PartUniversalExportBus extends PartUniversalBusBase {
         toExtract.setStackSize(itemsToSend);
 
         if (this.getInstalledUpgrades(Upgrades.FUZZY) > 0) {
-            for (IAEItemStack o : ImmutableList.copyOf(inv.getStorageList().findFuzzy(toExtract, fzMode))) {
-                if (o.getStackSize() <= 0) continue;
-                long sent = ItemPushHelper.pushItemIntoTarget(adaptor, energy, inv, o, itemsToSend, this.source);
-                if (sent > 0) {
-                    itemsToSend -= sent;
-                    worked = true;
-                }
-                if (itemsToSend <= 0) break;
-            }
+            return ItemPushHelper.pushCandidates(adaptor, energy, inv,
+                    () -> inv.getStorageList().findFuzzy(toExtract, fzMode), o -> true,
+                    itemsToSend, this.source, stack -> BusTransfer.dropItems(getTile(), stack)) > 0;
         } else {
             IAEItemStack o = inv.getStorageList().findPrecise(toExtract);
             if (o != null && o.getStackSize() > 0) {
-                long sent = ItemPushHelper.pushItemIntoTarget(adaptor, energy, inv, o, itemsToSend, this.source);
+                long sent = ItemPushHelper.pushItemIntoTarget(adaptor, energy, inv, o, itemsToSend, this.source,
+                        stack -> BusTransfer.dropItems(getTile(), stack));
                 if (sent > 0) {
                     itemsToSend -= sent;
                     worked = true;
@@ -153,19 +147,8 @@ public class PartUniversalExportBus extends PartUniversalBusBase {
         IEnergyGrid energy = this.getProxy().getEnergy();
 
         long itemsToSend = this.calculateItemsToSend();
-        boolean worked = false;
-
-        for (IAEItemStack o : ImmutableList.copyOf(inv.getStorageList())) {
-            if (o == null || o.getStackSize() <= 0 || isFakeItemFilter(o)) continue;
-            if (itemsToSend <= 0) break;
-            long sent = ItemPushHelper.pushItemIntoTarget(adaptor, energy, inv, o, itemsToSend, this.source);
-            if (sent > 0) {
-                itemsToSend -= sent;
-                worked = true;
-            }
-        }
-
-        return worked;
+        return ItemPushHelper.pushCandidates(adaptor, energy, inv, inv::getStorageList,
+                o -> !isFakeItemFilter(o), itemsToSend, this.source, stack -> BusTransfer.dropItems(getTile(), stack)) > 0;
     }
 
     // endregion
@@ -193,11 +176,7 @@ public class PartUniversalExportBus extends PartUniversalBusBase {
         if (wasInserted <= 0) return false;
 
         toExtract.setStackSize(wasInserted);
-        inv.extractItems(toExtract, Actionable.MODULATE, this.source);
-
-        FluidStack toFill = new FluidStack(out.getFluid(), wasInserted);
-        fh.fill(toFill, true);
-        return true;
+        return BusTransfer.sendFluid(inv, this.source, toExtract, fh, getTile()) > 0;
     }
 
     @Override
@@ -208,7 +187,7 @@ public class PartUniversalExportBus extends PartUniversalBusBase {
         IMEMonitor<IAEFluidStack> inv = this.getProxy().getStorage().getInventory(
                 AEApi.instance().storage().getStorageChannel(IFluidStorageChannel.class));
 
-        for (IAEFluidStack fluid : ImmutableList.copyOf(inv.getStorageList())) {
+        for (IAEFluidStack fluid : inv.getStorageList()) {
             if (fluid == null || fluid.getStackSize() <= 0) continue;
             IAEFluidStack toExtract = fluid.copy();
             toExtract.setStackSize(this.calculateFluidToSend());
@@ -220,11 +199,7 @@ public class PartUniversalExportBus extends PartUniversalBusBase {
             if (wasInserted <= 0) continue;
 
             toExtract.setStackSize(wasInserted);
-            inv.extractItems(toExtract, Actionable.MODULATE, this.source);
-
-            FluidStack toFill = new FluidStack(out.getFluid(), wasInserted);
-            fh.fill(toFill, true);
-            return true;
+            return BusTransfer.sendFluid(inv, this.source, toExtract, fh, getTile()) > 0;
         }
 
         return false;
@@ -266,12 +241,8 @@ public class PartUniversalExportBus extends PartUniversalBusBase {
         if (wasInserted <= 0) return false;
 
         toExtract.setStackSize(wasInserted);
-        inv.extractItems(toExtract, Actionable.MODULATE, this.source);
-
-        Object actualGas = GasReflectionHelper.createGasStack(
-                GasReflectionHelper.getGasType(out.getGasStack()), wasInserted);
-        GasReflectionHelper.receiveGas(gasHandler, opposite, actualGas, true);
-        return true;
+        return BusTransfer.gas(true, inv, this.source, toExtract, s -> s.getGasStack(),
+                gasHandler, opposite, getTile()) > 0;
     }
 
     @Override
@@ -287,7 +258,7 @@ public class PartUniversalExportBus extends PartUniversalBusBase {
         IMEMonitor<com.mekeng.github.common.me.data.IAEGasStack> inv =
                 (IMEMonitor<com.mekeng.github.common.me.data.IAEGasStack>) rawInv;
 
-        for (com.mekeng.github.common.me.data.IAEGasStack gas : ImmutableList.copyOf(inv.getStorageList())) {
+        for (com.mekeng.github.common.me.data.IAEGasStack gas : inv.getStorageList()) {
             if (gas == null || gas.getStackSize() <= 0) continue;
 
             com.mekeng.github.common.me.data.IAEGasStack toExtract = gas.copy();
@@ -301,12 +272,8 @@ public class PartUniversalExportBus extends PartUniversalBusBase {
             if (wasInserted <= 0) continue;
 
             toExtract.setStackSize(wasInserted);
-            inv.extractItems(toExtract, Actionable.MODULATE, this.source);
-
-            Object actualGas = GasReflectionHelper.createGasStack(
-                    GasReflectionHelper.getGasType(out.getGasStack()), wasInserted);
-            GasReflectionHelper.receiveGas(gasHandler, opposite, actualGas, true);
-            return true;
+            return BusTransfer.gas(true, inv, this.source, toExtract, s -> s.getGasStack(),
+                    gasHandler, opposite, getTile()) > 0;
         }
 
         return false;

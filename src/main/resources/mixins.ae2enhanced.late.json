@@ -19,6 +19,7 @@
     "ae2.MixinAEBasePart",
     "ae2.MixinAEItemStack",
     "ae2.MixinAENetworkTile",
+    "ae2.MixinWirelessProxy",
     "ae2.MixinAEStackSaturation",
     "ae2.MixinAppEngInternalInventory",
     "ae2.MixinContainerCraftConfirm",

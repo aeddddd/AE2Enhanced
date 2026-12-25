@@ -15,6 +15,42 @@ public final class IntegerCraftingPlanner {
 
     public static IntegerPlan solve(NetworkPatternIndex index, IAEItemStack root, BigInteger target,
             Map<IAEItemStack, BigInteger> initialStock, SearchBudget budget) throws InterruptedException {
+        if (target.signum() <= 0) throw new IllegalArgumentException("IM 根请求必须为正整数");
+        long started = System.nanoTime();
+        IntegerPlan local = null;
+        try {
+            budget.check();
+            Closure closure = index.requestClosure(RecursiveCraftingHelper.canon(root), budget);
+            int size = closure.eligible.size();
+            // 小核、无竞争的单生产者链、发射和低预算订单保留原分单路径。
+            if (size == 0 || size > 8192 || index.canEmit(closure.root) || !budget.canProbe(512)) {
+                return solveUnits(index, root, target, initialStock, budget).withTotals(budget, started);
+            }
+            if (size <= 5 || size <= 512 && closure.unitPatterns.values().stream().allMatch(p -> p.size() <= 1)) {
+                local = solveUnits(index, root, target, initialStock, budget);
+                if (local.materializable() || !budget.canEnterNode()
+                        || local.status == IntegerPlan.Status.INFEASIBLE && !local.approximate
+                        && !local.missing.containsKey(closure.root)) return local.withTotals(budget, started);
+            }
+            try {
+                RouteSearch routes = new RouteSearch(index, root, target, initialStock, budget, started);
+                budget.recordClosure(started);
+                routes.original = local;
+                IntegerPlan result = routes.solve();
+                if (result != null) return result.withTotals(budget, started);
+            } catch (ArithmeticException | IllegalStateException | SearchBudget.BudgetException unavailable) {
+                budget.check();
+                if (local != null) return local.withTotals(budget, started);
+            }
+            return solveUnits(index, root, target, initialStock, budget).withTotals(budget, started);
+        } catch (SearchBudget.BudgetException | ArithmeticException | IllegalStateException ex) {
+            return IntegerPlan.unresolved(root, target, ex.getMessage(), 0, budget.nodes(), budget.pivots(), started);
+        }
+    }
+
+    /** 分单路径也是候选搜索的回退入口，子预算内重算不得递归进入整单选路。 */
+    static IntegerPlan solveUnits(NetworkPatternIndex index, IAEItemStack root, BigInteger target,
+            Map<IAEItemStack, BigInteger> initialStock, SearchBudget budget) throws InterruptedException {
         long started = System.nanoTime();
         int unitsSeen = 0;
         try {

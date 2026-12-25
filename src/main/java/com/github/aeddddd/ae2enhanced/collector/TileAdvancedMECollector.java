@@ -15,6 +15,7 @@ import appeng.me.helpers.MachineSource;
 import appeng.parts.automation.StackUpgradeInventory;
 import appeng.tile.inventory.AppEngInternalAEInventory;
 import appeng.util.Platform;
+import appeng.util.item.AEItemStack;
 import appeng.util.inv.IAEAppEngInventory;
 import appeng.util.inv.InvOperation;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
@@ -22,6 +23,7 @@ import com.github.aeddddd.ae2enhanced.tile.TileAENetworkBase;
 import net.minecraft.entity.item.EntityItem;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
 import net.minecraft.network.NetworkManager;
 import net.minecraft.network.play.server.SPacketUpdateTileEntity;
 import net.minecraft.util.ITickable;
@@ -72,6 +74,8 @@ public class TileAdvancedMECollector extends TileAENetworkBase
     private boolean showBounds = false;
     private int tickCounter = 0;
     private boolean collectionSuspended = false;
+    private boolean previousSignal;
+    private long pulseTick = Long.MIN_VALUE;
 
     // 性能统计(调试用)
     private long statItemsInjected = 0;
@@ -102,6 +106,41 @@ public class TileAdvancedMECollector extends TileAENetworkBase
             }
 
             @Override
+            protected int getStackLimit(int slot, ItemStack stack) {
+                return BUFFER_STACK_LIMIT;
+            }
+
+            @Override
+            public NBTTagCompound serializeNBT() {
+                NBTTagCompound tag = super.serializeNBT();
+                NBTTagList items = tag.getTagList("Items", 10);
+                for (int i = 0; i < items.tagCount(); i++) {
+                    NBTTagCompound entry = items.getCompoundTagAt(i);
+                    int count = getStackInSlot(entry.getInteger("Slot")).getCount();
+                    if (count > Byte.MAX_VALUE) {
+                        entry.setByte("Count", (byte) 1);
+                        entry.setInteger("BufferCount", count);
+                    }
+                }
+                return tag;
+            }
+
+            @Override
+            public void deserializeNBT(NBTTagCompound tag) {
+                super.deserializeNBT(tag);
+                NBTTagList items = tag.getTagList("Items", 10);
+                for (int i = 0; i < items.tagCount(); i++) {
+                    NBTTagCompound entry = items.getCompoundTagAt(i);
+                    int slot = entry.getInteger("Slot");
+                    int count = entry.getInteger("BufferCount");
+                    if (slot >= 0 && slot < getSlots() && count > 0 && count <= BUFFER_STACK_LIMIT) {
+                        ItemStack stack = getStackInSlot(slot);
+                        if (!stack.isEmpty()) stack.setCount(count);
+                    }
+                }
+            }
+
+            @Override
             protected void onContentsChanged(int slot) {
                 TileAdvancedMECollector.this.markDirty();
             }
@@ -121,8 +160,11 @@ public class TileAdvancedMECollector extends TileAENetworkBase
             if (!stack.isEmpty()) {
                 ItemStack drop = stack.copy();
                 ((net.minecraftforge.items.IItemHandlerModifiable) inv).setStackInSlot(i, ItemStack.EMPTY);
-                world.spawnEntity(new EntityItem(world,
-                        pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, drop));
+                while (!drop.isEmpty()) {
+                    ItemStack part = drop.splitStack(Math.max(1, Math.min(127, drop.getMaxStackSize())));
+                    world.spawnEntity(new EntityItem(world,
+                            pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, part));
+                }
             }
         }
     }
@@ -171,6 +213,7 @@ public class TileAdvancedMECollector extends TileAENetworkBase
     @Override
     public void onLoad() {
         super.onLoad();
+        activeCacheTick = Long.MIN_VALUE;
         if (!world.isRemote) {
             CollectorRegistry.register(this);
         }
@@ -215,6 +258,9 @@ public class TileAdvancedMECollector extends TileAENetworkBase
             getProxy().onReady();
         }
 
+        boolean signal = getInstalledUpgrades(Upgrades.REDSTONE) > 0 && world.isBlockPowered(pos);
+        if (signal && !previousSignal) pulseTick = world.getTotalWorldTime();
+        previousSignal = signal;
         syncClientState(isPowered(), isActive());
 
         // 每 tick 尝试把缓冲区物品注入网络
@@ -223,7 +269,7 @@ public class TileAdvancedMECollector extends TileAENetworkBase
         }
 
         // 兜底扫描:每 5 tick 一次,清理漏网之鱼
-        if (++tickCounter >= 5) {
+        if (++tickCounter >= 5 || pulseTick == world.getTotalWorldTime()) {
             tickCounter = 0;
             collectExistingItems();
         }
@@ -241,7 +287,9 @@ public class TileAdvancedMECollector extends TileAENetworkBase
         List<EntityItem> items = world.getEntitiesWithinAABB(EntityItem.class, area);
         for (EntityItem item : items) {
             if (item.isDead) continue;
-            tryCollect(item);
+            for (TileAdvancedMECollector candidate : CollectorRegistry.findCollectorsFor(item)) {
+                if (candidate.tryCollect(item)) break;
+            }
         }
     }
 
@@ -250,7 +298,7 @@ public class TileAdvancedMECollector extends TileAENetworkBase
      * 把同类型分散堆叠聚拢为大堆,减少每 tick 的注网次数(spark 热点).
      */
     private void flushBuffer() {
-        boolean changed = mergeBufferStacks();
+        boolean changed = false;
         for (int i = 0; i < this.buffer.getSlots(); i++) {
             ItemStack stack = this.buffer.getStackInSlot(i);
             if (stack.isEmpty()) continue;
@@ -298,6 +346,7 @@ public class TileAdvancedMECollector extends TileAENetworkBase
 
     @MENetworkEventSubscribe
     public void chanRender(MENetworkChannelsChanged c) {
+        activeCacheTick = Long.MIN_VALUE;
         if (world != null && !world.isRemote) {
             net.minecraft.block.state.IBlockState state = world.getBlockState(pos);
             world.notifyBlockUpdate(pos, state, state, 2);
@@ -306,6 +355,7 @@ public class TileAdvancedMECollector extends TileAENetworkBase
 
     @MENetworkEventSubscribe
     public void powerRender(MENetworkPowerStatusChange c) {
+        activeCacheTick = Long.MIN_VALUE;
         if (world != null && !world.isRemote) {
             net.minecraft.block.state.IBlockState state = world.getBlockState(pos);
             world.notifyBlockUpdate(pos, state, state, 2);
@@ -329,6 +379,12 @@ public class TileAdvancedMECollector extends TileAENetworkBase
             return isPowered() && (this.clientFlags & 2) == 2;
         }
         long now = world != null ? world.getTotalWorldTime() : Long.MIN_VALUE;
+        if (world != null && getInstalledUpgrades(Upgrades.REDSTONE) > 0) {
+            RedstoneMode mode = (RedstoneMode) getConfigManager().getSetting(Settings.REDSTONE_CONTROLLED);
+            if (mode == RedstoneMode.SIGNAL_PULSE && pulseTick != now) return false;
+            if (mode == RedstoneMode.HIGH_SIGNAL && !world.isBlockPowered(pos)) return false;
+            if (mode == RedstoneMode.LOW_SIGNAL && world.isBlockPowered(pos)) return false;
+        }
         if (now == activeCacheTick) {
             return activeCacheServer;
         }
@@ -513,11 +569,9 @@ public class TileAdvancedMECollector extends TileAENetworkBase
      */
     public boolean tryCollect(EntityItem entityItem) {
         if (world == null || world.isRemote) return false;
-        if (!isActive()) return false;
 
         ItemStack stack = entityItem.getItem();
         if (stack.isEmpty()) return false;
-        if (!matchesFilter(stack)) return false;
 
         ItemStack remaining = tryCollectStack(stack);
         if (remaining.isEmpty()) {
@@ -543,6 +597,7 @@ public class TileAdvancedMECollector extends TileAENetworkBase
     public ItemStack tryCollectStack(ItemStack stack) {
         if (world == null || world.isRemote) return stack;
         if (stack.isEmpty()) return ItemStack.EMPTY;
+        if (!isActive()) return stack;
         if (!matchesFilter(stack)) return stack;
 
         // 第一步:尝试注入网络
@@ -572,9 +627,10 @@ public class TileAdvancedMECollector extends TileAENetworkBase
     public ItemStack tryCollectStackForced(ItemStack stack) {
         if (world == null || world.isRemote) return stack;
         if (stack.isEmpty()) return ItemStack.EMPTY;
+        if (!isActive()) return stack;
         if (!matchesFilter(stack)) return stack;
 
-        // 优先进入本地缓冲区(廉价的本地操作),由 flushBuffer 每 tick 合并注网.
+        // 插入时合并到已有堆叠，flushBuffer 只负责注网。
         // 事件路径(方块破坏/实体掉落)调用频率高,逐次 poweredInsert 全网络遍历是 spark 热点
         ItemStack bufferRemain = insertToBuffer(stack);
         int buffered = stack.getCount() - bufferRemain.getCount();
@@ -634,12 +690,17 @@ public class TileAdvancedMECollector extends TileAENetworkBase
     public boolean matchesFilter(ItemStack stack) {
         if (stack.isEmpty()) return false;
         int activeSlots = getAvailableFilterSlots();
+        FuzzyMode fuzzy = getInstalledUpgrades(Upgrades.FUZZY) > 0
+                ? (FuzzyMode) getConfigManager().getSetting(Settings.FUZZY_MODE) : null;
+        boolean damageable = fuzzy != null && (stack.getItem().isDamageable()
+                || Platform.isGTDamageableItem(stack.getItem()));
+        IAEItemStack actual = damageable ? AEItemStack.fromItemStack(stack) : null;
         boolean hasAnyFilter = false;
         for (int i = 0; i < activeSlots; i++) {
             IAEItemStack filter = this.config.getAEStackInSlot(i);
             if (filter == null) continue;
             hasAnyFilter = true;
-            if (isFilterMatch(filter, stack)) {
+            if (actual != null ? filter.fuzzyComparison(actual, fuzzy) : isFilterMatch(filter, stack)) {
                 return true;
             }
         }
@@ -648,7 +709,7 @@ public class TileAdvancedMECollector extends TileAENetworkBase
 
     private boolean isFilterMatch(IAEItemStack filter, ItemStack stack) {
         if (filter == null) return false;
-        ItemStack filterStack = filter.createItemStack();
+        ItemStack filterStack = filter.getDefinition();
         if (filterStack.isEmpty()) return false;
 
         if (filterStack.getItem() != stack.getItem()) return false;
@@ -717,6 +778,7 @@ public class TileAdvancedMECollector extends TileAENetworkBase
         getConfigManager().readFromNBT(compound);
         if (compound.hasKey("buffer")) {
             this.buffer.deserializeNBT(compound.getCompoundTag("buffer"));
+            mergeBufferStacks();
         }
     }
 

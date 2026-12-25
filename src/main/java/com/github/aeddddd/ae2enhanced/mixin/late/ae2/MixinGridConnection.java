@@ -81,17 +81,6 @@ public abstract class MixinGridConnection implements IEnhancedPathItem {
     }
 
     /**
-     * 当设置 Controller 路由时清空工作态频道数（高版本行为）。
-     */
-    @Inject(method = "setControllerRoute", at = @At("HEAD"), remap = false)
-    private void ae2enhanced$onSetControllerRoute(IPathItem fast, boolean zeroOut, CallbackInfo ci) {
-        if (zeroOut) {
-            this.usedChannels = 0;
-            this.lastUsedChannels = 0;
-        }
-    }
-
-    /**
      * GridNode.destroy() 批处理期间：跳过每条连接销毁时的双侧 validateGrid 全图 BFS，
      * 改为登记到 GridValidationBatcher，待全部连接销毁后统一做一次分裂检测。
      * 非批处理场景（如变色断开的单条连接）保持原版行为。

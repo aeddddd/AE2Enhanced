@@ -1,6 +1,7 @@
 package com.github.aeddddd.ae2enhanced.mixin.late.world;
 
 import com.github.aeddddd.ae2enhanced.collector.CollectorRegistry;
+import com.github.aeddddd.ae2enhanced.collector.CollectorDropService;
 import com.github.aeddddd.ae2enhanced.collector.TileAdvancedMECollector;
 import com.github.aeddddd.ae2enhanced.drop.DropSink;
 import net.minecraft.inventory.IInventory;
@@ -41,7 +42,8 @@ public class MixinInventoryHelperDropItems {
                 continue;
             }
 
-            ItemStack remaining = collector.tryCollectStackForced(stack);
+            ItemStack remaining = CollectorDropService.collectRemaining(worldIn,
+                    pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, collector, stack);
             if (remaining.isEmpty()) {
                 inventory.setInventorySlotContents(i, ItemStack.EMPTY);
             } else {

@@ -1,6 +1,7 @@
 package com.github.aeddddd.ae2enhanced.mixin.late.world;
 
 import com.github.aeddddd.ae2enhanced.collector.CollectorRegistry;
+import com.github.aeddddd.ae2enhanced.collector.CollectorDropService;
 import com.github.aeddddd.ae2enhanced.collector.TileAdvancedMECollector;
 import com.github.aeddddd.ae2enhanced.drop.DropSink;
 import net.minecraft.entity.Entity;
@@ -35,7 +36,8 @@ public class MixinWorldSpawnEntity {
 
         TileAdvancedMECollector collector = CollectorRegistry.findBestCollector(item);
         if (collector != null) {
-            ItemStack remaining = collector.tryCollectStackForced(item.getItem());
+            ItemStack remaining = CollectorDropService.collectRemaining(item.world, item.posX, item.posY, item.posZ,
+                    collector, item.getItem());
             if (remaining.isEmpty()) {
                 cir.setReturnValue(true);
             } else {

@@ -2,6 +2,8 @@ package com.github.aeddddd.ae2enhanced.tile.network;
 
 import appeng.api.networking.IGridConnection;
 import appeng.api.networking.IGridNode;
+import appeng.util.inv.IAEAppEngInventory;
+import com.github.aeddddd.ae2enhanced.tile.TileWirelessChannelTransmitter;
 import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import com.github.aeddddd.ae2enhanced.runtime.RuntimeScopes;
 
@@ -12,11 +14,61 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.BiConsumer;
 
 /** 单个服务器生命周期内的无线接收节点连接索引。 */
 public final class WirelessChannelConnectionRegistry implements AutoCloseable {
 
     private final Map<IGridNode, IGridConnection> connections = new HashMap<>();
+    private final Map<IGridNode, IAEAppEngInventory> receivers = new HashMap<>();
+    private final Map<IGridNode, IGridConnection> cleanup = new HashMap<>();
+
+    boolean awaitingCleanup(IGridNode node) {
+        return cleanup.containsKey(node);
+    }
+
+    boolean retire(IGridNode node, IGridConnection edge) {
+        if (detached(edge)) return true;
+        if (destroySafely(edge, "wireless connection")) return true;
+        if (edge.a() != null && edge.b() != null && !detached(edge)) cleanup.put(node, edge);
+        return false;
+    }
+
+    private static boolean detached(IGridConnection edge) {
+        IGridNode a = edge.a();
+        IGridNode b = edge.b();
+        return a != null && b != null && a.getConnections() != null && b.getConnections() != null
+                && !a.getConnections().contains(edge) && !b.getConnections().contains(edge);
+    }
+
+    void retryCleanup() {
+        for (IGridNode node : new ArrayList<>(cleanup.keySet())) {
+            IGridConnection edge = cleanup.get(node);
+            if (edge != null && retire(node, edge)) cleanup.remove(node, edge);
+        }
+    }
+
+    void track(IGridNode node, IAEAppEngInventory parent) {
+        receivers.put(node, parent);
+    }
+
+    void retryReceivers(BiConsumer<IGridNode, IAEAppEngInventory> retry) {
+        for (IGridNode node : new ArrayList<>(receivers.keySet())) {
+            IAEAppEngInventory parent = receivers.get(node);
+            if (parent != null) retry.accept(node, parent);
+        }
+    }
+
+    // AE2 destroys the actual edges during proxy invalidation.
+    void forget(IGridNode node) {
+        cleanup.remove(node);
+        receivers.remove(node);
+        connections.remove(node);
+        if (node.getMachine() instanceof TileWirelessChannelTransmitter) {
+            cleanup.values().removeIf(edge -> edge.a() == node || edge.b() == node);
+            connections.values().removeIf(edge -> edge.a() == node || edge.b() == node);
+        }
+    }
 
     public WirelessChannelConnectionRegistry() {
     }
@@ -49,7 +101,7 @@ public final class WirelessChannelConnectionRegistry implements AutoCloseable {
         IGridConnection previous = connections.put(
                 Objects.requireNonNull(node, "node"), Objects.requireNonNull(connection, "connection"));
         if (previous != null && previous != connection) {
-            destroySafely(previous, "replaced wireless connection");
+            retire(node, previous);
         }
     }
 
@@ -63,8 +115,9 @@ public final class WirelessChannelConnectionRegistry implements AutoCloseable {
     }
 
     public boolean destroy(IGridNode node) {
+        receivers.remove(node);
         IGridConnection removed = connections.remove(node);
-        return removed != null && destroySafely(removed, "wireless grid connection");
+        return removed != null && retire(node, removed);
     }
 
     public List<Map.Entry<IGridNode, IGridConnection>> snapshot() {
@@ -81,10 +134,13 @@ public final class WirelessChannelConnectionRegistry implements AutoCloseable {
 
     @Override
     public void close() {
+        receivers.clear();
         List<IGridConnection> oldConnections = new ArrayList<>(connections.values());
+        oldConnections.addAll(cleanup.values());
+        cleanup.clear();
         connections.clear();
         for (IGridConnection connection : oldConnections) {
-            destroySafely(connection, "wireless connection during server shutdown");
+            if (!detached(connection)) destroySafely(connection, "wireless connection during server shutdown");
         }
     }
 }

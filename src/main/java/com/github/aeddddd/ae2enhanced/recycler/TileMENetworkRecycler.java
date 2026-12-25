@@ -4,6 +4,8 @@ import com.github.aeddddd.ae2enhanced.tile.TileAENetworkBase;
 
 import appeng.api.networking.IGridNode;
 import appeng.api.networking.events.MENetworkChannelsChanged;
+import appeng.api.networking.events.MENetworkCellArrayUpdate;
+import appeng.me.GridAccessException;
 import appeng.api.networking.events.MENetworkEventSubscribe;
 import appeng.api.networking.events.MENetworkPowerStatusChange;
 import appeng.api.storage.ICellContainer;
@@ -54,6 +56,7 @@ public class TileMENetworkRecycler extends TileAENetworkBase
     private final RecyclerNetworkHandler networkHandler = new RecyclerNetworkHandler(this);
     private final RecyclerFluidNetworkHandler fluidNetworkHandler = new RecyclerFluidNetworkHandler(this);
     private int tickCounter = 0;
+    private boolean mounted;
     // 客户端同步字段
     private int clientTargetCount = 0;
     private long clientLastRecycledCount = 0;
@@ -195,10 +198,19 @@ public class TileMENetworkRecycler extends TileAENetworkBase
             getProxy().onReady();
         }
 
-        syncClientState(isPowered(), isActive());
+        boolean active = isActive();
+        if (active != mounted) {
+            try {
+                getProxy().getGrid().postEvent(new MENetworkCellArrayUpdate());
+                mounted = active;
+            } catch (GridAccessException ignored) {
+                // Retry after the grid becomes available.
+            }
+        }
+        syncClientState(isPowered(), active);
 
         tickCounter++;
-        if (isActive()) {
+        if (active) {
             networkHandler.tick(tickCounter);
             fluidNetworkHandler.tick(tickCounter);
         }
@@ -320,6 +332,8 @@ public class TileMENetworkRecycler extends TileAENetworkBase
         RecyclerBindingRegistry.getInstance().unregisterAll(networkHandler);
         RecyclerBindingRegistry.getInstance().unregisterAll(fluidNetworkHandler);
         targetManager.clear();
+        networkHandler.onInvalidate();
+        fluidNetworkHandler.onInvalidate();
         markDirty();
     }
 

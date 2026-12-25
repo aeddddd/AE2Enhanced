@@ -20,9 +20,12 @@ import com.github.aeddddd.ae2enhanced.AE2Enhanced;
 import com.github.aeddddd.ae2enhanced.storage.FluidDescriptor;
 import com.github.aeddddd.ae2enhanced.storage.FluidStorageAdapter;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
+import net.minecraft.entity.item.EntityItem;
+import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 import net.minecraftforge.common.DimensionManager;
 import net.minecraftforge.common.util.Constants;
@@ -196,9 +199,9 @@ public class RecyclerFluidNetworkHandler implements IMEInventoryHandler<IAEFluid
     // ---- 目标管理 ----
 
     private void refreshAdapters() {
-        adapters.entrySet().removeIf(entry -> {
+        boolean removed = adapters.entrySet().removeIf(entry -> {
             TargetManager.TargetRef ref = entry.getKey();
-            if (!tile.getTargetManager().getTargets().contains(ref)) {
+            if (!tile.getTargetManager().getTargets().contains(ref) || !entry.getValue().isCurrent(ref)) {
                 entry.getValue().invalidate();
                 snapshots.remove(ref);
                 return true;
@@ -206,6 +209,7 @@ public class RecyclerFluidNetworkHandler implements IMEInventoryHandler<IAEFluid
             return false;
         });
 
+        if (removed) index.rebuild(snapshots);
         for (TargetManager.TargetRef ref : tile.getTargetManager().getTargets()) {
             if (adapters.containsKey(ref)) continue;
             FluidTargetAdapter adapter = createAdapter(ref);
@@ -235,6 +239,7 @@ public class RecyclerFluidNetworkHandler implements IMEInventoryHandler<IAEFluid
     // ---- 回收逻辑 ----
 
     private void collectFromTargets() {
+        boolean changed = false;
         boolean heartbeat = tickCounter % com.github.aeddddd.ae2enhanced.config.ServerConfig.current().recycler.heartbeatIntervalTicks == 0;
 
         for (Map.Entry<TargetManager.TargetRef, FluidTargetAdapter> entry : adapters.entrySet()) {
@@ -242,8 +247,8 @@ public class RecyclerFluidNetworkHandler implements IMEInventoryHandler<IAEFluid
             FluidTargetAdapter adapter = entry.getValue();
 
             // 每 tick 只扫描一次；未变化时这份结果直接用于跳过判断，不再重扫。
-            List<FluidStack> current = adapter.scan(true);
             RecyclerFluidIndex.TargetAdapterSnapshot oldSnapshot = snapshots.get(ref);
+            List<FluidStack> current = adapter.scanSnapshot(oldSnapshot == null ? null : oldSnapshot.contents);
 
             if (!heartbeat && oldSnapshot != null && isSnapshotEqual(oldSnapshot.contents, current)) {
                 continue;
@@ -281,8 +286,10 @@ public class RecyclerFluidNetworkHandler implements IMEInventoryHandler<IAEFluid
             }
 
             List<FluidStack> nextContents = incremental ? remaining : adapter.scan(true);
+            changed |= oldSnapshot == null || !isSnapshotEqual(oldSnapshot.contents, nextContents);
             snapshots.put(ref, new RecyclerFluidIndex.TargetAdapterSnapshot(nextContents));
         }
+        if (changed) index.rebuild(snapshots);
     }
 
     /**
@@ -292,6 +299,7 @@ public class RecyclerFluidNetworkHandler implements IMEInventoryHandler<IAEFluid
      * 漏回收；这里改为内容比较，代价只是比较两份已扫描的副本，不再重扫容器。</p>
      */
     private boolean isSnapshotEqual(List<FluidStack> old, List<FluidStack> current) {
+        if (old == current) return true;
         if (old.size() != current.size()) return false;
         for (int i = 0; i < old.size(); i++) {
             FluidStack previous = old.get(i);
@@ -310,21 +318,17 @@ public class RecyclerFluidNetworkHandler implements IMEInventoryHandler<IAEFluid
     private void flushCollector() {
         if (collector.isEmpty()) return;
 
+        FluidStorageAdapter adapter = com.github.aeddddd.ae2enhanced.config.ServerConfig.current().recycler.forceHyperdimensionalStorage
+                ? hyperStorageLink.find(tile.getProxy(), tile.getWorld().getTotalWorldTime()) : null;
+        if (adapter != null) syncHyperStorageAdapter(adapter);
         List<IAEFluidStack> requests = collector.drain();
         List<IAEFluidStack> acceptedChanges = new ArrayList<>();
         lastRecycledCount = 0;
         for (IAEFluidStack stack : requests) {
             IAEFluidStack remainder;
             try {
-                if (com.github.aeddddd.ae2enhanced.config.ServerConfig.current().recycler.forceHyperdimensionalStorage) {
-                    FluidStorageAdapter adapter = hyperStorageLink.find(
-                            tile.getProxy(), tile.getWorld().getTotalWorldTime());
-                    if (adapter != null) {
-                        syncHyperStorageAdapter(adapter);
-                        remainder = adapter.injectItems(stack.copy(), Actionable.MODULATE, actionSource);
-                    } else {
-                        remainder = injectToNetwork(stack);
-                    }
+                if (adapter != null) {
+                    remainder = adapter.injectItems(stack.copy(), Actionable.MODULATE, actionSource);
                 } else {
                     remainder = injectToNetwork(stack);
                 }
@@ -367,7 +371,7 @@ public class RecyclerFluidNetworkHandler implements IMEInventoryHandler<IAEFluid
         return inv.injectItems(stack.copy(), Actionable.MODULATE, actionSource);
     }
 
-    public void dropBufferedContents(World world, net.minecraft.util.math.BlockPos pos) {
+    public void dropBufferedContents(World world, BlockPos pos) {
         List<IAEFluidStack> buffered = collector.drain();
         if (!buffered.isEmpty()) {
             tile.markDirty();
@@ -377,15 +381,30 @@ public class RecyclerFluidNetworkHandler implements IMEInventoryHandler<IAEFluid
             while (remaining > 0) {
                 FluidStack fluid = stack.getFluidStack();
                 fluid.amount = (int) Math.min(remaining, Integer.MAX_VALUE);
-                net.minecraft.item.ItemStack drop =
-                        com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.packFluid2Drops(fluid);
-                if (!drop.isEmpty()) {
-                    world.spawnEntity(new net.minecraft.entity.item.EntityItem(world,
-                            pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, drop));
+                ItemStack drop = com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.packFluid2Drops(fluid);
+                if (drop == null || drop.isEmpty()) {
+                    AE2Enhanced.LOGGER.error("Recycler at {} failed to spawn {} x {} mB", pos, stack, remaining);
+                    break;
                 }
+                // AE2FC 用掉落物数量表示 mB；1.12.2 实体存档的 Count 是有符号字节。
+                if (!spawnFluidDrops(world, pos, drop, remaining)) break;
                 remaining -= fluid.amount;
             }
         }
+    }
+
+    static boolean spawnFluidDrops(World world, BlockPos pos, ItemStack drop, long remaining) {
+        int limit = Math.max(1, Math.min(Byte.MAX_VALUE, drop.getMaxStackSize()));
+        while (!drop.isEmpty()) {
+            ItemStack part = drop.splitStack(limit);
+            int count = part.getCount();
+            if (!world.spawnEntity(new EntityItem(world, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, part))) {
+                AE2Enhanced.LOGGER.error("Recycler at {} failed to spawn {} x {} mB", pos, part, remaining);
+                return false;
+            }
+            remaining -= count;
+        }
+        return true;
     }
 
     // ---- IMEInventoryHandler ----
@@ -397,20 +416,24 @@ public class RecyclerFluidNetworkHandler implements IMEInventoryHandler<IAEFluid
 
     @Override
     public IAEFluidStack extractItems(IAEFluidStack request, Actionable type, IActionSource src) {
+        if (!tile.isActive() || tile.isInvalid()) return null;
         List<TargetManager.TargetRef> refs = new ArrayList<>(
                 index.getTargets(new FluidDescriptor(request.getFluidStack())));
         if (refs.isEmpty()) return null;
 
-        long requestedCount = request.getStackSize();
+        long requestedCount = Math.min(Integer.MAX_VALUE, request.getStackSize());
         FluidStack collected = null;
 
         for (TargetManager.TargetRef ref : refs) {
             FluidTargetAdapter adapter = adapters.get(ref);
-            if (adapter == null) continue;
+            if (adapter == null || !adapter.isCurrent(ref)) continue;
             IAEFluidStack remainingRequest = request.copy();
             remainingRequest.setStackSize(requestedCount);
             FluidStack got = adapter.extract(remainingRequest, type == Actionable.SIMULATE);
             if (got == null || got.amount <= 0) continue;
+            if (type == Actionable.MODULATE) {
+                snapshots.put(ref, new RecyclerFluidIndex.TargetAdapterSnapshot(adapter.scan(true)));
+            }
 
             if (collected == null) {
                 collected = got;
@@ -423,6 +446,7 @@ public class RecyclerFluidNetworkHandler implements IMEInventoryHandler<IAEFluid
         }
 
         if (collected == null || collected.amount <= 0) return null;
+        if (type == Actionable.MODULATE) index.rebuild(snapshots);
 
         IAEFluidStack result = AEFluidStack.fromFluidStack(collected);
         return result;
@@ -460,7 +484,7 @@ public class RecyclerFluidNetworkHandler implements IMEInventoryHandler<IAEFluid
 
     @Override
     public AccessRestriction getAccess() {
-        return AccessRestriction.READ_WRITE;
+        return AccessRestriction.READ;
     }
 
     @Override

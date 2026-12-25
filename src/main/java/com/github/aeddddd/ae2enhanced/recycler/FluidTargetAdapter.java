@@ -11,6 +11,9 @@ import java.util.List;
  * 回收目标流体适配器接口.
  */
 public interface FluidTargetAdapter {
+    default boolean isCurrent(TargetManager.TargetRef ref) {
+        return true;
+    }
 
     /**
      * 扫描目标并返回可提取的流体列表.
@@ -20,6 +23,10 @@ public interface FluidTargetAdapter {
      */
     @Nonnull
     List<FluidStack> scan(boolean simulate);
+
+    default List<FluidStack> scanSnapshot(@Nullable List<FluidStack> previous) {
+        return scan(true);
+    }
 
     /**
      * 提取指定数量的某种流体.

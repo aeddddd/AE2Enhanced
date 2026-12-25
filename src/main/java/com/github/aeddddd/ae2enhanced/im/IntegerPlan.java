@@ -38,6 +38,9 @@ public final class IntegerPlan {
     /** 缺料模拟的整单模型用量；不代表可提交的实际提取或发射。 */
     public final Map<IAEItemStack, BigInteger> simulatedExtractions;
     public final Map<IAEItemStack, BigInteger> simulatedEmissions;
+    /** 仅供 IM 复核补料建议。补齐后的独立路线不得进入原库存的执行序列。 */
+    final ScheduleWitness replenishedWitness;
+    final SupplyGraph.Proof exclusion;
 
     IntegerPlan(Status status, String reason, IAEItemStack root, BigInteger target, List<Execution> executions,
             Map<IAEItemStack, BigInteger> missing, Map<IAEItemStack, BigInteger> initialExtractions,
@@ -63,6 +66,24 @@ public final class IntegerPlan {
             int nodes, int pivots, long wallMs, boolean approximate, IntegerScheduler.Partial partialWitness,
             BigInteger upperBound, BigInteger lowerBound, Map<IAEItemStack, BigInteger> simulatedExtractions,
             Map<IAEItemStack, BigInteger> simulatedEmissions) {
+        this(status, reason, root, target, executions, missing, initialExtractions, emissions, witness, rootDeficit,
+                units, nodes, pivots, wallMs, approximate, partialWitness, upperBound, lowerBound, simulatedExtractions,
+                simulatedEmissions, SupplyGraph.Proof.NONE, null);
+    }
+
+    IntegerPlan(Status status, String reason, IAEItemStack root, BigInteger target, List<Execution> executions,
+            Map<IAEItemStack, BigInteger> missing, Map<IAEItemStack, BigInteger> initialExtractions,
+            Map<IAEItemStack, BigInteger> emissions, ScheduleWitness witness, BigInteger rootDeficit, int units,
+            int nodes, int pivots, long wallMs, boolean approximate, IntegerScheduler.Partial partialWitness,
+            BigInteger upperBound, BigInteger lowerBound, Map<IAEItemStack, BigInteger> simulatedExtractions,
+            Map<IAEItemStack, BigInteger> simulatedEmissions, SupplyGraph.Proof exclusion,
+            ScheduleWitness replenishedWitness) {
+        if (replenishedWitness != null && (status != Status.INFEASIBLE || missing.isEmpty() || witness != null
+                || partialWitness == null || partialWitness.steps.isEmpty() && exclusion == SupplyGraph.Proof.NONE)) {
+            throw new IllegalArgumentException("补料建议缺少原库存证据或混入原单见证");
+        }
+        this.exclusion = exclusion;
+        this.replenishedWitness = replenishedWitness;
         if (witness != null && partialWitness != null) {
             throw new IllegalArgumentException("完整见证与部分见证互斥");
         }
@@ -91,7 +112,14 @@ public final class IntegerPlan {
     /** 有完整见证且无缺料时才是可物化的候选；部分见证或未完成结果一律不可物化。 */
     public boolean materializable() {
         return (this.status == Status.OPTIMAL || this.status == Status.FEASIBLE)
-                && this.witness != null && this.missing.isEmpty();
+                && this.witness != null && this.missing.isEmpty() && this.replenishedWitness == null;
+    }
+
+    IntegerPlan withTotals(SearchBudget budget, long started) {
+        return new IntegerPlan(status, reason, root, target, executions, missing, initialExtractions, emissions,
+                witness, rootDeficit, units, budget.nodes(), budget.pivots(), (System.nanoTime() - started) / 1000000L,
+                approximate, partialWitness, upperBound, lowerBound, simulatedExtractions, simulatedEmissions,
+                exclusion, replenishedWitness);
     }
 
     public int partialStepsForTest() {

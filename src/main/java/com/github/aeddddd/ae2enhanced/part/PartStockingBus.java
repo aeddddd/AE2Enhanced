@@ -38,7 +38,8 @@ import com.github.aeddddd.ae2enhanced.item.fakeitem.EssentiaFakeItemChecks;
 import com.github.aeddddd.ae2enhanced.util.compat.Ae2fcGasHelper;
 import com.github.aeddddd.ae2enhanced.util.essentia.EssentiaChannelAccessor;
 import com.github.aeddddd.ae2enhanced.util.reflection.GasReflectionHelper;
-import com.google.common.collect.ImmutableList;
+import com.github.aeddddd.ae2enhanced.util.ItemPushHelper;
+import com.github.aeddddd.ae2enhanced.util.BusTransfer;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
@@ -49,7 +50,6 @@ import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.IBlockAccess;
-import net.minecraftforge.fluids.Fluid;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
 import net.minecraftforge.fluids.capability.IFluidHandler;
@@ -360,19 +360,14 @@ public class PartStockingBus extends PartUpgradeable implements IGridTickable {
         long remaining = amount;
 
         if (fuzzy) {
-            for (IAEItemStack candidate : ImmutableList.copyOf(inv.getStorageList().findFuzzy(filter, fzMode))) {
-                if (candidate.getStackSize() <= 0) continue;
-                long sent = com.github.aeddddd.ae2enhanced.util.ItemPushHelper.pushItemIntoTarget(adaptor, energy, inv, candidate, remaining, this.source);
-                if (sent > 0) {
-                    remaining -= sent;
-                    totalSent += sent;
-                }
-                if (remaining <= 0) break;
-            }
+            return ItemPushHelper.pushCandidates(adaptor, energy, inv,
+                    () -> inv.getStorageList().findFuzzy(filter, fzMode), o -> true,
+                    amount, this.source, spill -> BusTransfer.dropItems(getTile(), spill));
         } else {
             IAEItemStack precise = inv.getStorageList().findPrecise(filter);
             if (precise != null && precise.getStackSize() > 0) {
-                long sent = com.github.aeddddd.ae2enhanced.util.ItemPushHelper.pushItemIntoTarget(adaptor, energy, inv, precise, remaining, this.source);
+                long sent = ItemPushHelper.pushItemIntoTarget(adaptor, energy, inv, precise, remaining, this.source,
+                        spill -> BusTransfer.dropItems(getTile(), spill));
                 if (sent > 0) totalSent += sent;
             }
         }
@@ -388,33 +383,26 @@ public class PartStockingBus extends PartUpgradeable implements IGridTickable {
 
         while (remaining > 0) {
             int toRemove = (int) Math.min(remaining, 64);
-            ItemStack removed = adaptor.removeItems(toRemove, filterStack, null);
+            ItemStack removed = adaptor.simulateRemove(toRemove, filterStack, null);
             if (removed.isEmpty()) break;
 
             IAEItemStack aeRemoved = AEItemStack.fromItemStack(removed);
-            if (aeRemoved == null) {
-                adaptor.addItems(removed);
-                break;
-            }
+            if (aeRemoved == null) break;
 
             IAEItemStack notInserted = inv.injectItems(aeRemoved, Actionable.SIMULATE, this.source);
             long canInsert = aeRemoved.getStackSize() - (notInserted != null ? notInserted.getStackSize() : 0);
-            if (canInsert <= 0) {
-                adaptor.addItems(removed);
-                break;
+            if (canInsert <= 0) break;
+            ItemStack actual = adaptor.removeItems((int) canInsert, removed, null);
+            if (actual.isEmpty()) break;
+            IAEItemStack rejected = inv.injectItems(AEItemStack.fromItemStack(actual), Actionable.MODULATE, this.source);
+            long accepted = actual.getCount() - (rejected == null ? 0 : rejected.getStackSize());
+            if (rejected != null && rejected.getStackSize() > 0) {
+                BusTransfer.dropItems(getTile(), adaptor.addItems(rejected.createItemStack()));
             }
-
-            if (canInsert < removed.getCount()) {
-                ItemStack returnStack = removed.copy();
-                returnStack.setCount((int) (removed.getCount() - canInsert));
-                adaptor.addItems(returnStack);
-                removed.setCount((int) canInsert);
-                aeRemoved.setStackSize(canInsert);
-            }
-
-            inv.injectItems(aeRemoved, Actionable.MODULATE, this.source);
-            totalRecovered += canInsert;
-            remaining -= canInsert;
+            if (accepted <= 0) break;
+            totalRecovered += accepted;
+            remaining -= accepted;
+            if (accepted < actual.getCount()) break;
         }
 
         return totalRecovered;
@@ -422,7 +410,7 @@ public class PartStockingBus extends PartUpgradeable implements IGridTickable {
 
     // === Fluid Stocking ===
 
-    private long supplyFluid(IFluidHandler fh, IMEMonitor<IAEFluidStack> inv, IAEFluidStack fluidFilter, long amount) {
+    private long supplyFluid(IFluidHandler fh, IMEMonitor<IAEFluidStack> inv, IAEFluidStack fluidFilter, long amount) throws Exception {
         if (amount <= 0) return 0;
 
         FluidStack filterStack = fluidFilter.getFluidStack();
@@ -431,33 +419,30 @@ public class PartStockingBus extends PartUpgradeable implements IGridTickable {
 
         IAEFluidStack aeWanted = AEFluidStack.fromFluidStack(filterStack);
         if (aeWanted == null) return 0;
-        aeWanted.setStackSize(amount);
+        aeWanted.setStackSize(Math.min(Integer.MAX_VALUE, amount));
 
         IAEFluidStack extracted = inv.extractItems(aeWanted, Actionable.SIMULATE, this.source);
         long canExtract = extracted != null ? extracted.getStackSize() : 0;
         if (canExtract <= 0) return 0;
 
-        FluidStack toFill = filterStack.copy();
+        FluidStack toFill = extracted.getFluidStack().copy();
         toFill.amount = (int) canExtract;
         int filled = fh.fill(toFill, false);
         if (filled <= 0) return 0;
 
         toFill.amount = filled;
         IAEFluidStack aeExtract = AEFluidStack.fromFluidStack(toFill);
-        inv.extractItems(aeExtract, Actionable.MODULATE, this.source);
-        fh.fill(toFill, true);
-        return filled;
+        return BusTransfer.sendFluid(inv, this.source, aeExtract, fh, getTile());
     }
 
-    private long countFluids(IFluidHandler fh, Fluid targetFluid) {
+    private long countFluids(IFluidHandler fh, FluidStack targetFluid) {
         long count = 0;
         IFluidTankProperties[] tanks = fh.getTankProperties();
         if (tanks != null) {
-            String targetName = targetFluid.getName();
             for (IFluidTankProperties tank : tanks) {
+                if (tank == null) continue;
                 FluidStack content = tank.getContents();
-                if (content != null && content.getFluid() != null
-                        && targetName.equals(content.getFluid().getName())) {
+                if (content != null && targetFluid.isFluidEqual(content)) {
                     count += content.amount;
                 }
             }
@@ -468,8 +453,7 @@ public class PartStockingBus extends PartUpgradeable implements IGridTickable {
             for (int amount : probeAmounts) {
                 FluidStack probe = new FluidStack(targetFluid, amount);
                 FluidStack drained = fh.drain(probe, false);
-                if (drained != null && drained.getFluid() != null
-                        && targetFluid.getName().equals(drained.getFluid().getName())) {
+                if (drained != null && targetFluid.isFluidEqual(drained)) {
                     count = drained.amount;
                     break;
                 }
@@ -493,7 +477,7 @@ public class PartStockingBus extends PartUpgradeable implements IGridTickable {
         ESSENTIA_STOCK_METHOD = stockMethod;
     }
 
-    private long recoverFluid(IFluidHandler fh, IMEMonitor<IAEFluidStack> inv, IAEFluidStack fluidFilter, long amount) {
+    private long recoverFluid(IFluidHandler fh, IMEMonitor<IAEFluidStack> inv, IAEFluidStack fluidFilter, long amount) throws Exception {
         if (amount <= 0) return 0;
         FluidStack toDrain = fluidFilter.getFluidStack();
         if (toDrain == null) return 0;
@@ -520,8 +504,7 @@ public class PartStockingBus extends PartUpgradeable implements IGridTickable {
         FluidStack actualDrain = fh.drain(toDrain, true);
         if (actualDrain != null && actualDrain.amount > 0) {
             actualDrain = com.github.aeddddd.ae2enhanced.util.compat.Ae2fcFluidHelper.canonicalizeFluidStack(actualDrain);
-            inv.injectItems(AEFluidStack.fromFluidStack(actualDrain), Actionable.MODULATE, this.source);
-            return actualDrain.amount;
+            return BusTransfer.takeFluid(inv, this.source, AEFluidStack.fromFluidStack(actualDrain), fh, getTile());
         }
         return 0;
     }
@@ -578,9 +561,8 @@ public class PartStockingBus extends PartUpgradeable implements IGridTickable {
         Object actualExtract = GasReflectionHelper.createGasStack(wanted.getGas(), received);
         com.mekeng.github.common.me.data.impl.AEGasStack aeExtract =
                 com.mekeng.github.common.me.data.impl.AEGasStack.of((mekanism.api.gas.GasStack) actualExtract);
-        inv.extractItems(aeExtract, Actionable.MODULATE, this.source);
-        GasReflectionHelper.receiveGas(gasHandler, opposite, actualExtract, true);
-        return received;
+        return BusTransfer.gas(true, inv, this.source, aeExtract, s -> s.getGasStack(),
+                gasHandler, opposite, getTile());
     }
 
     private long recoverGas(Object gasHandler, EnumFacing opposite,
@@ -589,7 +571,7 @@ public class PartStockingBus extends PartUpgradeable implements IGridTickable {
         if (amount <= 0) return 0;
 
         Object drained = GasReflectionHelper.drawGas(gasHandler, opposite, (int) Math.min(amount, Integer.MAX_VALUE), false);
-        if (drained == null) return 0;
+        if (drained == null || !wanted.getGas().equals(GasReflectionHelper.getGasType(drained))) return 0;
         int drainedAmount = GasReflectionHelper.getGasAmount(drained);
         if (drainedAmount <= 0) return 0;
 
@@ -605,13 +587,12 @@ public class PartStockingBus extends PartUpgradeable implements IGridTickable {
         Object actual = GasReflectionHelper.drawGas(gasHandler, opposite, (int) canInsert, true);
         if (actual != null) {
             int actualAmount = GasReflectionHelper.getGasAmount(actual);
-            actualAmount = (int) Math.min(actualAmount, canInsert);
             if (actualAmount > 0) {
-                Object toInsert = GasReflectionHelper.createGasStack(wanted.getGas(), actualAmount);
+                Object toInsert = actual;
                 com.mekeng.github.common.me.data.impl.AEGasStack aeInsert =
                         com.mekeng.github.common.me.data.impl.AEGasStack.of((mekanism.api.gas.GasStack) toInsert);
-                inv.injectItems(aeInsert, Actionable.MODULATE, this.source);
-                return actualAmount;
+                return BusTransfer.gas(false, inv, this.source, aeInsert, s -> s.getGasStack(),
+                        gasHandler, opposite, getTile());
             }
         }
         return 0;
@@ -640,7 +621,7 @@ public class PartStockingBus extends PartUpgradeable implements IGridTickable {
                         filter, filter != null ? filter.getItem() : "null");
                 return 0;
             }
-            Fluid targetFluid = fluidFilter.getFluid();
+            FluidStack targetFluid = fluidFilter.getFluidStack();
 
             try {
                 long actual = countFluids(fh, targetFluid);
@@ -652,7 +633,7 @@ public class PartStockingBus extends PartUpgradeable implements IGridTickable {
             } catch (GridAccessException e) {
                 throw e;
             } catch (Exception e) {
-                AE2Enhanced.LOGGER.error("[AE2E] Fluid stocking failed for {}", targetFluid.getName(), e);
+                AE2Enhanced.LOGGER.error("[AE2E] Fluid stocking failed for {}", targetFluid.getFluid().getName(), e);
                 return 0;
             }
         }

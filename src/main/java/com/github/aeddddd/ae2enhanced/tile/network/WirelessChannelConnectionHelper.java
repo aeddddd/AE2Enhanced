@@ -5,8 +5,9 @@ import appeng.api.networking.IGrid;
 import appeng.api.networking.IGridConnection;
 import appeng.api.networking.IGridNode;
 import appeng.api.networking.pathing.IPathingGrid;
-import appeng.api.parts.IPart;
-import appeng.api.parts.IPartHost;
+import appeng.helpers.DualityInterface;
+import appeng.fluids.helper.DualityFluidInterface;
+import appeng.parts.AEBasePart;
 import appeng.parts.automation.PartUpgradeable;
 import appeng.util.Platform;
 import appeng.util.inv.IAEAppEngInventory;
@@ -35,11 +36,12 @@ public class WirelessChannelConnectionHelper {
         if (registry == null) return;
         IGridNode node = getNodeFromParent(parent);
         if (node == null) return;
-        IGridConnection old = registry.remove(node);
-        if (old != null && WirelessChannelConnectionRegistry.destroySafely(old, "wireless grid connection")) {
-            AE2Enhanced.LOGGER.warn("[AE2E] Destroyed wireless grid connection for {}",
-                    parent.getClass().getSimpleName());
-        }
+        registry.destroy(node);
+    }
+
+    public static void onInvalidated(IGridNode node) {
+        WirelessChannelConnectionRegistry registry = WirelessChannelConnectionRegistry.activeInstance();
+        if (registry != null) registry.forget(node);
     }
 
     /**
@@ -52,14 +54,26 @@ public class WirelessChannelConnectionHelper {
      */
     public static void validateAllConnections() {
         WirelessChannelConnectionRegistry registry = WirelessChannelConnectionRegistry.activeInstance();
-        if (registry == null || registry.connectionCount() == 0) return;
+        if (registry == null) return;
+        registry.retryCleanup();
+        if (registry.connectionCount() > 0) validateEdges(registry);
+        registry.retryReceivers((node, parent) -> {
+            try {
+                if (getNodeFromParent(parent) != node) registry.destroy(node);
+                else reconcile(registry, node, parent);
+            } catch (RuntimeException failure) {
+                AE2Enhanced.LOGGER.warn("Wireless receiver refresh failed", failure);
+            }
+        });
+    }
+
+    private static void validateEdges(WirelessChannelConnectionRegistry registry) {
         GridValidationBatcher.begin();
         try {
             for (Map.Entry<IGridNode, IGridConnection> entry : registry.snapshot()) {
                 IGridConnection conn = entry.getValue();
                 if (!isConnectionValid(conn) && registry.remove(entry.getKey(), conn)) {
-                    WirelessChannelConnectionRegistry.destroySafely(conn, "invalid wireless connection during validation");
-                    AE2Enhanced.LOGGER.warn("[AE2E] Removed invalid wireless connection from cache");
+                    registry.retire(entry.getKey(), conn);
                 }
             }
         } finally {
@@ -67,7 +81,15 @@ public class WirelessChannelConnectionHelper {
         }
     }
 
-    private static boolean isConnectionValid(IGridConnection conn) {
+    private static boolean attached(IGridConnection conn) {
+        try {
+            return conn.a().getConnections().contains(conn) && conn.b().getConnections().contains(conn);
+        } catch (RuntimeException unavailable) {
+            return false;
+        }
+    }
+
+    static boolean isConnectionValid(IGridConnection conn) {
         if (conn == null) return false;
         try {
             IGridNode a = conn.a();
@@ -75,14 +97,14 @@ public class WirelessChannelConnectionHelper {
             if (a == null || b == null) return false;
             IGrid gridA = a.getGrid();
             IGrid gridB = b.getGrid();
-            return gridA != null && gridB != null;
+            return gridA != null && gridA == gridB && attached(conn);
         } catch (Exception e) {
             return false;
         }
     }
 
     public static void tryConnect(IAEAppEngInventory parent) {
-        if (!Platform.isServer()) return;
+        if (parent == null || !Platform.isServer()) return;
         WirelessChannelConnectionRegistry registry = WirelessChannelConnectionRegistry.activeInstance();
         if (registry == null) return;
 
@@ -93,33 +115,14 @@ public class WirelessChannelConnectionHelper {
             return;
         }
 
-        // If already connected, validate it; destroy stale connections and retry
-        IGridConnection existing = registry.get(node);
-        if (existing != null) {
-            if (isConnectionValid(existing)) {
-                AE2Enhanced.LOGGER.debug("[AE2E] tryConnect: already connected and valid for {}",
-                        parent.getClass().getSimpleName());
-                return;
-            }
-            // Stale connection: destroy and remove so we can reconnect
-            AE2Enhanced.LOGGER.warn("[AE2E] tryConnect: stale connection detected for {}, destroying and reconnecting",
-                    parent.getClass().getSimpleName());
-            if (registry.remove(node, existing)) {
-                WirelessChannelConnectionRegistry.destroySafely(existing, "stale wireless connection");
-            }
-        }
+        reconcile(registry, node, parent);
+    }
 
+    private static void reconcile(WirelessChannelConnectionRegistry registry, IGridNode node, IAEAppEngInventory parent) {
         IItemHandler upgrades = getUpgradesFromParent(parent);
-        if (upgrades == null) {
-            AE2Enhanced.LOGGER.debug("[AE2E] tryConnect: upgrades inventory is null for {}",
-                    parent.getClass().getSimpleName());
-            return;
-        }
-
-        TileEntity tile = getTileFromParent(parent);
-        if (tile == null) {
-            AE2Enhanced.LOGGER.debug("[AE2E] tryConnect: tile is null for {}",
-                    parent.getClass().getSimpleName());
+        TileEntity tile = upgrades == null ? null : getTileFromParent(parent, node);
+        if (tile == null || tile.isInvalid() || tile.getWorld() == null) {
+            registry.destroy(node);
             return;
         }
 
@@ -133,31 +136,25 @@ public class WirelessChannelConnectionHelper {
             int dim = ItemChannelReceiverCard.getTransmitterDim(stack);
             if (pos == null) continue;
 
-            if (!ServerConfig.current().wirelessChannel.crossDimension) {
-                try {
-                    int localDim = tile.getWorld().provider.getDimension();
-                    if (dim != localDim) continue;
-                } catch (Exception ignored) {
-                    continue;
-                }
-            }
-
-            // Range check
-            if (ServerConfig.current().wirelessChannel.maxRange > 0) {
-                try {
-                    BlockPos localPos = tile.getPos();
-                    if (localPos.getDistance(pos.getX(), pos.getY(), pos.getZ()) > ServerConfig.current().wirelessChannel.maxRange) {
-                        continue;
+            registry.track(node, parent);
+            ServerConfig.WirelessChannel config = ServerConfig.current().wirelessChannel;
+            boolean allowed = (config.crossDimension || dim == tile.getWorld().provider.getDimension())
+                    && (config.maxRange <= 0 || tile.getPos().getDistance(pos.getX(), pos.getY(), pos.getZ()) <= config.maxRange);
+            IGridNode transmitterNode = allowed ? findTransmitterNode(pos, dim) : null;
+            IGridConnection existing = registry.get(node);
+            if (existing != null) {
+                if (allowed && isConnectionValid(existing)) {
+                    IGridNode remote = existing.a() == node ? existing.b() : existing.a();
+                    if (remote == transmitterNode) return;
+                    if (transmitterNode == null && remote.getMachine() instanceof TileWirelessChannelTransmitter) {
+                        TileEntity previous = (TileEntity) remote.getMachine();
+                        if (!previous.isInvalid() && previous.getWorld() != null && pos.equals(previous.getPos())
+                                && previous.getWorld().provider.getDimension() == dim) return;
                     }
-                } catch (Exception ignored) {
                 }
+                if (registry.remove(node, existing)) registry.retire(node, existing);
             }
-
-            IGridNode transmitterNode = findTransmitterNode(pos, dim);
-            if (transmitterNode == null) continue;
-
-            // Prevent self-connection
-            if (transmitterNode == node) continue;
+            if (transmitterNode == null || transmitterNode == node || registry.awaitingCleanup(node)) return;
 
             IGridConnection conn = null;
             boolean registered = false;
@@ -166,7 +163,7 @@ public class WirelessChannelConnectionHelper {
                 conn = AEApi.instance().grid().createGridConnection(node, transmitterNode);
                 registry.register(node, conn);
                 registered = true;
-                AE2Enhanced.LOGGER.warn("[AE2E] Created wireless grid connection for {} -> transmitter at {}",
+                AE2Enhanced.LOGGER.debug("[AE2E] Created wireless grid connection for {} -> transmitter at {}",
                         parent.getClass().getSimpleName(), pos);
 
                 // AE2 的 createGridConnection 在 addConnection 之前调用 repath(),
@@ -177,7 +174,6 @@ public class WirelessChannelConnectionHelper {
                     IPathingGrid pathing = grid.getCache(IPathingGrid.class);
                     if (pathing != null) {
                         pathing.repath();
-                        AE2Enhanced.LOGGER.warn("[AE2E] Triggered manual repath() for wireless connection");
                     }
                 }
                 connected = true;
@@ -185,11 +181,12 @@ public class WirelessChannelConnectionHelper {
                 AE2Enhanced.LOGGER.warn("[AE2E] Failed to create wireless channel connection", e);
             } finally {
                 if (!connected && conn != null && (!registered || registry.remove(node, conn))) {
-                    WirelessChannelConnectionRegistry.destroySafely(conn, "incomplete wireless connection");
+                    registry.retire(node, conn);
                 }
             }
-            break;
+            return;
         }
+        registry.destroy(node);
     }
 
     private static IGridNode getNodeFromParent(IAEAppEngInventory parent) {
@@ -232,10 +229,11 @@ public class WirelessChannelConnectionHelper {
         return null;
     }
 
-    private static IItemHandler getUpgradesFromParent(IAEAppEngInventory parent) {
+    public static IItemHandler getUpgradesFromParent(IAEAppEngInventory parent) {
         // 1. ISegmentedInventory
         if (parent instanceof appeng.api.implementations.tiles.ISegmentedInventory) {
-            return ((appeng.api.implementations.tiles.ISegmentedInventory) parent).getInventoryByName("upgrades");
+            IItemHandler handler = ((appeng.api.implementations.tiles.ISegmentedInventory) parent).getInventoryByName("upgrades");
+            if (handler != null) return handler;
         }
         // 2. getInventoryByName method
         try {
@@ -260,15 +258,17 @@ public class WirelessChannelConnectionHelper {
         return null;
     }
 
-    private static TileEntity getTileFromParent(IAEAppEngInventory parent) {
+    private static TileEntity getTileFromParent(IAEAppEngInventory parent, IGridNode node) {
         if (parent instanceof TileEntity) {
             return (TileEntity) parent;
         }
         if (parent instanceof PartUpgradeable) {
             return ((PartUpgradeable) parent).getTile();
         }
-        if (parent instanceof appeng.helpers.DualityInterface) {
-            return ((appeng.helpers.DualityInterface) parent).getTile();
+        if (parent instanceof DualityInterface || parent instanceof DualityFluidInterface) {
+            Object host = node.getMachine();
+            if (host instanceof TileEntity) return (TileEntity) host;
+            if (host instanceof AEBasePart) return ((AEBasePart) host).getTile();
         }
         // try getTile() / getTileEntity()
         try {
@@ -318,23 +318,12 @@ public class WirelessChannelConnectionHelper {
         if (!(te instanceof TileWirelessChannelTransmitter)) {
             AE2Enhanced.LOGGER.debug("[AE2E] findTransmitterNode: TileEntity at {} is {}, expected TileWirelessChannelTransmitter",
                     pos, te.getClass().getName());
-            // 向后兼容：旧版卡片可能绑定到 IPartHost(线缆)上的 Part
-            if (te instanceof IPartHost) {
-                IPartHost host = (IPartHost) te;
-                for (appeng.api.util.AEPartLocation side : appeng.api.util.AEPartLocation.SIDE_LOCATIONS) {
-                    IPart part = host.getPart(side);
-                    if (part != null) {
-                        try {
-                            return part.getExternalFacingNode();
-                        } catch (Exception ignored) {
-                        }
-                    }
-                }
-            }
+            // 旧坐标处可能已经换成其他设备，不能接入该位置的任意线缆部件。
             return null;
         }
 
         TileWirelessChannelTransmitter tile = (TileWirelessChannelTransmitter) te;
+        if (tile.isInvalid() || tile.needsReady()) return null;
         try {
             IGridNode node = tile.getGridNode(appeng.api.util.AEPartLocation.INTERNAL);
             if (node == null) {

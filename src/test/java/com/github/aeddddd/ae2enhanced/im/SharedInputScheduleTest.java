@@ -158,6 +158,61 @@ public class SharedInputScheduleTest {
     }
 
     @Test
+    public void turnoverRequiresBothGrossInputsAndChecksEveryTargetAcrossHugeRounds() throws Exception {
+        IAEItemStack extra = block(Blocks.GRAVEL);
+        BigInteger rounds = ONE.shiftLeft(75);
+        ICraftingPatternDetails fill = env.addPattern(new ProcessingPatternBuilder(b).addPreciseInput(1, a).build());
+        ICraftingPatternDetails drain = env.addPattern(new ProcessingPatternBuilder(c).addPreciseInput(1, a).build());
+        ICraftingPatternDetails recycle = env.addPattern(new ProcessingPatternBuilder(t, mult(a, 2))
+                .addPreciseInput(1, b).addPreciseInput(1, c).build());
+        IntegerPlan.Execution spend = once(new ProcessingPatternBuilder(extra).addPreciseInput(2, a).build());
+        List<IntegerPlan.Execution> jobs = Arrays.asList(new IntegerPlan.Execution(fill, Collections.emptyMap(), rounds),
+                new IntegerPlan.Execution(drain, Collections.emptyMap(), rounds),
+                new IntegerPlan.Execution(recycle, Collections.emptyMap(), rounds), spend);
+        NetworkPatternIndex index = NetworkPatternIndex.of(env.craftingGrid());
+        Map<IAEItemStack, BigInteger> stock = Collections.singletonMap(a, BigInteger.valueOf(2));
+        Map<IAEItemStack, BigInteger> targets = new LinkedHashMap<>();
+        targets.put(t, rounds);
+        targets.put(extra, ONE);
+        IntegerScheduler.Result result = IntegerScheduler.schedule(index, jobs, stock, targets, budget());
+        assertNotNull(result.witness, result.failure);
+        assertEquals(stock, result.used);
+        assertEquals(4, result.witness.steps.size());
+        assertEquals(3, result.witness.steps.get(0).roundSize);
+        assertEquals(rounds, result.witness.steps.get(0).repetitions);
+        assertSame(spend, result.witness.steps.get(3).execution);
+        assertEquals(rounds, result.witness.finalStock.get(t));
+        assertEquals(ONE, result.witness.finalStock.get(extra));
+        assertNull(IntegerScheduler.turns(index, jobs, Collections.singletonMap(a, ONE), t, rounds, budget()));
+        assertNull(IntegerScheduler.turns(index, jobs, stock, t, rounds.add(ONE), budget()));
+    }
+
+    @Test
+    public void repeatedGroupsDrawFromNetworkBeforeUsingThePreviousRoundsReturns() throws Exception {
+        BigInteger rounds = BigInteger.valueOf(4);
+        ICraftingPatternDetails fill = env.addPattern(new ProcessingPatternBuilder(b).addPreciseInput(1, a).build());
+        ICraftingPatternDetails recycle = env.addPattern(new ProcessingPatternBuilder(t, a, mult(c, 2))
+                .addPreciseInput(1, b).addPreciseInput(1, c).build());
+        List<IntegerPlan.Execution> jobs = Arrays.asList(new IntegerPlan.Execution(fill, Collections.emptyMap(), rounds),
+                new IntegerPlan.Execution(recycle, Collections.emptyMap(), rounds));
+        Map<IAEItemStack, BigInteger> stock = new LinkedHashMap<>();
+        stock.put(c, BigInteger.TEN);
+        NetworkPatternIndex index = NetworkPatternIndex.of(env.craftingGrid());
+        assertNull(IntegerScheduler.turns(index, jobs, stock, t, rounds, budget()));
+        for (IAEItemStack starter : Arrays.asList(a, b)) {
+            stock.put(starter, ONE);
+            IntegerScheduler.Result result = IntegerScheduler.turns(index, jobs, stock, t, rounds, budget());
+            assertNotNull(result);
+            assertSame(starter == a ? fill : recycle, result.witness.steps.get(0).execution.pattern);
+            assertEquals(rounds, result.witness.steps.get(0).repetitions);
+            assertEquals(ONE, result.used.get(starter));
+            assertEquals(rounds, result.used.get(c));
+            assertEquals(BigInteger.TEN.add(rounds), result.witness.finalStock.get(c));
+            stock.remove(starter);
+        }
+    }
+
+    @Test
     public void backtracksPastTwoConsumersToRecoverIndirectSeed() throws Exception {
         // 三个消费者都能启动，只有中间的样板能解锁返还。正向、反向扫描都会先取走 A。
         IAEItemStack extra = block(Blocks.GRAVEL);

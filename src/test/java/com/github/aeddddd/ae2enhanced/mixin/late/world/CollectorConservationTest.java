@@ -1,6 +1,7 @@
 package com.github.aeddddd.ae2enhanced.mixin.late.world;
 
 import appeng.me.helpers.AENetworkProxy;
+import com.github.aeddddd.ae2enhanced.collector.CollectorDropService;
 import com.github.aeddddd.ae2enhanced.collector.CollectorRegistry;
 import com.github.aeddddd.ae2enhanced.runtime.RuntimeScopes;
 import com.github.aeddddd.ae2enhanced.test.util.AE2TestBootstrap;
@@ -8,6 +9,7 @@ import com.github.aeddddd.ae2enhanced.collector.TileAdvancedMECollector;
 import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.init.Items;
+import net.minecraft.inventory.IInventory;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraft.util.math.BlockPos;
@@ -26,8 +28,11 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -86,6 +91,49 @@ class CollectorConservationTest {
     }
 
     @Test
+    void entityScanIncludesIntersectingBoundsOutsideCenter() {
+        setupCollector();
+        EntityItem entity = new EntityItem(world, 10.05, 0, 0, new ItemStack(Items.APPLE));
+        assertThat(CollectorRegistry.findCollectorsFor(entity)).containsExactly(collector);
+    }
+
+    private TileAdvancedMECollector secondCollector() {
+        TileAdvancedMECollector farther = mock(TileAdvancedMECollector.class);
+        when(farther.getWorld()).thenReturn(world);
+        when(farther.getPos()).thenReturn(new BlockPos(3, 0, 0));
+        when(farther.isActive()).thenReturn(true);
+        when(farther.getCollectionArea()).thenReturn(new AxisAlignedBB(-10, -10, -10, 10, 10, 10));
+        CollectorRegistry.register(farther);
+        return farther;
+    }
+
+    @Test
+    void laterCollectorFailureDoesNotRestoreAlreadyCollectedItems() {
+        setupCollector();
+        TileAdvancedMECollector farther = secondCollector();
+        when(farther.tryCollectStackForced(any())).thenThrow(new IllegalStateException("transfer interrupted"));
+        ItemStack original = new ItemStack(Items.APPLE, 10);
+        assertThrows(IllegalStateException.class, () ->
+                CollectorDropService.collectRemaining(world, 0, 0, 0, collector, original));
+        assertThat(original.getCount()).isEqualTo(6);
+    }
+
+    @Test
+    void overlappingCollectorsPassOnlyRemainderToNext() throws Exception {
+        setupCollector();
+        TileAdvancedMECollector farther = secondCollector();
+        when(farther.tryCollectStackForced(any())).thenReturn(ItemStack.EMPTY);
+        EntityItem entity = new EntityItem(world, 0, 0, 0, new ItemStack(Items.APPLE, 10));
+        CallbackInfoReturnable<Boolean> callback = new CallbackInfoReturnable<>("spawnEntity", true);
+        invoke(new MixinWorldSpawnEntity(), "ae2e$onSpawnEntity",
+                new Class<?>[]{net.minecraft.entity.Entity.class, CallbackInfoReturnable.class}, entity, callback);
+        ArgumentCaptor<ItemStack> forwarded = ArgumentCaptor.forClass(ItemStack.class);
+        verify(farther).tryCollectStackForced(forwarded.capture());
+        assertThat(forwarded.getValue().getCount()).isEqualTo(6);
+        assertThat(callback.getReturnValue()).isTrue();
+    }
+
+    @Test
     void worldSpawnKeepsOnlyRemainderOnOriginalEntity() throws Exception {
         setupCollector();
         EntityItem entity = new EntityItem(world, 0, 0, 0, new ItemStack(Items.APPLE, 10));
@@ -99,15 +147,41 @@ class CollectorConservationTest {
     }
 
     @Test
-    void playerDropShrinksOriginalStackToRemainder() throws Exception {
+    void playerDropDefersToForgeCaptureAndOtherwiseShrinksToRemainder() throws Exception {
+        setupCollector();
+        EntityPlayer player = mock(EntityPlayer.class);
+        player.world = world;
         ItemStack dropped = new ItemStack(Items.APPLE, 10);
-        ItemStack remaining = new ItemStack(Items.APPLE, 6);
-        Method apply = MixinEntityPlayerDropItem.class.getDeclaredMethod(
-                "ae2e$applyRemainder", ItemStack.class, ItemStack.class);
-        apply.setAccessible(true);
-        apply.invoke(null, dropped, remaining);
-
+        CallbackInfoReturnable<EntityItem> callback = new CallbackInfoReturnable<>("dropItem", true);
+        Method collect = MixinEntityPlayerDropItem.class.getDeclaredMethod(
+                "ae2e$collectPlayerDrop", EntityPlayer.class, ItemStack.class, CallbackInfoReturnable.class);
+        collect.setAccessible(true);
+        player.captureDrops = true;
+        collect.invoke(null, player, dropped, callback);
+        verify(collector, never()).tryCollectStackForced(any());
+        assertThat(dropped.getCount()).isEqualTo(10);
+        assertThat(callback.isCancelled()).isFalse();
+        player.captureDrops = false;
+        collect.invoke(null, player, dropped, callback);
         assertThat(dropped.getCount()).isEqualTo(6);
+        assertThat(callback.isCancelled()).isFalse();
+    }
+
+    @Test
+    void inventoryBreakPassesOnlyUncollectedItemsToVanilla() throws Exception {
+        setupCollector();
+        IInventory inventory = mock(IInventory.class);
+        when(inventory.getSizeInventory()).thenReturn(1);
+        when(inventory.getStackInSlot(0)).thenReturn(new ItemStack(Items.APPLE, 10));
+        CallbackInfo callback = new CallbackInfo("dropInventoryItems", true);
+        Method collect = MixinInventoryHelperDropItems.class.getDeclaredMethod("ae2e$onDropInventoryItems",
+                World.class, BlockPos.class, IInventory.class, CallbackInfo.class);
+        collect.setAccessible(true);
+        collect.invoke(null, world, BlockPos.ORIGIN, inventory, callback);
+        ArgumentCaptor<ItemStack> remainder = ArgumentCaptor.forClass(ItemStack.class);
+        verify(inventory).setInventorySlotContents(eq(0), remainder.capture());
+        assertThat(remainder.getValue().getCount()).isEqualTo(6);
+        assertThat(callback.isCancelled()).isFalse();
     }
 
     @Test

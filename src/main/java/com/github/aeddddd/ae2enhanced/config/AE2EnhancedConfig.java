@@ -477,9 +477,9 @@ public class AE2EnhancedConfig {
 
         @Config.Comment({
             "Interval (in ticks) for automatic wireless channel connection validation.",
-            "The system scans all cached wireless connections and destroys stale ones.",
-            "Stale connections are then rebuilt on the next valid event (inventory change,",
-            "chunk load, or world reload). Lower values improve recovery speed but add tick overhead.",
+            "Checks existing links and retries loaded receivers with bound cards, including",
+            "receivers that loaded before their transmitter. Does not load remote chunks.",
+            "Lower values improve recovery speed but add tick overhead.",
             "Set to 0 to disable automatic validation entirely (connections are only checked",
             "during inventory changes and world reloads).",
             "Range: 0 ~ 72000, Default: 100 (5 seconds)"
